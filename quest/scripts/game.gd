@@ -138,6 +138,13 @@ func toggle_round() -> void:
 
 func _reset_roles() -> void:
 	for e in ents:
+		var was_out: bool = not e.alive
+		if e.is_bot:
+			# set_alive() also makes melted bots visible again; respawn them
+			# somewhere sensible rather than where they melted
+			e.set_alive(true)
+			if was_out:
+				e.place_at(nav.random_good())
 		e.it = false
 		e.infected = false
 		e.alive = true

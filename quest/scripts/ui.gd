@@ -5,6 +5,8 @@ extends Node3D
 const FACE_Z := 0.07
 const BTN_D := 0.07
 const INK := Color("#2a1640")
+## back of the left wrist in grip space (the back of the left hand faces -X)
+const WRIST_OFFSET := Vector3(-0.075, 0.07, 0.0)
 
 
 class Canvas extends Control:
@@ -18,6 +20,7 @@ class Canvas extends Control:
 var game: Game
 var player: VRPlayer
 var sfx: Sfx
+var on_wardrobe: Callable
 var font_bold: FontVariation
 var font_semi: FontVariation
 var font_reg: FontVariation
@@ -136,7 +139,7 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	wrist_canvas = _canvas(wrist_vp, _paint_wrist)
 	wrist_quad = MeshInstance3D.new()
 	var wq := QuadMesh.new()
-	wq.size = Vector2(0.11, 0.069)
+	wq.size = Vector2(0.13, 0.081)
 	wrist_quad.mesh = wq
 	var wm := Level.unshaded(Color.WHITE)
 	wm.albedo_texture = wrist_vp.get_texture()
@@ -208,11 +211,11 @@ static func tri(c: Control, center: Vector2, s: float, dir: float, color: Color)
 
 
 # --------------------------------------------------------------- toast
-func toast(text: String, color := Color("#fff7ec"), big := false) -> void:
+func toast(text: String, color := Color("#fff7ec"), big := false, dur := 0.0) -> void:
 	toast_text = text
 	toast_color = color
 	toast_big = big
-	toast_life = 2.2 if big else 1.5
+	toast_life = dur if dur > 0.0 else (2.2 if big else 1.5)
 	toast_dur = toast_life
 	toast_quad.visible = true
 	_redraw(toast_vp, toast_canvas)
@@ -295,7 +298,7 @@ func _label(id: String) -> String:
 		"level":
 			return Game.DIFFICULTY[game.difficulty]["name"]
 		"color":
-			return "COLOR"
+			return "WARDROBE"
 		"turn":
 			return "SNAP TURN" if player.snap_turn else "NO TURN"
 	return id
@@ -400,7 +403,7 @@ func _paint_board(c: Control) -> void:
 				badge = "SPORED"
 			elif not e.alive and game.state == "play":
 				badge = "OUT"
-			rows.append({"name": e.pname if e.is_bot else "YOU", "color": e.color, "stat": _row_stat(e), "me": not e.is_bot, "badge": badge})
+			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": not e.is_bot, "badge": badge})
 	var col_w := (W - 100.0) / 2.0
 	var row_h := 46.0
 	for i in range(mini(rows.size(), 10)):
@@ -455,7 +458,8 @@ func press(b: Dictionary, t: float, hand) -> void:
 			game.cycle_difficulty()
 			toast(Game.DIFFICULTY[game.difficulty]["name"], Color("#b197fc"))
 		"color":
-			player.set_color(player.color_idx + 1)
+			if on_wardrobe.is_valid():
+				on_wardrobe.call()
 		"turn":
 			player.snap_turn = not player.snap_turn
 			toast("SNAP TURN ON" if player.snap_turn else "SNAP TURN OFF", Color("#ffd43b"))
@@ -489,6 +493,14 @@ func update(dt: float, t: float, vr_active: bool, view_pos: Vector3, view_basis:
 		board_tick = t + 1.0
 		_redraw(board_vp, board_canvas)
 	wrist_quad.visible = vr_active
+	if vr_active:
+		# stay on the back of the left wrist, but always face the eyes with the
+		# text upright, so it reads correctly however the controller is held
+		var wp: Vector3 = player.hands[0].node.global_transform * WRIST_OFFSET
+		var to_eye := view_pos - wp
+		if to_eye.length() > 0.02:
+			var b := Basis.looking_at(-to_eye.normalized(), view_basis.y.normalized())
+			wrist_quad.global_transform = Transform3D(b, wp)
 	if vr_active and t > wrist_at:
 		wrist_at = t + 0.5
 		_redraw(wrist_vp, wrist_canvas)

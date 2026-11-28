@@ -16,6 +16,9 @@ const JUMP_MULT := 1.15
 const MAX_JUMP := 7.2
 const MAX_SPEED := 18.0
 const HAND_OFFSET := Vector3(0, -0.01, -0.03)
+## slippery surfaces: share of gravity that drags held hands downhill, and top speed
+const SLIDE_GRAVITY := 0.6
+const SLIDE_MAX := 6.0
 const COLORS := [Color("#5ec8ff"), Color("#ff9f43"), Color("#7bed9f"), Color("#ff6b9a"),
 	Color("#c59bff"), Color("#fff176"), Color("#f4f1ea"), Color("#3d4f73")]
 const HIST := 24
@@ -39,6 +42,7 @@ class Hand:
 	var bounce_cool := 0.0
 	var last_tap := 0.0
 	var vel := Vector3.ZERO
+	var slide_v := Vector3.ZERO
 	var pose_name := &""
 	var node: Node3D
 	var arm: MeshInstance3D
@@ -78,6 +82,8 @@ var needs_spawn := true
 var spawn_point := Vector3(0, 1.5, 17.5)
 var spawn_wait := 0.0
 var on_respawn: Callable
+## in the wardrobe/name room: float in place, hands follow the controllers freely
+var room_mode := false
 
 # game state (same shape as bots)
 var it := false
@@ -206,6 +212,7 @@ func _begin_contact(h: Hand, p: Vector3, n: Vector3, c: int, impact: float, now:
 	h.normal = n
 	h.col = c
 	h.lift = 0.0
+	h.slide_v = Vector3.ZERO
 	if now - h.last_tap > 0.09 and impact > 0.2:
 		h.last_tap = now
 		var s := clampf(impact / 4.0, 0.12, 1.0)
@@ -375,6 +382,30 @@ func update_vr(dt: float, now: float) -> void:
 			_begin_contact(h, hp, phys.res_n, phys.res_col, impact, now)
 			h.corr = hp - t
 
+	# 2b. ice: when every touching hand is on a slippery surface, gravity drags
+	# the held spots downhill (accelerating), so you slide unless you scramble
+	if not bounced:
+		var touching := 0
+		var all_slip := true
+		for h in hands:
+			if h.contact:
+				touching += 1
+				if phys.cslip[h.col] <= 0.0:
+					all_slip = false
+		for h in hands:
+			if h.contact and touching > 0 and all_slip:
+				var g_vec := Vector3(0, -G * SLIDE_GRAVITY, 0)
+				var gt := g_vec - h.normal * g_vec.dot(h.normal)
+				h.slide_v = (h.slide_v + gt * dt) * maxf(0.0, 1.0 - 0.6 * dt)
+				if h.slide_v.length() > SLIDE_MAX:
+					h.slide_v = h.slide_v.normalized() * SLIDE_MAX
+				var before := h.anchor
+				h.anchor += h.slide_v * dt
+				_reproject(h)
+				h.corr += h.anchor - before
+			else:
+				h.slide_v = Vector3.ZERO
+
 	# 3. move the body by what the hands demand
 	if not bounced:
 		var c0 := hands[0].contact
@@ -456,6 +487,22 @@ func update_vr(dt: float, now: float) -> void:
 	update_visuals()
 
 
+## Floating in the dark room: no gravity or collisions, hands just follow.
+func update_room(dt: float, _now: float) -> void:
+	_update_head()
+	for h in hands:
+		h.prev = h.pos
+		h.pos = _target(h)
+		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
+		h.world_basis = rig_basis * h.basis_local
+		h.contact = false
+	head_basis = rig_basis * head_basis_local
+	vel = Vector3.ZERO
+	origin.transform = Transform3D(rig_basis, rig_pos)
+	update_body()
+	update_visuals()
+
+
 func update_body() -> void:
 	body_pos = head - Vector3(0, 0.3, 0)
 	sph_pos[0] = head
@@ -475,11 +522,15 @@ func update_visuals() -> void:
 		var lx := 0.17 * s
 		var lz := 0.07
 		var sh := Vector3(head.x + lx * cyw + lz * syw, head.y - 0.26, head.z - lx * syw + lz * cyw)
-		var d := h.pos - sh
+		# draw only the forearm end (the part near the hand) and keep it slim,
+		# so the arm never fills the view when the hand comes up to the face
+		var start := sh.lerp(h.pos, 0.4)
+		var d := h.pos - start
 		var l := d.length()
+		h.arm.visible = l > 0.06 and h.pos.distance_to(head) > 0.24
 		if l > 1e-4:
 			var q := Quaternion(Vector3.UP, d / l)
-			h.arm.global_transform = Transform3D(Basis(q) * Basis.from_scale(Vector3(1, maxf(0.01, l - 0.04), 1)), sh)
+			h.arm.global_transform = Transform3D(Basis(q) * Basis.from_scale(Vector3(0.72, maxf(0.01, l - 0.03), 0.72)), start)
 
 
 func speed() -> float:

@@ -25,6 +25,11 @@ var sim_step: Callable
 var fonts := {}
 var keep_head := false
 var last_head := Vector3.ZERO
+var wardrobe: Wardrobe
+var profile := ConfigFile.new()
+var profile_path := "user://profile.cfg"
+var has_saved_name := false
+var pending_first_room := false
 
 
 func _ready() -> void:
@@ -50,7 +55,10 @@ func _ready() -> void:
 		mode = "vr"
 		player.visible = true
 		game.set_human(true)
-		get_tree().create_timer(2.5).timeout.connect(_hello)
+		# first launch: make a name in the dark room before playing
+		pending_first_room = not has_saved_name
+		if not pending_first_room:
+			get_tree().create_timer(2.5).timeout.connect(_hello)
 	else:
 		mode = "attract"
 		player.visible = false
@@ -138,6 +146,47 @@ func _build() -> void:
 	ui = GameUI.new()
 	add_child(ui)
 	ui.setup(level.data, game, player, sfx, fonts)
+	wardrobe = Wardrobe.new()
+	add_child(wardrobe)
+	wardrobe.setup(player, sfx, ui, fonts, save_profile)
+	wardrobe.on_exit = _on_room_exit
+	ui.on_wardrobe = _open_wardrobe
+	load_profile()
+
+
+## Name + color persist between launches.
+func load_profile() -> void:
+	has_saved_name = false
+	if profile.load(profile_path) == OK:
+		if profile.has_section_key("player", "name"):
+			player.pname = str(profile.get_value("player", "name", "YOU"))
+			has_saved_name = player.pname != ""
+		player.set_color(int(profile.get_value("player", "color", 0)))
+	ui.labels_dirty = true
+	ui.dirty = true
+
+
+func save_profile() -> void:
+	profile.set_value("player", "name", player.pname)
+	profile.set_value("player", "color", player.color_idx)
+	profile.save(profile_path)
+	has_saved_name = true
+	ui.labels_dirty = true
+	ui.dirty = true
+
+
+func _open_wardrobe() -> void:
+	if not wardrobe.active:
+		wardrobe.enter(false)
+
+
+func _on_room_exit(first: bool) -> void:
+	if first:
+		get_tree().create_timer(1.2).timeout.connect(_name_reminder)
+
+
+func _name_reminder() -> void:
+	ui.toast("You can always change your name by pressing WARDROBE", Color("#7bdff2"), true, 4.5)
 
 
 func _on_player_respawn() -> void:
@@ -163,19 +212,28 @@ func step(dt: float, now: float) -> void:
 	var view_basis: Basis
 	if mode == "vr":
 		player.read_xr()
-		if keep_head and not player.needs_spawn:
+		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5):
+			pending_first_room = false
+			wardrobe.enter(true)
+		if keep_head and not player.needs_spawn and not player.room_mode:
 			keep_head = false
 			player.rig_pos = last_head - player.rig_basis * player.head_local
 			for h in player.hands:
 				h.contact = false
-		player.handle_input()
-		player.update_vr(dt, now)
+		if player.room_mode:
+			player.update_room(dt, now)
+		else:
+			player.handle_input()
+			player.update_vr(dt, now)
 		view_pos = player.head
 		view_basis = player.head_basis
 	elif mode == "vrsim":
 		if sim_step.is_valid():
 			sim_step.call(now, dt)
-		player.update_vr(dt, now)
+		if player.room_mode:
+			player.update_room(dt, now)
+		else:
+			player.update_vr(dt, now)
 		camera.transform = Transform3D(player.head_basis_local, player.head_local)
 		view_pos = player.head
 		view_basis = player.head_basis
@@ -192,6 +250,7 @@ func step(dt: float, now: float) -> void:
 	Bot.separate(bots)
 	game.update(dt, now)
 	ui.update(dt, now, mode == "vr" or mode == "vrsim", view_pos, view_basis)
+	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
 	sfx.update(dt, player.speed() if mode == "vr" else 0.0, view_pos)
 
@@ -225,6 +284,7 @@ func _look(from: Vector3, at: Vector3) -> void:
 
 func _setup_shot() -> void:
 	sfx.enabled = false
+	profile_path = "user://shot_profile.cfg" # never touch the real profile from test renders
 	match shot_view:
 		"spawn":
 			mode = "freecam"
@@ -261,6 +321,42 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.12, 1.15, -0.55)
 				player.hands[0].basis_local = look
 				player.hands[1].basis_local = look
+		"room", "wardrobe", "colors":
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = false
+			wardrobe.enter(shot_view == "room")
+			if shot_view == "room":
+				wardrobe.typed = "SHRMONK"
+			elif shot_view == "colors":
+				wardrobe._show_view("color")
+			var look2 := Basis.from_euler(Vector3(-0.42, 0, 0))
+			sim_step = func(_t: float, _dt: float) -> void:
+				player.head_basis_local = look2
+				player.hands[0].local = Vector3(-0.2, 1.22, -0.42)
+				player.hands[1].local = Vector3(0.17, 1.27, -0.4)
+				player.hands[0].basis_local = look2
+				player.hands[1].basis_local = look2
+		"wrist":
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.spawn_point = Vector3(2.0, 1.5, 9.0)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			var look3 := Basis.from_euler(Vector3(-0.8, 0.25, 0))
+			# left hand raised in front like checking a watch: palm down, forearm across
+			var watch := Basis(Vector3(0, -1, 0), Vector3(-1, 0, 0), Vector3(0, 0, -1))
+			sim_step = func(t: float, _dt: float) -> void:
+				if t > 0.5:
+					player.head_basis_local = look3
+				player.hands[0].local = Vector3(-0.05, 1.22, -0.36)
+				player.hands[0].basis_local = watch
+				player.hands[1].local = Vector3(0.3, 0.95, -0.3)
 		_:
 			mode = "attract"
 

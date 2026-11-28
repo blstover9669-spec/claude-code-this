@@ -32,6 +32,110 @@ func _steps(seconds: float, fn: Callable) -> void:
 		now += DT
 
 
+## Punch a key in the dark room with the right hand, then pull back.
+func _tap_key(w: Wardrobe, id: String) -> bool:
+	var k = w.find_key(id)
+	if k == null:
+		return false
+	var mesh: MeshInstance3D = k["mesh"]
+	var face: Vector3 = mesh.global_position + w.panel.global_transform.basis.z * (Wardrobe.KEY_D * 0.5 + 0.02)
+	P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
+	for i in range(3):
+		P.update_room(DT, now)
+		w.update(DT, now)
+		now += DT
+	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
+	for i in range(3):
+		P.update_room(DT, now)
+		w.update(DT, now)
+		now += DT
+	now += 0.25
+	return true
+
+
+## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
+func _wardrobe_check() -> Dictionary:
+	var w: Wardrobe = m.wardrobe
+	m.profile_path = "user://selftest_profile.cfg"
+	var res := {}
+	P.head_local = Vector3(0, 1.6, 0)
+	P.head_basis_local = Basis.IDENTITY
+	P.hands[0].local = Vector3(-0.25, 0.9, -0.1)
+	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
+	P.needs_spawn = true
+	P.pname = "YOU"
+	w.enter(true)
+	res["first_view"] = w.view
+	for id in ["S", "H", "R", "M", "O", "N", "X"]:
+		_tap_key(w, id)
+	_tap_key(w, "DEL")
+	_tap_key(w, "K")
+	res["typed"] = w.typed
+	_tap_key(w, "ENTER")
+	res["name"] = P.pname
+	res["left_room"] = not w.active and not P.room_mode
+	_steps(0.3, func(_t): pass)
+	res["spawned_on_island"] = P.head.y < 50.0 and not P.needs_spawn
+	var before := P.head
+	w.enter(false)
+	res["wardrobe_view"] = w.view
+	res["in_dark_room"] = P.head.distance_to(Wardrobe.ROOM_POS) < 0.01
+	_tap_key(w, "COLOR")
+	res["color_view"] = w.view
+	_tap_key(w, "C3")
+	res["color_idx"] = P.color_idx
+	_tap_key(w, "BACK")
+	_tap_key(w, "EXIT")
+	res["exited"] = not w.active
+	res["back_where_we_were"] = P.head.distance_to(before) < 0.05
+	var cfg := ConfigFile.new()
+	res["saved_to_disk"] = cfg.load(m.profile_path) == OK and cfg.get_value("player", "name", "") == "SHRMONK" and int(cfg.get_value("player", "color", -1)) == 3
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+func _place(head_world: Vector3, yaw: float) -> void:
+	P.needs_spawn = false
+	P.yaw = yaw
+	P.rig_basis = Basis(Vector3.UP, yaw)
+	P.rig_pos = head_world - P.rig_basis * P.head_local
+	P.vel = Vector3.ZERO
+	P._update_head()
+	for h in P.hands:
+		h.contact = false
+		h.pos = P._target(h)
+		h.prev = h.pos
+	P.hist_n = 0
+
+
+## Puts both hands 10 cm into a surface (the tallest crystal, or the Great
+## Shroom stem), holds them still for a second and returns how far the head dropped.
+func _slide_check(on_crystal: bool) -> float:
+	var ph: Phys = m.level.phys
+	var face_point := Vector3(0, 3.5, -1.9)
+	var out_dir := Vector3(0, 0, 1)
+	if on_crystal:
+		var best := -1
+		for i in range(ph.count):
+			if ph.cmat[i] == "crystal" and (best < 0 or ph.cbr[i] > ph.cbr[best]):
+				best = i
+		var o := best * 13
+		var az := Vector3(ph.cp[o + 10], ph.cp[o + 11], ph.cp[o + 12])
+		var hz := ph.cp[o + 2] + ph.cp[o + 3]
+		out_dir = Vector3(az.x, 0, az.z).normalized()
+		face_point = Vector3(ph.cx[best], ph.cy[best] + 0.6, ph.cz[best]) + az * hz
+	P.head_local = Vector3(0, 1.6, 0)
+	P.head_basis_local = Basis.IDENTITY
+	var head := face_point + out_dir * 0.95
+	_place(head, atan2(out_dir.x, out_dir.z))
+	P.hands[0].local = Vector3(-0.18, 1.6, -1.05)
+	P.hands[1].local = Vector3(0.18, 1.6, -1.05)
+	_steps(0.15, func(_t): pass)
+	var y0 := P.head.y
+	_steps(1.0, func(_t): pass)
+	return y0 - P.head.y
+
+
 func _run_path(t: float, phase: float) -> Vector2:
 	var period := 0.5
 	var u := fposmod(t / period + phase, 1.0)
@@ -226,6 +330,9 @@ func run(main) -> void:
 	_steps(2.5, func(_t): pass)
 	out["headRest"] = {"headY": snappedf(P.head.y, 0.001)}
 
+	# 6b. ice: hands held still on a crystal slide down; on the stem they stay put
+	out["slide"] = {"crystal_drop": snappedf(_slide_check(true), 0.01), "stem_drop": snappedf(_slide_check(false), 0.01)}
+
 	# 7. timing: one player update while running
 	_reset(Vector3(2, 1.5, 9))
 	var t0 := Time.get_ticks_usec()
@@ -237,6 +344,7 @@ func run(main) -> void:
 	out["ms_per_player_update"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0 / 270.0, 0.0001)
 	print("SELFTEST_LOCO ", JSON.stringify(out))
 	print("SELFTEST_XR ", JSON.stringify(_xr_check()))
+	print("SELFTEST_WARDROBE ", JSON.stringify(_wardrobe_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game
@@ -277,6 +385,31 @@ func run(main) -> void:
 				sim[name] = {"elapsed": snappedf(g.elapsed, 0.1), "results": res, "feed": g.feed.duplicate(), "jumps": jumps, "maxY": snappedf(max_y, 0.1)}
 		if not done:
 			sim[name] = {"notFinished": true, "state": g.state, "feed": g.feed.duplicate()}
+	# regression: bots that melt in Lava Rise must be back (and visible) next round
+	g.mode_idx = 3
+	g.start_countdown()
+	var melted := 0
+	for s in range(int(150.0 / dt)):
+		Bot.replans_left = 2
+		for b in m.bots:
+			b.update(dt, now)
+		Bot.separate(m.bots)
+		g.update(dt, now)
+		now += dt
+		melted = 0
+		for b in m.bots:
+			if b.active and not b.alive:
+				melted += 1
+		if melted >= 3 or g.state == "results":
+			break
+	g.next_mode(-3)
+	g.start_countdown()
+	var hidden := 0
+	for b in m.bots:
+		if b.active and not (b.alive and b.visible and b.shadow.visible and b.hand_nodes[0].visible):
+			hidden += 1
+	sim["lava_melted_before_reset"] = melted
+	sim["bots_hidden_after_reset"] = hidden
 	sim["ms_per_bot_frame"] = snappedf((Time.get_ticks_usec() - tb) / 1000.0 / frames, 0.001)
 	sim["worst_frame_ms"] = snappedf(worst, 0.01)
 	print("SELFTEST_SIM ", JSON.stringify(sim))

@@ -10,6 +10,15 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V2 (build 2) — what's new**
+- **Your name.** On first launch you float in a pitch-black room and punch your name on a keyboard. ENTER drops you onto the island. Your name shows on the scoreboard and in results.
+- **Wardrobe.** The console's COLOR button is now WARDROBE. It takes you back to the dark room, where you can change your NAME or COLOR, then press the red EXIT. Name and color are saved between launches.
+- **Shrmonks no longer stay invisible** after a Lava Rise round.
+- **Crystals are slippery for real:** hang on one and you slide down like ice.
+- **Readable watch:** the wrist display turns to face you. The arms are slimmer and no longer fill your view when you raise your hands.
+
+V2 installs over V1 as a normal update, since it uses the same signing key.
+
 To sideload it:
 
 1. Turn on **developer mode** for your headset in the Meta Horizon phone app (Menu → Devices → your headset → Headset settings → Developer mode). This requires a free Meta developer account.
