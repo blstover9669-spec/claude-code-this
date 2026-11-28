@@ -8,7 +8,10 @@ const MODES := [
 	{"id": "infection", "name": "SPORE TAG", "time": 150.0, "desc": "Spores spread on touch. Stay clean until the timer runs out!"},
 	{"id": "orbs", "name": "ORB RUSH", "time": 90.0, "desc": "Grab the glowing orbs scattered over the islands. Most orbs wins!"},
 	{"id": "lava", "name": "LAVA RISE", "time": 150.0, "desc": "The lava is rising! Climb high and be the last one standing."},
+	{"id": "combined", "name": "COMBINED", "time": 150.0, "desc": "Everything at once! Rising lava, orbs to grab, spores spreading. Survive with the most orbs!"},
 ]
+const COMBINED_LAVA_RATE := 0.65
+const SPORE_ORB_COST := 3
 const DIFFICULTY := [{"name": "EASY", "skill": 0.78}, {"name": "NORMAL", "skill": 1.0}, {"name": "HARD", "skill": 1.22}]
 const BOT_COUNTS := [3, 5, 7, 9]
 const ORB_COUNT := 16
@@ -182,7 +185,7 @@ func start_countdown() -> void:
 	state = "countdown"
 	timer = 3.5
 	last_beep = 4
-	if mode()["id"] == "lava":
+	if has_lava():
 		var ground := []
 		for i in range(nav.n):
 			if nav.ngood[i] == 1 and nav.nkind[i] == 0 and nav.nregion[i] == 0:
@@ -194,12 +197,38 @@ func start_countdown() -> void:
 	_changed()
 
 
+func has_lava() -> bool:
+	var m: String = mode()["id"]
+	return m == "lava" or m == "combined"
+
+
+func has_orbs() -> bool:
+	var m: String = mode()["id"]
+	return m == "orbs" or m == "combined"
+
+
 func _begin_play(t: float) -> void:
 	state = "play"
 	timer = mode()["time"]
 	elapsed = 0.0
 	var m: String = mode()["id"]
-	if m == "tag" or m == "infection":
+	if m == "combined":
+		var pool := []
+		for e in ents:
+			if e.is_bot:
+				pool.append(e)
+		if pool.is_empty():
+			pool = ents.duplicate()
+		var first = pool[randi() % pool.size()]
+		first.infected = true
+		first.set_status_look("infected")
+		first.stun_until = t + 3.0
+		for i in range(ORB_COUNT):
+			_place_orb(i)
+		lava_y = lava_start
+		toast("EVERYTHING AT ONCE!", Color("#ffd166"), true)
+		log_event("%s carries the spores" % first.pname)
+	elif m == "tag" or m == "infection":
 		var pool := []
 		if ents.size() > 1 and randf() < 0.75:
 			for e in ents:
@@ -261,6 +290,13 @@ func _compute_results() -> Array:
 		rows.sort_custom(func(a, b): return (b.infected_at < a.infected_at) if a.infected == b.infected else (not a.infected))
 	elif m == "orbs":
 		rows.sort_custom(func(a, b): return a.score > b.score)
+	elif m == "combined":
+		rows.sort_custom(func(a, b):
+			if a.alive != b.alive:
+				return a.alive
+			if a.score != b.score:
+				return a.score > b.score
+			return a.out_time > b.out_time)
 	else:
 		rows.sort_custom(func(a, b): return (b.out_time < a.out_time) if a.alive == b.alive else a.alive)
 	var out := []
@@ -272,6 +308,8 @@ func _compute_results() -> Array:
 			stat = ("spored " + fmt_time(e.infected_at)) if e.infected else "CLEAN!"
 		elif m == "orbs":
 			stat = "%d orbs" % e.score
+		elif m == "combined":
+			stat = "%d orbs" % e.score + ("" if e.alive else " · melted")
 		else:
 			stat = "SURVIVED" if e.alive else "melted " + fmt_time(e.out_time)
 		out.append({"name": e.pname, "color": e.color, "stat": stat, "me": not e.is_bot})
@@ -326,7 +364,7 @@ func update(dt: float, t: float) -> void:
 			result_timer -= dt
 			if result_timer <= 0.0:
 				start_countdown()
-	if not (state == "play" and mode()["id"] == "lava") and lava_y > -40.0:
+	if not (state == "play" and has_lava()) and lava_y > -40.0:
 		lava_y = maxf(-40.0, lava_y - dt * 3.0)
 	level.set_lava(lava_y, lava_y > -39.5)
 	_animate_orbs(t)
@@ -362,33 +400,52 @@ func _mode_update(dt: float, t: float) -> void:
 		if all_in:
 			_end_round("Everyone got spored!")
 	elif m == "orbs":
-		for i in range(ORB_COUNT):
-			if orb_active[i] == 0:
-				if orb_respawn[i] > 0.0 and t > orb_respawn[i]:
-					_place_orb(i)
-				continue
-			for e in ents:
-				if _near_point(e, orb_pos[i], 0.3):
-					_collect(i, e, t)
-					break
+		_orbs_step(t)
 	elif m == "lava":
-		lava_y = lava_start + elapsed * 0.055 + elapsed * elapsed * 0.00045
-		var alive_n := 0
-		for e in ents:
-			if not e.alive:
+		_lava_step(1.0)
+	elif m == "combined":
+		for a in ents:
+			if not a.alive or not a.infected or t < a.stun_until:
 				continue
-			var y: float = e.pos.y - 0.12 if e.is_bot else e.body_pos.y - 0.05
-			if y < lava_y:
-				_melt(e)
-			else:
-				alive_n += 1
-		if (ents.size() > 1 and alive_n <= 1) or alive_n == 0:
-			var last = null
-			for e in ents:
-				if e.alive:
-					last = e
-					break
-			_end_round(("%s is the last one standing!" % last.pname) if last != null else "Everyone melted!")
+			for b in ents:
+				if b != a and b.alive and not b.infected and _touching(a, b):
+					_infect(a, b, t)
+		_orbs_step(t)
+		if state == "play":
+			_lava_step(COMBINED_LAVA_RATE)
+
+
+func _orbs_step(t: float) -> void:
+	for i in range(ORB_COUNT):
+		if orb_active[i] == 0:
+			if orb_respawn[i] > 0.0 and t > orb_respawn[i]:
+				_place_orb(i)
+			continue
+		for e in ents:
+			if e.alive and _near_point(e, orb_pos[i], 0.3):
+				_collect(i, e, t)
+				break
+
+
+## Raise the lava, melt anyone under it, end when one (or nobody) is left.
+func _lava_step(rate: float) -> void:
+	lava_y = lava_start + rate * (elapsed * 0.055 + elapsed * elapsed * 0.00045)
+	var alive_n := 0
+	for e in ents:
+		if not e.alive:
+			continue
+		var y: float = e.pos.y - 0.12 if e.is_bot else e.body_pos.y - 0.05
+		if y < lava_y:
+			_melt(e)
+		else:
+			alive_n += 1
+	if (ents.size() > 1 and alive_n <= 1) or alive_n == 0:
+		var last = null
+		for e in ents:
+			if e.alive:
+				last = e
+				break
+		_end_round(("%s is the last one standing!" % last.pname) if last != null else "Everyone melted!")
 
 
 func _touching(a, b) -> bool:
@@ -454,11 +511,14 @@ func _infect(a, b, t: float) -> void:
 	b.set_status_look("infected")
 	b.stun_until = t + (1.2 if b.is_bot else 0.5)
 	a.tags += 1
+	var combined: bool = mode()["id"] == "combined"
+	if combined:
+		b.score = maxi(0, b.score - SPORE_ORB_COST)
 	_apply_speed()
 	fx.burst(b.body_pos, Color("#6dff7a"), 22, 3.5, 0.8)
 	if b == player:
 		sfx.tag("got")
-		toast("SPORED! Go get them!", Color("#6dff7a"), true)
+		toast("SPORED! -%d orbs" % SPORE_ORB_COST if combined else "SPORED! Go get them!", Color("#6dff7a"), true)
 		_haptic_player(1.0, 0.12)
 	elif a == player:
 		sfx.tag("made")
@@ -562,7 +622,7 @@ func _collect(i: int, e, t: float) -> void:
 
 
 func _animate_orbs(t: float) -> void:
-	var show: bool = state == "play" and mode()["id"] == "orbs"
+	var show: bool = state == "play" and has_orbs()
 	for i in range(ORB_COUNT):
 		var s := 0.0
 		if show and orb_active[i] == 1:
@@ -607,18 +667,7 @@ func _brain(bot: Bot, t: float) -> void:
 				bot.intent = "wander"
 				bot.target = null
 	elif m == "orbs":
-		var best := -1
-		var bs := 1e9
-		for i in range(ORB_COUNT):
-			if orb_active[i] == 0 or nav.ngood[orb_node[i]] == 0:
-				continue
-			var s := orb_pos[i].distance_to(bot.pos) + maxf(0.0, orb_pos[i].y - bot.pos.y) * 0.8
-			for b in bots:
-				if b != bot and b.active and b.intent == "goto" and b.intent_node == orb_node[i] and b.pos.distance_to(orb_pos[i]) < orb_pos[i].distance_to(bot.pos):
-					s += 8.0
-			if s < bs:
-				bs = s
-				best = i
+		var best := _best_orb(bot)
 		if best >= 0:
 			bot.intent = "goto"
 			bot.intent_node = orb_node[best]
@@ -626,18 +675,80 @@ func _brain(bot: Bot, t: float) -> void:
 			bot.intent = "wander"
 		bot.target = null
 	elif m == "lava":
-		var need := bot.lava_node < 0 or t > bot.lava_pick_at
-		if not need and nav.ny[bot.lava_node] < lava_y + 1.8:
-			need = true
-		if need:
-			bot.lava_node = _pick_safe(bot)
-			bot.lava_pick_at = t + 3.0 + randf() * 3.0
 		bot.intent = "goto"
-		bot.intent_node = bot.lava_node
+		bot.intent_node = _safe_node(bot, t)
 		bot.target = null
+	elif m == "combined":
+		var cur = bot.target if bot.intent == "chase" else null
+		bot.target = null
+		# 1. lava close below? get high first
+		if bot.pos.y < lava_y + 2.2:
+			bot.intent = "goto"
+			bot.intent_node = _safe_node(bot, t)
+			return
+		# 2. spore carriers hunt clean players
+		if bot.infected:
+			var tgt = _pick_target(bot, "infection", t, cur)
+			if tgt != null:
+				bot.intent = "chase"
+				bot.target = tgt
+				return
+		else:
+			# 3. clean ones run from nearby spores
+			var threat = null
+			var td := 9.0 * (0.75 + 0.25 * bot.skill)
+			for e in ents:
+				if e != bot and e.alive and e.infected:
+					var d: float = e.body_pos.distance_to(bot.pos)
+					if d < td:
+						td = d
+						threat = e
+			if threat != null:
+				bot.intent = "flee"
+				bot.target = threat
+				return
+		# 4. otherwise grab orbs (not ones the lava is about to swallow)
+		var best := _best_orb(bot)
+		if best >= 0:
+			bot.intent = "goto"
+			bot.intent_node = orb_node[best]
+		else:
+			bot.intent = "wander"
 	else:
 		bot.intent = "wander"
 		bot.target = null
+
+
+## Best active orb for a bot: close, not much climbing, not already claimed
+## by a closer bot, and safely above any lava.
+func _best_orb(bot: Bot) -> int:
+	var best := -1
+	var bs := 1e9
+	var lava_on := state == "play" and has_lava()
+	for i in range(ORB_COUNT):
+		if orb_active[i] == 0 or nav.ngood[orb_node[i]] == 0:
+			continue
+		if lava_on and orb_pos[i].y < lava_y + 1.5:
+			continue
+		var s := orb_pos[i].distance_to(bot.pos) + maxf(0.0, orb_pos[i].y - bot.pos.y) * 0.8
+		for b in bots:
+			if b != bot and b.active and b.intent == "goto" and b.intent_node == orb_node[i] and b.pos.distance_to(orb_pos[i]) < orb_pos[i].distance_to(bot.pos):
+				s += 8.0
+		if s < bs:
+			bs = s
+			best = i
+	return best
+
+
+## A high, reachable node above the lava (re-picked every few seconds).
+func _safe_node(bot: Bot, t: float) -> int:
+	var need := bot.lava_node < 0 or t > bot.lava_pick_at
+	if not need and nav.ny[bot.lava_node] < lava_y + 1.8:
+		need = true
+	if need:
+		bot.lava_node = _pick_safe(bot)
+		bot.lava_pick_at = t + 3.0 + randf() * 3.0
+	return bot.lava_node
 
 
 func _pick_target(bot: Bot, m: String, t: float, current):

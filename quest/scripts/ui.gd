@@ -268,6 +268,12 @@ func _status() -> Array:
 		return ["SPORED", Color("#6dff7a")] if player.infected else ["CLEAN", Color("#7bdff2")]
 	if m == "orbs":
 		return ["ORBS %d" % player.score, Color("#ffd166")]
+	if m == "combined":
+		if not player.alive:
+			return ["MELTED", Color("#ff7a45")]
+		if player.infected:
+			return ["SPORED · %d" % player.score, Color("#6dff7a")]
+		return ["ORBS %d" % player.score, Color("#ffd166")]
 	return ["ALIVE", Color("#ffd166")] if player.alive else ["MELTED", Color("#ff7a45")]
 
 
@@ -330,6 +336,8 @@ func _row_stat(e) -> String:
 		return "spored" if e.infected else "clean"
 	if m == "orbs":
 		return str(e.score)
+	if m == "combined":
+		return str(e.score) if e.alive else "out"
 	return "alive" if e.alive else "melted"
 
 
@@ -375,6 +383,15 @@ func _paint_board(c: Control) -> void:
 			sub = "%d of %d still clean" % [clean, ents.size()]
 		elif m == "orbs":
 			sub = ("You have %d orbs" % player.score) if game.human_active else "Grab the orbs!"
+		elif m == "combined":
+			var standing := 0
+			var clean_n := 0
+			for e in ents:
+				if e.alive:
+					standing += 1
+					if not e.infected:
+						clean_n += 1
+			sub = "%d standing · %d clean · lava %.1fm" % [standing, clean_n, maxf(0.0, game.lava_y)]
 		else:
 			var alive_n := 0
 			for e in ents:
