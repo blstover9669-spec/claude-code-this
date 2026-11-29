@@ -110,8 +110,8 @@ vec3 snowy(vec3 c, vec3 wn, vec3 wp) {
 	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
 	float n = fract(sin(dot(floor(wp * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 	float up = smoothstep(0.5, 0.75, wn.y + (n - 0.5) * 0.2);
-	vec3 snow = vec3(0.9, 0.94, 1.0) * (0.93 + 0.07 * n);
-	return mix(c, snow, green ? 1.0 : up);
+	vec3 flake = vec3(0.9, 0.94, 1.0) * (0.93 + 0.07 * n);
+	return mix(c, flake, green ? 1.0 : up);
 }
 """
 const SNOW_WORLD_SHADER := """
