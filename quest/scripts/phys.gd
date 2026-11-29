@@ -162,6 +162,21 @@ func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round :=
 	return i
 
 
+## A solid capsule or ball added at runtime (the ERROR world's wreckage).
+func add_capsule(a: Vector3, b: Vector3, r: float, mat: String) -> int:
+	var i := carve(a, b, r)
+	cneg[i] = 0
+	cmat[i] = mat
+	var props: Array = MATS.get(mat, [0.0, 0.0])
+	cslip[i] = props[0]
+	cbounce[i] = props[1]
+	return i
+
+
+func add_sphere(c: Vector3, r: float, mat: String) -> int:
+	return add_capsule(c, c, r, mat)
+
+
 ## Carve a capsule-shaped space (a tunnel, or a ball when a == b) out of
 ## whatever solid it overlaps, like a cave inside an island's rock.
 func carve(a: Vector3, b: Vector3, r: float) -> int:

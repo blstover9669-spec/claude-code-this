@@ -537,6 +537,16 @@ func _setup_shot() -> void:
 				player.head_basis_local = look7
 				player.hands[0].local = Vector3(-0.25, 0.95, -0.25)
 				player.hands[1].local = Vector3(0.25, 0.95, -0.25)
+		"wreck":
+			mode = "freecam"
+			hollow.crash_fn = func() -> void: pass
+			hollow.begin()
+			hollow._enter_error_world()
+			hollow.black.visible = false
+			hollow.ambience.stop()
+			level.env.fog_depth_end = 160.0
+			level.env.ambient_light_energy = 1.2
+			_look(Vector3(-2.0, 14.0, 24.0), Vector3(0.0, 0.0, -4.0))
 		"stairs":
 			game.difficulty = Game.HARD
 			level.set_hard(true)

@@ -385,6 +385,33 @@ func _hollow_check() -> Dictionary:
 	var cfg := ConfigFile.new()
 	res["badge_saved"] = P.badge and cfg.load(m.profile_path) == OK and bool(cfg.get_value("shop", "badge", false))
 	res["no_crash_yet"] = crashes[0] == 0
+	# the wreckage: every tree lies fallen, decks are down on the ground
+	var lv: Level = m.level
+	var fallen := 0
+	var trees := 0
+	var decks_down := 0
+	var decks := 0
+	for o in lv.data["objects"]:
+		var top := -1e9
+		var mean_now := 0.0
+		var mean_was := 0.0
+		var s0 := int(o["s"][0])
+		var sn := maxi(1, int(o["s"][1]))
+		for i in range(s0, s0 + int(o["s"][1])):
+			top = maxf(top, lv.wreck.verts[i].y)
+			mean_now += lv.wreck.verts[i].y / sn
+			mean_was += lv.solid_verts[i].y / sn
+		if o["k"] == "tree":
+			trees += 1
+			if mean_now < mean_was - float(o["i"][3]) * 0.3:
+				fallen += 1
+		elif o["k"] == "deck":
+			decks += 1
+			if top < float(o["i"][6]) + 1.5:
+				decks_down += 1
+	res["trees_fallen"] = "%d/%d" % [fallen, trees]
+	res["decks_on_ground"] = "%d/%d" % [decks_down, decks]
+	res["wreck_ms"] = snappedf(lv.wreck_ms, 0.1)
 	for i in range(int(2.2 / DT)):
 		h.update(DT, now)
 		now += DT

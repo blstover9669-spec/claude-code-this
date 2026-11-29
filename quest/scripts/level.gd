@@ -64,6 +64,10 @@ var data: Dictionary
 var meshes := {}
 ## world_solid's triangles (3 verts each), kept for the pickaxe's rock lookups
 var solid_verts := PackedVector3Array()
+var solid_norms := PackedVector3Array()
+var wreck: Wreck
+var wreck_ms := 0.0
+var solid_cols := PackedColorArray()
 var phys := Phys.new()
 var nav := Nav.new()
 var spawn := Vector3(0, 1.5, 17.5)
@@ -169,6 +173,8 @@ func _load_meshes() -> void:
 		meshes[String(h["name"])] = am
 		if String(h["name"]) == "world_solid":
 			solid_verts = verts
+			solid_norms = norms
+			solid_cols = cols
 		elif String(h["name"]).begins_with("hat_"):
 			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
 
@@ -451,6 +457,10 @@ var red_glow_mat: ShaderMaterial
 func set_error_world(on: bool) -> void:
 	if not on:
 		return
+	var t0 := Time.get_ticks_usec()
+	wreck = Wreck.new()
+	wreck.apply(self)
+	wreck_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	var gm := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = GRAY_SHADER

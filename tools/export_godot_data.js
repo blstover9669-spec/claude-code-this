@@ -38,6 +38,9 @@ const OUT = process.argv[3] || 'quest/data';
       boardMatrix: board.matrixWorld.elements.map(r),
       buttons: k.buttons.map((b) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, z: b.z, color: b.color })),
       sunDir: g.world.sunDir.toArray(),
+      // trees, mushrooms, decks... with their world_solid vertex ranges and
+      // colliders (the Quest app breaks them in its ERROR world)
+      objects: (g.world.objects || []).map((o) => ({ k: o.k, i: o.i.map(r), s: o.s, c: o.c })),
     };
   });
   fs.writeFileSync(path.join(OUT, 'level.json'), JSON.stringify(level));

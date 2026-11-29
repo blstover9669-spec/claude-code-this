@@ -146,8 +146,8 @@ function discGeometry(R, rings, segs, rng) {
 }
 
 class Builder {
-  constructor() { this.parts = { solid: [], glow: [], cloud: [], hardcloud: [] }; }
-  add(kind, geo) { this.parts[kind].push(geo); }
+  constructor() { this.parts = { solid: [], glow: [], cloud: [], hardcloud: [] }; this.vcount = { solid: 0, glow: 0, cloud: 0, hardcloud: 0 }; }
+  add(kind, geo) { this.parts[kind].push(geo); this.vcount[kind] += geo.attributes.position.count; }
   finish(scene, mats) {
     for (const kind of Object.keys(this.parts)) {
       const list = this.parts[kind];
@@ -164,6 +164,13 @@ class Builder {
 
 // ------------------------------------------------------------- features
 function perch(ctx, x, y, z, r) { if (ctx.solid) ctx.perches.push({ x, y, z, r }); }
+
+// Object registry for the Quest app's broken ERROR world: which merged-mesh
+// vertices and which colliders belong to each tree, mushroom, deck, boulder...
+function objBegin(ctx, k, i) { return { k, i, s0: ctx.B.vcount.solid, c0: ctx.W.colliders.length }; }
+function objEnd(ctx, o) {
+  ctx.objs.push({ k: o.k, i: o.i, s: [o.s0, ctx.B.vcount.solid - o.s0], c: [o.c0, ctx.W.colliders.length - o.c0] });
+}
 
 function island(ctx, cx, topY, cz, R, depth) {
   const { B, W } = ctx;
@@ -234,6 +241,7 @@ function leafBlob(ctx, x, y, z, rx, ry, rz) {
 
 function tree(ctx, x, z, gy, h, trunkR, canopyR, opts = {}) {
   const { W, rng } = ctx;
+  const ob = objBegin(ctx, 'tree', [x, z, gy, h, trunkR, canopyR]);
   if (ctx.solid) W.addCapsule(x, gy - 0.4, z, x, gy + h, z, trunkR, MAT.wood);
   const trunk = new THREE.CylinderGeometry(trunkR * 1.03, trunkR * 1.03, h + 0.4, 10, Math.max(2, Math.round(h / 1.5)));
   ctx.B.add('solid', prep(trunk, MQ(x, gy - 0.4 + (h + 0.4) / 2, z), barkPaint(x, z, gy), trunkR * 0.03, [x, gy + h / 2, z]));
@@ -261,12 +269,14 @@ function tree(ctx, x, z, gy, h, trunkR, canopyR, opts = {}) {
     branch(ctx, x, gy + y0, z, ex, gy + y0 + rise, ez, 0.28, gy);
     perch(ctx, ex - Math.cos(a) * 0.3, gy + y0 + rise + 0.28, ez - Math.sin(a) * 0.3, 0.25);
   }
-  if (opts.platform) deck(ctx, x, gy + opts.platform, z, opts.platformSize || 2.1, opts.platformSize || 2.1, opts.rot || 0, false);
+  objEnd(ctx, ob);
+  if (opts.platform) deck(ctx, x, gy + opts.platform, z, opts.platformSize || 2.1, opts.platformSize || 2.1, opts.rot || 0, false, gy);
 }
 
 // Wooden deck. y = top surface height.
 function deck(ctx, x, y, z, hx, hz, rot, posts = true, postFloor = 0) {
   const q = quatY(rot);
+  const ob = objBegin(ctx, 'deck', [x, y, z, hx, hz, rot, postFloor]);
   const th = 0.13;
   if (ctx.solid) ctx.W.addBox(x, y - th, z, hx, th, hz, q, MAT.wood, 0.03);
   const planks = Math.max(3, Math.round(hz / 0.25));
@@ -302,6 +312,7 @@ function deck(ctx, x, y, z, hx, hz, rot, posts = true, postFloor = 0) {
   for (const sx of cxs) for (const sz of czs) {
     perch(ctx, x + ax.x * sx * hx + az.x * sz * hz, y, z + ax.z * sx * hx + az.z * sz * hz, Math.min(hx, hz) * 0.4);
   }
+  objEnd(ctx, ob);
 }
 
 function mushroom(ctx, x, z, gy, stemH, capR, capH, kind, opts = {}) {
@@ -311,6 +322,7 @@ function mushroom(ctx, x, z, gy, stemH, capR, capH, kind, opts = {}) {
   const tx = x + lx, tz = z + lz;
   const capY = gy + stemH;
   const bouncy = kind === 'bouncy';
+  const ob = objBegin(ctx, 'mushroom', [x, z, gy, stemH, capR, capH, tx, tz, stemR]);
   if (ctx.solid) {
     W.addCapsule(x, gy - 0.3, z, tx, capY - 0.05, tz, stemR, MAT.cap);
     W.addEllipsoid(tx, capY, tz, capR, capH, capR, bouncy ? MAT.shroom : MAT.cap, 1);
@@ -343,10 +355,12 @@ function mushroom(ctx, x, z, gy, stemH, capR, capH, kind, opts = {}) {
     out.copy(PAL.gill).multiplyScalar(0.72 + 0.12 * Math.sin(a * segs));
   }));
   perch(ctx, tx, capY + capH, tz, capR * 0.45);
+  objEnd(ctx, ob);
   return { x: tx, y: capY, z: tz };
 }
 
 function boulder(ctx, x, y, z, rx, ry, rz, opts = {}) {
+  const ob = objBegin(ctx, 'boulder', [x, y, z, rx, ry, rz]);
   if (ctx.solid) ctx.W.addEllipsoid(x, y, z, rx, ry, rz, MAT.stone, 0);
   const g = new THREE.IcosahedronGeometry(1, Math.max(rx, ry, rz) > 1.4 ? 2 : 1);
   const moss = opts.moss !== false;
@@ -356,6 +370,7 @@ function boulder(ctx, x, y, z, rx, ry, rz, opts = {}) {
     vary(out, px, py, pz, 0.07);
   }, Math.min(rx, ry, rz) * 0.05, [x, y, z]));
   if (Math.min(rx, rz) > 0.8 && opts.perch !== false) perch(ctx, x, y + ry, z, Math.min(rx, rz) * 0.4);
+  objEnd(ctx, ob);
 }
 
 function crystal(ctx, x, y, z, h, w, rx, ry, rz, tint) {
@@ -450,7 +465,7 @@ function stump(ctx, x, z, gy, r, h) {
 export function buildWorld(scene) {
   const W = new PhysWorld();
   const B = new Builder();
-  const ctx = { W, B, rng: mulberry32(20261128), perches: [], regions: [], solid: true };
+  const ctx = { W, B, rng: mulberry32(20261128), perches: [], regions: [], solid: true, objs: [] };
 
   // islands -------------------------------------------------------------
   island(ctx, 0, 0, 0, 24, 15);        // Meadow (main)
@@ -462,10 +477,12 @@ export function buildWorld(scene) {
   const shelves = [[1.5, 0.5], [2.9, 2.3], [4.3, 4.1], [5.7, 5.9]];
   for (const [h, a] of shelves) {
     const sx = Math.cos(a) * 1.75, sz = -3 + Math.sin(a) * 1.75;
+    const ob = objBegin(ctx, 'shelf', [sx, h, sz, 0]);
     W.addCylinder(sx, h, sz, 0.78, 0.09, MAT.cap, 0.06);
     B.add('solid', prep(new THREE.CylinderGeometry(0.78, 0.7, 0.18, 14), MQ(sx, h, sz), (px, py, pz, nx, ny, nz, out) => {
       out.copy(PAL.capTan).multiplyScalar(ny > 0.5 ? 1.0 : 0.75); vary(out, px, py, pz, 0.05);
     }));
+    objEnd(ctx, ob);
     perch(ctx, sx + Math.cos(a) * 0.15, h + 0.09, sz + Math.sin(a) * 0.15, 0.3);
   }
   // stepping shrooms spiralling up to the big cap
@@ -765,6 +782,7 @@ export function buildWorld(scene) {
   return {
     phys: W,
     perches: ctx.perches,
+    objects: ctx.objs,
     regions: ctx.regions,
     spawn: new THREE.Vector3(0, 1.5, 17.5),
     kiosk: { x: -1.9, z: 14.1, rotY: 0.5 },
