@@ -54,6 +54,17 @@ func _looper(n: String, db: float) -> AudioStreamPlayer:
 	return p
 
 
+## Swap the wind for a looping music track (the Christmas season).
+func set_music(stream: AudioStreamWAV, db: float) -> void:
+	var s: AudioStreamWAV = stream.duplicate()
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_begin = 0
+	s.loop_end = int(s.get_length() * s.mix_rate)
+	wind.stream = s
+	wind.volume_db = db
+	wind.play()
+
+
 func _play3d(n: String, at: Vector3, gain: float, pitch := 1.0) -> void:
 	if not enabled or not streams.has(n) or gain <= 0.001:
 		return

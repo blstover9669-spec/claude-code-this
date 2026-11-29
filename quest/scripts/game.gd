@@ -820,9 +820,14 @@ func _sword_hit(a, b, crit: bool, t: float) -> void:
 
 
 func _melt(e) -> void:
-	fx.burst(Vector3(e.body_pos.x, lava_y + 0.2, e.body_pos.z), Color("#ff5a1f"), 26, 4.0, 0.9)
-	sfx.sizzle(e.body_pos)
-	_knock_out(e, "melted")
+	# at Christmas the lava is ice: you freeze instead of melting
+	var ice: bool = level.xmas
+	fx.burst(Vector3(e.body_pos.x, lava_y + 0.2, e.body_pos.z), Color("#bfe6ff") if ice else Color("#ff5a1f"), 26, 4.0, 0.9)
+	if ice:
+		sfx.tap("crystal", 1.0, e.body_pos)
+	else:
+		sfx.sizzle(e.body_pos)
+	_knock_out(e, "frozen" if ice else "melted")
 
 
 ## Out for the rest of the round ("melted" in the lava or "fell" into the void).
@@ -837,9 +842,9 @@ func _knock_out(e, how: String) -> void:
 	else:
 		e.ghost = true
 		e.set_status_look("ghost")
-		toast({"melted": "YOU MELTED!", "poofed": "YOU GOT POOFED!"}.get(how, "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
+		toast({"melted": "YOU MELTED!", "frozen": "YOU FROZE!", "poofed": "YOU GOT POOFED!"}.get(how, "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
 		_haptic_player(1.0, 0.2)
-	log_event("%s %s!" % [e.pname, {"melted": "melted", "poofed": "got poofed"}.get(how, "fell off")])
+	log_event("%s %s!" % [e.pname, {"melted": "melted", "frozen": "froze", "poofed": "got poofed"}.get(how, "fell off")])
 	if e.is_bot:
 		e.hp_label.visible = false
 		e.sword.visible = false

@@ -104,6 +104,56 @@ void fragment() {
 """
 ## Fireflies: one multimesh of tiny glowing dots that drift, blink and wrap
 ## around wherever you are, so there are always some near you at night.
+## Christmas season: the whole map under snow
+const SNOW_FN := """// Christmas: grass and leaves turn white, and snow sits on whatever faces up
+vec3 snowy(vec3 c, vec3 wn, vec3 wp) {
+	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
+	float n = fract(sin(dot(floor(wp * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	float up = smoothstep(0.5, 0.75, wn.y + (n - 0.5) * 0.2);
+	vec3 snow = vec3(0.9, 0.94, 1.0) * (0.93 + 0.07 * n);
+	return mix(c, snow, green ? 1.0 : up);
+}
+"""
+const SNOW_WORLD_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+varying vec3 wpos;
+varying vec3 wnorm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+%s
+void fragment() {
+	ALBEDO = snowy(COLOR.rgb, normalize(wnorm), wpos);
+	ROUGHNESS = 1.0;
+}
+"""
+## ...and snowflakes falling all around you
+const SNOWFALL_SHADER := """
+shader_type spatial;
+render_mode unshaded, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+uniform vec3 box = vec3(30.0, 14.0, 30.0);
+varying float fade;
+void vertex() {
+	vec3 seed = MODEL_MATRIX[3].xyz;
+	float t = TIME;
+	vec3 fall = vec3(sin(t * 0.5 + seed.x * 30.0) * 0.6, -t * (0.9 + seed.y * 0.6), cos(t * 0.4 + seed.z * 40.0) * 0.6);
+	vec3 cam = CAMERA_POSITION_WORLD;
+	vec3 rel = mod(seed * box + fall - cam + box * 0.5, box) - box * 0.5;
+	fade = 1.0 - smoothstep(10.0, 14.0, length(rel.xz));
+	vec4 vc = VIEW_MATRIX * vec4(cam + rel, 1.0);
+	vc.xy += VERTEX.xy * 0.075;
+	POSITION = PROJECTION_MATRIX * vc;
+}
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	ALBEDO = vec3(1.0);
+	ALPHA = smoothstep(1.0, 0.25, r) * 0.9 * fade;
+}
+"""
+var snowfall: MultiMeshInstance3D
+
 const FIREFLY_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
@@ -409,7 +459,43 @@ func _build_environment() -> void:
 	fireflies.extra_cull_margin = 16384.0
 	fireflies.visible = false
 	add_child(fireflies)
+	if xmas:
+		_make_christmas()
 	set_night(0.0)
+
+
+## December 1-24: snow on everything, snow falling, and the lava turns to ice.
+func _make_christmas() -> void:
+	var sm := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = SNOW_WORLD_SHADER % SNOW_FN
+	sm.shader = sh
+	(get_node("world_solid") as MeshInstance3D).material_override = sm
+	snowfall = MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	mm.mesh = q
+	mm.instance_count = 220 if low_end else 420
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1225
+	for i in range(mm.instance_count):
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(rng.randf(), rng.randf(), rng.randf())))
+	snowfall.multimesh = mm
+	var fm := ShaderMaterial.new()
+	var fsh := Shader.new()
+	fsh.code = SNOWFALL_SHADER
+	fm.shader = fsh
+	fm.render_priority = 10
+	snowfall.material_override = fm
+	snowfall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	snowfall.extra_cull_margin = 16384.0
+	add_child(snowfall)
+	var lmat := lava.material_override as ShaderMaterial
+	lmat.set_shader_parameter("col_a", Color(0.55, 0.8, 1.0))
+	lmat.set_shader_parameter("col_b", Color(0.95, 0.98, 1.0))
+	lmat.set_shader_parameter("col_c", Color(0.12, 0.28, 0.55))
 
 
 const DAY_BG := Color8(0xf7, 0xc9, 0xad)
@@ -476,6 +562,8 @@ func set_error_world(on: bool) -> void:
 	rs.code = RED_GLOW_SHADER
 	red_glow_mat.shader = rs
 	(get_node("world_glow") as MeshInstance3D).material_override = red_glow_mat
+	if snowfall:
+		snowfall.visible = false
 	error_sun = Node3D.new()
 	add_child(error_sun)
 	for layer in [[24.0, Color(1.0, 0.1, 0.06), 1.0], [40.0, Color(0.7, 0.02, 0.02), 0.28]]:
@@ -525,13 +613,13 @@ func set_night(n: float) -> void:
 	glow_mat.set_shader_parameter("glow", k * 1.9)
 	cloud_mat.emission = Color8(0x6a, 0x5a, 0x78).lerp(Color8(0x26, 0x28, 0x4a), k)
 	sea_mat.albedo_color = Color8(0xf6, 0xdb, 0xe8).lerp(Color8(0x1c, 0x22, 0x44), k)
-	fireflies.visible = k > 0.02
+	fireflies.visible = k > 0.02 and not xmas
 	(fireflies.material_override as ShaderMaterial).set_shader_parameter("night", k)
 	_apply_ground_fill()
 
 
 func _apply_ground_fill() -> void:
-	ground_fill.light_color = Color8(0x9a, 0x70, 0x55).lerp(Color8(0xff, 0x6a, 0x2a), lava_k)
+	ground_fill.light_color = Color8(0x9a, 0x70, 0x55).lerp(Color8(0x9a, 0xd4, 0xff) if xmas else Color8(0xff, 0x6a, 0x2a), lava_k)
 	ground_fill.light_energy = 0.3 * (1.0 - 0.75 * night) + lava_k * 0.6
 
 

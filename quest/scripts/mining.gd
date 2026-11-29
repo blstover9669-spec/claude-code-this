@@ -24,12 +24,25 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 uniform vec4 hole = vec4(0.0, 0.0, 0.0, -1.0);
 uniform float glow = 0.0;
+uniform float snow = 0.0;
 varying vec3 wpos;
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying vec3 wnorm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+// Christmas: grass and leaves turn white, and snow sits on whatever faces up
+vec3 snowy(vec3 c, vec3 wn, vec3 wp) {
+	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
+	float n = fract(sin(dot(floor(wp * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	float up = smoothstep(0.5, 0.75, wn.y + (n - 0.5) * 0.2);
+	vec3 snow = vec3(0.9, 0.94, 1.0) * (0.93 + 0.07 * n);
+	return mix(c, snow, green ? 1.0 : up);
+}
 void fragment() {
 	float d = distance(wpos, hole.xyz);
 	if (d < hole.w) { discard; }
-	ALBEDO = COLOR.rgb;
+	ALBEDO = snow > 0.5 ? snowy(COLOR.rgb, normalize(wnorm), wpos) : COLOR.rgb;
 	ROUGHNESS = 1.0;
 	float g = clamp(1.0 - (d - hole.w) / 1.3, 0.0, 1.0);
 	EMISSION = vec3(1.0, 0.1, 0.05) * g * g * glow;
@@ -130,6 +143,7 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_level: Leve
 	var hs := Shader.new()
 	hs.code = HOLE_SHADER
 	hole_mat.shader = hs
+	hole_mat.set_shader_parameter("snow", 1.0 if level.xmas else 0.0)
 	var rs := Shader.new()
 	rs.code = ROOM_SHADER
 	room_mat = ShaderMaterial.new()

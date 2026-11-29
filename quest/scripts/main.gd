@@ -226,6 +226,8 @@ func _build() -> void:
 	fx = FX.new()
 	add_child(fx)
 	fx.setup()
+	if xmas:
+		sfx.set_music(load("res://data/sfx/xmas_music.wav"), -13.0)
 	player = VRPlayer.new()
 	add_child(player)
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)
