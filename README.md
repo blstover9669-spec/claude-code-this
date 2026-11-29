@@ -8,9 +8,21 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 ### Native Quest app (APK)
 
-[Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
+[Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V11 (build 11) — what's new**
+**V1.0.0 (build 12) — the full release**
+- **Shrooms and Cosmetics.** Earn Shrooms by playing, then spend them on hats in the Wardrobe's new **COSMETICS** button.
+  - **Earning:** every 3 tags in Tag → +2; every 3 spores in Spore Tag → +3; surviving Lava Rise → +6; surviving Combined → +26; winning Sword Fight → +4.
+  - **Buying:** each hat has a card showing the spinning hat and a blue pill reading "Buy 6" with a yellow Shroom. Hold the pill for 3 seconds to buy it. Tap a hat you own to wear it, or tap one you don't own to try it on in the mirror.
+  - **Prices:** horns 5, cap 6, tuft 8, leaf 12, bow 14, antenna 16.
+- **Sword Fight**, a new mode. Everyone gets 150 health and a sword (yours is in your right hand). A hit does 15 damage, and a really fast swing crits for 21. At 0 health you go *poof* and spectate. Last one standing wins.
+- **Combined now has an IT too.** When IT and a spore carrier touch, whoever's hands got there first wins: spores first and they swap, IT first and the carrier becomes IT.
+- **HARD is harder.** Every round lasts 35 seconds longer and the lava rises 30% faster. But on HARD a staircase of clouds appears above Spire Isle, so the best climbers can still escape the lava.
+- **The red room has a new secret ending.** Get too close to the black fuzz and find out... There's a badge in it for you.
+
+V1.0.0 installs over V11 as a normal update, since it uses the same signing key.
+
+**V11 (build 11)**
 - **A pickaxe and a secret room.** A small pickaxe lies on the grass in front of the spawn, by the console.
   - **Grab it:** hold **grip** near it. Let go of grip to drop it, and it falls wherever you drop it.
   - **Dig:** climb down under the Meadow and swing the pickaxe hard into the rock underneath the island. Every hit clinks and chips a bigger hole, and red light leaks out.
@@ -127,7 +139,8 @@ Punch the buttons on the wooden console next to the spawn point to start a round
 | **Spore Tag** | Touching spreads spores. Stay clean until the timer runs out. |
 | **Orb Rush** | Grab the glowing orbs hidden around the islands, many of them up high. Most orbs wins. |
 | **Lava Rise** | Lava rises from below. Climb high and be the last one standing. |
-| **Combined** (Quest app) | All of the above at once: rising lava, orbs to grab and spores spreading. Survive with the most orbs. |
+| **Combined** (Quest app) | All of the above at once: rising lava, orbs to grab, spores spreading and someone who's IT. Survive with the most orbs. |
+| **Sword Fight** (Quest app) | Everyone gets 150 health and a sword. Swing hard for a crit. Last one standing wins. |
 
 In the Quest app, falling off the islands during a round knocks you out, the same as melting.
 

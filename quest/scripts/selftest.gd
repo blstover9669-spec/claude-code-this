@@ -202,14 +202,15 @@ func _combo_check() -> Dictionary:
 	res["noticed_in_play"] = b.it and not a.it
 	# IT melts: someone clean becomes IT (never someone spored)
 	for e in g.ents:
+		e.it = false
 		e.infected = e != b and e != g.ents[2]
 	b.it = true
 	g._knock_out(b, "melted")
-	var new_it = null
+	var its := []
 	for e in g.ents:
 		if e.it:
-			new_it = e
-	res["it_passed_to_clean_one"] = new_it != null and not new_it.infected
+			its.append(e)
+	res["it_passed_to_clean_one"] = its.size() == 1 and its[0] == g.ents[2] and not its[0].infected
 	g.stop_round(true)
 	g.set_human(was_human)
 	return res
@@ -793,6 +794,7 @@ func _mine_check() -> Dictionary:
 	var mn: Mining = m.mining
 	var ph: Phys = m.level.phys
 	var crashes := [0]
+	var real_crash: Callable = mn.crash_fn
 	mn.crash_fn = func() -> void: crashes[0] += 1
 	var t_idx := Time.get_ticks_usec()
 	mn._finish_index()
@@ -922,8 +924,8 @@ func _mine_check() -> Dictionary:
 	step_near.call(fz + Vector3(0, 0.6, 0))
 	res["crash_when_close"] = crashes[0] == 1 and mn.crashed
 	res["index_ms"] = mn.index_ms
-	# done: leave the game running for the rest of the tests
-	mn.crash_fn = func() -> void: pass
+	# done: the real hook goes back (the Hollow One's ending, tested last)
+	mn.crash_fn = real_crash
 	return res
 
 
