@@ -422,6 +422,24 @@ func _glow_check() -> Dictionary:
 	res["body_stayed_home"] = body_stayed[0]
 	res["back_home_m"] = snappedf(P.head.distance_to(home), 0.01)
 	res["vision_and_color_back"] = not gl.tripping and gl.red == 0.0 and gl.tint == 0.0 and P.hand_mat.albedo_color.is_equal_approx(P.color)
+	# the Gear Void: you land on the blue grid and can run about on it
+	P.hands[0].local = P.head_local + Vector3(-0.22, -0.8, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.22, -0.8, -0.2)
+	gl.here = Glowshrooms.VOID
+	gl._go_away(Glowshrooms.VOID)
+	var floor_y: float = gl.places[Glowshrooms.VOID].global_position.y
+	run.call(int(1.5 / DT))
+	res["void_stands_on_grid_m"] = snappedf(P.head.y - floor_y, 0.01)
+	var v0 := P.head
+	run.call(int(2.5 / DT), func() -> void:
+		var a := _run_path(now, 0.0)
+		var b := _run_path(now, 0.5)
+		P.hands[0].local = Vector3(-0.22, a.y, a.x)
+		P.hands[1].local = Vector3(0.22, b.y, b.x))
+	res["void_ran_m"] = snappedf(Vector2(P.head.x - v0.x, P.head.z - v0.z).length(), 0.1)
+	res["void_free_not_pinned"] = not P.pinned and not P.room_mode
+	gl._go_home()
+	gl.away = false
 	return res
 
 

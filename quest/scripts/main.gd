@@ -190,7 +190,7 @@ func _build() -> void:
 	ui.on_wardrobe = _open_wardrobe
 	glowshrooms = Glowshrooms.new()
 	add_child(glowshrooms)
-	glowshrooms.setup(player, level.nav, sfx, fx)
+	glowshrooms.setup(player, level.nav, sfx, fx, level.phys, level.meshes)
 	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
 		modmenu = ModMenu.new()
 		add_child(modmenu)
@@ -403,7 +403,8 @@ func _setup_shot() -> void:
 			glowshrooms.tripping = true
 			glowshrooms.red = 1.0
 			glowshrooms.tint = 1.0
-			glowshrooms._go_away(0)
+			glowshrooms.here = Glowshrooms.VOID if "--void" in args else 0
+			glowshrooms._go_away(glowshrooms.here)
 			glowshrooms._set_phase("stay", 999.0)
 			var look5 := Basis.from_euler(Vector3(-0.05, 0.5, 0))
 			sim_step = func(_t: float, _dt: float) -> void:

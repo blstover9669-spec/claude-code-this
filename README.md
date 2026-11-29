@@ -10,7 +10,12 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V8 (build 8) — what's new**
+**V9 (build 9) — what's new**
+- **The Gear Void.** Each time a glowshroom pulls you away, there's a 50% chance you land in the Gear Void instead of the yellow halls. It's pitch dark with a glowing blue grid floor, big floating blue outline cubes, a giant gear slowly turning far away, and a huge blue fuzz with glowing blue eyes on the horizon, watching you. Here you're free: run and climb around the grid with your arms.
+
+V9 installs over V8 as a normal update, since it uses the same signing key.
+
+**V8 (build 8)**
 - **Glowshrooms you can eat.** Small glowing mushrooms, yellow and cyan, grow on all the islands. Touch one to grab it, then bring it to your mouth: *chomp!* Then things get weird:
   - You turn dark purple. Your saved color doesn't change.
   - Your vision goes red at the edges.

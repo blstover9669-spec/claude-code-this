@@ -17,6 +17,21 @@ const PLACES := 3
 const DREAM_AT := Vector3(0, 900, 0)
 const PURPLE := Color("#3b1650")
 const FADE := 0.45
+## the Gear Void (place 3): a 50% chance each time you're pulled away
+const VOID := 3
+const GRID_SHADER := """
+shader_type spatial;
+render_mode unshaded, fog_disabled, shadows_disabled, cull_disabled;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 g = abs(fract(wpos.xz / 2.0) - 0.5);
+	float line = smoothstep(0.465, 0.5, max(g.x, g.y));
+	float d = length(wpos.xz - CAMERA_POSITION_WORLD.xz);
+	float fade = clamp(1.0 - d / 75.0, 0.0, 1.0);
+	ALBEDO = vec3(0.12, 0.5, 1.0) * line * (0.35 + 0.65 * fade) * (0.85 + 0.15 * sin(TIME * 2.0 - d * 0.35)) + vec3(0.0, 0.008, 0.03);
+}
+"""
 
 const HALL_SHADER := """
 shader_type spatial;
@@ -69,13 +84,21 @@ var saved_yaw := 0.0
 var saved_body := Vector3.ZERO
 var saved_sph := PackedVector3Array()
 var places: Array[Node3D] = []
+var void_chance := 0.5
+var here := 0
+var phys: Phys
+var meshes: Dictionary
+var gear: Node3D
+var fuzz: Node3D
 var red_mat: ShaderMaterial
 var fade_mat: StandardMaterial3D
 var red_ball: MeshInstance3D
 var fade_ball: MeshInstance3D
 
 
-func setup(p_player: VRPlayer, p_nav: Nav, p_sfx: Sfx, p_fx: FX) -> void:
+func setup(p_player: VRPlayer, p_nav: Nav, p_sfx: Sfx, p_fx: FX, p_phys: Phys, p_meshes: Dictionary) -> void:
+	phys = p_phys
+	meshes = p_meshes
 	player = p_player
 	nav = p_nav
 	sfx = p_sfx
@@ -108,6 +131,7 @@ func setup(p_player: VRPlayer, p_nav: Nav, p_sfx: Sfx, p_fx: FX) -> void:
 	fade_ball = _goggle(0.25, fade_mat)
 	for i in range(PLACES):
 		places.append(_build_place(i))
+	places.append(_build_void())
 
 
 func _goggle(r: float, m: Material) -> MeshInstance3D:
@@ -285,6 +309,128 @@ func _many(parent: Node3D, xforms: Array, col: Color, stripes: float, glow: floa
 	parent.add_child(mi)
 
 
+## The Gear Void: pitch dark, a glowing blue grid floor you can run around on,
+## big floating blue outline cubes, a giant turning gear far away, and a huge
+## blue fuzz with glowing blue eyes on the horizon, watching you.
+func _build_void() -> Node3D:
+	var root := Node3D.new()
+	root.position = DREAM_AT + Vector3(VOID * 300.0, 0, 0)
+	add_child(root)
+	var dark := MeshInstance3D.new()
+	var ds := SphereMesh.new()
+	ds.radius = 160.0
+	ds.height = 320.0
+	dark.mesh = ds
+	var dm := Level.unshaded(Color.BLACK)
+	dm.cull_mode = BaseMaterial3D.CULL_FRONT
+	dark.material_override = dm
+	root.add_child(dark)
+	var floor := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(170, 170)
+	floor.mesh = pm
+	var gm := ShaderMaterial.new()
+	var gs := Shader.new()
+	gs.code = GRID_SHADER
+	gm.shader = gs
+	floor.material_override = gm
+	root.add_child(floor)
+	# a solid floor, so you can run about on it with your arms
+	phys.add_box(root.global_position + Vector3(0, -0.5, 0), Vector3(85, 0.5, 85), Basis.IDENTITY, "stone")
+	var blue := Level.unshaded(Color("#3a8bff"))
+	# floating blue outline cubes
+	var edges := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 404
+	for k in range(7):
+		var c := Vector3(rng.randf_range(-30, 30), rng.randf_range(3, 14), rng.randf_range(-45, 10))
+		if absf(c.x) < 6.0 and c.z > -10.0:
+			c.x += 14.0
+		var e := rng.randf_range(2.5, 6.0)
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0, TAU), rng.randf_range(-0.6, 0.6)))
+		for ax in range(3):
+			for u in [-1.0, 1.0]:
+				for v in [-1.0, 1.0]:
+					var off := Vector3.ZERO
+					var sz := Vector3(0.12, 0.12, 0.12)
+					sz[ax] = e * 2.0
+					off[(ax + 1) % 3] = u * e
+					off[(ax + 2) % 3] = v * e
+					edges.append(Transform3D(b * Basis.from_scale(sz), c + b * off))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = BoxMesh.new()
+	mm.instance_count = edges.size()
+	for k in range(edges.size()):
+		mm.set_instance_transform(k, edges[k])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = blue
+	root.add_child(mmi)
+	# the giant gear, far away, slowly turning
+	gear = Node3D.new()
+	gear.position = Vector3(18, 22, -80)
+	root.add_child(gear)
+	var steel := Level.unshaded(Color("#222b3d"))
+	var disc := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 15.0
+	cm.bottom_radius = 15.0
+	cm.height = 3.0
+	cm.radial_segments = 40
+	disc.mesh = cm
+	disc.rotation.x = PI / 2.0
+	disc.material_override = steel
+	gear.add_child(disc)
+	for k in range(18):
+		var a := k * TAU / 18.0
+		var tooth := MeshInstance3D.new()
+		var tb := BoxMesh.new()
+		tb.size = Vector3(3.6, 4.0, 3.0)
+		tooth.mesh = tb
+		tooth.material_override = steel
+		tooth.position = Vector3(cos(a) * 16.6, sin(a) * 16.6, 0)
+		tooth.rotation.z = a - PI / 2.0
+		gear.add_child(tooth)
+	for r in [15.1, 6.0]:
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = r - 0.35
+		tm.outer_radius = r
+		tm.rings = 48
+		ring.mesh = tm
+		ring.rotation.x = PI / 2.0
+		ring.position.z = 1.6
+		ring.material_override = blue
+		gear.add_child(ring)
+	# the big blue fuzz with glowing blue eyes, on the horizon, watching you
+	fuzz = Node3D.new()
+	fuzz.position = Vector3(-40, 11, -95)
+	fuzz.scale = Vector3.ONE * 30.0
+	root.add_child(fuzz)
+	var body := MeshInstance3D.new()
+	body.mesh = meshes["bot_body"]
+	var fm := Level.lambert(Color("#2f6bff"))
+	fm.emission_enabled = true
+	fm.emission = Color("#1b3aa8")
+	body.material_override = fm
+	fuzz.add_child(body)
+	var eyes := MeshInstance3D.new()
+	eyes.mesh = meshes["bot_eyes"]
+	var em := Level.lambert(Color("#8fdcff"), true)
+	em.emission_enabled = true
+	em.emission = Color("#2aa8ff")
+	em.emission_energy_multiplier = 1.6
+	eyes.material_override = em
+	eyes.position = Vector3(0, 0.08, 0)
+	fuzz.add_child(eyes)
+	# no fog out here: far away is just black, and the gear and fuzz stay crisp
+	for m in [dm, blue, steel, fm, em]:
+		m.disable_fog = true
+	root.visible = false
+	return root
+
+
 ## A crunchy two-bite chomp, made from shaped noise.
 func _make_chomp() -> AudioStreamWAV:
 	var rate := 22050
@@ -400,22 +546,30 @@ func _trip(dt: float, now: float) -> void:
 						_go_home()
 						visits += 1
 					else:
-						_go_away(visits)
+						here = VOID if randf() < void_chance else visits
+						_go_away(here)
 					_set_phase("in", FADE)
 			"in":
 				fade = maxf(phase_t, 0.0) / FADE
 				if phase_t <= 0.0:
 					fade = 0.0
 					if away:
-						_set_phase("stay", randf_range(4.0, 6.0))
+						_set_phase("stay", randf_range(6.0, 8.0) if here == VOID else randf_range(4.0, 6.0))
 					elif visits < PLACES:
 						_set_phase("wait", randf_range(3.0, 5.0))
 					else:
 						_set_phase("restore", 4.0)
 			"stay":
-				# the halls sway and jump about while you're there
-				var place: Node3D = places[visits].get_child(1)
-				place.position = Vector3(0, 0, 0) + (Vector3(randf_range(-0.25, 0.25), randf_range(-0.15, 0.15), randf_range(-0.25, 0.25)) if fmod(now, 0.8) < dt else place.position)
+				if here == VOID:
+					# the gear turns, and the big blue fuzz breathes and watches you
+					gear.rotation.z = now * 0.15
+					var to_you := player.head - fuzz.global_position
+					fuzz.rotation.y = atan2(to_you.x, to_you.z)
+					fuzz.position.y = 11.0 + sin(now * 0.7) * 0.8
+				else:
+					# the halls sway and jump about while you're there
+					var place: Node3D = places[here].get_child(1)
+					place.position = Vector3(0, 0, 0) + (Vector3(randf_range(-0.25, 0.25), randf_range(-0.15, 0.15), randf_range(-0.25, 0.25)) if fmod(now, 0.8) < dt else place.position)
 				if phase_t <= 0.0:
 					_set_phase("out", FADE)
 			"restore":
@@ -447,8 +601,20 @@ func _go_away(i: int) -> void:
 	saved_sph = player.sph_pos.duplicate()
 	var place: Node3D = places[i]
 	place.visible = true
-	player.room_mode = true
 	var f := player.head_basis_local * Vector3(0, 0, -1)
+	if i == VOID:
+		# here you're free: stand on the blue grid and go where you like,
+		# starting out facing the gear and the big blue fuzz
+		player.room_mode = false
+		player.pinned = false
+		player.yaw = -atan2(-f.x, -f.z)
+		player.rig_basis = Basis(Vector3.UP, player.yaw)
+		var start := place.global_position + Vector3(0, 1.45, 0)
+		player.rig_pos = start - player.rig_basis * player.head_local
+		player.vel = Vector3.ZERO
+		player.reset_hands()
+		return
+	player.room_mode = true
 	player.yaw = -atan2(-f.x, -f.z) + randf_range(-1.0, 1.0)
 	player.rig_basis = Basis(Vector3.UP, player.yaw)
 	var inner: Node3D = place.get_child(1)
