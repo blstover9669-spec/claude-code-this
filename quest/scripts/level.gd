@@ -61,6 +61,9 @@ void fragment() {
 """
 
 var data: Dictionary
+## Christmas season look (snow) and a lighter version for the Quest 2
+var xmas := false
+var low_end := false
 var meshes := {}
 ## world_solid's triangles (3 verts each), kept for the pickaxe's rock lookups
 var solid_verts := PackedVector3Array()

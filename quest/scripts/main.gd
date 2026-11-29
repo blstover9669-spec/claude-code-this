@@ -48,6 +48,14 @@ const DAY_CYCLE := [120.0, 30.0, 180.0, 30.0]
 var day_clock := 0.0
 var night_lock := -1.0
 var ipd_check := 0.0
+## Christmas season (December 1 to 24, by the headset's date) and which headset
+var xmas := false
+var headset := ""
+var loaded := false
+var loading: Node3D
+var loading_spin: Node3D
+var loading_fade := -1.0
+var loading_mats: Array = []
 
 
 func _ready() -> void:
@@ -58,7 +66,18 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		xr_on = true
 		xr_interface.connect("pose_recentered", _on_recentered)
-	_build()
+	_make_fonts()
+	_make_rig()
+	headset = OS.get_model_name()
+	xmas = is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args
+	if xr_on or "--view=loading" in args:
+		_show_loading()
+		for i in range(4):
+			await get_tree().process_frame
+	await _build()
+	loaded = true
+	if loading:
+		loading_fade = 0.0
 	if "--selftest" in args:
 		var st = load("res://scripts/selftest.gd").new()
 		await st.run(self)
@@ -88,16 +107,79 @@ func _hello() -> void:
 	ui.toast("Punch START to play!", Color("#ffd166"), true)
 
 
-func _build() -> void:
-	level = Level.new()
-	add_child(level)
-	level.build()
-	sfx = Sfx.new()
-	add_child(sfx)
-	sfx.setup()
-	fx = FX.new()
-	add_child(fx)
-	fx.setup()
+## Christmas season: December 1 to 24 (from the 25th it's back to normal).
+static func is_xmas_season(d: Dictionary) -> bool:
+	return int(d.get("month", 0)) == 12 and int(d.get("day", 0)) <= 24
+
+
+## While the level loads: a spinning circle in the dark with LOADING above it.
+func _show_loading() -> void:
+	loading = Node3D.new()
+	camera.add_child(loading)
+	var mk := func(c: Color) -> StandardMaterial3D:
+		var m := Level.unshaded(c)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true
+		m.render_priority = 120
+		m.disable_fog = true
+		loading_mats.append(m)
+		return m
+	var dark := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 3.0
+	sm.height = 6.0
+	dark.mesh = sm
+	var dm: StandardMaterial3D = mk.call(Color.BLACK)
+	dm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dm.render_priority = 110
+	dark.material_override = dm
+	loading.add_child(dark)
+	loading_spin = Node3D.new()
+	loading_spin.position = Vector3(0, -0.05, -1.6)
+	loading.add_child(loading_spin)
+	for i in range(12):
+		var dot := MeshInstance3D.new()
+		var ds := SphereMesh.new()
+		ds.radius = 0.022
+		ds.height = 0.044
+		dot.mesh = ds
+		var a := TAU * i / 12.0
+		dot.position = Vector3(cos(a), sin(a), 0) * 0.16
+		dot.material_override = mk.call(Color(1.0, 0.82, 0.4, 0.15 + 0.85 * i / 11.0))
+		loading_spin.add_child(dot)
+	for line in [["LOADING", 0.29, 90, Color("#fff7ec")], [headset, -0.33, 44, Color("#cbb8f0")]]:
+		var l := Label3D.new()
+		l.text = line[0]
+		l.font = fonts["bold"]
+		l.font_size = line[2]
+		l.pixel_size = 0.0016
+		l.modulate = line[3]
+		l.no_depth_test = true
+		l.render_priority = 127
+		l.position = Vector3(0, line[1], -1.6)
+		loading.add_child(l)
+
+
+func _loading_tick(dt: float) -> void:
+	if loading_spin:
+		loading_spin.rotation.z -= dt * 5.0
+	if loading_fade >= 0.0:
+		# a smooth fade out into the game
+		loading_fade += dt
+		var a := clampf(1.0 - loading_fade / 0.9, 0.0, 1.0)
+		for m in loading_mats:
+			var c: Color = m.albedo_color
+			m.albedo_color = Color(c.r, c.g, c.b, minf(c.a, a))
+		for l in loading.get_children():
+			if l is Label3D:
+				(l as Label3D).modulate.a = a
+		if a <= 0.0:
+			loading.queue_free()
+			loading = null
+			loading_spin = null
+
+
+func _make_fonts() -> void:
 	var base: FontFile = load("res://data/fonts/Fredoka.ttf")
 	# symbols Fredoka hasn't got (like the Hollow One's badge) come from FreeSans
 	var fallback: Array[Font] = [load("res://data/fonts/FreeSans.ttf")]
@@ -111,6 +193,8 @@ func _build() -> void:
 		fv.fallbacks = fallback
 		fonts[pair[0]] = fv
 
+
+func _make_rig() -> void:
 	origin = XROrigin3D.new()
 	add_child(origin)
 	camera = XRCamera3D.new()
@@ -127,6 +211,21 @@ func _build() -> void:
 		origin.add_child(c)
 		controllers.append(c)
 
+
+## Everything else, a step at a time so the loading circle keeps turning.
+func _build() -> void:
+	level = Level.new()
+	add_child(level)
+	level.xmas = xmas
+	level.low_end = headset.contains("Quest 2")
+	level.build()
+	await get_tree().process_frame
+	sfx = Sfx.new()
+	add_child(sfx)
+	sfx.setup()
+	fx = FX.new()
+	add_child(fx)
+	fx.setup()
 	player = VRPlayer.new()
 	add_child(player)
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)
@@ -183,6 +282,7 @@ func _build() -> void:
 		b.add_child(ml)
 		mirror_tags.append([ml, b])
 
+	await get_tree().process_frame
 	game = Game.new()
 	add_child(game)
 	game.setup(player, bots, level.nav, level, sfx, fx)
@@ -420,6 +520,10 @@ func _process(delta: float) -> void:
 	if "--selftest" in args:
 		return
 	var dt := clampf(delta, 1.0 / 240.0, 1.0 / 20.0)
+	if loading:
+		_loading_tick(dt)
+	if not loaded:
+		return
 	clock += dt
 	step(dt, clock)
 	if shot_path != "":
@@ -547,6 +651,13 @@ func _setup_shot() -> void:
 			level.env.fog_depth_end = 160.0
 			level.env.ambient_light_energy = 1.2
 			_look(Vector3(-2.0, 14.0, 24.0), Vector3(0.0, 0.0, -4.0))
+		"loading":
+			# keep the loading screen up (no fade) for the picture
+			loading_fade = -1.0
+			mode = "freecam"
+			_look(Vector3(0, 1.6, 30), Vector3(0, 1.6, 20))
+			if loading_spin:
+				loading_spin.rotation.z = 0.6
 		"stairs":
 			game.difficulty = Game.HARD
 			level.set_hard(true)
