@@ -220,7 +220,9 @@ func _name_reminder() -> void:
 
 
 func _on_player_respawn() -> void:
-	ui.toast("Whoops! Back to the meadow", Color("#7bdff2"))
+	# during a round the void knocks you out; otherwise you just pop back in
+	if not game.on_fell(player):
+		ui.toast("Whoops! Back to the meadow", Color("#7bdff2"))
 
 
 func _on_recentered() -> void:

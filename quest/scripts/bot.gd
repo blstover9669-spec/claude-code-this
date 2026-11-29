@@ -54,6 +54,21 @@ var los_ok := false
 var think_at := 0.0
 var lava_node := -1
 var lava_pick_at := 0.0
+## the last route search found no way there (e.g. the lava cut it off)
+var path_failed := false
+## a destination the bot recently couldn't reach (skipped for a while)
+var avoid_node := -1
+var avoid_until := 0.0
+var edge_at := 0.0
+var edge_ok := true
+var edge_dir := Vector2.ZERO
+## how far away the spot the bot is currently steering for is
+var steer_dist := 99.0
+## when the bot started lining up for a jump (it gives up after a moment)
+var line_up_since := -1.0
+var escape_at := 0.0
+## called when the bot drops into the void (the game decides what that means)
+var on_fell: Callable
 # intent from the game: "wander" | "chase" | "flee" | "goto" | "idle"
 var intent := "wander"
 var target = null
@@ -73,6 +88,7 @@ var tags := 0
 var stun_until := 0.0
 var immune_until := 0.0
 var out_time := 0.0
+var out_how := ""
 var infected_at := 0.0
 var sph_pos := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
 var sph_r := PackedFloat32Array([BOT_R + 0.03, 0.1, 0.1])
@@ -232,10 +248,89 @@ func _los(now: float, tp: Vector3) -> bool:
 	return los_ok
 
 
+## Before a lunge, dodge or hop: will this leap come down on something solid
+## that the lava isn't about to cover, rather than out over the void?
+func _safe_leap(v: Vector3) -> bool:
+	var lava := nav.lava_at(1.5)
+	var hv := Vector2(v.x, v.z).length()
+	var mid := pos + Vector3(v.x, 0.0, v.z) * 0.9
+	var lst := phys.gather(mid.x, pos.y - 3.0, mid.z, hv * 1.2 + 6.0)
+	var t := 0.0
+	while t < 2.6:
+		t += 0.07
+		var q := pos + v * t + Vector3(0.0, -0.5 * G * t * t, 0.0)
+		if t > 0.12 and phys.sdf(q.x, q.y, q.z, lst) < BOT_R + 0.08:
+			# only counts as a landing on ground facing up; hitting a wall or the
+			# side of something means sliding off it
+			var nrm := phys.normal_at(phys.hit_col, q.x, q.y, q.z)
+			if nrm.y <= 0.5 or q.y - 0.12 <= lava + 0.4:
+				return false
+			# and not on a dead-end ledge that there's no route off
+			return not nav.dead_end(nav.nearest(q.x, q.y, q.z, false))
+		if q.y < pos.y - 9.0:
+			return false
+	return false
+
+
+## Stranded somewhere with no routes out (knocked onto a dead-end ledge)? Make
+## a free jump to the nearest spot that does have routes and that the lava
+## isn't about to cover, if one can be reached safely.
+func _escape_hop(now: float) -> bool:
+	if jumping or not is_grounded(now) or now < escape_at:
+		return false
+	escape_at = now + 1.0
+	if not nav.dead_end(nav.nearest(pos.x, pos.y, pos.z, false)):
+		return false
+	var cands := []
+	for i in nav.good_list:
+		var np := nav.pos(i)
+		var d := np.distance_to(pos)
+		if d < 0.8 or d > 11.0 or nav.dead_end(i) or nav.flooded(i, 3.0):
+			continue
+		cands.append([d - (np.y - pos.y) * (0.6 if nav.lava_on else 0.0), i])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	for k in range(mini(8, cands.size())):
+		var i: int = cands[k][1]
+		var v := nav.launch(pos, nav.pos(i), 10.0, 12.5)
+		if nav.launch_t > 0.0 and _safe_leap(v):
+			vel = v
+			_start_jump(now, i)
+			has_path = false
+			goal = -1
+			return true
+	return false
+
+
+## Before heading straight for something (rather than along a route): is there
+## solid ground just ahead that the lava isn't about to cover? Stops bots from
+## running off ledges into the void or the lava while chasing.
+func _ground_ahead(dx: float, dz: float, reach := 0.9) -> bool:
+	var l := sqrt(dx * dx + dz * dz)
+	if l < 1e-4:
+		return true
+	var lava := nav.lava_at(1.0)
+	var lst := phys.gather(pos.x + dx / l * 0.7, pos.y - 1.0, pos.z + dz / l * 0.7, 2.2)
+	# look only as far as the bot is actually going (small perches end close by)
+	for step in [minf(0.45, reach), minf(0.9, reach)]:
+		var px: float = pos.x + dx / l * step
+		var pz: float = pos.z + dz / l * step
+		var found := false
+		var y := pos.y
+		while y > pos.y - 1.5:
+			if phys.sdf(px, y, pz, lst) < BOT_R + 0.06:
+				found = y - 0.12 > lava + 0.3
+				break
+			y -= 0.15
+		if not found:
+			return false
+	return true
+
+
 func _steer_to(x: float, z: float, spd: float, arrive: bool) -> float:
 	var dx := x - pos.x
 	var dz := z - pos.z
 	var dist := sqrt(dx * dx + dz * dz)
+	steer_dist = dist
 	if dist > 0.05:
 		var s := spd * minf(1.0, 0.25 + dist * 0.5) if arrive else spd
 		if not (arrive and dist < 0.35):
@@ -254,6 +349,11 @@ func _pick_flee(tp: Vector3) -> int:
 		var np := nav.pos(i)
 		var d_me := sqrt((np.x - pos.x) ** 2 + (np.z - pos.z) ** 2)
 		if d_me > 20.0:
+			continue
+		if nav.flooded(i, d_me / 4.5 + 8.0):
+			continue
+		# once the floor is lava, only run somewhere that lasts the round
+		if nav.floor_flooded() and nav.flooded(i, nav.lava_left / Nav.LAVA_SLACK):
 			continue
 		var d_t := sqrt((np.x - tp.x) ** 2 + (np.z - tp.z) ** 2) + maxf(0.0, np.y - tp.y) * 0.8
 		var s := d_t - d_me * 0.3 + (1.2 if nav.nkind[i] == 1 else 0.0) + randf() * 2.5
@@ -284,13 +384,22 @@ func _follow(now: float, g: int, spd: float) -> void:
 		replans_left -= 1
 		goal = g
 		replan_at = now + 0.8 + randf() * 0.5
-		var start := nav.nearest(pos.x, pos.y, pos.z, false)
+		var start := nav.route_start(pos.x, pos.y, pos.z)
 		path = nav.find_path(start, g)
 		has_path = true
 		path_idx = 0
+		path_failed = not nav.path_ok
+		if path_failed and nav.lava_on:
+			# no lava-safe way there: stop rather than walk straight at it,
+			# and let the game pick somewhere else
+			replan_at = now + 0.3
+			return
 	elif need and (g != goal or not has_path):
 		var gp0 := nav.pos(g)
-		_steer_to(gp0.x, gp0.z, spd, true)
+		if _ground_ahead(gp0.x - pos.x, gp0.z - pos.z):
+			_steer_to(gp0.x, gp0.z, spd, true)
+		return
+	if path_failed and nav.lava_on:
 		return
 	if path_idx >= path.size():
 		var gp := nav.pos(g)
@@ -311,6 +420,16 @@ func _follow(now: float, g: int, spd: float) -> void:
 		return
 	if is_grounded(now):
 		var v := nav.launch(pos, b, 10.0, 12.5)
+		if nav.launch_t > 0.0 and d_a > 0.45 and not _safe_leap(v):
+			# the planned jumps were checked from their spot; launching from off
+			# to the side can clip something, so line up on the spot first (but
+			# on a tiny ledge against a wall that may be impossible: then go anyway)
+			if line_up_since < 0.0:
+				line_up_since = now
+			if now - line_up_since < 0.6:
+				_steer_to(a.x, a.z, spd * 0.5, true)
+				return
+		line_up_since = -1.0
 		if nav.launch_t > 0.0:
 			vel = v
 			_start_jump(now, nav.e_to[ei])
@@ -332,6 +451,7 @@ func _chirp(now: float, pitch: float) -> void:
 
 func think(now: float) -> void:
 	desired = Vector3.ZERO
+	steer_dist = 99.0
 	if now < stun_until:
 		return
 	var spd := 4.5 * skill * speed_mult * personal
@@ -347,20 +467,22 @@ func think(now: float) -> void:
 		var dz := pz - pos.z
 		var dy := py - pos.y
 		var dxz := maxf(sqrt(dx * dx + dz * dz), 0.001)
-		if dxz < 7.5 and dy < 1.4 and dy > -2.5 and _los(now, tp):
+		if dxz < 7.5 and dy < 1.4 and dy > -2.5 and _los(now, tp) and _ground_ahead(dx, dz):
 			has_path = false
 			goal = -1
 			desired = Vector3(dx / dxz * spd, 0, dz / dxz * spd)
 			if grounded and not jumping and now > lunge_at and dxz < 2.9 * skill:
 				var s := 5.2 + 1.6 * skill
-				vel = Vector3(dx / dxz * s, 3.3 + maxf(0.0, dy) * 1.6, dz / dxz * s)
-				_start_jump(now, -1)
+				var lv := Vector3(dx / dxz * s, 3.3 + maxf(0.0, dy) * 1.6, dz / dxz * s)
 				lunge_at = now + 1.0 + randf() * 0.6 / skill
-				_chirp(now, 1.35)
+				if _safe_leap(lv):
+					vel = lv
+					_start_jump(now, -1)
+					_chirp(now, 1.35)
 			return
 		if dy >= 1.4 and dy < 5.0 and dxz < 6.5 and grounded and not jumping and now > lunge_at:
 			var v := nav.launch(pos, Vector3(px, py + 0.15, pz), 9.5, 12.5)
-			if nav.launch_t > 0.0:
+			if nav.launch_t > 0.0 and _safe_leap(v):
 				vel = v
 				_start_jump(now, -1)
 				lunge_at = now + 1.4 + randf() * 0.7
@@ -380,13 +502,17 @@ func think(now: float) -> void:
 			var side := 1.0 if randf() < 0.5 else -1.0
 			var ux := ax / al
 			var uz := az / al
-			var ex := ux * 0.8 - uz * side * 0.6
-			var ez := uz * 0.8 + ux * side * 0.6
-			vel = Vector3(ex * 6.0 * skill, 4.3, ez * 6.0 * skill)
-			_start_jump(now, -1)
 			lunge_at = now + 1.4
-			_chirp(now, 1.7)
-			return
+			for attempt in range(2):
+				var ex := ux * 0.8 - uz * side * 0.6
+				var ez := uz * 0.8 + ux * side * 0.6
+				var dv := Vector3(ex * 6.0 * skill, 4.3, ez * 6.0 * skill)
+				if _safe_leap(dv):
+					vel = dv
+					_start_jump(now, -1)
+					_chirp(now, 1.7)
+					return
+				side = -side
 		_follow(now, flee_node, spd)
 	elif intent == "goto" and intent_node >= 0:
 		_follow(now, intent_node, spd)
@@ -401,18 +527,40 @@ func think(now: float) -> void:
 			wander_node = _pick_wander()
 			wander_at = now + 6.0 + randf() * 7.0
 		_follow(now, wander_node, spd * 0.72)
+	_mind_the_edge(now)
+	if _escape_hop(now):
+		return
 	# stuck? hop and replan
 	if now > stuck_at:
 		if desired.length_squared() > 1.0 and pos.distance_to(stuck_ref) < 0.6 and not jumping:
-			vel.y = 5.2
-			vel.x += randf_range(-2.0, 2.0)
-			vel.z += randf_range(-2.0, 2.0)
+			var hop := Vector3(vel.x + randf_range(-2.0, 2.0), 5.2, vel.z + randf_range(-2.0, 2.0))
+			if not _safe_leap(hop):
+				hop = Vector3(0.0, 5.2, 0.0)
+			vel = hop
 			_start_jump(now, -1)
 			replan_at = now
 			wander_node = -1
 			flee_node = -1
 		stuck_ref = pos
 		stuck_at = now + 2.0
+
+
+## Last check on any walking: if there's no safe ground just ahead (a drop into
+## the void, or lava), stop at the edge and find another way. Cached briefly.
+func _mind_the_edge(now: float) -> void:
+	if jumping or not is_grounded(now):
+		return
+	var d := Vector2(desired.x, desired.z)
+	if d.length_squared() < 0.25:
+		return
+	var dir := d.normalized()
+	if now > edge_at or dir.dot(edge_dir) < 0.85:
+		edge_at = now + 0.12
+		edge_dir = dir
+		edge_ok = _ground_ahead(dir.x, dir.y, steer_dist + 0.15)
+	if not edge_ok:
+		desired = Vector3.ZERO
+		replan_at = minf(replan_at, now + 0.3)
 
 
 func update(dt: float, now: float) -> void:
@@ -463,11 +611,20 @@ func _integrate(dt: float, now: float) -> void:
 	if phys.resolve_sphere(near, pos, BOT_R, vel, true):
 		pos = phys.rs_pos
 		vel = phys.rs_vel
+		var bounced := false
 		if phys.cbounce[phys.rs_col] > 0.0 and phys.rs_impact > 1.8 and phys.rs_n.y > 0.3:
-			vel.y = maxf(vel.y, 8.2 + randf() * 2.5)
-			_start_jump(now, -1)
-			sfx.boing(pos, 0.55)
-			fx.burst(pos - Vector3(0, BOT_R, 0), Color8(0xff, 0x7a, 0xb8), 8, 2.5, 0.5)
+			# bounce only if the flight lands somewhere safe (not off the island)
+			var bv := Vector3(vel.x, maxf(vel.y, 8.2 + randf() * 2.5), vel.z)
+			if not _safe_leap(bv):
+				bv = Vector3(vel.x * 0.25, bv.y * 0.7, vel.z * 0.25)
+			if _safe_leap(bv):
+				vel = bv
+				bounced = true
+				_start_jump(now, -1)
+				sfx.boing(pos, 0.55)
+				fx.burst(pos - Vector3(0, BOT_R, 0), Color8(0xff, 0x7a, 0xb8), 8, 2.5, 0.5)
+		if bounced:
+			pass
 		elif phys.rs_ground:
 			if jumping and now - jump_start > 0.12:
 				jumping = false
@@ -485,6 +642,10 @@ func _integrate(dt: float, now: float) -> void:
 		vel.z *= f
 	body_pos = pos
 	if pos.y < -24.0:
+		# the game may knock it out (during a round); otherwise pop back in
+		if on_fell.is_valid() and on_fell.call(self):
+			place_at(nav.random_good())
+			return
 		place_at(nav.random_good())
 		fx.burst(pos, Color.WHITE, 12, 2.0, 0.6)
 

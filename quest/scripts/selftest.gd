@@ -218,6 +218,80 @@ func _under_cap_check(hand_i: int) -> Dictionary:
 const VIOLET_CAP := 15
 
 
+## Falling into the void: harmless in free play; during a round it knocks you
+## out (IT passes on, you rank last, and a spore round with no spores left ends).
+func _void_check() -> Dictionary:
+	var g: Game = m.game
+	var res := {}
+	var dt := 1.0 / 60.0
+	var drop := func() -> void:
+		# fall far below the islands, as if off the edge (then let the respawn
+		# back to the meadow happen)
+		P.needs_spawn = false
+		P.rig_pos = Vector3(0.0, -40.0, 0.0) - P.rig_basis * P.head_local
+		P.vel = Vector3.ZERO
+		for h in P.hands:
+			h.contact = false
+		P.update_vr(DT, now)
+		now += DT
+		P.update_vr(DT, now)
+		now += DT
+	var run_until_play := func() -> void:
+		for i in range(400):
+			g.update(dt, now)
+			now += dt
+			if g.state == "play":
+				break
+	g.set_human(true)
+	# free play: you just pop back in
+	drop.call()
+	res["free_play_still_in"] = P.alive and not P.ghost
+	# tag, with you as IT: falling knocks you out and someone else becomes IT
+	g.mode_idx = 0
+	g.start_countdown()
+	run_until_play.call()
+	for e in g.ents:
+		e.it = false
+	P.it = true
+	drop.call()
+	var it_count := 0
+	for e in g.ents:
+		if e.it:
+			it_count += 1
+	res["tag_fell_out"] = not P.alive and P.out_how == "fell" and P.ghost
+	res["tag_it_passed_on"] = it_count == 1 and not P.it
+	# a bot falling in the same round is out too (and stays hidden)
+	var b: Bot = m.bots[0]
+	b.pos = Vector3(b.pos.x, -30.0, b.pos.z)
+	b.update(dt, now)
+	res["bot_fell_out"] = not b.alive and b.out_how == "fell" and not b.visible
+	g.timer = 0.01
+	g.update(dt, now)
+	var last: Dictionary = g.results[g.results.size() - 1] if g.results.size() > 0 else {}
+	var me_row := -1
+	for i in range(g.results.size()):
+		if g.results[i]["me"]:
+			me_row = i
+	res["fallen_rank_below_standing"] = me_row >= g.results.size() - 2 and String(g.results[me_row]["stat"]).ends_with("fell")
+	res["results_tail"] = last.get("stat", "")
+	# spore tag: if the only spore carrier falls, the clean ones win
+	g.mode_idx = 1
+	g.start_countdown()
+	run_until_play.call()
+	var carrier = null
+	for e in g.ents:
+		if e.infected:
+			carrier = e
+	if carrier != null and carrier.is_bot:
+		carrier.pos = Vector3(carrier.pos.x, -30.0, carrier.pos.z)
+		carrier.update(dt, now)
+	elif carrier == P:
+		drop.call()
+	res["spores_gone_round_ends"] = g.state == "results"
+	g.set_human(false)
+	return res
+
+
 func _place(head_world: Vector3, yaw: float) -> void:
 	P.needs_spawn = false
 	P.yaw = yaw
@@ -467,6 +541,7 @@ func run(main) -> void:
 	print("SELFTEST_WARDROBE ", JSON.stringify(_wardrobe_check()))
 	print("SELFTEST_MIRROR ", JSON.stringify(_mirror_check()))
 	print("SELFTEST_UNDERCAP ", JSON.stringify({"right": _under_cap_check(1), "left": _under_cap_check(0)}))
+	print("SELFTEST_VOID ", JSON.stringify(_void_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

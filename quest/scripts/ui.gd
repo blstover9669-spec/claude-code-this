@@ -279,6 +279,8 @@ func _status() -> Array:
 	if game.state != "play":
 		var txt := "ROUND OVER" if game.state == "results" else ("GET READY" if game.state == "countdown" else "FREE PLAY")
 		return [txt, Color("#7bdff2")]
+	if not player.alive and (m == "tag" or m == "infection" or m == "orbs"):
+		return ["YOU FELL" if player.out_how == "fell" else "OUT", Color("#ff7a45")]
 	if m == "tag":
 		return ["YOU'RE IT!", Color("#ff7a45")] if player.it else ["SAFE", Color("#7bed9f")]
 	if m == "infection":
@@ -287,11 +289,13 @@ func _status() -> Array:
 		return ["ORBS %d" % player.score, Color("#ffd166")]
 	if m == "combined":
 		if not player.alive:
-			return ["MELTED", Color("#ff7a45")]
+			return ["FELL" if player.out_how == "fell" else "MELTED", Color("#ff7a45")]
 		if player.infected:
 			return ["SPORED · %d" % player.score, Color("#6dff7a")]
 		return ["ORBS %d" % player.score, Color("#ffd166")]
-	return ["ALIVE", Color("#ffd166")] if player.alive else ["MELTED", Color("#ff7a45")]
+	if not player.alive:
+		return ["FELL" if player.out_how == "fell" else "MELTED", Color("#ff7a45")]
+	return ["ALIVE", Color("#ffd166")]
 
 
 func _paint_wrist(c: Control) -> void:
@@ -347,6 +351,8 @@ func _row_stat(e) -> String:
 	if game.state != "play":
 		return ""
 	var m: String = game.mode()["id"]
+	if not e.alive and m != "combined" and m != "lava":
+		return "out"
 	if m == "tag":
 		return "%ds" % int(e.it_time)
 	if m == "infection":
@@ -355,7 +361,7 @@ func _row_stat(e) -> String:
 		return str(e.score)
 	if m == "combined":
 		return str(e.score) if e.alive else "out"
-	return "alive" if e.alive else "melted"
+	return "alive" if e.alive else (e.out_how if e.out_how != "" else "melted")
 
 
 func _paint_board(c: Control) -> void:

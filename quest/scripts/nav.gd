@@ -23,6 +23,24 @@ var good_list := PackedInt32Array()
 var launch_t := -1.0
 var path_ok := false
 
+## Rising lava (set by the game during lava rounds). Edge costs are seconds, so
+## a route knows when it reaches each spot: a spot is off-limits if the lava
+## will have covered it by then.
+var lava_on := false
+var lava_start := 0.0
+var lava_rate := 1.0
+var lava_elapsed := 0.0
+## seconds left in the round
+var lava_left := 0.0
+## the meadow floor: once the lava covers it the islands are cut apart, and
+## anywhere that won't last the round is a trap
+const FLOOR_Y := 0.4
+## bots are a little slower than the ideal edge times
+const LAVA_SLACK := 1.3
+const LAVA_MARGIN := 0.45
+## floods allowed this frame (reset by the frame loop; they're not cheap)
+static var floods_left := 1
+
 var _g := PackedFloat32Array()
 var _came := PackedInt32Array()
 var _closed := PackedByteArray()
@@ -62,6 +80,24 @@ func load_level(level: Dictionary) -> void:
 			e_cost.append(float(e[2]))
 			ei += 1
 	e_start[n] = ei
+
+
+## Lava height `ahead` seconds from now (-1e9 when there is no lava).
+func lava_at(ahead: float) -> float:
+	if not lava_on:
+		return -1e9
+	return Game.lava_height(lava_start, lava_rate, lava_elapsed + ahead)
+
+
+## Will the floor be under the lava within `within` seconds? From then on,
+## anywhere that won't last the round is a trap (there's no way back down).
+func floor_flooded(within := 30.0) -> bool:
+	return lava_on and lava_at(within) > FLOOR_Y - 0.12
+
+
+## Will the lava have covered this spot by the time a bot gets there?
+func flooded(node: int, arrive: float) -> bool:
+	return lava_on and ny[node] - 0.12 < lava_at(arrive * LAVA_SLACK) + LAVA_MARGIN
 
 
 ## Close every edge whose walk line or jump arc passes through one of the
@@ -230,7 +266,7 @@ func find_path(start: int, goal: int) -> PackedInt32Array:
 		for ei in range(e_start[c], e_start[c + 1]):
 			var to := e_to[ei]
 			var ng := gc + e_cost[ei]
-			if ng < _g[to]:
+			if ng < _g[to] and not flooded(to, ng):
 				_g[to] = ng
 				_came[to] = ei
 				_hpush(ng + _heur(to, gx, gy, gz), to)
@@ -246,3 +282,50 @@ func find_path(start: int, goal: int) -> PackedInt32Array:
 	out.reverse()
 	path_ok = true
 	return out
+
+
+## Travel time (s) from `start` to every spot, avoiding spots the lava gets to
+## first. Read the result with flood_time(); unreachable spots are INF.
+func flood(start: int) -> void:
+	if _g.size() != n:
+		_g.resize(n)
+		_came.resize(n)
+		_closed.resize(n)
+	_g.fill(INF)
+	_came.fill(-1)
+	_closed.fill(0)
+	_hk.clear()
+	_hv.clear()
+	if start < 0:
+		return
+	_g[start] = 0.0
+	_hpush(0.0, start)
+	while _hk.size() > 0:
+		var c := _hpop()
+		if _closed[c] == 1:
+			continue
+		_closed[c] = 1
+		var gc := _g[c]
+		for ei in range(e_start[c], e_start[c + 1]):
+			var to := e_to[ei]
+			var ng := gc + e_cost[ei]
+			if ng < _g[to] and not flooded(to, ng):
+				_g[to] = ng
+				_came[to] = ei
+				_hpush(ng, to)
+
+
+func flood_time(node: int) -> float:
+	return _g[node]
+
+
+## A spot with no routes out of it (a ledge you can only leave by luck).
+func dead_end(node: int) -> bool:
+	return node < 0 or e_start[node + 1] == e_start[node]
+
+
+## Where to start a route from someone at (x, y, z): the nearest spot, unless
+## that's a dead end, in which case the nearest one with routes out.
+func route_start(x: float, y: float, z: float) -> int:
+	var s := nearest(x, y, z, false)
+	return nearest(x, y, z, true) if dead_end(s) else s

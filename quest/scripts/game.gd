@@ -11,6 +11,16 @@ const MODES := [
 	{"id": "combined", "name": "COMBINED", "time": 150.0, "desc": "Everything at once! Rising lava, orbs to grab, spores spreading. Survive with the most orbs!"},
 ]
 const COMBINED_LAVA_RATE := 0.65
+## in COMBINED, bots drop everything and head for safety when the lava will
+## reach them within this many seconds (sooner on easy, later on hard)
+const LAVA_ALERT := 20.0
+## height of the meadow floor (once the lava covers it, the islands are cut apart)
+const FLOOR_Y := Nav.FLOOR_Y
+## bots rethink where to sit out the lava once it's this many seconds from
+## reaching their spot (early enough that the way up is still open)
+const REFUGE_LOOKAHEAD := 25.0
+## how much more a spot that stays dry to the end of the round is worth (s)
+const END_SAFE_BONUS := 60.0
 const SPORE_ORB_COST := 3
 const DIFFICULTY := [{"name": "EASY", "skill": 0.78}, {"name": "NORMAL", "skill": 1.0}, {"name": "HARD", "skill": 1.22}]
 const BOT_COUNTS := [3, 5, 7, 9]
@@ -61,6 +71,8 @@ func setup(p_player: VRPlayer, p_bots: Array, p_nav: Nav, p_level: Level, p_sfx:
 	fx = p_fx
 	_build_orbs()
 	apply_bot_count()
+	for b in bots:
+		b.on_fell = on_fell
 
 
 func mode() -> Dictionary:
@@ -158,6 +170,7 @@ func _reset_roles() -> void:
 		e.stun_until = 0.0
 		e.immune_until = 0.0
 		e.out_time = 0.0
+		e.out_how = ""
 		e.infected_at = 0.0
 		e.speed_mult = 1.0
 		e.set_status_look("")
@@ -285,34 +298,43 @@ func _end_round(reason: String) -> void:
 func _compute_results() -> Array:
 	var m: String = mode()["id"]
 	var rows := ents.duplicate()
+	# in every mode, anyone still in the round ranks above anyone who dropped out
 	if m == "tag":
-		rows.sort_custom(func(a, b): return a.it_time < b.it_time)
+		rows.sort_custom(func(a, b): return a.alive if a.alive != b.alive else a.it_time < b.it_time)
 	elif m == "infection":
-		rows.sort_custom(func(a, b): return (b.infected_at < a.infected_at) if a.infected == b.infected else (not a.infected))
+		rows.sort_custom(func(a, b):
+			if a.alive != b.alive:
+				return a.alive
+			return (b.infected_at < a.infected_at) if a.infected == b.infected else (not a.infected))
 	elif m == "orbs":
-		rows.sort_custom(func(a, b): return a.score > b.score)
+		rows.sort_custom(func(a, b): return a.alive if a.alive != b.alive else a.score > b.score)
 	elif m == "combined":
 		rows.sort_custom(func(a, b):
 			if a.alive != b.alive:
 				return a.alive
 			if a.score != b.score:
 				return a.score > b.score
-			return a.out_time > b.out_time)
+			return a.out_time > b.out_time if not a.alive else a.body_pos.y > b.body_pos.y)
 	else:
-		rows.sort_custom(func(a, b): return (b.out_time < a.out_time) if a.alive == b.alive else a.alive)
+		# survivors: the highest one is king of the hill
+		rows.sort_custom(func(a, b):
+			if a.alive != b.alive:
+				return a.alive
+			return a.body_pos.y > b.body_pos.y if a.alive else a.out_time > b.out_time)
 	var out := []
 	for e in rows:
 		var stat := ""
+		var out_tag: String = "" if e.alive else " · " + (e.out_how if e.out_how != "" else "out")
 		if m == "tag":
-			stat = "%.1fs IT" % e.it_time
+			stat = "%.1fs IT" % e.it_time + out_tag
 		elif m == "infection":
-			stat = ("spored " + fmt_time(e.infected_at)) if e.infected else "CLEAN!"
+			stat = (("spored " + fmt_time(e.infected_at)) if e.infected else "CLEAN!") + out_tag
 		elif m == "orbs":
-			stat = "%d orbs" % e.score
+			stat = "%d orbs" % e.score + out_tag
 		elif m == "combined":
-			stat = "%d orbs" % e.score + ("" if e.alive else " · melted")
+			stat = "%d orbs" % e.score + out_tag
 		else:
-			stat = "SURVIVED" if e.alive else "melted " + fmt_time(e.out_time)
+			stat = "SURVIVED" if e.alive else (e.out_how if e.out_how != "" else "melted") + " " + fmt_time(e.out_time)
 		out.append({"name": e.pname, "color": e.color, "stat": stat, "me": not e.is_bot})
 	return out
 
@@ -330,6 +352,7 @@ func _apply_speed() -> void:
 # -------------------------------------------------------------- loop
 func update(dt: float, t: float) -> void:
 	now = t
+	Nav.floods_left = 1
 	var skill: float = DIFFICULTY[difficulty]["skill"]
 	for b in bots:
 		if not b.active:
@@ -368,6 +391,12 @@ func update(dt: float, t: float) -> void:
 	if not (state == "play" and has_lava()) and lava_y > -40.0:
 		lava_y = maxf(-40.0, lava_y - dt * 3.0)
 	level.set_lava(lava_y, lava_y > -39.5)
+	# routes plan around where the lava will be
+	nav.lava_on = state == "play" and has_lava()
+	nav.lava_start = lava_start
+	nav.lava_rate = _lava_rate()
+	nav.lava_elapsed = elapsed
+	nav.lava_left = maxf(timer, 0.0)
 	_animate_orbs(t)
 
 
@@ -375,27 +404,27 @@ func _mode_update(dt: float, t: float) -> void:
 	var m: String = mode()["id"]
 	if m == "tag":
 		for a in ents:
-			if not a.it:
+			if not a.it or not a.alive:
 				continue
 			a.it_time += dt
 			if t < a.stun_until:
 				continue
 			for b in ents:
-				if b == a or b.it or t < b.immune_until:
+				if b == a or b.it or not b.alive or t < b.immune_until:
 					continue
 				if _touching(a, b):
 					_pass_tag(a, b, t)
 					break
 	elif m == "infection":
 		for a in ents:
-			if not a.infected or t < a.stun_until:
+			if not a.infected or not a.alive or t < a.stun_until:
 				continue
 			for b in ents:
-				if b != a and not b.infected and _touching(a, b):
+				if b != a and b.alive and not b.infected and _touching(a, b):
 					_infect(a, b, t)
 		var all_in := ents.size() > 1
 		for e in ents:
-			if not e.infected:
+			if e.alive and not e.infected:
 				all_in = false
 				break
 		if all_in:
@@ -428,9 +457,30 @@ func _orbs_step(t: float) -> void:
 				break
 
 
+## Lava height `e` seconds into a round (it speeds up as the round goes on).
+static func lava_height(start: float, rate: float, e: float) -> float:
+	return start + rate * (e * 0.055 + e * e * 0.00045)
+
+
+func _lava_rate() -> float:
+	return COMBINED_LAVA_RATE if mode()["id"] == "combined" else 1.0
+
+
+## Seconds from now until the lava reaches someone standing at height y
+## (INF when there's no lava). Bots use this to "see" the lava coming.
+func dry_time(y: float) -> float:
+	if not (state == "play" and has_lava()):
+		return INF
+	var k := (y - 0.12 - lava_start) / _lava_rate()
+	if k <= 0.0:
+		return -elapsed
+	var e := (-0.055 + sqrt(0.055 * 0.055 + 4.0 * 0.00045 * k)) / (2.0 * 0.00045)
+	return e - elapsed
+
+
 ## Raise the lava, melt anyone under it, end when one (or nobody) is left.
 func _lava_step(rate: float) -> void:
-	lava_y = lava_start + rate * (elapsed * 0.055 + elapsed * elapsed * 0.00045)
+	lava_y = lava_height(lava_start, rate, elapsed)
 	var alive_n := 0
 	for e in ents:
 		if not e.alive:
@@ -535,18 +585,83 @@ func _infect(a, b, t: float) -> void:
 
 
 func _melt(e) -> void:
-	e.alive = false
-	e.out_time = elapsed
 	fx.burst(Vector3(e.body_pos.x, lava_y + 0.2, e.body_pos.z), Color("#ff5a1f"), 26, 4.0, 0.9)
 	sfx.sizzle(e.body_pos)
+	_knock_out(e, "melted")
+
+
+## Out for the rest of the round ("melted" in the lava or "fell" into the void).
+func _knock_out(e, how: String) -> void:
+	e.alive = false
+	e.out_time = elapsed
+	e.out_how = how
+	var was_it: bool = e.it
+	e.it = false
 	if e.is_bot:
 		e.set_alive(false)
 	else:
 		e.ghost = true
 		e.set_status_look("ghost")
-		toast("YOU MELTED! Spectating…", Color("#ff7a45"), true)
+		toast(("YOU MELTED!" if how == "melted" else "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
 		_haptic_player(1.0, 0.2)
-	log_event("%s melted!" % e.pname)
+	log_event("%s %s!" % [e.pname, "melted" if how == "melted" else "fell off"])
+	if was_it:
+		_hand_it_on(e)
+	_check_round_over()
+
+
+## Fell into the void. During a round that knocks you out (true); otherwise
+## you just pop back in (false).
+func on_fell(e) -> bool:
+	if state != "play" or not e.alive or not ents.has(e):
+		return false
+	_knock_out(e, "fell")
+	return true
+
+
+## The IT player dropped out: someone still in the round becomes IT.
+func _hand_it_on(from) -> void:
+	if state != "play":
+		return
+	var pool := []
+	for e in ents:
+		if e != from and e.alive:
+			pool.append(e)
+	if pool.is_empty():
+		return
+	var nxt = pool[randi() % pool.size()]
+	nxt.it = true
+	nxt.set_status_look("it")
+	nxt.stun_until = now + (1.6 if nxt.is_bot else 0.6)
+	_apply_speed()
+	if nxt == player:
+		sfx.tag("got")
+		toast("YOU'RE IT!", Color("#ff7a45"), true)
+		_haptic_player(1.0, 0.12)
+	log_event("%s is IT now" % nxt.pname)
+
+
+## After someone drops out: is there still a game to play? (The lava modes
+## check for the last one standing every frame themselves.)
+func _check_round_over() -> void:
+	if state != "play" or has_lava():
+		return
+	var alive_n := 0
+	var spores := 0
+	var last = null
+	for e in ents:
+		if e.alive:
+			alive_n += 1
+			last = e
+			if e.infected:
+				spores += 1
+	var m: String = mode()["id"]
+	if alive_n == 0:
+		_end_round("Everyone fell!")
+	elif m == "tag" and ents.size() > 1 and alive_n <= 1:
+		_end_round("%s is the last one standing!" % last.pname)
+	elif m == "infection" and spores == 0:
+		_end_round("The spores are gone! The clean ones win.")
 
 
 # -------------------------------------------------------------- orbs
@@ -652,7 +767,7 @@ func _brain(bot: Bot, t: float) -> void:
 			var threat = null
 			var td := 1e9
 			for e in ents:
-				if e == bot:
+				if e == bot or not e.alive:
 					continue
 				var hunting: bool = e.it if m == "tag" else e.infected
 				if not hunting:
@@ -682,8 +797,13 @@ func _brain(bot: Bot, t: float) -> void:
 	elif m == "combined":
 		var cur = bot.target if bot.intent == "chase" else null
 		bot.target = null
-		# 1. lava close below? get high first
-		if bot.pos.y < lava_y + 2.2:
+		# 1. the lava will reach me soon (it speeds up, and it's coming for
+		# where I'm standing)? get somewhere it won't, before anything else.
+		# And just before the floor floods (which cuts the islands apart), make
+		# sure to be somewhere that lasts the whole round.
+		var my_dry := dry_time(bot.pos.y)
+		var floor_soon := dry_time(FLOOR_Y) < 30.0 and my_dry < timer
+		if my_dry < LAVA_ALERT * (1.6 - 0.5 * bot.skill) or floor_soon:
 			bot.intent = "goto"
 			bot.intent_node = _safe_node(bot, t)
 			return
@@ -708,11 +828,20 @@ func _brain(bot: Bot, t: float) -> void:
 				bot.intent = "flee"
 				bot.target = threat
 				return
-		# 4. otherwise grab orbs (not ones the lava is about to swallow)
+		# 4. otherwise grab orbs (not ones the lava is about to swallow, or
+		# that it has cut off)
+		if bot.path_failed and bot.intent == "goto":
+			bot.avoid_node = bot.intent_node
+			bot.avoid_until = t + 6.0
+			bot.path_failed = false
 		var best := _best_orb(bot)
 		if best >= 0:
 			bot.intent = "goto"
 			bot.intent_node = orb_node[best]
+		elif nav.floor_flooded():
+			# nothing worth the risk: stay somewhere that lasts the round
+			bot.intent = "goto"
+			bot.intent_node = _safe_node(bot, t)
 		else:
 			bot.intent = "wander"
 	else:
@@ -729,7 +858,12 @@ func _best_orb(bot: Bot) -> int:
 	for i in range(ORB_COUNT):
 		if orb_active[i] == 0 or nav.ngood[orb_node[i]] == 0:
 			continue
-		if lava_on and orb_pos[i].y < lava_y + 1.5:
+		if orb_node[i] == bot.avoid_node and now < bot.avoid_until:
+			continue
+		if lava_on and dry_time(orb_pos[i].y) < orb_pos[i].distance_to(bot.pos) / 4.5 * Nav.LAVA_SLACK + 10.0:
+			continue
+		# once the floor is lava, a spot that won't last the round is a trap
+		if lava_on and nav.floor_flooded() and dry_time(orb_pos[i].y) < timer:
 			continue
 		var s := orb_pos[i].distance_to(bot.pos) + maxf(0.0, orb_pos[i].y - bot.pos.y) * 0.8
 		for b in bots:
@@ -741,15 +875,74 @@ func _best_orb(bot: Bot) -> int:
 	return best
 
 
-## A high, reachable node above the lava (re-picked every few seconds).
+## Where to sit out the lava. Checked every few seconds, and straight away if
+## the lava is getting close to it or the way there got cut off.
 func _safe_node(bot: Bot, t: float) -> int:
-	var need := bot.lava_node < 0 or t > bot.lava_pick_at
-	if not need and nav.ny[bot.lava_node] < lava_y + 1.8:
-		need = true
-	if need:
-		bot.lava_node = _pick_safe(bot)
-		bot.lava_pick_at = t + 3.0 + randf() * 3.0
+	var need := bot.lava_node < 0 or t > bot.lava_pick_at or bot.path_failed
+	if not need:
+		# look again well before the lava gets there, while the way up is still open
+		var trip := bot.pos.distance_to(nav.pos(bot.lava_node)) / 4.5
+		need = dry_time(nav.ny[bot.lava_node]) < trip * Nav.LAVA_SLACK + REFUGE_LOOKAHEAD
+	if need and Nav.floods_left > 0:
+		Nav.floods_left -= 1
+		bot.path_failed = false
+		bot.lava_node = _pick_refuge(bot)
+		bot.lava_pick_at = t + 3.5 + randf() * 2.0
 	return bot.lava_node
+
+
+## Score every spot the bot can reach before the lava does (timed along its
+## real route): how long it stays dry after the bot gets there, capped at the
+## end of the round so that among spots that last the whole round the nearest
+## wins. Spots other bots already hold count against (perches fit one), and the
+## current refuge is kept unless something is clearly better. Easy bots judge
+## it more sloppily.
+func _pick_refuge(bot: Bot) -> int:
+	var start := nav.route_start(bot.pos.x, bot.pos.y, bot.pos.z)
+	nav.flood(start)
+	var cap := maxf(timer, 0.0) + 8.0
+	var sloppy := 16.0 * clampf(1.3 - bot.skill, 0.1, 0.6)
+	var best := -1
+	var bs := -1e9
+	var keep_score := -1e9
+	for i in nav.good_list:
+		var arrive := nav.flood_time(i)
+		if arrive == INF:
+			continue
+		arrive *= Nav.LAVA_SLACK
+		var dry := dry_time(nav.ny[i])
+		var spare := minf(dry, cap) - arrive
+		if spare < 3.0 and i != start:
+			continue
+		# lasting the whole round beats any spot the lava gets to first
+		if dry >= cap:
+			spare += END_SAFE_BONUS
+		var crowd := 0.0
+		for b in bots:
+			if b == bot or not b.active or not b.alive:
+				continue
+			var held: bool = b.intent_node == i and b.intent == "goto"
+			var near_it: bool = absf(b.pos.y - nav.ny[i]) < 1.0 and Vector2(b.pos.x - nav.nx[i], b.pos.z - nav.nz[i]).length() < nav.nr[i] + 0.5
+			if held or near_it:
+				# sharing a ledge gets you shoved off it (and falling is deadly)
+				crowd += 80.0 if nav.nr[i] < 1.0 else 22.0
+		# a fixed per-bot "taste" for each spot, so it doesn't flip-flop
+		var taste := fposmod(sin(float(i) * 12.9898 + bot.personal * 78.233) * 43758.5453, 1.0) * sloppy
+		var s := spare - arrive * 0.35 - crowd + taste
+		if i == bot.lava_node:
+			keep_score = s
+		if s > bs:
+			bs = s
+			best = i
+	var keep_spare := dry_time(nav.ny[bot.lava_node]) if bot.lava_node >= 0 else 0.0
+	if keep_score > -1e8 and keep_score > bs - 6.0 and keep_spare > REFUGE_LOOKAHEAD:
+		return bot.lava_node
+	if best < 0:
+		# nowhere reachable stays dry: just get as high as possible nearby
+		for i in nav.good_list:
+			if nav.flood_time(i) < INF and not nav.dead_end(i) and (best < 0 or nav.ny[i] > nav.ny[best]):
+				best = i
+	return best if best >= 0 else bot.lava_node
 
 
 func _pick_target(bot: Bot, m: String, t: float, current):
@@ -763,6 +956,9 @@ func _pick_target(bot: Bot, m: String, t: float, current):
 				continue
 		elif e.infected:
 			continue
+		var their_dry := dry_time(e.body_pos.y)
+		if their_dry < 5.0 or (nav.floor_flooded() and their_dry < timer):
+			continue
 		var d: float = e.body_pos.distance_to(bot.pos)
 		if not e.is_bot:
 			d *= 0.75
@@ -772,22 +968,4 @@ func _pick_target(bot: Bot, m: String, t: float, current):
 		if d < bd:
 			bd = d
 			best = e
-	return best
-
-
-func _pick_safe(bot: Bot) -> int:
-	var best := -1
-	var bs := -1e9
-	for k in range(36):
-		var i := nav.random_good()
-		if nav.ny[i] < lava_y + 2.2:
-			continue
-		var s := nav.ny[i] * 1.2 - sqrt((nav.nx[i] - bot.pos.x) ** 2 + (nav.nz[i] - bot.pos.z) ** 2) * 0.45 + randf() * 3.0
-		if s > bs:
-			bs = s
-			best = i
-	if best < 0:
-		for i in nav.good_list:
-			if best < 0 or nav.ny[i] > nav.ny[best]:
-				best = i
 	return best

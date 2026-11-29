@@ -108,6 +108,7 @@ var tags := 0
 var stun_until := 0.0
 var immune_until := 0.0
 var out_time := 0.0
+var out_how := ""
 var infected_at := 0.0
 var speed_mult := 1.0
 var sph_pos := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
