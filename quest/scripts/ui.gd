@@ -5,8 +5,12 @@ extends Node3D
 const FACE_Z := 0.07
 const BTN_D := 0.07
 const INK := Color("#2a1640")
-## back of the left wrist in grip space (the back of the left hand faces -X)
-const WRIST_OFFSET := Vector3(-0.075, 0.07, 0.0)
+## The watch is strapped to the back of the left wrist and moves with the hand
+## like a real watch (it never turns to face you). In grip space the back of
+## the left hand faces -X and the wrist is toward +Z. The text runs toward the
+## hand (-Z) with its top along -Y, which reads left-to-right when you raise
+## the wrist across your view (V1 had it a quarter turn off, reading upward).
+const WRIST_LOCAL := Transform3D(Basis(Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(-1, 0, 0)), Vector3(-0.06, 0.0, 0.07))
 
 
 class Canvas extends Control:
@@ -30,6 +34,7 @@ var board_canvas: Canvas
 var wrist_vp: SubViewport
 var wrist_canvas: Canvas
 var wrist_quad: MeshInstance3D
+var wrist_mat: StandardMaterial3D
 var toast_vp: SubViewport
 var toast_canvas: Canvas
 var toast_quad: MeshInstance3D
@@ -133,21 +138,32 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 			label.position.x = -0.04
 		buttons.append(b)
 
-	# wrist display (left hand). WebXR/OpenXR grip: the back of the left hand
-	# faces -X and +Y runs up the arm, so the face sits on -X reading toward the fingers.
+	# wrist display, strapped to the back of the left wrist (see WRIST_LOCAL).
+	# One-sided like a real watch face: looking at your palm hides it.
 	wrist_vp = _viewport(Vector2i(256, 160), true)
 	wrist_canvas = _canvas(wrist_vp, _paint_wrist)
 	wrist_quad = MeshInstance3D.new()
 	var wq := QuadMesh.new()
 	wq.size = Vector2(0.13, 0.081)
 	wrist_quad.mesh = wq
-	var wm := Level.unshaded(Color.WHITE)
-	wm.albedo_texture = wrist_vp.get_texture()
-	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	wrist_quad.material_override = wm
-	wrist_quad.transform = Transform3D(Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)), Vector3(-0.062, 0.07, 0.0))
+	wrist_mat = Level.unshaded(Color.WHITE)
+	wrist_mat.albedo_texture = wrist_vp.get_texture()
+	wrist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wrist_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	wrist_mat.render_priority = 90
+	wrist_quad.material_override = wrist_mat
+	wrist_quad.transform = WRIST_LOCAL
+	wrist_quad.layers = Mirror.EYES_ONLY
 	player.hands[0].node.add_child(wrist_quad)
+	# mirrors get a plain copy (always depth-tested) so your reflection is right
+	var mirror_watch := MeshInstance3D.new()
+	mirror_watch.mesh = wq
+	var mm: StandardMaterial3D = wrist_mat.duplicate()
+	mm.render_priority = 0
+	mirror_watch.material_override = mm
+	mirror_watch.transform = WRIST_LOCAL
+	mirror_watch.layers = Mirror.BODY_LAYER
+	player.hands[0].node.add_child(mirror_watch)
 
 	# toast
 	toast_vp = _viewport(Vector2i(1024, 256), true)
@@ -512,13 +528,12 @@ func update(dt: float, t: float, vr_active: bool, view_pos: Vector3, view_basis:
 		_redraw(board_vp, board_canvas)
 	wrist_quad.visible = vr_active
 	if vr_active:
-		# stay on the back of the left wrist, but always face the eyes with the
-		# text upright, so it reads correctly however the controller is held
-		var wp: Vector3 = player.hands[0].node.global_transform * WRIST_OFFSET
-		var to_eye := view_pos - wp
-		if to_eye.length() > 0.02:
-			var b := Basis.looking_at(-to_eye.normalized(), view_basis.y.normalized())
-			wrist_quad.global_transform = Transform3D(b, wp)
+		# your own forearm can cross in front of the watch when you raise it, so
+		# it's drawn over your arms, but only while nothing solid is between your
+		# eyes and the watch (so it never shows through a wall or mushroom)
+		var on_top := player.phys.segment_clear(player.near, view_pos, wrist_quad.global_position, 0.005, 0.05)
+		if on_top != wrist_mat.no_depth_test:
+			wrist_mat.no_depth_test = on_top
 	if vr_active and t > wrist_at:
 		wrist_at = t + 0.5
 		_redraw(wrist_vp, wrist_canvas)

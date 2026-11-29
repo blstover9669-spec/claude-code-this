@@ -170,13 +170,18 @@ export class UI {
     this.wristCtx = c.getContext('2d');
     this.wristTex = new THREE.CanvasTexture(c);
     this.wristTex.colorSpace = THREE.SRGBColorSpace;
+    // one-sided like a real watch face: looking at your palm hides it
     this.wrist = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.069),
-      new THREE.MeshBasicMaterial({ map: this.wristTex, transparent: true, side: THREE.DoubleSide, fog: false }));
-    // WebXR grip space: the back of the left hand faces -X and +Y runs up the
-    // arm, so a watch face sits on the -X side, reading toward the fingers.
-    this.wrist.position.set(-0.062, 0.07, 0.0);
+      new THREE.MeshBasicMaterial({ map: this.wristTex, transparent: true, side: THREE.FrontSide, fog: false }));
+    this.wrist.renderOrder = 90;
+    // Strapped to the back of the left wrist; it moves with the hand like a real
+    // watch and never turns to face you. In grip space the back of the left hand
+    // faces -X and the wrist is toward +Z. The text runs toward the hand (-Z) with
+    // its top along -Y, which reads left-to-right when you raise the wrist across
+    // your view.
+    this.wrist.position.set(-0.06, 0.0, 0.07);
     this.wrist.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-      new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)));
+      new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0)));
     this.wrist.visible = false;
     this.player.hands[0].mesh.add(this.wrist);
   }
@@ -406,6 +411,13 @@ export class UI {
     }
     const vr = mode === 'vr' || mode === 'vrsim';
     this.wrist.visible = vr;
+    if (vr) {
+      // your own forearm can cross in front of the watch when you raise it, so it's
+      // drawn over your arms, but only while nothing solid is between your eyes and it
+      const w = this.wrist.getWorldPosition(this.v);
+      const clear = this.player.phys.segmentClear(this.player.near, view.pos.x, view.pos.y, view.pos.z, w.x, w.y, w.z, 0.005, 0.05);
+      if (this.wrist.material.depthTest === clear) { this.wrist.material.depthTest = !clear; this.wrist.material.needsUpdate = true; }
+    }
     if (vr && now > this.wristAt) { this.wristAt = now + 0.5; this.drawWrist(); }
     this._updateToast(dt, view);
   }

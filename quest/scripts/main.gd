@@ -428,8 +428,10 @@ func _setup_shot() -> void:
 			player.head_basis_local = Basis.IDENTITY
 			player.needs_spawn = true
 			var look3 := Basis.from_euler(Vector3(-0.8, 0.25, 0))
-			# left hand raised in front like checking a watch: palm down, forearm across
-			var watch := Basis(Vector3(0, -1, 0), Vector3(-1, 0, 0), Vector3(0, 0, -1))
+			# left wrist raised across the view like checking a watch, held the way it
+			# was in the player's V1 screenshot: back of the hand (-X) toward the eyes,
+			# grip -Z pointing right (toward the hand), grip +Y pointing down
+			var watch := Basis(-look3.z, -look3.y, -look3.x)
 			sim_step = func(t: float, _dt: float) -> void:
 				if t > 0.5:
 					player.head_basis_local = look3
