@@ -10,7 +10,12 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V6 (build 6) — what's new**
+**V7 (build 7) — what's new**
+- **Night time with fireflies.** After about 2 minutes of day, the sky fades through dusk into night. Night brings a starry sky, a moon, moonlight, glowing lantern mushrooms and crystals, and fireflies blinking around you wherever you go. Night lasts about 3 minutes, then dawn brings the day back, and the cycle repeats.
+
+V7 installs over V6 as a normal update, since it uses the same signing key.
+
+**V6 (build 6)**
 - **A bigger map.** Four new islands you can reach from the Meadow:
   - **Sunset Isle**, behind the spawn: stepping rocks, a treehouse tree and mushrooms.
   - **Spire Isle**, up a log ramp: a giant red mushroom, the new highest spot to escape the lava.

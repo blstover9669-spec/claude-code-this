@@ -11,6 +11,7 @@ uniform vec3 horizon_col : source_color = vec3(1.0, 0.784, 0.635);
 uniform vec3 bottom_col : source_color = vec3(0.851, 0.608, 0.776);
 uniform vec3 sun_col : source_color = vec3(1.0, 0.941, 0.784);
 uniform vec3 sun_dir = vec3(-0.62, 0.42, 0.66);
+uniform float night = 0.0;
 varying vec3 dir;
 void vertex() { dir = VERTEX; }
 void fragment() {
@@ -19,6 +20,16 @@ void fragment() {
 	vec3 c = h > 0.0 ? mix(horizon_col, top_col, pow(min(h * 1.4, 1.0), 0.55)) : mix(horizon_col, bottom_col, pow(min(-h * 2.0, 1.0), 0.6));
 	float s = max(dot(d, normalize(sun_dir)), 0.0);
 	c += sun_col * (pow(s, 900.0) * 4.0 + pow(s, 24.0) * 0.45 + pow(s, 4.0) * 0.12);
+	if (night > 0.0) {
+		// night: deep blue, twinkling stars and a moon
+		vec3 nc = h > 0.0 ? mix(vec3(0.07, 0.08, 0.2), vec3(0.012, 0.018, 0.06), pow(min(h * 1.4, 1.0), 0.55)) : mix(vec3(0.07, 0.08, 0.2), vec3(0.03, 0.025, 0.07), min(-h * 2.0, 1.0));
+		vec3 cell = floor(d * 240.0);
+		float r = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		nc += vec3(0.95, 0.95, 1.0) * step(0.9962, r) * smoothstep(-0.02, 0.2, h) * (0.55 + 0.45 * sin(TIME * 1.7 + r * 90.0));
+		float m = max(dot(d, normalize(vec3(0.55, 0.5, -0.67))), 0.0);
+		nc += vec3(0.88, 0.92, 1.0) * (smoothstep(0.99935, 0.9996, m) * 1.5 + pow(m, 80.0) * 0.16);
+		c = mix(c, nc, night);
+	}
 	ALBEDO = c;
 }
 """
@@ -60,6 +71,54 @@ var sky: MeshInstance3D
 var lava: MeshInstance3D
 var lava_y := -40.0
 var ground_fill: DirectionalLight3D
+var sun: DirectionalLight3D
+var sky_fill: DirectionalLight3D
+var sky_mat: ShaderMaterial
+var glow_mat: ShaderMaterial
+var cloud_mat: StandardMaterial3D
+var sea_mat: StandardMaterial3D
+var fireflies: MultiMeshInstance3D
+## 0 = day, 1 = night
+var night := 0.0
+var lava_k := 0.0
+
+## Lantern mushrooms and crystals: their own colours, glowing brighter at night.
+const GLOW_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+uniform float glow = 0.0;
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 1.0;
+	EMISSION = vec3(0.066, 0.066, 0.16) + COLOR.rgb * glow;
+}
+"""
+## Fireflies: one multimesh of tiny glowing dots that drift, blink and wrap
+## around wherever you are, so there are always some near you at night.
+const FIREFLY_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+uniform float night = 0.0;
+uniform vec3 box = vec3(26.0, 9.0, 26.0);
+varying float glow;
+void vertex() {
+	vec3 seed = MODEL_MATRIX[3].xyz;
+	float t = TIME;
+	vec3 drift = vec3(sin(t * 0.31 + seed.x * 40.0), sin(t * 0.47 + seed.y * 30.0) * 0.6, cos(t * 0.27 + seed.z * 50.0)) * 1.6;
+	vec3 cam = CAMERA_POSITION_WORLD;
+	vec3 rel = mod(seed * box + drift - cam + box * 0.5, box) - box * 0.5;
+	float blink = 0.5 + 0.5 * sin(t * (1.4 + seed.x * 2.2) + seed.z * 20.0);
+	glow = night * smoothstep(0.1, 1.0, blink) * (1.0 - smoothstep(9.0, 13.0, length(rel.xz)));
+	vec4 vc = VIEW_MATRIX * vec4(cam + rel, 1.0);
+	vc.xy += VERTEX.xy * 0.16;
+	POSITION = PROJECTION_MATRIX * vc;
+}
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float a = smoothstep(1.0, 0.0, r);
+	ALBEDO = vec3(0.8, 1.0, 0.4) * (a * a * 1.3 + smoothstep(0.3, 0.0, r) * 1.5) * glow;
+}
+"""
 var load_ms := 0
 
 
@@ -128,12 +187,15 @@ static func unshaded(color: Color) -> StandardMaterial3D:
 
 func _build_static() -> void:
 	var solid := lambert(Color.WHITE, true)
-	var glow := lambert(Color.WHITE, true)
-	glow.emission_enabled = true
-	glow.emission = Color8(0x4a, 0x4a, 0x70)
+	glow_mat = ShaderMaterial.new()
+	var gsh := Shader.new()
+	gsh.code = GLOW_SHADER
+	glow_mat.shader = gsh
+	var glow := glow_mat
 	var cloud := lambert(Color.WHITE, true)
 	cloud.emission_enabled = true
 	cloud.emission = Color8(0x6a, 0x5a, 0x78)
+	cloud_mat = cloud
 	for pair in [["world_solid", solid], ["world_glow", glow], ["world_cloud", cloud]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = meshes[pair[0]]
@@ -164,12 +226,12 @@ func _build_environment() -> void:
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.light_color = Color8(0xff, 0xe2, 0xbf)
 	sun.light_energy = 1.15
 	sun.basis = Basis.looking_at(-sun_dir, Vector3.UP)
 	add_child(sun)
-	var sky_fill := DirectionalLight3D.new()
+	sky_fill = DirectionalLight3D.new()
 	sky_fill.light_color = Color8(0xd6, 0xec, 0xff)
 	sky_fill.light_energy = 0.45
 	sky_fill.basis = Basis.looking_at(Vector3(0.25, -1.0, 0.15).normalized(), Vector3.FORWARD)
@@ -193,6 +255,7 @@ func _build_environment() -> void:
 	skym.shader = sh
 	skym.set_shader_parameter("sun_dir", sun_dir)
 	skym.render_priority = -100
+	sky_mat = skym
 	sky.material_override = skym
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sky.extra_cull_margin = 16384.0
@@ -202,7 +265,8 @@ func _build_environment() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(800, 800)
 	sea.mesh = pm
-	sea.material_override = unshaded(Color8(0xf6, 0xdb, 0xe8))
+	sea_mat = unshaded(Color8(0xf6, 0xdb, 0xe8))
+	sea.material_override = sea_mat
 	sea.position.y = -38.0
 	add_child(sea)
 
@@ -221,14 +285,67 @@ func _build_environment() -> void:
 	lava.visible = false
 	add_child(lava)
 
+	fireflies = MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	mm.mesh = q
+	mm.instance_count = 140
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	for i in range(mm.instance_count):
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(rng.randf(), rng.randf(), rng.randf())))
+	fireflies.multimesh = mm
+	var fm := ShaderMaterial.new()
+	var fsh := Shader.new()
+	fsh.code = FIREFLY_SHADER
+	fm.shader = fsh
+	fm.render_priority = 10
+	fireflies.material_override = fm
+	fireflies.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fireflies.extra_cull_margin = 16384.0
+	fireflies.visible = false
+	add_child(fireflies)
+	set_night(0.0)
+
+
+const DAY_BG := Color8(0xf7, 0xc9, 0xad)
+const NIGHT_BG := Color8(0x14, 0x18, 0x36)
+
+
+## Day (0) to night (1): sky, lights, fog, sea, glowing lanterns and fireflies.
+func set_night(n: float) -> void:
+	night = clampf(n, 0.0, 1.0)
+	var k := night
+	env.background_color = DAY_BG.lerp(NIGHT_BG, k)
+	env.fog_light_color = DAY_BG.lerp(NIGHT_BG, k)
+	env.ambient_light_color = Color8(0xd9, 0xd4, 0xe0).lerp(Color8(0x5a, 0x66, 0xa8), k)
+	env.ambient_light_energy = lerpf(0.5, 0.55, k)
+	sun.light_color = Color8(0xff, 0xe2, 0xbf).lerp(Color8(0xa8, 0xbc, 0xff), k)
+	sun.light_energy = lerpf(1.15, 0.3, k)
+	sky_fill.light_color = Color8(0xd6, 0xec, 0xff).lerp(Color8(0x70, 0x84, 0xd0), k)
+	sky_fill.light_energy = lerpf(0.45, 0.15, k)
+	sky_mat.set_shader_parameter("night", k)
+	glow_mat.set_shader_parameter("glow", k * 1.9)
+	cloud_mat.emission = Color8(0x6a, 0x5a, 0x78).lerp(Color8(0x26, 0x28, 0x4a), k)
+	sea_mat.albedo_color = Color8(0xf6, 0xdb, 0xe8).lerp(Color8(0x1c, 0x22, 0x44), k)
+	fireflies.visible = k > 0.02
+	(fireflies.material_override as ShaderMaterial).set_shader_parameter("night", k)
+	_apply_ground_fill()
+
+
+func _apply_ground_fill() -> void:
+	ground_fill.light_color = Color8(0x9a, 0x70, 0x55).lerp(Color8(0xff, 0x6a, 0x2a), lava_k)
+	ground_fill.light_energy = 0.3 * (1.0 - 0.75 * night) + lava_k * 0.6
+
 
 func set_lava(y: float, visible_now: bool) -> void:
 	lava_y = y
 	lava.position.y = y
 	lava.visible = visible_now
-	var k := clampf((y + 4.0) / 8.0, 0.0, 0.8) if visible_now else 0.0
-	ground_fill.light_color = Color8(0x9a, 0x70, 0x55).lerp(Color8(0xff, 0x6a, 0x2a), k)
-	ground_fill.light_energy = 0.3 + k * 0.6
+	lava_k = clampf((y + 4.0) / 8.0, 0.0, 0.8) if visible_now else 0.0
+	_apply_ground_fill()
 
 
 func follow_camera(cam_pos: Vector3) -> void:

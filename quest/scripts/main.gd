@@ -40,6 +40,10 @@ var spawn_mirror: Mirror
 var modmenu: ModMenu
 var mirror_tags: Array = []
 var ipd := 0.063
+## day/night: 2 min of day, 30 s of dusk, 3 min of night, 30 s of dawn
+const DAY_CYCLE := [120.0, 30.0, 180.0, 30.0]
+var day_clock := 0.0
+var night_lock := -1.0
 var ipd_check := 0.0
 
 
@@ -293,8 +297,30 @@ func step(dt: float, now: float) -> void:
 	ui.update(dt, now, mode == "vr" or mode == "vrsim", view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
+	day_clock += dt
+	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
+	if absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0)):
+		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if mode == "vr" else 0.0, view_pos)
+
+
+## How dark it is at a point in the day/night cycle (0 day, 1 night).
+static func night_amount(t: float) -> float:
+	var total := 0.0
+	for p in DAY_CYCLE:
+		total += p
+	var c := fmod(t, total)
+	if c < DAY_CYCLE[0]:
+		return 0.0
+	c -= DAY_CYCLE[0]
+	if c < DAY_CYCLE[1]:
+		return smoothstep(0.0, 1.0, c / DAY_CYCLE[1])
+	c -= DAY_CYCLE[1]
+	if c < DAY_CYCLE[2]:
+		return 1.0
+	c -= DAY_CYCLE[2]
+	return 1.0 - smoothstep(0.0, 1.0, c / DAY_CYCLE[3])
 
 
 ## Eye positions for the mirror cameras: both eyes in VR, the camera otherwise.
@@ -359,6 +385,11 @@ func _setup_shot() -> void:
 	profile_path = "user://shot_profile.cfg" # never touch the real profile from test renders
 	match shot_view:
 		"spawn":
+			mode = "freecam"
+			_look(Vector3(1.5, 2.2, 19.0), Vector3(-1.0, 3.0, 4.0))
+		"night":
+			night_lock = 1.0
+			level.set_night(1.0)
 			mode = "freecam"
 			_look(Vector3(1.5, 2.2, 19.0), Vector3(-1.0, 3.0, 4.0))
 		"map":
