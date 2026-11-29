@@ -17,6 +17,29 @@ const SCREAM_DIST := 10.0
 const TOUCH_DIST := 0.75
 const CRASH_AFTER := 2.0
 const BADGE_TEXT := "Congrats you earned ⌋⌉⌟⌞⌢ badge"
+const RITUAL_R := 2.5
+
+## the glowing red ritual circle where the Hollow One waits
+const RITUAL_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
+varying vec3 lpos;
+void vertex() { lpos = VERTEX; }
+void fragment() {
+	vec2 p = lpos.xz / 2.5;
+	float r = length(p);
+	float a = atan(p.y, p.x);
+	float rings = smoothstep(0.03, 0.0, abs(r - 0.95)) + smoothstep(0.02, 0.0, abs(r - 0.78)) + smoothstep(0.02, 0.0, abs(r - 0.3));
+	float u = (a + PI) / (2.0 * PI) * 24.0;
+	float h = fract(sin(floor(u) * 12.9898) * 43758.5453);
+	float marks = step(0.2, fract(u)) * step(fract(u), 0.8) * step(0.81, r) * step(r, 0.92) * step(0.35, h) * step(fract(r * 18.0 + h), 0.55);
+	float spokes = smoothstep(0.02, 0.0, abs(sin(a * 3.0)) * r) * step(0.3, r) * step(r, 0.78);
+	float m = clamp(rings + marks + spokes, 0.0, 1.0) * step(r, 1.0);
+	float pulse = 0.65 + 0.35 * sin(TIME * 2.2);
+	ALBEDO = vec3(1.0, 0.07, 0.04) * pulse * 1.6;
+	ALPHA = m;
+}
+"""
 
 var main
 var player: VRPlayer
@@ -207,11 +230,57 @@ func _enter_error_world() -> void:
 	player.rig_pos = level.spawn - player.rig_basis * player.head_local
 	player.vel = Vector3.ZERO
 	player.reset_hands()
-	# the Hollow One is waiting far across the meadow
-	fuzz_pos = level.spawn + Vector3(0, 0, -START_DIST)
-	fuzz_pos.y = 0.36
+	# the Hollow One waits across the meadow, in a ritual circle of red crystals
+	var spot := _pick_ritual_spot()
+	_build_ritual(spot)
+	fuzz_pos = spot + Vector3(0, 0.36, 0)
 	_place_fuzz(0.0)
 	ambience.play()
+
+
+## A clear patch of meadow in front of the spawn, as far off as possible.
+func _pick_ritual_spot() -> Vector3:
+	var ph: Phys = level.phys
+	var best := level.spawn + Vector3(0, -level.spawn.y, -START_DIST)
+	var best_d := -1.0
+	for gx in range(-8, 9, 2):
+		for gz in range(2, 15, 2):
+			var p := Vector3(level.spawn.x + gx, 0.0, level.spawn.z - gz - 4.0)
+			var lst := ph.gather(p.x, 1.0, p.z, 3.5)
+			var clear := ph.sdf(p.x, 1.0, p.z, lst) > RITUAL_R + 0.6
+			var ground := ph.sdf(p.x, -0.15, p.z, lst) < 0.0
+			var d := p.distance_to(Vector3(level.spawn.x, 0.0, level.spawn.z))
+			if clear and ground and d > best_d:
+				best_d = d
+				best = p
+	return best
+
+
+func _build_ritual(at: Vector3) -> void:
+	var disc := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(RITUAL_R * 2.0, RITUAL_R * 2.0)
+	disc.mesh = pm
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = RITUAL_SHADER
+	m.shader = sh
+	disc.material_override = m
+	disc.position = at + Vector3(0, 0.04, 0)
+	add_child(disc)
+	var glow: Material = level.red_glow_mat
+	for i in range(6):
+		var a := TAU * i / 6.0 + 0.3
+		var c := MeshInstance3D.new()
+		var pr := PrismMesh.new()
+		var hgt := 1.1 + 0.5 * float(i % 3)
+		pr.size = Vector3(0.36, hgt, 0.36)
+		c.mesh = pr
+		c.material_override = glow
+		var out := Vector3(cos(a), 0, sin(a))
+		c.position = at + out * (RITUAL_R + 0.5) + Vector3(0, hgt * 0.45, 0)
+		c.rotation = Vector3(out.z * 0.35, a, -out.x * 0.35)
+		add_child(c)
 
 
 ## Freeze everything for a moment, then close the game.

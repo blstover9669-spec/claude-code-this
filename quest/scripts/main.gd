@@ -528,10 +528,11 @@ func _setup_shot() -> void:
 			hollow.switched = true
 			hollow.phase = "chase"
 			hollow.phase_t = 2.0
-			hollow.fuzz_pos = Vector3(-1.2, 0.36, 9.5)
 			if shot_view == "caught":
 				hollow._caught()
-			var look7 := Basis.from_euler(Vector3(-0.12, 0.18, 0))
+			# look out over the broken meadow toward the ritual circle
+			var to_it: Vector3 = hollow.fuzz_pos - level.spawn
+			var look7 := Basis.from_euler(Vector3(-0.08, atan2(-to_it.x, -to_it.z) + 0.25, 0))
 			sim_step = func(_t: float, _dt: float) -> void:
 				player.head_basis_local = look7
 				player.hands[0].local = Vector3(-0.25, 0.95, -0.25)

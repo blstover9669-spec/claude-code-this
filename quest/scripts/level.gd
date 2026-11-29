@@ -412,12 +412,40 @@ const NIGHT_BG := Color8(0x14, 0x18, 0x36)
 const GRAY_SHADER := """
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float g = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
-	ALBEDO = vec3(g * 0.5);
+	vec3 col = vec3(g * 0.5);
+	float mx = max(COLOR.r, max(COLOR.g, COLOR.b));
+	float mn = min(COLOR.r, min(COLOR.g, COLOR.b));
+	float sat = (mx - mn) / max(mx, 0.001);
+	if (sat > 0.42 && mx > 0.6 && !(COLOR.g > COLOR.r && COLOR.g > COLOR.b)) {
+		// a mushroom cap: dead, rotten brown and blotchy
+		float n = fract(sin(dot(floor(wpos * 3.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		col = mix(vec3(0.15, 0.09, 0.05), vec3(0.3, 0.2, 0.11), n);
+	}
+	ALBEDO = col;
 	ROUGHNESS = 1.0;
 }
 """
+
+## ...where every crystal (and glowing lantern) burns a pulsing deep red
+const RED_GLOW_SHADER := """
+shader_type spatial;
+render_mode unshaded, fog_disabled;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float g = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
+	float pulse = 0.72 + 0.28 * sin(TIME * 2.0 + wpos.x * 0.25 + wpos.z * 0.2);
+	ALBEDO = vec3(0.95, 0.05, 0.04) * (0.45 + 0.6 * g) * pulse;
+}
+"""
+## the blood-red sun hanging in the black sky
+var error_sun: Node3D
+var error_dir := Vector3(0.25, 0.3, -1.0).normalized()
+var red_glow_mat: ShaderMaterial
 
 
 func set_error_world(on: bool) -> void:
@@ -427,9 +455,32 @@ func set_error_world(on: bool) -> void:
 	var sh := Shader.new()
 	sh.code = GRAY_SHADER
 	gm.shader = sh
-	for n in ["world_solid", "world_glow", "world_cloud", "world_hardcloud"]:
+	for n in ["world_solid", "world_cloud", "world_hardcloud"]:
 		if has_node(n):
 			(get_node(n) as MeshInstance3D).material_override = gm
+	red_glow_mat = ShaderMaterial.new()
+	var rs := Shader.new()
+	rs.code = RED_GLOW_SHADER
+	red_glow_mat.shader = rs
+	(get_node("world_glow") as MeshInstance3D).material_override = red_glow_mat
+	error_sun = Node3D.new()
+	add_child(error_sun)
+	for layer in [[24.0, Color(1.0, 0.1, 0.06), 1.0], [40.0, Color(0.7, 0.02, 0.02), 0.28]]:
+		var disc := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = layer[0]
+		sm.height = layer[0] * 2.0
+		sm.radial_segments = 32
+		sm.rings = 16
+		disc.mesh = sm
+		var m := Level.unshaded(layer[1])
+		m.disable_fog = true
+		if layer[2] < 1.0:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color.a = layer[2]
+		disc.material_override = m
+		error_sun.add_child(disc)
+	sun.global_transform = Transform3D(Basis.looking_at(-error_dir, Vector3.UP), Vector3.ZERO)
 	sky.visible = false
 	env.background_color = Color.BLACK
 	env.fog_light_color = Color.BLACK
@@ -437,8 +488,8 @@ func set_error_world(on: bool) -> void:
 	env.fog_depth_end = 85.0
 	env.ambient_light_color = Color(0.6, 0.6, 0.66)
 	env.ambient_light_energy = 0.45
-	sun.light_color = Color(0.7, 0.7, 0.78)
-	sun.light_energy = 0.15
+	sun.light_color = Color(1.0, 0.16, 0.1)
+	sun.light_energy = 0.55
 	sky_fill.light_energy = 0.04
 	ground_fill.light_energy = 0.0
 	sea_mat.albedo_color = Color.BLACK
@@ -481,3 +532,5 @@ func set_lava(y: float, visible_now: bool) -> void:
 
 func follow_camera(cam_pos: Vector3) -> void:
 	sky.global_position = cam_pos
+	if error_sun:
+		error_sun.global_position = cam_pos + error_dir * 300.0
