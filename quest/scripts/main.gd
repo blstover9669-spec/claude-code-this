@@ -38,6 +38,7 @@ const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
 var modmenu: ModMenu
+var glowshrooms: Glowshrooms
 var mirror_tags: Array = []
 var ipd := 0.063
 ## day/night: 2 min of day, 30 s of dusk, 3 min of night, 30 s of dawn
@@ -187,6 +188,9 @@ func _build() -> void:
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
 	wardrobe.on_exit = _on_room_exit
 	ui.on_wardrobe = _open_wardrobe
+	glowshrooms = Glowshrooms.new()
+	add_child(glowshrooms)
+	glowshrooms.setup(player, level.nav, sfx, fx)
 	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
 		modmenu = ModMenu.new()
 		add_child(modmenu)
@@ -268,6 +272,7 @@ func step(dt: float, now: float) -> void:
 		else:
 			player.handle_input()
 			player.update_vr(dt, now)
+		glowshrooms.update(dt, now)
 		view_pos = player.head
 		view_basis = player.head_basis
 	elif mode == "vrsim":
@@ -279,6 +284,7 @@ func step(dt: float, now: float) -> void:
 			player.update_room(dt, now)
 		else:
 			player.update_vr(dt, now)
+		glowshrooms.update(dt, now)
 		camera.transform = Transform3D(player.head_basis_local, player.head_local)
 		view_pos = player.head
 		view_basis = player.head_basis
@@ -387,6 +393,25 @@ func _setup_shot() -> void:
 		"spawn":
 			mode = "freecam"
 			_look(Vector3(1.5, 2.2, 19.0), Vector3(-1.0, 3.0, 4.0))
+		"dream":
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.from_euler(Vector3(-0.05, 0.5, 0))
+			player.needs_spawn = false
+			glowshrooms.tripping = true
+			glowshrooms.red = 1.0
+			glowshrooms.tint = 1.0
+			glowshrooms._go_away(0)
+			glowshrooms._set_phase("stay", 999.0)
+			var look5 := Basis.from_euler(Vector3(-0.05, 0.5, 0))
+			sim_step = func(_t: float, _dt: float) -> void:
+				player.head_basis_local = look5
+				player.hands[0].local = Vector3(-0.25, 1.25, -0.4)
+				player.hands[1].local = Vector3(0.25, 1.2, -0.45)
+				player.hands[0].basis_local = look5
+				player.hands[1].basis_local = look5
 		"night":
 			night_lock = 1.0
 			level.set_night(1.0)

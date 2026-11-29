@@ -367,6 +367,64 @@ func _mod_check() -> Dictionary:
 	return res
 
 
+## Glowshrooms: grab one, eat it, and get pulled into three weird places
+## (with the body left behind at home), then come back to normal.
+func _glow_check() -> Dictionary:
+	var res := {}
+	var gl: Glowshrooms = m.glowshrooms
+	var st := {"max_y": -1e9, "away": 0}
+	var run := func(frames: int, each := Callable()) -> void:
+		for i in range(frames):
+			if each.is_valid():
+				each.call()
+			if P.room_mode:
+				P.update_room(DT, now)
+			else:
+				P.update_vr(DT, now)
+			gl.update(DT, now)
+			st["max_y"] = maxf(st["max_y"], P.head.y)
+			if gl.away:
+				st["away"] += 1
+			now += DT
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.4, -0.3)
+	_place(Vector3(2, 0.95, 9), 0.0)
+	run.call(30)
+	var s: Dictionary = gl.shrooms[0]
+	s["alive"] = true
+	s["node"].visible = true
+	s["pos"] = P.hands[1].pos - Vector3(0, 0.1, 0)
+	run.call(3)
+	res["grabbed"] = gl.held[1] == 0
+	run.call(30, func() -> void: P.hands[1].local = P.head_local + Vector3(0.0, -0.1, 0.0))
+	res["ate_it"] = gl.eaten == 1 and gl.tripping
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.4, -0.3)
+	var home := P.head
+	var body_home := P.body_pos
+	var body_stayed := [true]
+	var drift := {"max": 0.0, "pin": Vector3.ZERO, "was_away": false}
+	var t0 := now
+	run.call(int(50.0 / DT), func() -> void:
+		if gl.away and P.body_pos.distance_to(body_home) > 0.5:
+			body_stayed[0] = false
+		# walk around the real room while away: the head must stay put
+		P.head_local = Vector3(sin((now - t0) * 2.0) * 0.6, 1.6, cos((now - t0) * 1.3) * 0.6 - 0.6) if gl.away else Vector3(0, 1.6, 0)
+		if gl.away and P.pinned:
+			if not drift["was_away"]:
+				drift["pin"] = P.head
+			drift["max"] = maxf(drift["max"], P.head.distance_to(drift["pin"]))
+		drift["was_away"] = gl.away)
+	P.head_local = Vector3(0, 1.6, 0)
+	res["stays_floating_in_place_cm"] = snappedf(drift["max"] * 100.0, 0.1)
+	res["weird_places_visited"] = gl.visits
+	res["was_far_away"] = st["max_y"] > 800.0
+	res["seconds_away"] = snappedf(st["away"] * DT, 0.1)
+	res["body_stayed_home"] = body_stayed[0]
+	res["back_home_m"] = snappedf(P.head.distance_to(home), 0.01)
+	res["vision_and_color_back"] = not gl.tripping and gl.red == 0.0 and gl.tint == 0.0 and P.hand_mat.albedo_color.is_equal_approx(P.color)
+	return res
+
+
 func _place(head_world: Vector3, yaw: float) -> void:
 	P.needs_spawn = false
 	P.yaw = yaw
@@ -618,6 +676,7 @@ func run(main) -> void:
 	print("SELFTEST_UNDERCAP ", JSON.stringify({"right": _under_cap_check(1), "left": _under_cap_check(0)}))
 	print("SELFTEST_VOID ", JSON.stringify(_void_check()))
 	print("SELFTEST_MOD ", JSON.stringify(_mod_check()))
+	print("SELFTEST_GLOW ", JSON.stringify(_glow_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

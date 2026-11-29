@@ -92,6 +92,10 @@ var spawn_wait := 0.0
 var on_respawn: Callable
 ## in the wardrobe/name room: float in place, hands follow the controllers freely
 var room_mode := false
+## pinned (the glowshroom's weird places): your head is held at pin_at, so you
+## just float there; even walking around your real room doesn't move you
+var pinned := false
+var pin_at := Vector3.ZERO
 ## mod build: the way to fly this frame (zero when not flying) and how fast
 var fly_dir := Vector3.ZERO
 const FLY_SPEED := 10.0
@@ -625,6 +629,8 @@ func update_vr(dt: float, now: float) -> void:
 
 ## Floating in the dark room: no gravity or collisions, hands just follow.
 func update_room(dt: float, _now: float) -> void:
+	if pinned:
+		rig_pos = pin_at - rig_basis * head_local
 	_update_head()
 	for h in hands:
 		h.prev = h.pos
