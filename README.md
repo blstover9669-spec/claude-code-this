@@ -10,10 +10,15 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V4 (build 4) — what's new**
-- **The wrist watch stays on your wrist.** It no longer turns to face you, so it isn't distracting while you move. It moves with your hand like a real watch and reads left to right when you raise your wrist to check it. Your own forearm can't cover it, and it hides when you look at your palm.
+**V5 (build 5) — what's new**
+- **The void is deadly during a round.** Fall off the islands mid-game and you're out, just like melting in lava. You spectate as a ghost until the next round. If you were IT, someone else becomes IT. In free play you still just pop back onto the meadow.
+- **Shrmonks see the lava coming.** They know how fast it rises, so they climb early to spots that stay dry the longest. They spread out instead of piling onto one ledge, and they move higher well before the lava reaches them. They won't take a route the lava will cut off, chase someone into the lava, or flee toward it.
+- **Shrmonks don't fall off things.** They check the landing before leaping, dodging or bouncing, they stop at ledges, and if they get stuck on a dead-end ledge they hop off to safety.
+- Lava Rise now usually goes the full 150 seconds, with a fight for the top perches at the end. Before, most shrmonks melted in the first minute. Survivors are ranked by height.
 
-V4 installs over V3 as a normal update, since it uses the same signing key.
+V5 installs over V4 as a normal update, since it uses the same signing key.
+
+**V4 (build 4):** the wrist watch stays on your wrist instead of turning to face you.
 
 **V3 (build 3)**
 - **Mirror.** There's a mirror next to the scoreboard. In it you're a shrmonk, the same fuzzy model as the bots, with your name above your head and arms that follow your hands. It's a real stereo reflection with depth, and it only renders while you're close and looking at it, so it doesn't cost frames elsewhere. The wardrobe has one too, so you can see your new color while you pick it.
@@ -67,7 +72,9 @@ Punch the buttons on the wooden console next to the spawn point to start a round
 | **Lava Rise** | Lava rises from below. Climb high and be the last one standing. |
 | **Combined** (Quest app) | All of the above at once: rising lava, orbs to grab and spores spreading. Survive with the most orbs. |
 
-The bots ("fuzzlings") gallop on their hands, pounce on you when they're IT, dodge and flee when they're not, and plan routes across the islands, including jumps between mushroom caps, decks, rocks and clouds.
+In the Quest app, falling off the islands during a round knocks you out, the same as melting.
+
+The bots ("fuzzlings", or shrmonks) gallop on their hands, pounce on you when they're IT, dodge and flee when they're not, and plan routes across the islands, including jumps between mushroom caps, decks, rocks and clouds. In the Quest app they also read the rising lava: each route is timed, so they know which spots the lava will reach before they do. They stop at ledges and check every leap before they make it.
 
 ## Desktop controls
 
