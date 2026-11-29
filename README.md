@@ -10,13 +10,16 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V3 (build 3) — what's new**
+**V4 (build 4) — what's new**
+- **The wrist watch stays on your wrist.** It no longer turns to face you, so it isn't distracting while you move. It moves with your hand like a real watch and reads left to right when you raise your wrist to check it. Your own forearm can't cover it, and it hides when you look at your palm.
+
+V4 installs over V3 as a normal update, since it uses the same signing key.
+
+**V3 (build 3)**
 - **Mirror.** There's a mirror next to the scoreboard. In it you're a shrmonk, the same fuzzy model as the bots, with your name above your head and arms that follow your hands. It's a real stereo reflection with depth, and it only renders while you're close and looking at it, so it doesn't cost frames elsewhere. The wardrobe has one too, so you can see your new color while you pick it.
 - **COMBINED mode:** rising lava, orbs and spore tag all at once. Getting spored costs you 3 orbs, and melting knocks you out. The last ones standing win, ranked by orbs.
 - **Fixed: the hand-under-a-cap glitch.** Reaching under a mushroom cap and pulling up used to make the hand glitch. It spammed hit particles and sounds and let you float or fly. Now a stuck hand pops free once you pull it clear, your head can never be shoved through things, and hit sounds and dust are based on your real hand speed.
 - **Fixed:** the scoreboard no longer shows news from the previous round.
-
-V3 installs over V2 as a normal update, since it uses the same signing key.
 
 **V2 (build 2):** name entry in a pitch-black room on first launch, plus a WARDROBE (name and color, both saved). Also fixed shrmonks staying invisible after Lava Rise, made crystals properly slippery, and made the wrist display readable.
 
