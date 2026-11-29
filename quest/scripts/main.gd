@@ -36,6 +36,8 @@ const MIRROR_YAW := -0.5
 const MIRROR_SIZE := Vector2(1.3, 1.6)
 const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
+## ModeratorMenu (mod build only, or --mod on the command line)
+var modmenu: ModMenu
 var mirror_tags: Array = []
 var ipd := 0.063
 var ipd_check := 0.0
@@ -181,6 +183,10 @@ func _build() -> void:
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
 	wardrobe.on_exit = _on_room_exit
 	ui.on_wardrobe = _open_wardrobe
+	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
+		modmenu = ModMenu.new()
+		add_child(modmenu)
+		modmenu.setup(player, level.phys, sfx, ui, fonts)
 	load_profile()
 
 
@@ -251,6 +257,8 @@ func step(dt: float, now: float) -> void:
 			keep_head = false
 			player.rig_pos = last_head - player.rig_basis * player.head_local
 			player.reset_hands()
+		if modmenu:
+			modmenu.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
 		else:
@@ -261,6 +269,8 @@ func step(dt: float, now: float) -> void:
 	elif mode == "vrsim":
 		if sim_step.is_valid():
 			sim_step.call(now, dt)
+		if modmenu:
+			modmenu.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
 		else:
@@ -421,6 +431,18 @@ func _setup_shot() -> void:
 				player.hands[1].local = turn * Vector3(0.34 + sin(t * 7.0) * 0.08, 1.8, -0.28)
 				player.hands[0].basis_local = turn
 				player.hands[1].basis_local = turn
+		"modmenu":
+			if modmenu == null:
+				modmenu = ModMenu.new()
+				add_child(modmenu)
+				modmenu.setup(player, level.phys, sfx, ui, fonts)
+			modmenu.open = true
+			modmenu.panel.visible = true
+			modmenu.fly = true
+			modmenu._refresh()
+			shot_view = "wrist"
+			_setup_shot()
+			return
 		"wrist":
 			mode = "vrsim"
 			player.visible = true

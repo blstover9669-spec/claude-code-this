@@ -35,6 +35,8 @@ var wrist_vp: SubViewport
 var wrist_canvas: Canvas
 var wrist_quad: MeshInstance3D
 var wrist_mat: StandardMaterial3D
+## the mod build's menu covers the watch while it's open
+var hide_watch := false
 var toast_vp: SubViewport
 var toast_canvas: Canvas
 var toast_quad: MeshInstance3D
@@ -532,7 +534,7 @@ func update(dt: float, t: float, vr_active: bool, view_pos: Vector3, view_basis:
 		board_at = t + 0.3
 		board_tick = t + 1.0
 		_redraw(board_vp, board_canvas)
-	wrist_quad.visible = vr_active
+	wrist_quad.visible = vr_active and not hide_watch
 	if vr_active:
 		# your own forearm can cross in front of the watch when you raise it, so
 		# it's drawn over your arms, but only while nothing solid is between your

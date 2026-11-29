@@ -292,6 +292,81 @@ func _void_check() -> Dictionary:
 	return res
 
 
+## ModeratorMenu (mod build): tap X opens it, poking a toggle with the right
+## hand flips it, a held trigger flies you where the hand points, a held grip
+## puts a platform under the hand that holds you up, and holding X is the
+## left platform button (without toggling the menu).
+func _mod_check() -> Dictionary:
+	var res := {}
+	var mm: ModMenu = m.modmenu
+	if mm == null:
+		mm = ModMenu.new()
+		m.add_child(mm)
+		mm.setup(P, m.level.phys, m.sfx, m.ui, m.fonts)
+	var run := func(frames: int, each := Callable()) -> void:
+		for i in range(frames):
+			if each.is_valid():
+				each.call()
+			mm.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+	var poke := func(idx: int) -> void:
+		var b: MeshInstance3D = mm.buttons[idx]["mesh"]
+		var aim_at := func() -> void:
+			var face: Vector3 = b.global_position + mm.panel.global_transform.basis.z * (ModMenu.BTN_D * 0.5 + 0.02)
+			P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
+		run.call(4, aim_at)
+		P.hands[1].local = P.head_local + Vector3(0.3, -0.5, 0.05)
+		run.call(4)
+	_place(Vector3(2, 0.9, 9), 0.0)
+	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
+	run.call(60)
+	mm.fake["0:ax_button"] = true
+	run.call(3)
+	mm.fake["0:ax_button"] = false
+	run.call(2)
+	res["menu_opens_on_x_tap"] = mm.open and mm.panel.visible and m.ui.hide_watch
+	poke.call(0)
+	res["fly_toggle"] = mm.buttons[0]["label"].text
+	# fly: hold the right trigger, pointing straight ahead (-Z)
+	var start := P.head
+	mm.fake["1:trigger"] = 1.0
+	run.call(90)
+	mm.fake["1:trigger"] = 0.0
+	res["flew_m"] = snappedf(start.z - P.head.z, 0.1)
+	res["fly_held_height_m"] = snappedf(P.head.y - start.y, 0.01)
+	# platforms: on, then hold the left grip in mid-air and push down on it
+	poke.call(1)
+	res["platforms_toggle"] = mm.buttons[1]["label"].text
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.6, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.2, 0.2, -0.2)
+	_place(Vector3(0, 6.0, 12), 0.0)
+	mm.fake["0:grip"] = 1.0
+	run.call(1)
+	res["platform_appears"] = mm.plat_on[0] and mm.plat_mesh[0].visible
+	var y0 := P.head.y
+	run.call(60)
+	res["platform_holds_you_up"] = absf(P.head.y - y0) < 0.15 and P.hands[0].contact and P.hands[0].col == mm.plat_col[0]
+	mm.fake["0:grip"] = 0.0
+	run.call(2)
+	res["platform_goes_on_release"] = not mm.plat_on[0] and not P.hands[0].contact
+	# hold X: left platform, and the menu stays as it was
+	var was_open := mm.open
+	mm.fake["0:ax_button"] = true
+	run.call(30)
+	res["x_hold_platform"] = mm.plat_on[0]
+	mm.fake["0:ax_button"] = false
+	run.call(2)
+	res["x_hold_keeps_menu"] = mm.open == was_open
+	mm.fake.clear()
+	mm.fly = false
+	mm.platforms = false
+	mm.open = false
+	run.call(2)
+	return res
+
+
 func _place(head_world: Vector3, yaw: float) -> void:
 	P.needs_spawn = false
 	P.yaw = yaw
@@ -542,6 +617,7 @@ func run(main) -> void:
 	print("SELFTEST_MIRROR ", JSON.stringify(_mirror_check()))
 	print("SELFTEST_UNDERCAP ", JSON.stringify({"right": _under_cap_check(1), "left": _under_cap_check(0)}))
 	print("SELFTEST_VOID ", JSON.stringify(_void_check()))
+	print("SELFTEST_MOD ", JSON.stringify(_mod_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

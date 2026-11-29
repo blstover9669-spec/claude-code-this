@@ -92,6 +92,9 @@ var spawn_wait := 0.0
 var on_respawn: Callable
 ## in the wardrobe/name room: float in place, hands follow the controllers freely
 var room_mode := false
+## mod build: the way to fly this frame (zero when not flying) and how fast
+var fly_dir := Vector3.ZERO
+const FLY_SPEED := 10.0
 ## counters for the self-test (touches started, tap sounds, dust bursts)
 var stat_contacts := 0
 var stat_taps := 0
@@ -446,8 +449,20 @@ func update_vr(dt: float, now: float) -> void:
 	_update_head()
 	var any_prev := hands[0].contact or hands[1].contact
 
+	# 0. mod build fly: let go of everything and glide the way you point,
+	# no gravity (the head still can't pass through things)
+	if fly_dir != Vector3.ZERO:
+		for h in hands:
+			h.contact = false
+		any_prev = false
+		hist_n = 0
+		bounce_lock = now + 0.05
+		vel = vel.lerp(fly_dir.normalized() * FLY_SPEED, 1.0 - exp(-5.0 * dt))
+		rig_pos += vel * dt
+		_update_head()
+
 	# 1. free flight
-	if not any_prev:
+	elif not any_prev:
 		vel.y -= G * dt
 		rig_pos += vel * dt
 		_update_head()

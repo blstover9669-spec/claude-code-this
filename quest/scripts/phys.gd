@@ -141,15 +141,26 @@ func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round :=
 	var props: Array = MATS.get(mat, [0.0, 0.0])
 	cslip.append(props[0])
 	cbounce.append(props[1])
-	cx.append(center.x)
-	cy.append(center.y)
-	cz.append(center.z)
-	cbr.append(half.length())
+	cx.append(0.0)
+	cy.append(0.0)
+	cz.append(0.0)
+	cbr.append(0.0)
+	cp.resize(cp.size() + 13)
+	set_box(i, center, half, basis, round)
+	return i
+
+
+## Move/resize a box added with add_box (e.g. the mod build's platforms).
+func set_box(i: int, center: Vector3, half: Vector3, basis: Basis, round := 0.02) -> void:
+	cx[i] = center.x
+	cy[i] = center.y
+	cz[i] = center.z
+	cbr[i] = half.length()
 	var rr := minf(round, minf(half.x, minf(half.y, half.z)) * 0.9)
 	var b := basis.orthonormalized()
-	for v in [half.x - rr, half.y - rr, half.z - rr, rr, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]:
-		cp.append(v)
-	return i
+	var vals := [half.x - rr, half.y - rr, half.z - rr, rr, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]
+	for k in range(13):
+		cp[i * 13 + k] = vals[k]
 
 
 ## Indices of colliders whose bounds come within `radius` of a point.

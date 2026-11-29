@@ -49,5 +49,5 @@ export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(cat "$KEYDIR/release.pass")"
 mkdir -p "$(dirname "$OUT")"
 cd "$ROOT/quest"
 "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
-"$GODOT" --headless --path . --install-android-build-template --export-release "Quest" "$OUT"
+"$GODOT" --headless --path . --install-android-build-template --export-release "${PRESET:-Quest}" "$OUT"
 ls -la "$OUT"
