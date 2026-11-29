@@ -162,6 +162,7 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	toast_mat.no_depth_test = true
 	toast_mat.render_priority = 100
 	toast_quad.material_override = toast_mat
+	toast_quad.layers = Mirror.EYES_ONLY # a HUD message, not something in the world
 	toast_quad.visible = false
 	add_child(toast_quad)
 	_draw_labels()

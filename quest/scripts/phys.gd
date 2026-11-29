@@ -132,6 +132,26 @@ func sdf_one(i: int, x: float, y: float, z: float) -> float:
 	return d
 
 
+## Add an oriented box at runtime (e.g. props built in Godot, like the mirror).
+func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round := 0.02) -> int:
+	var i := count
+	count += 1
+	ctype.append(BOX)
+	cmat.append(mat)
+	var props: Array = MATS.get(mat, [0.0, 0.0])
+	cslip.append(props[0])
+	cbounce.append(props[1])
+	cx.append(center.x)
+	cy.append(center.y)
+	cz.append(center.z)
+	cbr.append(half.length())
+	var rr := minf(round, minf(half.x, minf(half.y, half.z)) * 0.9)
+	var b := basis.orthonormalized()
+	for v in [half.x - rr, half.y - rr, half.z - rr, rr, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]:
+		cp.append(v)
+	return i
+
+
 ## Indices of colliders whose bounds come within `radius` of a point.
 func gather(x: float, y: float, z: float, radius: float) -> PackedInt32Array:
 	var out := PackedInt32Array()

@@ -118,6 +118,7 @@ export class Game {
     this._rebuildEnts();
     this._resetRoles();
     this.results = null;
+    this.feed = []; // last round's news doesn't belong on this round's board
     this.state = 'countdown';
     this.timer = 3.5;
     this.lastBeep = 4;

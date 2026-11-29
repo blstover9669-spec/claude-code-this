@@ -182,6 +182,7 @@ func start_countdown() -> void:
 	_rebuild_ents()
 	_reset_roles()
 	results = []
+	feed.clear() # last round's news doesn't belong on this round's board
 	state = "countdown"
 	timer = 3.5
 	last_beep = 4

@@ -30,6 +30,15 @@ var profile := ConfigFile.new()
 var profile_path := "user://profile.cfg"
 var has_saved_name := false
 var pending_first_room := false
+## the mirror next to the scoreboard (a matching one hangs in the wardrobe)
+const MIRROR_POS := Vector3(2.25, 1.05, 14.05)
+const MIRROR_YAW := -0.5
+const MIRROR_SIZE := Vector2(1.3, 1.6)
+const WOOD := Color("#7a4a2c")
+var spawn_mirror: Mirror
+var mirror_tags: Array = []
+var ipd := 0.063
+var ipd_check := 0.0
 
 
 func _ready() -> void:
@@ -95,6 +104,7 @@ func _build() -> void:
 	camera.near = 0.04
 	camera.far = 900.0
 	camera.fov = 70.0
+	camera.cull_mask = Mirror.ALL_LAYERS & ~Mirror.BODY_LAYER # your own body: mirrors only
 	origin.add_child(camera)
 	camera.current = true
 	for side in range(2):
@@ -109,6 +119,16 @@ func _build() -> void:
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)
 	player.spawn_point = level.spawn
 	player.on_respawn = _on_player_respawn
+	player.set_name_font(fonts["semibold"])
+
+	spawn_mirror = Mirror.new()
+	level.add_child(spawn_mirror)
+	spawn_mirror.transform = Transform3D(Basis(Vector3.UP, MIRROR_YAW), MIRROR_POS)
+	spawn_mirror.setup(MIRROR_SIZE, WOOD, true)
+	var drop := MIRROR_POS.y - MIRROR_SIZE.y * 0.5
+	spawn_mirror.add_feet(drop, WOOD)
+	var mcol := spawn_mirror.add_collider(level.phys, drop)
+	level.nav.block_colliders(level.phys, PackedInt32Array([mcol]))
 
 	var shared := level.meshes.duplicate()
 	shared["vc_mat"] = Level.lambert(Color.WHITE, true)
@@ -139,6 +159,16 @@ func _build() -> void:
 		b.setup(Bot.PROFILES[i], level.phys, level.nav, sfx, fx, shared, level)
 		b.place_at(level.nav.random_good())
 		bots.append(b)
+		# name tags face your eyes as usual; mirrors get their own copy that
+		# faces out of the glass, so names read the right way round in there
+		b.tag_label.layers = Mirror.EYES_ONLY
+		var ml: Label3D = b.tag_label.duplicate()
+		ml.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		ml.double_sided = true
+		ml.top_level = true
+		ml.layers = Mirror.BODY_LAYER
+		b.add_child(ml)
+		mirror_tags.append([ml, b])
 
 	game = Game.new()
 	add_child(game)
@@ -218,8 +248,7 @@ func step(dt: float, now: float) -> void:
 		if keep_head and not player.needs_spawn and not player.room_mode:
 			keep_head = false
 			player.rig_pos = last_head - player.rig_basis * player.head_local
-			for h in player.hands:
-				h.contact = false
+			player.reset_hands()
 		if player.room_mode:
 			player.update_room(dt, now)
 		else:
@@ -252,7 +281,38 @@ func step(dt: float, now: float) -> void:
 	ui.update(dt, now, mode == "vr" or mode == "vrsim", view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
+	_update_mirrors()
 	sfx.update(dt, player.speed() if mode == "vr" else 0.0, view_pos)
+
+
+## Eye positions for the mirror cameras: both eyes in VR, the camera otherwise.
+func _eye_positions() -> Array:
+	var ct := camera.global_transform
+	if mode != "vr":
+		return [ct.origin]
+	if clock > ipd_check and xr_interface:
+		ipd_check = clock + 2.0
+		if xr_interface.get_view_count() == 2:
+			var a := xr_interface.get_transform_for_view(0, Transform3D.IDENTITY).origin
+			var b := xr_interface.get_transform_for_view(1, Transform3D.IDENTITY).origin
+			var d := a.distance_to(b)
+			if d > 0.045 and d < 0.085:
+				ipd = d
+	var off := ct.basis.x.normalized() * (ipd * 0.5)
+	return [ct.origin - off, ct.origin + off]
+
+
+func _update_mirrors() -> void:
+	var eyes := _eye_positions()
+	var fwd := -camera.global_transform.basis.z.normalized()
+	for m in [spawn_mirror, wardrobe.mirror]:
+		if m.update(eyes, fwd):
+			player.tag_basis = m.global_transform.basis.orthonormalized()
+	if spawn_mirror.live:
+		var mb := spawn_mirror.global_transform.basis.orthonormalized()
+		for pair in mirror_tags:
+			var b: Bot = pair[1]
+			pair[0].global_transform = Transform3D(mb, b.global_position + Vector3(0, 0.82, 0))
 
 
 func _process(delta: float) -> void:
@@ -340,6 +400,25 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.17, 1.27, -0.4)
 				player.hands[0].basis_local = look2
 				player.hands[1].basis_local = look2
+		"mirror":
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.pname = "SHRMONK"
+			var turn := Basis(Vector3.UP, MIRROR_YAW)
+			var stand := MIRROR_POS + turn.z * 1.9
+			player.spawn_point = Vector3(stand.x, 1.0, stand.z)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			var look4 := turn * Basis(Vector3.RIGHT, -0.1)
+			sim_step = func(t: float, _dt: float) -> void:
+				if t > 0.4:
+					player.head_basis_local = look4
+				player.hands[0].local = turn * Vector3(-0.28, 0.85, -0.22)
+				player.hands[1].local = turn * Vector3(0.34 + sin(t * 7.0) * 0.08, 1.8, -0.28)
+				player.hands[0].basis_local = turn
+				player.hands[1].basis_local = turn
 		"wrist":
 			mode = "vrsim"
 			player.visible = true

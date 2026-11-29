@@ -94,17 +94,137 @@ func _wardrobe_check() -> Dictionary:
 	return res
 
 
+## The spawn mirror: when it renders, that its eye camera maps the glass onto
+## the texture exactly (flipped), that a point in the room appears where the
+## eye sees its reflection, and that it is solid and blocks bot paths.
+func _mirror_check() -> Dictionary:
+	var mir: Mirror = m.spawn_mirror
+	var res := {}
+	var xf := mir.global_transform
+	var r := xf.basis.x
+	var u := xf.basis.y
+	var n := xf.basis.z
+	var c := xf.origin
+	res["live_behind"] = mir.update([c - n * 1.5], n)
+	res["live_far"] = mir.update([c + n * 15.0], -n)
+	res["live_looking_away"] = mir.update([c + n * 4.0], n)
+	var eye := c + n * 1.7 + r * 0.4 - u * 0.2
+	res["live_in_front"] = mir.update([eye], -n)
+	var cam: Camera3D = mir.cams[0]
+	var size := Vector2(mir.vps[0].size)
+	var tl := cam.unproject_position(c - r * mir.half.x + u * mir.half.y) / size
+	var br := cam.unproject_position(c + r * mir.half.x - u * mir.half.y) / size
+	res["glass_top_left_on_tex"] = [snappedf(tl.x, 0.001), snappedf(tl.y, 0.001)]
+	res["glass_bottom_right_on_tex"] = [snappedf(br.x, 0.001), snappedf(br.y, 0.001)]
+	var worst := 0.0
+	for p in [c + n * 0.9 - r * 0.3 + u * 0.25, c + n * 2.5 + r * 1.1 - u * 0.6, c + n * 0.3 + r * 0.05]:
+		var s := (eye - c).dot(n)
+		var dp: float = (p - c).dot(n)
+		var mirrored: Vector3 = p - n * (2.0 * dp)
+		var on_glass := eye + (mirrored - eye) * (s / (s + dp))
+		var uq := ((on_glass - c).dot(r) + mir.half.x) / (2.0 * mir.half.x)
+		var vq := (mir.half.y - (on_glass - c).dot(u)) / (2.0 * mir.half.y)
+		var seen := cam.unproject_position(p) / size
+		worst = maxf(worst, Vector2(seen.x - (1.0 - uq), seen.y - vq).length() * size.y)
+	res["reflection_err_px"] = snappedf(worst, 0.01)
+	res["body_hidden_from_eyes"] = (m.camera.cull_mask & Mirror.BODY_LAYER) == 0 and P.body_mesh.layers == Mirror.BODY_LAYER
+	res["mirror_sees_body_not_glass"] = (cam.cull_mask & Mirror.BODY_LAYER) != 0 and (cam.cull_mask & Mirror.EYES_ONLY) == 0
+	var blocked := 0
+	var nav: Nav = m.level.nav
+	for ei in range(nav.e_from.size()):
+		if nav.e_cost[ei] == INF:
+			blocked += 1
+	res["bot_edges_blocked"] = blocked
+	# reach into the glass: the hand stops on it
+	_place(c + n * 0.75, m.MIRROR_YAW)
+	var target := c - n * 0.15 + r * 0.2
+	P.hands[1].local = P.rig_basis.inverse() * (target - P.rig_pos)
+	for i in range(6):
+		P.update_vr(DT, now)
+		now += DT
+	res["hand_stops_on_glass"] = P.hands[1].contact and P.hands[1].col == mir.collider
+	res["hand_gap_cm"] = snappedf(((P.hands[1].pos - c).dot(n) - VRPlayer.HAND_R) * 100.0, 0.1)
+	mir.update([c + n * 50.0], -n)
+	return res
+
+
+## The bug report: stand near the edge of the violet cap (underside y 4.2,
+## top 4.9, radius 1.5), reach one hand over the rim to just under it, pull
+## that hand up through the cap, hold, then pump it up and down. Counts touch
+## spam and records how far/fast the body gets thrown.
+func _under_cap_check(hand_i: int) -> Dictionary:
+	var res := {}
+	var side := 1.0 if hand_i == 1 else -1.0
+	var cx := 7.6
+	var cz := -4.0
+	# crouch near the edge toward +x (right hand) or -x (left hand), facing -Z,
+	# so a hand can reach over the rim and right under the cap
+	var top_y := 4.2 + 0.7 * sqrt(1.0 - (1.2 / 1.5) * (1.2 / 1.5))
+	_place(Vector3(cx + side * 1.2, top_y + 0.62, cz), 0.0)
+	var o := P.head_local
+	var other := 1 - hand_i
+	P.hands[other].local = o + Vector3(-side * 0.25, -0.58, -0.1)
+	P.hands[hand_i].local = o + Vector3(side * 0.05, -0.58, -0.1)
+	_steps(1.0, func(_t): pass)
+	var head0 := P.head
+	var keys := [
+		[0.0, Vector3(side * 0.05, -0.58, -0.1)],  # on the cap top
+		[0.25, Vector3(side * 0.5, -0.5, -0.1)],   # out past the rim
+		[0.5, Vector3(side * 0.5, -1.25, -0.1)],   # down below the rim
+		[0.75, Vector3(side * 0.2, -1.25, -0.1)],  # in, under the cap
+		[1.0, Vector3(side * 0.2, 0.45, -0.1)],    # pull straight up through it, overhead
+		[1.8, Vector3(side * 0.2, 0.45, -0.1)],    # hold
+	]
+	var phase := {"contacts": P.stat_contacts, "taps": P.stat_taps, "dust": P.stat_dust}
+	var st := {"max_speed": 0.0, "max_rise": 0.0, "max_step": 0.0, "min_cap_gap": 1e9}
+	var last := [P.head]
+	var ph: Phys = m.level.phys
+	var track := func(_t: float) -> void:
+		st["max_speed"] = maxf(st["max_speed"], P.vel.length())
+		st["max_rise"] = maxf(st["max_rise"], P.head.y - head0.y)
+		st["min_cap_gap"] = minf(st["min_cap_gap"], ph.sdf_one(VIOLET_CAP, P.head.x, P.head.y, P.head.z))
+		st["max_step"] = maxf(st["max_step"], P.head.distance_to(last[0]))
+		last[0] = P.head
+	_steps(1.8, func(t):
+		var k := 0
+		while k < keys.size() - 2 and t > keys[k + 1][0]:
+			k += 1
+		var a: Array = keys[k]
+		var b: Array = keys[k + 1]
+		var f := clampf((t - a[0]) / maxf(b[0] - a[0], 1e-4), 0.0, 1.0)
+		P.hands[hand_i].local = o + (a[1] as Vector3).lerp(b[1], f)
+		track.call(t))
+	res["pull_up"] = {"touches": P.stat_contacts - phase["contacts"], "taps": P.stat_taps - phase["taps"], "dust": P.stat_dust - phase["dust"],
+		"hand_stuck_under": P.hands[hand_i].pos.y < 4.2, "hand_contact": P.hands[hand_i].contact}
+	phase = {"contacts": P.stat_contacts, "taps": P.stat_taps, "dust": P.stat_dust}
+	# pump the hand between under-the-rim and up-through-the-cap, 2x a second
+	_steps(2.0, func(t):
+		var f := 0.5 - 0.5 * cos(t * TAU * 2.0)
+		P.hands[hand_i].local = o + Vector3(side * 0.2, -1.25 + 1.7 * f, -0.1)
+		track.call(t))
+	res["pump"] = {"touches": P.stat_contacts - phase["contacts"], "taps": P.stat_taps - phase["taps"], "dust": P.stat_dust - phase["dust"]}
+	# let go with both hands (raise them) and see where you end up
+	P.hands[0].local = o + Vector3(-0.3, 0.3, -0.1)
+	P.hands[1].local = o + Vector3(0.3, 0.3, -0.1)
+	_steps(1.5, func(t): track.call(t))
+	res["max_rise_m"] = snappedf(st["max_rise"], 0.01)
+	res["max_speed"] = snappedf(st["max_speed"], 0.01)
+	res["max_head_jump_per_frame_m"] = snappedf(st["max_step"], 0.001)
+	# head centre to cap surface; under HEAD_R (0.2) means the head sank into the cap
+	res["closest_head_to_cap_m"] = snappedf(st["min_cap_gap"], 0.001)
+	return res
+
+
+const VIOLET_CAP := 15
+
+
 func _place(head_world: Vector3, yaw: float) -> void:
 	P.needs_spawn = false
 	P.yaw = yaw
 	P.rig_basis = Basis(Vector3.UP, yaw)
 	P.rig_pos = head_world - P.rig_basis * P.head_local
 	P.vel = Vector3.ZERO
-	P._update_head()
-	for h in P.hands:
-		h.contact = false
-		h.pos = P._target(h)
-		h.prev = h.pos
+	P.reset_hands()
 	P.hist_n = 0
 
 
@@ -345,6 +465,8 @@ func run(main) -> void:
 	print("SELFTEST_LOCO ", JSON.stringify(out))
 	print("SELFTEST_XR ", JSON.stringify(_xr_check()))
 	print("SELFTEST_WARDROBE ", JSON.stringify(_wardrobe_check()))
+	print("SELFTEST_MIRROR ", JSON.stringify(_mirror_check()))
+	print("SELFTEST_UNDERCAP ", JSON.stringify({"right": _under_cap_check(1), "left": _under_cap_check(0)}))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

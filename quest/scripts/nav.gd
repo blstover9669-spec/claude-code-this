@@ -64,6 +64,39 @@ func load_level(level: Dictionary) -> void:
 	e_start[n] = ei
 
 
+## Close every edge whose walk line or jump arc passes through one of the
+## given colliders (props added at runtime, like the mirror).
+func block_colliders(phys: Phys, cols: PackedInt32Array) -> int:
+	var blocked := 0
+	for ei in range(e_from.size()):
+		if e_cost[ei] == INF:
+			continue
+		var a := pos(e_from[ei])
+		var b := pos(e_to[ei])
+		var steps := maxi(4, ceili(a.distance_to(b) / 0.2))
+		var v := Vector3.ZERO
+		var t_total := 0.0
+		if e_jump[ei] == 1:
+			v = launch(a, b, 1e9, 1e9)
+			t_total = launch_t
+		for k in range(steps + 1):
+			var f := float(k) / steps
+			var p := a.lerp(b, f)
+			if e_jump[ei] == 1 and t_total > 0.0:
+				var t := f * t_total
+				p = a + v * t + Vector3(0, -0.5 * G * t * t, 0)
+			var hit := false
+			for c in cols:
+				if phys.sdf_one(c, p.x, p.y, p.z) < BOT_R:
+					hit = true
+					break
+			if hit:
+				e_cost[ei] = INF
+				blocked += 1
+				break
+	return blocked
+
+
 func pos(i: int) -> Vector3:
 	return Vector3(nx[i], ny[i], nz[i])
 

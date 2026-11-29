@@ -9,6 +9,8 @@ export const HAND_R = 0.05;
 const MAX_ARM = 1.3;       // hands can't be further than this from the head
 const UNSTICK = 0.9;       // a stuck hand lets go if pulled this far
 const RELEASE = 0.012;     // lifting a hand this far off a surface releases it
+const MAX_CORR = 0.15;     // most the hands may move the body in one frame (smooths yanks from a stuck hand)
+const MAX_IMPACT = 12;     // no real hand slaps faster than this (m/s)
 const VEL_WINDOW = 0.085;  // seconds of body motion averaged for a throw
 const VEL_LIMIT = 0.45;    // slower than this on release = just drop
 const JUMP_MULT = 1.15;
@@ -40,7 +42,7 @@ export class Player {
     this.bodyPos = new THREE.Vector3();
     this.hands = [this._makeHand(0), this._makeHand(1)];
     this.near = [];
-    this.res = makeRes(); this.res2 = makeRes();
+    this.res = makeRes(); this.res2 = makeRes(); this.res3 = makeRes();
     this.corr = new THREE.Vector3();
     this.tmpV = new THREE.Vector3(); this.tmpN = { x: 0, y: 1, z: 0 }; this.tmpHead = new THREE.Vector3();
     this.histT = new Float64Array(24); this.histX = new Float64Array(24); this.histY = new Float64Array(24); this.histZ = new Float64Array(24);
@@ -79,7 +81,8 @@ export class Player {
       pos: new THREE.Vector3(), prev: new THREE.Vector3(), target: new THREE.Vector3(),
       contact: false, anchor: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), col: null,
       corr: new THREE.Vector3(), lift: 0,
-      bounceCool: 0, lastTap: 0,
+      bounceCool: 0, lastTap: 0, lastDust: 0,
+      lastT: new THREE.Vector3(), // where the target was at the end of last frame (for slap speed)
       vel: new THREE.Vector3(),
       gamepad: null,
       mesh: null, arm: null,
@@ -169,8 +172,46 @@ export class Player {
       const s = THREE.MathUtils.clamp(impact / 4, 0.12, 1);
       this.sfx.tap(res.col.mat.name, s, h.anchor);
       this._haptic(h, 0.12 + s * 0.6, 18 + s * 30);
-      if (impact > 2.2) this.fx.dust(res.x, res.y, res.z, res.col.mat.name, s);
+      if (impact > 2.2 && now - h.lastDust > 0.25) { h.lastDust = now; this.fx.dust(res.x, res.y, res.z, res.col.mat.name, s); }
     }
+  }
+
+  // How hard a hand slapped a surface: its real speed into it this frame (not
+  // how far it lagged behind the controller, which spikes when it was stuck).
+  _impact(h, T, res, dt) {
+    const v = -((T.x - h.lastT.x) * res.nx + (T.y - h.lastT.y) * res.ny + (T.z - h.lastT.z) * res.nz) / Math.max(dt, 1e-4);
+    return THREE.MathUtils.clamp(v, 0, MAX_IMPACT);
+  }
+
+  // Put both hands straight on the controllers (after a spawn, turn or teleport).
+  resetHands() {
+    this._updateHead();
+    for (const h of this.hands) {
+      h.contact = false;
+      this._target(h, h.pos);
+      h.prev.copy(h.pos); h.target.copy(h.pos); h.lastT.copy(h.pos);
+      h.vel.set(0, 0, 0);
+    }
+  }
+
+  // Move the body by d (pushed by the hands), sweeping the head so it can never
+  // pass through anything: it stops at the first surface and slides along it.
+  _moveHead(d) {
+    const phys = this.phys, r = HEAD_R * 0.9, res = this.res3, hd = this.head;
+    let tx = hd.x + d.x, ty = hd.y + d.y, tz = hd.z + d.z;
+    if (phys.sphereCast(this.near, hd.x, hd.y, hd.z, tx, ty, tz, r, res)) {
+      const hx = res.x, hy = res.y, hz = res.z, nx = res.nx, ny = res.ny, nz = res.nz;
+      let rx = tx - hx, ry = ty - hy, rz = tz - hz;
+      const rn = Math.min(rx * nx + ry * ny + rz * nz, 0);
+      rx -= nx * rn; ry -= ny * rn; rz -= nz * rn;
+      tx = hx; ty = hy; tz = hz;
+      if (rx * rx + ry * ry + rz * rz > 1e-10) {
+        if (phys.sphereCast(this.near, hx, hy, hz, hx + rx, hy + ry, hz + rz, r, res)) { tx = res.x; ty = res.y; tz = res.z; }
+        else { tx = hx + rx; ty = hy + ry; tz = hz + rz; }
+      }
+    }
+    this.rigPos.x += tx - hd.x; this.rigPos.y += ty - hd.y; this.rigPos.z += tz - hd.z;
+    this._updateHead();
   }
 
   _bounce(nx, ny, nz, impact, now, at) {
@@ -204,8 +245,7 @@ export class Player {
     const hl = this.tmpV.copy(this.headLocal).applyQuaternion(this.rigQuat);
     this.rigPos.copy(this.spawnPoint).sub(hl);
     this.vel.set(0, 0, 0);
-    this._updateHead();
-    for (const h of this.hands) { h.contact = false; this._target(h, h.pos); h.prev.copy(h.pos); }
+    this.resetHands();
     this.histN = 0;
     this.needsSpawn = false;
   }
@@ -224,8 +264,7 @@ export class Player {
     this.rigQuat.setFromAxisAngle(UP, this.yaw);
     const hl = this.tmpV.copy(this.headLocal).applyQuaternion(this.rigQuat);
     this.rigPos.set(hx - hl.x, hy - hl.y, hz - hl.z);
-    this._updateHead();
-    for (const h of this.hands) { h.contact = false; this._target(h, h.pos); }
+    this.resetHands();
     this.histN = 0;
   }
 
@@ -245,7 +284,7 @@ export class Player {
   updateVR(dt, now) {
     const H = this.hands, res = this.res, res2 = this.res2, phys = this.phys;
     if (this.needsSpawn) this.spawnVR();
-    for (const h of H) { h.bounceCool -= dt; h.prev.copy(h.pos); }
+    for (const h of H) { h.bounceCool -= dt; h.prev.copy(h.pos); h.lastT.copy(h.target); }
     this._updateHead();
     const anyPrev = H[0].contact || H[1].contact;
     const locked = now < this.bounceLock;
@@ -269,7 +308,16 @@ export class Player {
         const vx = T.x - h.anchor.x, vy = T.y - h.anchor.y, vz = T.z - h.anchor.z;
         const n = h.normal;
         const vn = vx * n.x + vy * n.y + vz * n.z;
-        if (vn > RELEASE || vx * vx + vy * vy + vz * vz > UNSTICK * UNSTICK) { h.contact = false; continue; }
+        if (vn > RELEASE) { h.contact = false; continue; }
+        if (vx * vx + vy * vy + vz * vz > UNSTICK * UNSTICK) {
+          // stretched too far from where it's stuck: if nothing is between your
+          // head and your real hand, the hand pops straight there (it must not be
+          // dragged back through what it was stuck on, or it re-hits it every
+          // frame); otherwise it stays stuck
+          if (!phys.sphereCast(this.near, this.head.x, this.head.y, this.head.z, T.x, T.y, T.z, HAND_R, res)) {
+            h.contact = false; h.pos.copy(T); continue;
+          }
+        }
         let tx = vx - vn * n.x, ty = vy - vn * n.y, tz = vz - vn * n.z;
         const slip = h.col.mat.slip;
         if (slip > 0) {
@@ -281,7 +329,7 @@ export class Player {
         h.corr.set(-tx - pen * n.x, -ty - pen * n.y, -tz - pen * n.z);
         h.lift = vn > 0 ? vn : 0;
       } else if (phys.sphereCast(this.near, h.pos.x, h.pos.y, h.pos.z, T.x, T.y, T.z, HAND_R, res)) {
-        const impact = -((T.x - h.pos.x) * res.nx + (T.y - h.pos.y) * res.ny + (T.z - h.pos.z) * res.nz) / Math.max(dt, 1e-4);
+        const impact = this._impact(h, T, res, dt);
         if (res.col.mat.bounce && impact > 1.0 && h.bounceCool <= 0 && !locked) {
           h.pos.set(res.x, res.y, res.z);
           this._bounce(res.nx, res.ny, res.nz, impact, now, h.pos);
@@ -302,7 +350,13 @@ export class Player {
       else if (c0) this.corr.copy(H[0].corr);
       else if (c1) this.corr.copy(H[1].corr);
       else this.corr.set(0, 0, 0);
-      if (c0 || c1) { this.rigPos.add(this.corr); this._updateHead(); }
+      if (c0 || c1) {
+        // a hand that was stuck can demand a big jump all at once; ease it in
+        // over a few frames, and never let it shove the head through things
+        const cl = this.corr.length();
+        if (cl > MAX_CORR) this.corr.multiplyScalar(MAX_CORR / cl);
+        this._moveHead(this.corr);
+      }
     }
 
     // 4. head / body collision
@@ -334,7 +388,7 @@ export class Player {
       if (h.contact) { h.pos.copy(h.anchor).addScaledVector(h.normal, h.lift); continue; }
       const T = this._target(h, h.target);
       if (phys.sphereCast(this.near, h.pos.x, h.pos.y, h.pos.z, T.x, T.y, T.z, HAND_R, res)) {
-        const impact = -((T.x - h.pos.x) * res.nx + (T.y - h.pos.y) * res.ny + (T.z - h.pos.z) * res.nz) / Math.max(dt, 1e-4);
+        const impact = this._impact(h, T, res, dt);
         h.pos.set(res.x, res.y, res.z);
         if (lockedNow) continue;
         if (res.col.mat.bounce && impact > 1.0 && h.bounceCool <= 0) {
@@ -368,6 +422,7 @@ export class Player {
     for (const h of H) {
       h.vel.subVectors(h.pos, h.prev).divideScalar(Math.max(dt, 1e-4));
       h.worldQuat.multiplyQuaternions(this.rigQuat, h.quatLocal);
+      this._target(h, h.target);
     }
     this.headQuat.multiplyQuaternions(this.rigQuat, this.headQuatLocal);
     if (this.head.y < -28) this.respawn();

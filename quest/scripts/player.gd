@@ -10,6 +10,11 @@ const HAND_R := 0.05
 const MAX_ARM := 1.3
 const UNSTICK := 0.9
 const RELEASE := 0.012
+## most the hands may move the body in one frame (~11 m/s at 72 fps): faster than
+## any real push, so it only ever smooths out yanks from a hand that was stuck
+const MAX_CORR := 0.15
+## no real hand moves faster than this (m/s) when it slaps something
+const MAX_IMPACT := 12.0
 const VEL_WINDOW := 0.085
 const VEL_LIMIT := 0.45
 const JUMP_MULT := 1.15
@@ -41,6 +46,9 @@ class Hand:
 	var lift := 0.0
 	var bounce_cool := 0.0
 	var last_tap := 0.0
+	var last_dust := 0.0
+	## where this hand's target was at the end of last frame (for slap speed)
+	var last_t := Vector3.ZERO
 	var vel := Vector3.ZERO
 	var slide_v := Vector3.ZERO
 	var pose_name := &""
@@ -84,6 +92,10 @@ var spawn_wait := 0.0
 var on_respawn: Callable
 ## in the wardrobe/name room: float in place, hands follow the controllers freely
 var room_mode := false
+## counters for the self-test (touches started, tap sounds, dust bursts)
+var stat_contacts := 0
+var stat_taps := 0
+var stat_dust := 0
 
 # game state (same shape as bots)
 var it := false
@@ -103,6 +115,23 @@ var sph_r := PackedFloat32Array([0.24, 0.26, 0.075, 0.075])
 
 var hand_mat: StandardMaterial3D
 var arm_mat: StandardMaterial3D
+## your own fuzzling body: only on render layer 2, which mirrors see but your
+## eyes don't, so it never blocks the view. Your first-person forearms are on
+## the eyes-only layer; mirrors draw full arms from the body's shoulders instead.
+const BODY_LAYER := 2
+const EYES_ONLY := 4
+## where your eyes sit on the body (local to it)
+const EYE_SPOT := Vector3(0, 0.08, 0.3)
+var body_root: Node3D
+var body_mesh: MeshInstance3D
+var body_eyes: MeshInstance3D
+var body_mat: StandardMaterial3D
+var mirror_arms: Array[MeshInstance3D] = []
+var name_tag: Label3D
+## the tag faces out of whichever mirror is showing you, so it reads correctly there
+var tag_basis := Basis.IDENTITY
+var blink_at := 2.0
+var blink_end := 0.0
 
 
 func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: XRCamera3D, ctrl: Array, meshes: Dictionary) -> void:
@@ -133,14 +162,52 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 		h.arm = MeshInstance3D.new()
 		h.arm.mesh = meshes["player_arm"]
 		h.arm.material_override = arm_mat
+		h.arm.layers = EYES_ONLY
 		add_child(h.node)
 		add_child(h.arm)
 		hands.append(h)
+		var ma := MeshInstance3D.new()
+		ma.mesh = meshes["player_arm"]
+		ma.material_override = arm_mat
+		ma.layers = BODY_LAYER
+		add_child(ma)
+		mirror_arms.append(ma)
+	body_root = Node3D.new()
+	add_child(body_root)
+	body_mat = Level.lambert(color)
+	body_mesh = MeshInstance3D.new()
+	body_mesh.mesh = meshes["bot_body"]
+	body_mesh.material_override = body_mat
+	body_mesh.layers = BODY_LAYER
+	body_root.add_child(body_mesh)
+	body_eyes = MeshInstance3D.new()
+	body_eyes.mesh = meshes["bot_eyes"]
+	body_eyes.material_override = Level.lambert(Color.WHITE, true)
+	body_eyes.position = Vector3(0, 0.08, 0)
+	body_eyes.layers = BODY_LAYER
+	body_root.add_child(body_eyes)
+	name_tag = Label3D.new()
+	name_tag.text = pname
+	name_tag.font_size = 48
+	name_tag.pixel_size = 0.0036
+	name_tag.outline_size = 14
+	name_tag.outline_modulate = Color(0.1, 0.06, 0.18, 0.85)
+	name_tag.modulate = Color(1, 0.97, 0.93)
+	name_tag.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	name_tag.double_sided = true
+	name_tag.top_level = true
+	name_tag.layers = BODY_LAYER
+	body_root.add_child(name_tag)
+
+
+func set_name_font(f: Font) -> void:
+	name_tag.font = f
 
 
 func set_color(i: int) -> void:
 	color_idx = posmod(i, COLORS.size())
 	color = COLORS[color_idx]
+	body_mat.albedo_color = color
 	hand_mat.albedo_color = color
 	arm_mat.albedo_color = color * 0.8
 	arm_mat.albedo_color.a = hand_mat.albedo_color.a
@@ -153,8 +220,13 @@ func set_status_look(kind: String) -> void:
 	elif kind == "infected":
 		hand_mat.emission = Color8(0x3c, 0xff, 0x6a)
 	hand_mat.emission_energy_multiplier = 0.55
+	# the body in the mirror gets the same looks as the shrmonks
+	body_mat.emission_enabled = kind == "it" or kind == "infected"
+	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else Color8(0x2f, 0xd6, 0x5a)
+	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else 0.38
+	body_mat.albedo_color = color.lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else color
 	var ghosty := kind == "ghost"
-	for m in [hand_mat, arm_mat]:
+	for m in [hand_mat, arm_mat, body_mat]:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if ghosty else BaseMaterial3D.TRANSPARENCY_DISABLED
 		m.albedo_color.a = 0.35 if ghosty else 1.0
 
@@ -213,13 +285,53 @@ func _begin_contact(h: Hand, p: Vector3, n: Vector3, c: int, impact: float, now:
 	h.col = c
 	h.lift = 0.0
 	h.slide_v = Vector3.ZERO
+	stat_contacts += 1
 	if now - h.last_tap > 0.09 and impact > 0.2:
 		h.last_tap = now
+		stat_taps += 1
 		var s := clampf(impact / 4.0, 0.12, 1.0)
 		sfx.tap(phys.cmat[c], s, p)
 		haptic(h, 0.12 + s * 0.6, 0.018 + s * 0.03)
-		if impact > 2.2:
+		if impact > 2.2 and now - h.last_dust > 0.25:
+			h.last_dust = now
+			stat_dust += 1
 			fx.dust(p, phys.cmat[c], s)
+
+
+## How hard a hand slapped a surface: its real speed into it this frame (not
+## how far it lagged behind the controller, which spikes when it was stuck).
+func _impact(h: Hand, t: Vector3, n: Vector3, dt: float) -> float:
+	return clampf(-(t - h.last_t).dot(n) / maxf(dt, 1e-4), 0.0, MAX_IMPACT)
+
+
+## Put both hands straight on the controllers (after a spawn, turn or teleport).
+func reset_hands() -> void:
+	_update_head()
+	for h in hands:
+		h.contact = false
+		h.pos = _target(h)
+		h.prev = h.pos
+		h.target = h.pos
+		h.last_t = h.pos
+		h.vel = Vector3.ZERO
+
+
+## Move the body by `delta` (pushed by the hands), sweeping the head so it can
+## never pass through anything: it stops at the first surface it meets and
+## slides along it for the rest of the way.
+func _move_head(delta: Vector3) -> void:
+	var r := HEAD_R * 0.9
+	var to := head + delta
+	if phys.sphere_cast(near, head, to, r):
+		var hit := phys.res_pos
+		var n := phys.res_n
+		var rest := to - hit
+		rest -= n * minf(rest.dot(n), 0.0)
+		to = hit
+		if rest.length_squared() > 1e-10:
+			to = phys.res_pos if phys.sphere_cast(near, hit, hit + rest, r) else hit + rest
+	rig_pos += to - head
+	_update_head()
 
 
 func _bounce(n: Vector3, impact: float, now: float, at: Vector3) -> void:
@@ -280,11 +392,7 @@ func spawn_vr() -> void:
 	rig_basis = Basis(Vector3.UP, yaw)
 	rig_pos = spawn_point - rig_basis * head_local
 	vel = Vector3.ZERO
-	_update_head()
-	for h in hands:
-		h.contact = false
-		h.pos = _target(h)
-		h.prev = h.pos
+	reset_hands()
 	hist_n = 0
 	needs_spawn = false
 
@@ -302,10 +410,7 @@ func snap_turn_by(angle: float) -> void:
 	yaw += angle
 	rig_basis = Basis(Vector3.UP, yaw)
 	rig_pos = keep - rig_basis * head_local
-	_update_head()
-	for h in hands:
-		h.contact = false
-		h.pos = _target(h)
+	reset_hands()
 	hist_n = 0
 
 
@@ -336,6 +441,7 @@ func update_vr(dt: float, now: float) -> void:
 	for h in hands:
 		h.bounce_cool -= dt
 		h.prev = h.pos
+		h.last_t = h.target
 	_update_head()
 	var any_prev := hands[0].contact or hands[1].contact
 
@@ -357,9 +463,18 @@ func update_vr(dt: float, now: float) -> void:
 			var v := t - h.anchor
 			var n := h.normal
 			var vn := v.dot(n)
-			if vn > RELEASE or v.length_squared() > UNSTICK * UNSTICK:
+			if vn > RELEASE:
 				h.contact = false
 				continue
+			if v.length_squared() > UNSTICK * UNSTICK:
+				# stretched too far from where it's stuck: if nothing is between
+				# your head and your real hand, the hand pops straight there (it
+				# must not be dragged back through what it was stuck on, or it
+				# re-hits it every frame); otherwise it stays stuck
+				if not phys.sphere_cast(near, head, t, HAND_R):
+					h.contact = false
+					h.pos = t
+					continue
 			var tv := v - n * vn
 			var slip := phys.cslip[h.col]
 			if slip > 0.0:
@@ -369,7 +484,7 @@ func update_vr(dt: float, now: float) -> void:
 			h.corr = -tv - n * minf(vn, 0.0)
 			h.lift = maxf(vn, 0.0)
 		elif phys.sphere_cast(near, h.pos, t, HAND_R):
-			var impact := -(t - h.pos).dot(phys.res_n) / maxf(dt, 1e-4)
+			var impact := _impact(h, t, phys.res_n, dt)
 			if phys.cbounce[phys.res_col] > 0.0 and impact > 1.0 and h.bounce_cool <= 0.0 and now >= bounce_lock:
 				h.pos = phys.res_pos
 				_bounce(phys.res_n, impact, now, h.pos)
@@ -414,8 +529,12 @@ func update_vr(dt: float, now: float) -> void:
 			var corr := hands[0].corr if c0 else hands[1].corr
 			if c0 and c1:
 				corr = (hands[0].corr + hands[1].corr) * 0.5
-			rig_pos += corr
-			_update_head()
+			# a hand that was stuck can demand a big jump all at once; ease it
+			# in over a few frames, and never let it shove the head through things
+			var cl := corr.length()
+			if cl > MAX_CORR:
+				corr *= MAX_CORR / cl
+			_move_head(corr)
 
 	# 4. head / body collision
 	var any_now := hands[0].contact or hands[1].contact
@@ -443,7 +562,7 @@ func update_vr(dt: float, now: float) -> void:
 		var t := _target(h)
 		h.target = t
 		if phys.sphere_cast(near, h.pos, t, HAND_R):
-			var impact := -(t - h.pos).dot(phys.res_n) / maxf(dt, 1e-4)
+			var impact := _impact(h, t, phys.res_n, dt)
 			h.pos = phys.res_pos
 			if now < bounce_lock:
 				continue
@@ -479,6 +598,7 @@ func update_vr(dt: float, now: float) -> void:
 	for h in hands:
 		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
 		h.world_basis = rig_basis * h.basis_local
+		h.target = _target(h)
 	head_basis = rig_basis * head_basis_local
 	if head.y < -28.0:
 		respawn()
@@ -493,6 +613,8 @@ func update_room(dt: float, _now: float) -> void:
 	for h in hands:
 		h.prev = h.pos
 		h.pos = _target(h)
+		h.target = h.pos
+		h.last_t = h.pos
 		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
 		h.world_basis = rig_basis * h.basis_local
 		h.contact = false
@@ -516,6 +638,32 @@ func update_visuals() -> void:
 	var hy := atan2(-f.x, -f.z)
 	var cyw := cos(hy)
 	var syw := sin(hy)
+	# body faces where you look and leans a little with your head, placed so
+	# its eyes sit exactly at your eyes
+	var flat := sqrt(f.x * f.x + f.z * f.z)
+	var pitch := atan2(f.y, flat)
+	var bb := Basis(Vector3.UP, atan2(f.x, f.z)) * Basis(Vector3.RIGHT, clampf(-pitch * 0.35, -0.35, 0.45))
+	var body_c := head - bb * EYE_SPOT
+	body_root.global_transform = Transform3D(bb, body_c)
+	var now := Time.get_ticks_msec() * 0.001
+	if now > blink_at:
+		blink_end = now + 0.12
+		blink_at = now + randf_range(2.0, 6.0)
+	body_eyes.scale.y = 0.12 if now < blink_end else 1.0
+	if name_tag.text != pname:
+		name_tag.text = pname
+	name_tag.global_transform = Transform3D(tag_basis, body_c + Vector3(0, 0.82, 0))
+	# full arms for the mirror, from the body's shoulders to the hands
+	# (the body's +Z is forward, so its +X is your LEFT; right is -X)
+	var side_x := -bb.x.normalized()
+	for i in range(2):
+		var sg := 1.0 if i == 1 else -1.0
+		var shoulder := body_c + side_x * (sg * 0.25) + Vector3(0, 0.02, 0)
+		var dv := hands[i].pos - shoulder
+		var dl := dv.length()
+		mirror_arms[i].visible = dl > 0.08
+		if dl > 1e-4:
+			mirror_arms[i].global_transform = Transform3D(Basis(Quaternion(Vector3.UP, dv / dl)) * Basis.from_scale(Vector3(1.0, maxf(0.01, dl - 0.04), 1.0)), shoulder)
 	for h in hands:
 		h.node.global_transform = Transform3D(h.world_basis.orthonormalized(), h.pos)
 		var s := 1.0 if h.side == 1 else -1.0

@@ -32,6 +32,8 @@ var name_label: Label3D
 var hint: Label3D
 var saved_rig_pos := Vector3.ZERO
 var saved_yaw := 0.0
+## a mirror on the far side of the room, so you can see your new color
+var mirror: Mirror
 
 
 func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_on_save: Callable) -> void:
@@ -62,6 +64,11 @@ func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_
 	_build_name_view()
 	_build_menu_view()
 	_build_color_view()
+	mirror = Mirror.new()
+	add_child(mirror)
+	mirror.position = Vector3(0, -0.05, -1.9)
+	mirror.setup(Vector2(1.1, 1.3), Color("#7a4a2c"), true)
+	mirror.enabled = false
 
 
 func _label(text: String, size: int, pos: Vector3, color: Color, font: Font, px: float) -> Label3D:
@@ -73,6 +80,7 @@ func _label(text: String, size: int, pos: Vector3, color: Color, font: Font, px:
 	l.modulate = color
 	l.outline_size = 0
 	l.position = pos
+	l.double_sided = false # not seen from behind in the mirror
 	add_child(l)
 	return l
 
@@ -172,6 +180,11 @@ func _show_view(v: String) -> void:
 		title.text = "PICK A COLOR"
 		hint.text = ""
 	name_label.visible = v == "name"
+	# the name screen stays pitch black; the menu and colors show you in the mirror,
+	# with the title lifted above where your reflection's name tag floats
+	mirror.visible = v != "name"
+	mirror.enabled = v != "name"
+	title.position.y = 0.19 if v == "name" else 0.36
 	_refresh_swatches()
 
 
@@ -195,12 +208,7 @@ func enter(first: bool) -> void:
 	player.rig_basis = Basis(Vector3.UP, player.yaw)
 	player.rig_pos = ROOM_POS - player.rig_basis * player.head_local
 	player.vel = Vector3.ZERO
-	player._update_head()
-	for h in player.hands:
-		h.contact = false
-		h.pos = player._target(h)
-		h.prev = h.pos
-		h.vel = Vector3.ZERO
+	player.reset_hands()
 	typed = "" if first or player.pname == "YOU" else player.pname
 	visible = true
 	_show_view("name" if first else "menu")
@@ -209,6 +217,7 @@ func enter(first: bool) -> void:
 func exit_room() -> void:
 	active = false
 	visible = false
+	mirror.enabled = false
 	player.room_mode = false
 	player.vel = Vector3.ZERO
 	player.hist_n = 0
@@ -220,10 +229,7 @@ func exit_room() -> void:
 		player.yaw = saved_yaw
 		player.rig_basis = Basis(Vector3.UP, saved_yaw)
 		player.rig_pos = saved_rig_pos
-		player._update_head()
-		for h in player.hands:
-			h.pos = player._target(h)
-			h.prev = h.pos
+		player.reset_hands()
 	if on_exit.is_valid():
 		on_exit.call(first_time)
 
