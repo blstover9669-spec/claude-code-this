@@ -10,6 +10,12 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.0.1 (build 13) — what's new**
+- **The ERROR world is in ruins.** Every tree lies fallen, the giant mushrooms have toppled and the small ones droop, dead and rotten brown. The tree platforms are snapped in half on the ground, the Great Shroom's steps are torn off, and the boulders are split apart.
+- **A blood-red sun** hangs in the black sky, every crystal glows deep red, and the Hollow One waits for you inside a glowing red ritual circle.
+
+V1.0.1 installs over V1.0.0 as a normal update, since it uses the same signing key.
+
 **V1.0.0 (build 12) — the full release**
 - **Shrooms and Cosmetics.** Earn Shrooms by playing, then spend them on hats in the Wardrobe's new **COSMETICS** button.
   - **Earning:** every 3 tags in Tag → +2; every 3 spores in Spore Tag → +3; surviving Lava Rise → +6; surviving Combined → +26; winning Sword Fight → +4.
