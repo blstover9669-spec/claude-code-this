@@ -53,6 +53,107 @@ func _tap_key(w: Wardrobe, id: String) -> bool:
 	return true
 
 
+## Keep the right hand on a key for a while (holding a pill to buy), then let go.
+func _hold_key(w: Wardrobe, id: String, secs: float) -> void:
+	var k = w.find_key(id)
+	if k == null:
+		return
+	var mesh: MeshInstance3D = k["mesh"]
+	var face: Vector3 = mesh.global_position + w.panel.global_transform.basis.z * (Wardrobe.KEY_D * 0.5 + 0.02)
+	P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
+	for i in range(int(secs / DT)):
+		P.update_room(DT, now)
+		w.update(DT, now)
+		now += DT
+	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
+	for i in range(3):
+		P.update_room(DT, now)
+		w.update(DT, now)
+		now += DT
+	now += 0.25
+
+
+## Cosmetics: Shrooms from rounds; hold a hat's pill 3 s to buy it, tap to wear;
+## the Hollow One's badge keeps you black.
+func _shop_check() -> Dictionary:
+	var res := {}
+	var w: Wardrobe = m.wardrobe
+	var g: Game = m.game
+	var was_human := g.human_active
+	m.profile_path = "user://selftest_profile.cfg"
+	P.shrooms = 0
+	P.owned = PackedStringArray()
+	P.set_hat("")
+	P.tag_progress = 0
+	P.spore_progress = 0
+	g.set_human(true)
+	var bot: Bot = m.bots[0]
+	g.mode_idx = 0
+	for i in range(3):
+		g._pass_tag(P, bot, now)
+	res["tag_x3_gives"] = P.shrooms
+	g.mode_idx = 1
+	for i in range(3):
+		g._infect(P, bot, now)
+	res["spore_x3_gives"] = P.shrooms - 2
+	for mi in [3, 4]:
+		var before_round := P.shrooms
+		g.mode_idx = mi
+		g.state = "play"
+		P.alive = true
+		g._end_round("")
+		res[("lava" if mi == 3 else "combined") + "_survive_gives"] = P.shrooms - before_round
+	g.mode_idx = 0
+	g.stop_round(true)
+	P.shrooms = 10
+	P.head_local = Vector3(0, 1.6, 0)
+	P.head_basis_local = Basis.IDENTITY
+	P.hands[0].local = Vector3(-0.25, 0.9, -0.1)
+	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
+	w.enter(false)
+	_tap_key(w, "COSMETICS")
+	res["view"] = w.view
+	res["pill_says"] = (w.cards["horns"]["text"] as Label3D).text
+	_tap_key(w, "B:horns")
+	res["tap_doesnt_buy"] = not P.owned.has("horns")
+	_hold_key(w, "B:horns", 3.3)
+	res["hold_3s_buys_and_wears"] = P.owned.has("horns") and P.shrooms == 5 and P.hat == "horns"
+	res["pill_after"] = (w.cards["horns"]["text"] as Label3D).text
+	_hold_key(w, "B:antenna", 3.3)
+	res["too_few_for_antenna"] = not P.owned.has("antenna") and P.shrooms == 5
+	_tap_key(w, "H:cap")
+	res["trying_on_cap"] = P.hat_mesh.visible and P.hat_mesh.mesh == P.hat_models["hatonly_cap"]
+	_tap_key(w, "BACK")
+	res["try_on_ends"] = P.hat_mesh.mesh == P.hat_models["hatonly_horns"] and P.hat == "horns"
+	_tap_key(w, "EXIT")
+	var cfg := ConfigFile.new()
+	res["saved"] = cfg.load(m.profile_path) == OK and int(cfg.get_value("shop", "shrooms", -1)) == 5 \
+		and PackedStringArray(cfg.get_value("shop", "owned", [])).has("horns") and cfg.get_value("shop", "hat", "") == "horns"
+	# the badge: pitch black, and the colors are locked until you take it off
+	P.badge = true
+	P.set_badge_on(true)
+	res["badge_makes_black"] = P.color == VRPlayer.BADGE_BLACK and P.body_mat.albedo_color == VRPlayer.BADGE_BLACK
+	w.enter(false)
+	_tap_key(w, "COLOR")
+	var idx_before := P.color_idx
+	_tap_key(w, "C5")
+	res["badge_locks_color"] = P.color_idx == idx_before and P.color == VRPlayer.BADGE_BLACK
+	_tap_key(w, "BACK")
+	_tap_key(w, "COSMETICS")
+	res["badge_card"] = (w.cards["badge"]["card"]["label"] as Label3D).text
+	_tap_key(w, "B:badge")
+	res["badge_unequips"] = not P.badge_on and P.color == VRPlayer.COLORS[P.color_idx]
+	_tap_key(w, "BACK")
+	_tap_key(w, "EXIT")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	P.badge = false
+	P.shrooms = 0
+	P.owned = PackedStringArray()
+	P.set_hat("")
+	g.set_human(was_human)
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -754,9 +855,13 @@ func run(main) -> void:
 	out["colliders"] = m.level.phys.count
 	out["nav_nodes"] = m.level.nav.n
 	out["nav_edges"] = m.level.nav.e_to.size()
-	if "--only-mine" in OS.get_cmdline_user_args():
-		print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
-		return
+	# -- --only=NAME runs just one check (mine, shop, ...)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			var only := a.substr(7)
+			var checks := {"mine": _mine_check, "shop": _shop_check}
+			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
+			return
 
 	# 1. idle
 	_reset(Vector3(2, 1.5, 9))
@@ -844,6 +949,7 @@ func run(main) -> void:
 	print("SELFTEST_MOD ", JSON.stringify(_mod_check()))
 	print("SELFTEST_GLOW ", JSON.stringify(_glow_check()))
 	print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
+	print("SELFTEST_SHOP ", JSON.stringify(_shop_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

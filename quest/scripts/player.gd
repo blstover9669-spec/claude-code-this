@@ -132,6 +132,20 @@ const EYES_ONLY := 4
 const EYE_SPOT := Vector3(0, 0.08, 0.3)
 var body_root: Node3D
 var body_mesh: MeshInstance3D
+## cosmetics, saved with your name and color: Shrooms to spend, the hats you
+## own, the one you wear, and the Hollow One's badge (wearing it turns you black)
+const HAT_IDS := ["horns", "cap", "tuft", "leaf", "bow", "antenna"]
+const BADGE_BLACK := Color(0.035, 0.035, 0.04)
+var shrooms := 0
+var owned := PackedStringArray()
+var hat := ""
+var badge := false
+var badge_on := false
+## progress toward the next Shroom reward (3 tags in Tag, 3 spores in Spore Tag)
+var tag_progress := 0
+var spore_progress := 0
+var hat_mesh: MeshInstance3D
+var hat_models: Dictionary
 var body_eyes: MeshInstance3D
 var body_mat: StandardMaterial3D
 var mirror_arms: Array[MeshInstance3D] = []
@@ -206,6 +220,19 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 	name_tag.top_level = true
 	name_tag.layers = BODY_LAYER
 	body_root.add_child(name_tag)
+	hat_models = meshes
+	var vc := Level.lambert(Color.WHITE, true)
+	hat_mesh = MeshInstance3D.new()
+	hat_mesh.material_override = vc
+	hat_mesh.layers = BODY_LAYER
+	hat_mesh.visible = false
+	body_mesh.add_child(hat_mesh)
+	if meshes.has("mouth"):
+		var mouth := MeshInstance3D.new()
+		mouth.mesh = meshes["mouth"]
+		mouth.material_override = vc
+		mouth.layers = BODY_LAYER
+		body_mesh.add_child(mouth)
 
 
 func set_name_font(f: Font) -> void:
@@ -214,11 +241,29 @@ func set_name_font(f: Font) -> void:
 
 func set_color(i: int) -> void:
 	color_idx = posmod(i, COLORS.size())
-	color = COLORS[color_idx]
+	color = BADGE_BLACK if badge_on else COLORS[color_idx]
 	body_mat.albedo_color = color
 	hand_mat.albedo_color = color
 	arm_mat.albedo_color = color * 0.8
 	arm_mat.albedo_color.a = hand_mat.albedo_color.a
+
+
+## Wear a hat ("" = none). show_hat() alone just tries one on.
+func set_hat(id: String) -> void:
+	hat = id if (id == "" or owned.has(id)) else ""
+	show_hat(hat)
+
+
+func show_hat(id: String) -> void:
+	hat_mesh.visible = id != "" and hat_models.has("hatonly_" + id)
+	if hat_mesh.visible:
+		hat_mesh.mesh = hat_models["hatonly_" + id]
+
+
+## The Hollow One's badge: while it's on you're pitch black, whatever color you picked.
+func set_badge_on(on: bool) -> void:
+	badge_on = on and badge
+	set_color(color_idx)
 
 
 func set_status_look(kind: String) -> void:

@@ -188,6 +188,8 @@ func _build() -> void:
 	add_child(wardrobe)
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
 	wardrobe.on_exit = _on_room_exit
+	wardrobe.on_shop_save = save_shop
+	game.on_shrooms = _on_shrooms
 	ui.on_wardrobe = _open_wardrobe
 	glowshrooms = Glowshrooms.new()
 	add_child(glowshrooms)
@@ -209,9 +211,44 @@ func load_profile() -> void:
 		if profile.has_section_key("player", "name"):
 			player.pname = str(profile.get_value("player", "name", "YOU"))
 			has_saved_name = player.pname != ""
+		_load_shop()
 		player.set_color(int(profile.get_value("player", "color", 0)))
 	ui.labels_dirty = true
 	ui.dirty = true
+
+
+func _load_shop() -> void:
+	player.shrooms = int(profile.get_value("shop", "shrooms", 0))
+	player.owned = PackedStringArray(profile.get_value("shop", "owned", PackedStringArray()))
+	player.badge = bool(profile.get_value("shop", "badge", false))
+	player.badge_on = player.badge and bool(profile.get_value("shop", "badge_on", false))
+	player.tag_progress = int(profile.get_value("shop", "tag_progress", 0))
+	player.spore_progress = int(profile.get_value("shop", "spore_progress", 0))
+	player.set_hat(str(profile.get_value("shop", "hat", "")))
+
+
+## Shrooms, hats and the badge (kept apart from the name, so earning Shrooms
+## never marks the name as chosen)
+func save_shop() -> void:
+	profile.set_value("shop", "shrooms", player.shrooms)
+	profile.set_value("shop", "owned", player.owned)
+	profile.set_value("shop", "hat", player.hat)
+	profile.set_value("shop", "badge", player.badge)
+	profile.set_value("shop", "badge_on", player.badge_on)
+	profile.set_value("shop", "tag_progress", player.tag_progress)
+	profile.set_value("shop", "spore_progress", player.spore_progress)
+	profile.save(profile_path)
+	ui.dirty = true
+
+
+## A reward from a round: add it, save it, and pop it up once the round's own
+## news has had its moment.
+func _on_shrooms(n: int, why: String) -> void:
+	if n > 0:
+		player.shrooms += n
+		var text := "+%d Shrooms · %s" % [n, why]
+		get_tree().create_timer(1.4).timeout.connect(func() -> void: ui.toast(text, Color("#ffd43b"), true))
+	save_shop()
 
 
 func save_profile() -> void:
@@ -480,7 +517,7 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.12, 1.15, -0.55)
 				player.hands[0].basis_local = look
 				player.hands[1].basis_local = look
-		"room", "wardrobe", "colors":
+		"room", "wardrobe", "colors", "cosmetics":
 			mode = "vrsim"
 			player.visible = true
 			game.set_human(true)
@@ -492,11 +529,17 @@ func _setup_shot() -> void:
 				wardrobe.typed = "SHRMONK"
 			elif shot_view == "colors":
 				wardrobe._show_view("color")
-			var look2 := Basis.from_euler(Vector3(-0.42, 0, 0))
+			elif shot_view == "cosmetics":
+				player.shrooms = 9
+				player.owned = PackedStringArray(["horns"])
+				player.set_hat("horns")
+				wardrobe._show_view("cosmetics")
+			var look2 := Basis.from_euler(Vector3(-0.42 if shot_view != "cosmetics" else -0.3, 0, 0))
+			var away := shot_view == "cosmetics" # hands off the cards (touching one tries it on)
 			sim_step = func(_t: float, _dt: float) -> void:
 				player.head_basis_local = look2
-				player.hands[0].local = Vector3(-0.2, 1.22, -0.42)
-				player.hands[1].local = Vector3(0.17, 1.27, -0.4)
+				player.hands[0].local = Vector3(-0.42, 1.0, -0.15) if away else Vector3(-0.2, 1.22, -0.42)
+				player.hands[1].local = Vector3(0.42, 1.0, -0.15) if away else Vector3(0.17, 1.27, -0.4)
 				player.hands[0].basis_local = look2
 				player.hands[1].basis_local = look2
 		"mirror":

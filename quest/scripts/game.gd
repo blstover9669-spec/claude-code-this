@@ -52,6 +52,8 @@ var version := 0
 var now := 0.0
 var on_toast: Callable
 var on_change: Callable
+## Shroom rewards for the player: on_shrooms(amount, why) (0 just saves progress)
+var on_shrooms: Callable
 
 var orb_pos: Array[Vector3] = []
 var orb_node := PackedInt32Array()
@@ -92,6 +94,11 @@ func _changed() -> void:
 func toast(text: String, color := Color("#fff7ec"), big := false) -> void:
 	if on_toast.is_valid():
 		on_toast.call(text, color, big)
+
+
+func _award(n: int, why: String) -> void:
+	if on_shrooms.is_valid():
+		on_shrooms.call(n, why)
 
 
 func log_event(text: String) -> void:
@@ -287,6 +294,12 @@ func _end_round(reason: String) -> void:
 	elif results.size() > 0:
 		toast("%s WINS!" % results[0]["name"], Color("#fff7ec"), true)
 	sfx.fanfare(me_won)
+	if ents.has(player) and player.alive:
+		var m: String = mode()["id"]
+		if m == "lava":
+			_award(6, "you survived the lava!")
+		elif m == "combined":
+			_award(26, "you survived COMBINED!")
 	for e in ents:
 		e.it = false
 		e.infected = false
@@ -551,6 +564,13 @@ func _pass_tag(a, b, t: float) -> void:
 		sfx.tag("made")
 		toast("Tagged %s!" % b.pname, Color("#7bed9f"))
 		_haptic_player(0.7, 0.06)
+		if mode()["id"] == "tag":
+			player.tag_progress += 1
+			if player.tag_progress >= 3:
+				player.tag_progress -= 3
+				_award(2, "3 tags!")
+			else:
+				_award(0, "")
 	else:
 		sfx.tag("other", b.body_pos)
 	log_event("%s tagged %s" % [a.pname, b.pname])
@@ -575,6 +595,13 @@ func _infect(a, b, t: float) -> void:
 		sfx.tag("made")
 		toast("Spored %s!" % b.pname, Color("#6dff7a"))
 		_haptic_player(0.7, 0.06)
+		if mode()["id"] == "infection":
+			player.spore_progress += 1
+			if player.spore_progress >= 3:
+				player.spore_progress -= 3
+				_award(3, "3 spores!")
+			else:
+				_award(0, "")
 	else:
 		sfx.tag("other", b.body_pos)
 	var left := 0

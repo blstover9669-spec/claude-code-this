@@ -169,6 +169,32 @@ func _load_meshes() -> void:
 		meshes[String(h["name"])] = am
 		if String(h["name"]) == "world_solid":
 			solid_verts = verts
+		elif String(h["name"]).begins_with("hat_"):
+			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
+
+
+## The shrmonks' hat models carry their mouth too. Split them so a hat can be
+## shown on its own (shop cards, the player) and the mouth worn without a hat.
+func _split_hat(id: String, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> void:
+	var parts := [[PackedVector3Array(), PackedVector3Array(), PackedColorArray()], [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]]
+	for t in range(verts.size() / 3):
+		var cy := (verts[t * 3].y + verts[t * 3 + 1].y + verts[t * 3 + 2].y) / 3.0
+		var part: Array = parts[1 if cy < 0.0 else 0]
+		for k in range(3):
+			part[0].append(verts[t * 3 + k])
+			part[1].append(norms[t * 3 + k])
+			part[2].append(cols[t * 3 + k])
+	for i in range(2):
+		if i == 1 and meshes.has("mouth"):
+			break
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = parts[i][0]
+		arrays[Mesh.ARRAY_NORMAL] = parts[i][1]
+		arrays[Mesh.ARRAY_COLOR] = parts[i][2]
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		meshes["hatonly_" + id if i == 0 else "mouth"] = am
 
 
 static func lambert(color := Color.WHITE, vertex_colors := false) -> StandardMaterial3D:
