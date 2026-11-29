@@ -8,7 +8,7 @@ const MODES := [
 	{"id": "infection", "name": "SPORE TAG", "time": 150.0, "desc": "Spores spread on touch. Stay clean until the timer runs out!"},
 	{"id": "orbs", "name": "ORB RUSH", "time": 90.0, "desc": "Grab the glowing orbs scattered over the islands. Most orbs wins!"},
 	{"id": "lava", "name": "LAVA RISE", "time": 150.0, "desc": "The lava is rising! Climb high and be the last one standing."},
-	{"id": "combined", "name": "COMBINED", "time": 150.0, "desc": "Everything at once! Rising lava, orbs to grab, spores spreading. Survive with the most orbs!"},
+	{"id": "combined", "name": "COMBINED", "time": 150.0, "desc": "Everything at once! Rising lava, orbs, spores, and someone is IT. Survive with the most orbs!"},
 ]
 const COMBINED_LAVA_RATE := 0.65
 ## in COMBINED, bots drop everything and head for safety when the lava will
@@ -244,11 +244,29 @@ func _begin_play(t: float) -> void:
 		first.infected = true
 		first.set_status_look("infected")
 		first.stun_until = t + 3.0
+		# ...and someone else is IT
+		var it_pool := []
+		for e in ents:
+			if e != first:
+				it_pool.append(e)
+		var it_e = null
+		if not it_pool.is_empty():
+			it_e = it_pool[randi() % it_pool.size()]
+			it_e.it = true
+			it_e.set_status_look("it")
+			it_e.stun_until = t + 3.0
 		for i in range(ORB_COUNT):
 			_place_orb(i)
 		lava_y = lava_start
-		toast("EVERYTHING AT ONCE!", Color("#ffd166"), true)
+		if first == player:
+			toast("YOU HAVE SPORES!", Color("#6dff7a"), true)
+		elif it_e == player:
+			toast("YOU'RE IT!", Color("#ff7a45"), true)
+		else:
+			toast("EVERYTHING AT ONCE!", Color("#ffd166"), true)
 		log_event("%s carries the spores" % first.pname)
+		if it_e != null:
+			log_event("%s is IT" % it_e.pname)
 	elif m == "tag" or m == "infection":
 		var pool := []
 		if ents.size() > 1 and randf() < 0.75:
@@ -448,11 +466,22 @@ func _mode_update(dt: float, t: float) -> void:
 		_lava_step(1.0)
 	elif m == "combined":
 		for a in ents:
-			if not a.alive or not a.infected or t < a.stun_until:
+			if a.it and a.alive:
+				a.it_time += dt
+		for a in ents:
+			if not a.alive or not (a.it or a.infected) or t < a.stun_until:
 				continue
 			for b in ents:
-				if b != a and b.alive and not b.infected and _touching(a, b):
+				if b == a or not b.alive or t < b.immune_until or not _touching(a, b):
+					continue
+				if a.it and not b.it and not b.infected:
+					_pass_tag(a, b, t)
+					break
+				elif a.infected and not b.infected and not b.it:
 					_infect(a, b, t)
+				elif (a.it and b.infected) or (a.infected and b.it):
+					_it_meets_spores(a if a.it else b, b if a.it else a, t)
+					break
 		_orbs_step(t)
 		if state == "play":
 			_lava_step(COMBINED_LAVA_RATE)
@@ -611,6 +640,67 @@ func _infect(a, b, t: float) -> void:
 	log_event("%s spored %s (%d left)" % [a.pname, b.pname, left])
 
 
+## Whose hands are on whom: true when one of a's hands touches any part of b.
+func _hand_touching(a, b) -> bool:
+	var pa: PackedVector3Array = a.sph_pos
+	var ra: PackedFloat32Array = a.sph_r
+	var pb: PackedVector3Array = b.sph_pos
+	var rb: PackedFloat32Array = b.sph_r
+	for i in [pa.size() - 2, pa.size() - 1]:
+		for j in range(pb.size()):
+			if rb[j] <= 0.0:
+				continue
+			var rr: float = ra[i] + rb[j]
+			if pa[i].distance_squared_to(pb[j]) < rr * rr:
+				return true
+	return false
+
+
+## COMBINED: IT and a spore carrier bump into each other. Whoever touched
+## first decides: if the spores got IT first, they swap (IT gets the spores and
+## the carrier becomes IT); if IT got there first (or both at once), the
+## carrier is tagged and becomes IT, and the old IT stays clean. Nobody is ever
+## IT and spored at once, so the new IT drops their spores.
+func _it_meets_spores(it_e, sp_e, t: float) -> void:
+	var spore_first: bool = _hand_touching(sp_e, it_e) and not _hand_touching(it_e, sp_e)
+	sp_e.infected = false
+	sp_e.it = true
+	sp_e.set_status_look("it")
+	sp_e.stun_until = t + (1.6 if sp_e.is_bot else 0.6)
+	it_e.it = false
+	it_e.immune_until = t + 2.5
+	it_e.tags += 1
+	if spore_first:
+		it_e.infected = true
+		it_e.infected_at = elapsed
+		it_e.score = maxi(0, it_e.score - SPORE_ORB_COST)
+		it_e.set_status_look("infected")
+		it_e.stun_until = t + (1.2 if it_e.is_bot else 0.5)
+	else:
+		it_e.set_status_look("")
+	_apply_speed()
+	fx.burst(sp_e.body_pos, Color("#ff7a2f"), 22, 4.0, 0.7)
+	if spore_first:
+		fx.burst(it_e.body_pos, Color("#6dff7a"), 22, 3.5, 0.8)
+	if sp_e == player:
+		sfx.tag("got")
+		toast("YOU'RE IT!", Color("#ff7a45"), true)
+		_haptic_player(1.0, 0.12)
+	elif it_e == player:
+		sfx.tag("got" if spore_first else "made")
+		if spore_first:
+			toast("SPORED! -%d orbs" % SPORE_ORB_COST, Color("#6dff7a"), true)
+		else:
+			toast("Tagged %s!" % sp_e.pname, Color("#7bed9f"))
+		_haptic_player(0.8, 0.08)
+	else:
+		sfx.tag("other", sp_e.body_pos)
+	if spore_first:
+		log_event("%s spored IT, %s is IT now" % [sp_e.pname, sp_e.pname])
+	else:
+		log_event("%s tagged %s" % [it_e.pname, sp_e.pname])
+
+
 func _melt(e) -> void:
 	fx.burst(Vector3(e.body_pos.x, lava_y + 0.2, e.body_pos.z), Color("#ff5a1f"), 26, 4.0, 0.9)
 	sfx.sizzle(e.body_pos)
@@ -656,7 +746,14 @@ func _hand_it_on(from) -> void:
 			pool.append(e)
 	if pool.is_empty():
 		return
+	var clean := []
+	for e in pool:
+		if not e.infected:
+			clean.append(e)
+	if not clean.is_empty():
+		pool = clean
 	var nxt = pool[randi() % pool.size()]
+	nxt.infected = false # nobody is IT and spored at once
 	nxt.it = true
 	nxt.set_status_look("it")
 	nxt.stun_until = now + (1.6 if nxt.is_bot else 0.6)
@@ -834,19 +931,19 @@ func _brain(bot: Bot, t: float) -> void:
 			bot.intent = "goto"
 			bot.intent_node = _safe_node(bot, t)
 			return
-		# 2. spore carriers hunt clean players
-		if bot.infected:
-			var tgt = _pick_target(bot, "infection", t, cur)
+		# 2. IT hunts anyone it can tag; spore carriers hunt clean players
+		if bot.it or bot.infected:
+			var tgt = _pick_target(bot, "tag" if bot.it else "infection", t, cur)
 			if tgt != null:
 				bot.intent = "chase"
 				bot.target = tgt
 				return
 		else:
-			# 3. clean ones run from nearby spores
+			# 3. clean ones run from nearby spores and from IT
 			var threat = null
 			var td := 9.0 * (0.75 + 0.25 * bot.skill)
 			for e in ents:
-				if e != bot and e.alive and e.infected:
+				if e != bot and e.alive and (e.infected or e.it):
 					var d: float = e.body_pos.distance_to(bot.pos)
 					if d < td:
 						td = d

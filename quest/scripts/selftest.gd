@@ -154,6 +154,67 @@ func _shop_check() -> Dictionary:
 	return res
 
 
+## COMBINED has an IT as well as the spores. When IT and a spore carrier
+## touch, whoever's hands got there first decides what happens.
+func _combo_check() -> Dictionary:
+	var res := {}
+	var g: Game = m.game
+	var was_human := g.human_active
+	g.set_human(false)
+	g.mode_idx = 4
+	g.start_countdown()
+	g._begin_play(now)
+	var counts := [0, 0, 0]
+	for e in g.ents:
+		counts[0] += int(e.it)
+		counts[1] += int(e.infected)
+		counts[2] += int(e.it and e.infected)
+	res["starts_with_one_it_one_spored"] = counts == [1, 1, 0]
+	var a: Bot = g.ents[0]
+	var b: Bot = g.ents[1]
+	var far := Vector3(40, 60, 40)
+	var setup := func(a_hand_on_b: bool, b_hand_on_a: bool) -> void:
+		a.it = true
+		a.infected = false
+		b.it = false
+		b.infected = true
+		a.sph_pos[0] = Vector3(0, 60, 0)
+		b.sph_pos[0] = Vector3(0.5, 60, 0)
+		a.sph_pos[1] = b.sph_pos[0] if a_hand_on_b else far
+		a.sph_pos[2] = far
+		b.sph_pos[1] = a.sph_pos[0] if b_hand_on_a else far + Vector3(3, 0, 0)
+		b.sph_pos[2] = far + Vector3(3, 0, 0)
+	setup.call(true, false)
+	g._it_meets_spores(a, b, now)
+	res["it_first_tags_carrier"] = b.it and not b.infected and not a.it and not a.infected
+	setup.call(false, true)
+	g._it_meets_spores(a, b, now)
+	res["spores_first_swap"] = b.it and not b.infected and a.infected and not a.it
+	setup.call(true, true)
+	g._it_meets_spores(a, b, now)
+	res["same_moment_it_wins"] = b.it and not b.infected and not a.it and not a.infected
+	# the round loop notices them touching
+	setup.call(true, false)
+	for e in [a, b]:
+		e.stun_until = 0.0
+		e.immune_until = 0.0
+	g._mode_update(DT, now)
+	res["noticed_in_play"] = b.it and not a.it
+	# IT melts: someone clean becomes IT (never someone spored)
+	for e in g.ents:
+		e.infected = e != b and e != g.ents[2]
+	b.it = true
+	g._knock_out(b, "melted")
+	var new_it = null
+	for e in g.ents:
+		if e.it:
+			new_it = e
+	res["it_passed_to_clean_one"] = new_it != null and not new_it.infected
+	g.stop_round(true)
+	g.set_human(was_human)
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -859,7 +920,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -950,6 +1011,7 @@ func run(main) -> void:
 	print("SELFTEST_GLOW ", JSON.stringify(_glow_check()))
 	print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
 	print("SELFTEST_SHOP ", JSON.stringify(_shop_check()))
+	print("SELFTEST_COMBO ", JSON.stringify(_combo_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game
