@@ -90,6 +90,11 @@ var phys: Phys
 var meshes: Dictionary
 var gear: Node3D
 var fuzz: Node3D
+## each weird place has its own weird music (made by tools/make_dream_music.py)
+var music: AudioStreamPlayer
+var tracks: Array[AudioStreamWAV] = []
+var music_gain := 0.0
+var heard := {}
 var red_mat: ShaderMaterial
 var fade_mat: StandardMaterial3D
 var red_ball: MeshInstance3D
@@ -132,6 +137,7 @@ func setup(p_player: VRPlayer, p_nav: Nav, p_sfx: Sfx, p_fx: FX, p_phys: Phys, p
 	for i in range(PLACES):
 		places.append(_build_place(i))
 	places.append(_build_void())
+	_load_music()
 
 
 func _goggle(r: float, m: Material) -> MeshInstance3D:
@@ -431,6 +437,27 @@ func _build_void() -> Node3D:
 	return root
 
 
+func _load_music() -> void:
+	music = AudioStreamPlayer.new()
+	music.volume_db = -80.0
+	add_child(music)
+	var header = JSON.parse_string(FileAccess.get_file_as_string("res://data/dream_music.json"))
+	if not (header is Array):
+		return
+	var bytes := FileAccess.get_file_as_bytes("res://data/dream_music.bin")
+	for t in header:
+		var w := AudioStreamWAV.new()
+		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.mix_rate = int(t["rate"])
+		var off := int(t["offset"])
+		var frames := int(t["frames"])
+		w.data = bytes.slice(off, off + frames * 2)
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = frames
+		tracks.append(w)
+
+
 ## A crunchy two-bite chomp, made from shaped noise.
 func _make_chomp() -> AudioStreamWAV:
 	var rate := 22050
@@ -580,6 +607,11 @@ func _trip(dt: float, now: float) -> void:
 			# your body stays where you were (you can still be tagged or melted)
 			player.body_pos = saved_body
 			player.sph_pos = saved_sph.duplicate()
+	# the place's music fades in while you're there and out when you leave
+	music_gain = move_toward(music_gain, 0.85 if away else 0.0, dt / 0.6)
+	music.volume_db = linear_to_db(maxf(music_gain, 0.0001))
+	if music_gain <= 0.0 and music.playing:
+		music.stop()
 	red_ball.visible = red > 0.0
 	red_mat.set_shader_parameter("amount", red)
 	fade_ball.visible = fade > 0.0
@@ -601,6 +633,10 @@ func _go_away(i: int) -> void:
 	saved_sph = player.sph_pos.duplicate()
 	var place: Node3D = places[i]
 	place.visible = true
+	if i < tracks.size():
+		music.stream = tracks[i]
+		music.play()
+		heard[i] = true
 	var f := player.head_basis_local * Vector3(0, 0, -1)
 	if i == VOID:
 		# here you're free: stand on the blue grid and go where you like,
