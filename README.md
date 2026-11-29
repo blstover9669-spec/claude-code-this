@@ -10,14 +10,15 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V2 (build 2) — what's new**
-- **Your name.** On first launch you float in a pitch-black room and punch your name on a keyboard. ENTER drops you onto the island. Your name shows on the scoreboard and in results.
-- **Wardrobe.** The console's COLOR button is now WARDROBE. It takes you back to the dark room, where you can change your NAME or COLOR, then press the red EXIT. Name and color are saved between launches.
-- **Shrmonks no longer stay invisible** after a Lava Rise round.
-- **Crystals are slippery for real:** hang on one and you slide down like ice.
-- **Readable watch:** the wrist display turns to face you. The arms are slimmer and no longer fill your view when you raise your hands.
+**V3 (build 3) — what's new**
+- **Mirror.** There's a mirror next to the scoreboard. In it you're a shrmonk, the same fuzzy model as the bots, with your name above your head and arms that follow your hands. It's a real stereo reflection with depth, and it only renders while you're close and looking at it, so it doesn't cost frames elsewhere. The wardrobe has one too, so you can see your new color while you pick it.
+- **COMBINED mode:** rising lava, orbs and spore tag all at once. Getting spored costs you 3 orbs, and melting knocks you out. The last ones standing win, ranked by orbs.
+- **Fixed: the hand-under-a-cap glitch.** Reaching under a mushroom cap and pulling up used to make the hand glitch. It spammed hit particles and sounds and let you float or fly. Now a stuck hand pops free once you pull it clear, your head can never be shoved through things, and hit sounds and dust are based on your real hand speed.
+- **Fixed:** the scoreboard no longer shows news from the previous round.
 
-V2 installs over V1 as a normal update, since it uses the same signing key.
+V3 installs over V2 as a normal update, since it uses the same signing key.
+
+**V2 (build 2):** name entry in a pitch-black room on first launch, plus a WARDROBE (name and color, both saved). Also fixed shrmonks staying invisible after Lava Rise, made crystals properly slippery, and made the wrist display readable.
 
 To sideload it:
 
@@ -61,6 +62,7 @@ Punch the buttons on the wooden console next to the spawn point to start a round
 | **Spore Tag** | Touching spreads spores. Stay clean until the timer runs out. |
 | **Orb Rush** | Grab the glowing orbs hidden around the islands, many of them up high. Most orbs wins. |
 | **Lava Rise** | Lava rises from below. Climb high and be the last one standing. |
+| **Combined** (Quest app) | All of the above at once: rising lava, orbs to grab and spores spreading. Survive with the most orbs. |
 
 The bots ("fuzzlings") gallop on their hands, pounce on you when they're IT, dodge and flee when they're not, and plan routes across the islands, including jumps between mushroom caps, decks, rocks and clouds.
 
