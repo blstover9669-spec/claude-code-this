@@ -40,6 +40,7 @@ var spawn_mirror: Mirror
 var modmenu: ModMenu
 var glowshrooms: Glowshrooms
 var mining: Mining
+var hollow: Hollow
 var mirror_tags: Array = []
 var ipd := 0.063
 ## day/night: 2 min of day, 30 s of dusk, 3 min of night, 30 s of dawn
@@ -98,12 +99,16 @@ func _build() -> void:
 	add_child(fx)
 	fx.setup()
 	var base: FontFile = load("res://data/fonts/Fredoka.ttf")
+	# symbols Fredoka hasn't got (like the Hollow One's badge) come from FreeSans
+	var fallback: Array[Font] = [load("res://data/fonts/FreeSans.ttf")]
+	base.fallbacks = fallback
 	# the variable font defaults to Light; the weight axis only takes its numeric OpenType tag
 	var wght := TextServerManager.get_primary_interface().name_to_tag("wght")
 	for pair in [["regular", 400], ["semibold", 600], ["bold", 700]]:
 		var fv := FontVariation.new()
 		fv.base_font = base
 		fv.variation_opentype = {wght: pair[1]}
+		fv.fallbacks = fallback
 		fonts[pair[0]] = fv
 
 	origin = XROrigin3D.new()
@@ -197,6 +202,11 @@ func _build() -> void:
 	mining = Mining.new()
 	add_child(mining)
 	mining.setup(player, level.phys, sfx, fx, level)
+	hollow = Hollow.new()
+	add_child(hollow)
+	hollow.setup(self)
+	# getting too close to the black fuzz starts the Hollow One's ending
+	mining.crash_fn = hollow.begin
 	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
 		modmenu = ModMenu.new()
 		add_child(modmenu)
@@ -313,8 +323,10 @@ func step(dt: float, now: float) -> void:
 		else:
 			player.handle_input()
 			player.update_vr(dt, now)
-		glowshrooms.update(dt, now)
-		mining.update(dt, now)
+		if not hollow.active:
+			glowshrooms.update(dt, now)
+			mining.update(dt, now)
+		hollow.update(dt, now)
 		view_pos = player.head
 		view_basis = player.head_basis
 	elif mode == "vrsim":
@@ -326,8 +338,10 @@ func step(dt: float, now: float) -> void:
 			player.update_room(dt, now)
 		else:
 			player.update_vr(dt, now)
-		glowshrooms.update(dt, now)
-		mining.update(dt, now)
+		if not hollow.active:
+			glowshrooms.update(dt, now)
+			mining.update(dt, now)
+		hollow.update(dt, now)
 		camera.transform = Transform3D(player.head_basis_local, player.head_local)
 		view_pos = player.head
 		view_basis = player.head_basis
@@ -348,7 +362,7 @@ func step(dt: float, now: float) -> void:
 	level.follow_camera(view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0)):
+	if not hollow.active and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if mode == "vr" else 0.0, view_pos)
@@ -501,6 +515,27 @@ func _setup_shot() -> void:
 				player.hands[1].basis_local = Basis.from_euler(Vector3(0.35, 0.25, 0.0))
 				for i in range(3):
 					bots[i].pos = spots[i]
+		"error", "caught":
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = false
+			hollow.crash_fn = func() -> void: pass
+			hollow.begin()
+			hollow._enter_error_world()
+			hollow.switched = true
+			hollow.phase = "chase"
+			hollow.phase_t = 2.0
+			hollow.fuzz_pos = Vector3(-1.2, 0.36, 9.5)
+			if shot_view == "caught":
+				hollow._caught()
+			var look7 := Basis.from_euler(Vector3(-0.12, 0.18, 0))
+			sim_step = func(_t: float, _dt: float) -> void:
+				player.head_basis_local = look7
+				player.hands[0].local = Vector3(-0.25, 0.95, -0.25)
+				player.hands[1].local = Vector3(0.25, 0.95, -0.25)
 		"stairs":
 			game.difficulty = Game.HARD
 			level.set_hard(true)

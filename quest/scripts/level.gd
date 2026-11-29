@@ -408,6 +408,44 @@ const NIGHT_BG := Color8(0x14, 0x18, 0x36)
 
 
 ## Day (0) to night (1): sky, lights, fog, sea, glowing lanterns and fireflies.
+## The Hollow One's ERROR world: black sky, everything gray and dim.
+const GRAY_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+void fragment() {
+	float g = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
+	ALBEDO = vec3(g * 0.5);
+	ROUGHNESS = 1.0;
+}
+"""
+
+
+func set_error_world(on: bool) -> void:
+	if not on:
+		return
+	var gm := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = GRAY_SHADER
+	gm.shader = sh
+	for n in ["world_solid", "world_glow", "world_cloud", "world_hardcloud"]:
+		if has_node(n):
+			(get_node(n) as MeshInstance3D).material_override = gm
+	sky.visible = false
+	env.background_color = Color.BLACK
+	env.fog_light_color = Color.BLACK
+	env.fog_depth_begin = 12.0
+	env.fog_depth_end = 85.0
+	env.ambient_light_color = Color(0.6, 0.6, 0.66)
+	env.ambient_light_energy = 0.45
+	sun.light_color = Color(0.7, 0.7, 0.78)
+	sun.light_energy = 0.15
+	sky_fill.light_energy = 0.04
+	ground_fill.light_energy = 0.0
+	sea_mat.albedo_color = Color.BLACK
+	fireflies.visible = false
+	lava.visible = false
+
+
 func set_night(n: float) -> void:
 	night = clampf(n, 0.0, 1.0)
 	var k := night

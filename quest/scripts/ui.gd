@@ -51,6 +51,8 @@ var toast_init := false
 var panel: Node3D
 var buttons: Array = []
 var dirty := true
+## the Hollow One's ERROR world: every button is red, says ERROR and does nothing
+var error_mode := false
 var labels_dirty := true
 var board_at := 0.0
 var board_tick := 0.0
@@ -277,6 +279,8 @@ func _update_toast(dt: float, view_pos: Vector3, view_basis: Basis) -> void:
 
 # --------------------------------------------------------------- wrist
 func _status() -> Array:
+	if error_mode:
+		return ["ERROR", Color("#ff2a2a")]
 	var m: String = game.mode()["id"]
 	if game.state != "play":
 		var txt := "ROUND OVER" if game.state == "results" else ("GET READY" if game.state == "countdown" else "FREE PLAY")
@@ -340,17 +344,21 @@ func _label(id: String) -> String:
 func _draw_labels() -> void:
 	for b in buttons:
 		var label: Label3D = b["label"]
-		var text := _label(b["id"])
+		var text := "ERROR" if error_mode else _label(b["id"])
 		label.text = text
 		var room: float = b["w"] * (0.55 if b["id"] in ["prev", "next", "color"] else 0.84)
 		var tw := font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 		label.pixel_size = minf(b["h"] * 0.42 / 64.0, room / maxf(tw, 1.0))
-		if b["id"] == "start":
+		if error_mode:
+			b["mat"].albedo_color = Color("#d61f1f")
+			b["mat"].emission = Color("#ff2a2a") * 0.6
+			label.modulate = Color("#1a0000")
+		elif b["id"] == "start":
 			var col := Color("#51cf66") if game.state == "free" else Color("#ff6b6b")
 			b["mat"].albedo_color = col
 			b["mat"].emission = col * 0.35
 		if b.has("swatch_mat"):
-			b["swatch_mat"].albedo_color = player.color
+			b["swatch_mat"].albedo_color = Color.BLACK if error_mode else player.color
 
 
 func _row_stat(e) -> String:
@@ -375,6 +383,13 @@ func _row_stat(e) -> String:
 func _paint_board(c: Control) -> void:
 	var W := 1024.0
 	var H := 560.0
+	if error_mode:
+		c.draw_rect(Rect2(0, 0, W, H), Color("#120000"))
+		for i in range(14):
+			c.draw_rect(Rect2(0, randf() * H, W, 2.0 + randf() * 6.0), Color(1, 0.1, 0.1, 0.15 + randf() * 0.2))
+		c.draw_string_outline(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, 14, Color.BLACK)
+		c.draw_string(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, Color("#ff2a2a"))
+		return
 	c.draw_rect(Rect2(0, 0, W, H), Color("#5e3a22"))
 	rr(c, Rect2(12, 12, W - 24, H - 24), 26, Color("#22143d"))
 	rr(c, Rect2(12, 12, W - 24, (H - 24) * 0.55), 26, Color(0.21, 0.13, 0.35, 0.55))
@@ -486,6 +501,10 @@ func _paint_board(c: Control) -> void:
 # --------------------------------------------------------------- input
 func press(b: Dictionary, t: float, hand) -> void:
 	if t < b["cool"]:
+		return
+	if error_mode:
+		b["cool"] = t + 0.35
+		b["down_until"] = t + 0.15
 		return
 	b["cool"] = t + 0.35
 	b["down_until"] = t + 0.15

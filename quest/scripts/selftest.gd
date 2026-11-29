@@ -347,6 +347,51 @@ func _sword_check() -> Dictionary:
 	return res
 
 
+## The Hollow One's ending: blackout, the ERROR world, the chase (it always
+## catches you, screaming as it closes in), the badge text, the badge saved,
+## then the "crash" two seconds later (swapped out here).
+func _hollow_check() -> Dictionary:
+	var res := {}
+	var h: Hollow = m.hollow
+	m.profile_path = "user://selftest_profile.cfg"
+	var crashes := [0]
+	h.crash_fn = func() -> void: crashes[0] += 1
+	P.badge = false
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.2, -0.78, -0.2)
+	_place(Vector3(2, 0.95, 9), 0.0)
+	_steps(0.3, func(_t): pass)
+	var fb: Array = (m.fonts["bold"] as Font).fallbacks
+	res["badge_symbols_in_font"] = fb.size() > 0 and (fb[0] as Font).has_char(0x230B) and (fb[0] as Font).has_char(0x2322)
+	m.mining.crash_fn.call() # what getting close to the black fuzz does now
+	res["blackout"] = h.active and h.phase == "black"
+	var scream_at := -1.0
+	for i in range(int(60.0 / DT)):
+		P.update_vr(DT, now)
+		h.update(DT, now)
+		now += DT
+		if h.phase == "chase" and h.scream.playing and scream_at < 0.0:
+			scream_at = h.fuzz.global_position.distance_to(P.head)
+		if h.phase == "caught":
+			break
+	m.ui._draw_labels()
+	res["error_world"] = m.ui.error_mode and not m.level.sky.visible and not m.spawn_mirror.enabled \
+		and m.game.bots.all(func(b): return not b.active) and (m.ui.buttons[0]["label"] as Label3D).text == "ERROR"
+	res["woke_at_spawn"] = Vector2(P.head.x - m.level.spawn.x, P.head.z - m.level.spawn.z).length() < 2.0
+	res["caught_after_s"] = snappedf(h.chase_time, 0.1)
+	res["scream_started_at_m"] = snappedf(scream_at, 0.1)
+	res["text"] = h.text.text if h.text.visible else ""
+	var cfg := ConfigFile.new()
+	res["badge_saved"] = P.badge and cfg.load(m.profile_path) == OK and bool(cfg.get_value("shop", "badge", false))
+	res["no_crash_yet"] = crashes[0] == 0
+	for i in range(int(2.2 / DT)):
+		h.update(DT, now)
+		now += DT
+	res["crashed_after_2s"] = crashes[0] == 1
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -1052,7 +1097,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1214,4 +1259,6 @@ func run(main) -> void:
 	sim["ms_per_bot_frame"] = snappedf((Time.get_ticks_usec() - tb) / 1000.0 / frames, 0.001)
 	sim["worst_frame_ms"] = snappedf(worst, 0.01)
 	print("SELFTEST_SIM ", JSON.stringify(sim))
+	# last, as it breaks the world on purpose
+	print("SELFTEST_HOLLOW ", JSON.stringify(_hollow_check()))
 	g.stop_round(true)

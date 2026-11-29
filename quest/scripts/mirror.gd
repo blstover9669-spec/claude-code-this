@@ -57,6 +57,34 @@ var n_live := 0
 var collider := -1
 
 
+## Shattered (the Hollow One's ERROR world): no reflection, just dark glass
+## with white cracks running out from where it broke.
+const CRACK_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+void fragment() {
+	vec2 p = UV - vec2(0.41, 0.57);
+	float a = atan(p.y, p.x);
+	float r = length(p);
+	float rays = abs(sin(a * 4.5 + sin(a * 3.0 + r * 9.0) * 0.9));
+	float crack = smoothstep(0.07, 0.0, rays) * step(0.015, r);
+	float ring = smoothstep(0.02, 0.0, abs(r - 0.12 - 0.02 * sin(a * 7.0))) + smoothstep(0.02, 0.0, abs(r - 0.27 - 0.03 * sin(a * 5.0)));
+	float c = clamp(crack + ring * step(0.5, fract(a * 1.6)), 0.0, 1.0);
+	vec3 base = vec3(0.04, 0.045, 0.06) + vec3(0.05) * (1.0 - r);
+	ALBEDO = mix(base, vec3(0.82), c);
+}
+"""
+
+
+func set_broken() -> void:
+	enabled = false
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = CRACK_SHADER
+	m.shader = sh
+	glass.material_override = m
+
+
 func setup(size: Vector2, wood: Color, stereo: bool) -> void:
 	half = size * 0.5
 	var w := int(round(TEX_H * size.x / size.y))
