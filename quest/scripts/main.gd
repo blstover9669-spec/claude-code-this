@@ -477,6 +477,11 @@ func _setup_shot() -> void:
 				var rc := mining.room_c
 				mining.fuzz.global_position = rc + rb * Vector3(0.3, -Mining.ROOM_HALF.y + mining.fuzz_lift + 0.5, -1.2)
 				_look(rc + rb * Vector3(0.5, -0.2, 1.8), rc + rb * Vector3(0.2, -0.9, -1.6))
+		"stairs":
+			game.difficulty = Game.HARD
+			level.set_hard(true)
+			mode = "freecam"
+			_look(Vector3(14.0, 21.0, 9.0), Vector3(35.5, 24.0, 31.5))
 		"night":
 			night_lock = 1.0
 			level.set_night(1.0)

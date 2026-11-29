@@ -215,6 +215,65 @@ func _combo_check() -> Dictionary:
 	return res
 
 
+## HARD: rounds last 35 s longer, the lava rises 30% faster, and the sky
+## stairs (8 clouds up to ~33 m) appear for players and bots. Then a bot-only
+## HARD Lava Rise: does anyone make it?
+func _hard_check() -> Dictionary:
+	var res := {}
+	var g: Game = m.game
+	var lv: Level = m.level
+	var ph: Phys = lv.phys
+	var nv: Nav = lv.nav
+	var was_human := g.human_active
+	g.set_human(false)
+	var last := lv.hard_cols.size() - 1
+	var ti: int = lv.hard_cols[last]
+	var top := Vector3(ph.cx[ti], lv.hard_y[last] + ph.cp[ti * 13 + 1], ph.cz[ti])
+	var solid_at_top := func() -> bool:
+		return ph.sdf(top.x, top.y - 0.1, top.z, ph.gather(top.x, top.y, top.z, 0.2)) < 0.0
+	var stairs: Node3D = lv.get_node("world_hardcloud")
+	res["sky_stairs"] = lv.hard_cols.size()
+	res["stair_spots_for_bots"] = lv.hard_nodes.size()
+	res["top_stair_y"] = snappedf(top.y, 0.1)
+	g.difficulty = 1
+	lv.set_hard(false)
+	res["normal_no_stairs"] = not solid_at_top.call() and nv.ngood[lv.hard_nodes[0]] == 0 and not stairs.visible
+	g.cycle_difficulty()
+	res["hard_has_stairs"] = g.difficulty == Game.HARD and solid_at_top.call() and nv.ngood[lv.hard_nodes[0]] == 1 and stairs.visible
+	g.mode_idx = 3
+	g.stop_round(true)
+	g.start_countdown()
+	var dt := 1.0 / 60.0
+	var max_y := 0.0
+	var on_stairs := {}
+	for s in range(int((g.round_time() + 5.0) / dt)):
+		Bot.replans_left = 2
+		for b in m.bots:
+			b.update(dt, now)
+			if b.active and b.alive:
+				max_y = maxf(max_y, b.pos.y)
+				if b.pos.y > 17.5 and Vector2(b.pos.x - 35.5, b.pos.z - 31.5).length() < 7.0:
+					on_stairs[b.pname] = true
+		Bot.separate(m.bots)
+		g.update(dt, now)
+		now += dt
+		if g.state == "play" and not res.has("round_s"):
+			res["round_s"] = snappedf(g.timer, 0.1)
+			res["lava_rate"] = g._lava_rate()
+		if g.state == "results":
+			break
+	var rows := []
+	for r in g.results:
+		rows.append("%s:%s" % [r["name"], r["stat"]])
+	res["lava_rise"] = {"elapsed": snappedf(g.elapsed, 0.1), "lava_end_y": snappedf(g.lava_y, 0.1), "maxY": snappedf(max_y, 0.1), "climbed_stairs": on_stairs.size(), "results": rows}
+	g.cycle_difficulty()
+	g.cycle_difficulty()
+	res["back_to_normal_no_stairs"] = g.difficulty == 1 and not solid_at_top.call() and not stairs.visible
+	g.stop_round(true)
+	g.set_human(was_human)
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -920,7 +979,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1012,6 +1071,7 @@ func run(main) -> void:
 	print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
 	print("SELFTEST_SHOP ", JSON.stringify(_shop_check()))
 	print("SELFTEST_COMBO ", JSON.stringify(_combo_check()))
+	print("SELFTEST_HARD ", JSON.stringify(_hard_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

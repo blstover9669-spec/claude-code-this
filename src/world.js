@@ -146,7 +146,7 @@ function discGeometry(R, rings, segs, rng) {
 }
 
 class Builder {
-  constructor() { this.parts = { solid: [], glow: [], cloud: [] }; }
+  constructor() { this.parts = { solid: [], glow: [], cloud: [], hardcloud: [] }; }
   add(kind, geo) { this.parts[kind].push(geo); }
   finish(scene, mats) {
     for (const kind of Object.keys(this.parts)) {
@@ -399,6 +399,24 @@ function cloudPlatform(ctx, x, y, z, r, ry) {
   perch(ctx, x, y + ry, z, r * 0.45);
 }
 
+// Quest app, HARD only: a cloud that's switched on with the difficulty (its
+// collider is tagged and its mesh kept apart from the other clouds).
+function hardCloud(ctx, x, y, z, r, ry) {
+  ctx.W.addEllipsoid(x, y, z, r, ry, r, MAT.cloud, 0).tag = 'hardcloud';
+  const add = (px, py, pz, sx, sy, sz) => {
+    ctx.B.add('hardcloud', prep(new THREE.IcosahedronGeometry(1, 2), MQ(px, py, pz, null, sx, sy, sz), (a, b, c, nx, ny, nz, out) => {
+      out.setRGB(1, 1, 1).multiplyScalar(0.9 + 0.1 * ny);
+    }, Math.min(sx, sy) * 0.04, [px, py, pz]));
+  };
+  add(x, y, z, r * 1.015, ry * 1.015, r * 1.015);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + ctx.rng();
+    const s = r * (0.38 + ctx.rng() * 0.12);
+    add(x + Math.cos(a) * r * 0.72, y - ry * 0.35, z + Math.sin(a) * r * 0.72, s, s * 0.7, s);
+  }
+  perch(ctx, x, y + ry, z, r * 0.45);
+}
+
 function cloudDecor(ctx, x, y, z, s) {
   const n = 4 + Math.floor(ctx.rng() * 3);
   for (let i = 0; i < n; i++) {
@@ -611,12 +629,26 @@ export function buildWorld(scene) {
   }
   ctx.solid = true;
 
+  // HARD's sky stairs (Quest app only, so only built for its data export): a
+  // spiral of clouds around Spire Isle's giant mushroom, up to ~33 m, above
+  // where HARD's faster, longer lava ends. Own random numbers, so nothing else moves.
+  if (typeof location !== 'undefined' && location.search.includes('hardclouds')) {
+    const keepRng = ctx.rng;
+    ctx.rng = mulberry32(4242);
+    for (let i = 0; i < 8; i++) {
+      const a = 0.6 + i * (70 * Math.PI / 180);
+      hardCloud(ctx, 35.5 + Math.cos(a) * 3.8, 17.2 + i * 2.2, 31.5 + Math.sin(a) * 3.8, 1.9, 0.6);
+    }
+    ctx.rng = keepRng;
+  }
+
   // materials & merged meshes ------------------------------------------
   const mats = {
     solid: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     glow: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x4a4a70 }),
     cloud: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x6a5a78 }),
   };
+  mats.hardcloud = mats.cloud;
   B.finish(scene, mats);
 
   // grass tufts and flowers (instanced, no collision)

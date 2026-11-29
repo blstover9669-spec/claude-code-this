@@ -82,6 +82,30 @@ func load_level(level: Dictionary) -> void:
 	e_start[n] = ei
 
 
+## Switch a set of spots on or off (HARD's sky stairs): off, they aren't
+## wandered to and no route leads into or out of them.
+var _saved_cost := {}
+var _saved_good := {}
+
+
+func set_nodes_enabled(nodes: PackedInt32Array, on: bool) -> void:
+	var set_ := {}
+	for i in nodes:
+		set_[i] = true
+		if not _saved_good.has(i):
+			_saved_good[i] = ngood[i]
+		ngood[i] = _saved_good[i] if on else 0
+	for ei in range(e_from.size()):
+		if set_.has(e_from[ei]) or set_.has(e_to[ei]):
+			if not _saved_cost.has(ei):
+				_saved_cost[ei] = e_cost[ei]
+			e_cost[ei] = _saved_cost[ei] if on else INF
+	good_list = PackedInt32Array()
+	for i in range(n):
+		if ngood[i] == 1:
+			good_list.append(i)
+
+
 ## Lava height `ahead` seconds from now (-1e9 when there is no lava).
 func lava_at(ahead: float) -> float:
 	if not lava_on:

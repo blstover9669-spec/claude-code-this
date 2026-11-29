@@ -2,7 +2,8 @@
 //   level.json  - colliders, nav graph, spawn, kiosk/button layout
 //   meshes.json + meshes.bin - world/bot/player geometry (Godot winding, flat normals, linear vertex colours)
 //   sfx/*.wav   - every synthesised sound effect, rendered offline
-// Usage: node tools/export_godot_data.js http://127.0.0.1:8765/index.html quest/data
+// Usage: node tools/export_godot_data.js "http://127.0.0.1:8765/index.html?hardclouds" quest/data
+// (?hardclouds also builds the Quest app's HARD-only sky stairs)
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -117,6 +118,8 @@ const OUT = process.argv[3] || 'quest/data';
     add('world_solid', join(solid));
     add('world_glow', bake(g.scene.getObjectByName('world-glow').geometry, null));
     add('world_cloud', bake(g.scene.getObjectByName('world-cloud').geometry, null));
+    const hard = g.scene.getObjectByName('world-hardcloud');
+    if (hard) add('world_hardcloud', bake(hard.geometry, null));
 
     // bot parts (local space)
     const bot = g.bots[0];

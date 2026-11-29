@@ -23,6 +23,10 @@ const REFUGE_LOOKAHEAD := 25.0
 const END_SAFE_BONUS := 60.0
 const SPORE_ORB_COST := 3
 const DIFFICULTY := [{"name": "EASY", "skill": 0.78}, {"name": "NORMAL", "skill": 1.0}, {"name": "HARD", "skill": 1.22}]
+## HARD: every round lasts longer, the lava rises faster, and the sky stairs appear
+const HARD := 2
+const HARD_EXTRA_TIME := 35.0
+const HARD_LAVA := 1.3
 const BOT_COUNTS := [3, 5, 7, 9]
 const ORB_COUNT := 16
 
@@ -148,6 +152,9 @@ func cycle_bots() -> void:
 
 func cycle_difficulty() -> void:
 	difficulty = (difficulty + 1) % DIFFICULTY.size()
+	level.set_hard(difficulty == HARD)
+	if difficulty == HARD:
+		toast("HARD: longer rounds, faster lava, sky stairs!", Color("#ff7a45"))
 	_changed()
 
 
@@ -218,6 +225,10 @@ func start_countdown() -> void:
 	_changed()
 
 
+func round_time() -> float:
+	return float(mode()["time"]) + (HARD_EXTRA_TIME if difficulty == HARD else 0.0)
+
+
 func has_lava() -> bool:
 	var m: String = mode()["id"]
 	return m == "lava" or m == "combined"
@@ -230,7 +241,7 @@ func has_orbs() -> bool:
 
 func _begin_play(t: float) -> void:
 	state = "play"
-	timer = mode()["time"]
+	timer = round_time()
 	elapsed = 0.0
 	var m: String = mode()["id"]
 	if m == "combined":
@@ -463,7 +474,7 @@ func _mode_update(dt: float, t: float) -> void:
 	elif m == "orbs":
 		_orbs_step(t)
 	elif m == "lava":
-		_lava_step(1.0)
+		_lava_step(_lava_rate())
 	elif m == "combined":
 		for a in ents:
 			if a.it and a.alive:
@@ -484,7 +495,7 @@ func _mode_update(dt: float, t: float) -> void:
 					break
 		_orbs_step(t)
 		if state == "play":
-			_lava_step(COMBINED_LAVA_RATE)
+			_lava_step(_lava_rate())
 
 
 func _orbs_step(t: float) -> void:
@@ -505,7 +516,7 @@ static func lava_height(start: float, rate: float, e: float) -> float:
 
 
 func _lava_rate() -> float:
-	return COMBINED_LAVA_RATE if mode()["id"] == "combined" else 1.0
+	return (COMBINED_LAVA_RATE if mode()["id"] == "combined" else 1.0) * (HARD_LAVA if difficulty == HARD else 1.0)
 
 
 ## Seconds from now until the lava reaches someone standing at height y

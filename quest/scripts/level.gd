@@ -226,13 +226,52 @@ func _build_static() -> void:
 	cloud.emission_enabled = true
 	cloud.emission = Color8(0x6a, 0x5a, 0x78)
 	cloud_mat = cloud
-	for pair in [["world_solid", solid], ["world_glow", glow], ["world_cloud", cloud]]:
+	for pair in [["world_solid", solid], ["world_glow", glow], ["world_cloud", cloud], ["world_hardcloud", cloud]]:
+		if not meshes.has(pair[0]):
+			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = meshes[pair[0]]
 		mi.material_override = pair[1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.name = pair[0]
 		add_child(mi)
+	_find_hard_clouds()
+	set_hard(false)
+
+
+## HARD's sky stairs: their colliders, the nav spots on top of them, and where
+## each collider really sits (moved far away while switched off).
+var hard_cols := PackedInt32Array()
+var hard_nodes := PackedInt32Array()
+var hard_y := PackedFloat64Array()
+var hard_on := true
+
+
+func _find_hard_clouds() -> void:
+	var cols: Array = data["colliders"]
+	for i in range(cols.size()):
+		if String(cols[i].get("tag", "")) == "hardcloud":
+			hard_cols.append(i)
+			hard_y.append(phys.cy[i])
+	for j in range(nav.n):
+		for i in hard_cols:
+			var o := i * 13
+			var top: float = phys.cy[i] + phys.cp[o + 1]
+			if absf(nav.ny[j] - top) < 0.4 and Vector2(nav.nx[j] - phys.cx[i], nav.nz[j] - phys.cz[i]).length() < phys.cp[o]:
+				hard_nodes.append(j)
+				break
+
+
+## The sky stairs are only there on HARD (seen, solid, and on the bots' map).
+func set_hard(on: bool) -> void:
+	if on == hard_on:
+		return
+	hard_on = on
+	if has_node("world_hardcloud"):
+		(get_node("world_hardcloud") as Node3D).visible = on
+	for k in range(hard_cols.size()):
+		phys.cy[hard_cols[k]] = hard_y[k] + (0.0 if on else 5000.0)
+	nav.set_nodes_enabled(hard_nodes, on)
 
 
 func _build_environment() -> void:
