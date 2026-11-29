@@ -24,9 +24,9 @@ const PILL_H := 0.04
 const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "badge", "xmas_badge", "owner_badge"]
 const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE"}
 const FACE_BADGES := ["xmas_badge", "owner_badge"]
-## the OWNER badge is free to grab for now; set this false to take it out of
-## the shop (whoever has it keeps it, saves survive updates)
-const OWNER_IN_SHOP := true
+## the OWNER badge was free to grab in V1.0.2 only; it's out of the shop now
+## (whoever got it keeps it: saves survive updates)
+const OWNER_IN_SHOP := false
 const PEPPERMINT_SHADER := """
 shader_type spatial;
 render_mode unshaded;

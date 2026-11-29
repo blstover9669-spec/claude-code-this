@@ -446,7 +446,7 @@ func _xmas_check() -> Dictionary:
 	w.enter(false)
 	_tap_key(w, "COSMETICS")
 	res["off_season_no_christmas_items"] = hidden.call("santa") and hidden.call("candycane") and hidden.call("xmas_badge")
-	res["owner_badge_free"] = not hidden.call("owner_badge") and txt.call("owner_badge") == "FREE"
+	res["owner_badge_gone_from_shop"] = hidden.call("owner_badge")
 	_tap_key(w, "BACK")
 	w.xmas = true
 	P.owned.append("xmas_badge") # what loading in December does
@@ -456,7 +456,12 @@ func _xmas_check() -> Dictionary:
 	_hold_key(w, "B:santa", 3.3)
 	res["got_christmas_hat"] = P.owned.has("santa") and P.hat == "santa" and P.shrooms == 0
 	_hold_key(w, "B:owner_badge", 3.3)
-	res["got_owner_badge"] = P.owned.has("owner_badge") and P.face_badge == "owner_badge"
+	res["owner_badge_cant_be_got"] = not P.owned.has("owner_badge")
+	# someone who got it in V1.0.2 still has it, with EQUIP
+	P.owned.append("owner_badge")
+	w._refresh_cosmetics()
+	_tap_key(w, "B:owner_badge")
+	res["owners_keep_it"] = not hidden.call("owner_badge") and P.face_badge == "owner_badge"
 	_tap_key(w, "B:xmas_badge")
 	res["one_face_badge_at_a_time"] = P.face_badge == "xmas_badge" and txt.call("owner_badge") == "EQUIP" and txt.call("xmas_badge") == "EQUIPPED"
 	res["badge_on_your_face"] = P.face_node != null and P.face_node.get_parent() == P.body_mesh

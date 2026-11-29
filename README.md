@@ -10,11 +10,13 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.0.3 (build 15):** the OWNER badge is no longer in the shop. Anyone who got it in V1.0.2 keeps it.
+
 **V1.0.2 (build 14) — the Christmas update**
 - **Loading screen:** a spinning circle with LOADING while the game starts, which also checks the date and your headset, then fades smoothly into the game.
 - **Christmas season (December 1 to 24):** the whole map is covered in snow (white grass and trees, snow on top of everything), snow falls all around, Lava Rise lava turns to icy water ("YOU FROZE!"), and a music-box Jingle Bells plays instead of the wind. Shrooms become **Candy Canes**, and the shrmonks wear Christmas hats and candy canes. From December 25 everything goes back to normal.
 - **Free Christmas cosmetics:** a **Christmas hat** and a **candy cane** (on your head) are free in Cosmetics during the season, and anything you get stays yours all year.
-- **Face badges:** playing during the season gets you the **"Played in christmas update"** badge (red and white letters, on your fuzz's face, readable in the mirror). There's also a free **OWNER** badge in the shop for now. You wear one face badge at a time.
+- **Face badges:** playing during the season gets you the **"Played in christmas update"** badge (red and white letters, on your fuzz's face, readable in the mirror). There was also a free **OWNER** badge in the shop in V1.0.2 only. You wear one face badge at a time.
 
 V1.0.2 installs over V1.0.1 as a normal update, since it uses the same signing key. Never uninstall it: updating keeps your Shrooms, hats and badges, but uninstalling deletes them.
 
