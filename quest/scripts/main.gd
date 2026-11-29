@@ -39,6 +39,7 @@ var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
 var modmenu: ModMenu
 var glowshrooms: Glowshrooms
+var mining: Mining
 var mirror_tags: Array = []
 var ipd := 0.063
 ## day/night: 2 min of day, 30 s of dusk, 3 min of night, 30 s of dawn
@@ -191,6 +192,9 @@ func _build() -> void:
 	glowshrooms = Glowshrooms.new()
 	add_child(glowshrooms)
 	glowshrooms.setup(player, level.nav, sfx, fx, level.phys, level.meshes)
+	mining = Mining.new()
+	add_child(mining)
+	mining.setup(player, level.phys, sfx, fx, level)
 	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
 		modmenu = ModMenu.new()
 		add_child(modmenu)
@@ -273,6 +277,7 @@ func step(dt: float, now: float) -> void:
 			player.handle_input()
 			player.update_vr(dt, now)
 		glowshrooms.update(dt, now)
+		mining.update(dt, now)
 		view_pos = player.head
 		view_basis = player.head_basis
 	elif mode == "vrsim":
@@ -285,6 +290,7 @@ func step(dt: float, now: float) -> void:
 		else:
 			player.update_vr(dt, now)
 		glowshrooms.update(dt, now)
+		mining.update(dt, now)
 		camera.transform = Transform3D(player.head_basis_local, player.head_local)
 		view_pos = player.head
 		view_basis = player.head_basis
@@ -413,6 +419,27 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.25, 1.2, -0.45)
 				player.hands[0].basis_local = look5
 				player.hands[1].basis_local = look5
+		"pick":
+			mode = "freecam"
+			_look(Vector3(1.7, 0.8, 16.5), Vector3(0.75, 0.0, 15.1))
+		"hole", "cave":
+			mode = "freecam"
+			var ph := level.phys
+			var c := Vector3(0.8, -3.6, 22.9) if "--side" in args else Vector3(0, -11.26, 18)
+			var n := Vector3.UP
+			for i in range(3):
+				n = ph.normal_at(Mining.ISLAND_ROCK, c.x, c.y, c.z)
+				c -= n * ph.sdf_one(Mining.ISLAND_ROCK, c.x, c.y, c.z)
+			for i in range(3 if shot_view == "hole" else 5):
+				mining.cool = 0.0
+				mining._swing(c + n * 0.8, c - n * 0.8, 1.0 / 90.0)
+			if shot_view == "hole":
+				_look(mining.spot + n * 2.0 + Vector3(0.7, -0.3, 0.0), mining.spot)
+			else:
+				var rb := mining.room_basis
+				var rc := mining.room_c
+				mining.fuzz.global_position = rc + rb * Vector3(0.3, -Mining.ROOM_HALF.y + mining.fuzz_lift + 0.5, -1.2)
+				_look(rc + rb * Vector3(0.5, -0.2, 1.8), rc + rb * Vector3(0.2, -0.9, -1.6))
 		"night":
 			night_lock = 1.0
 			level.set_night(1.0)

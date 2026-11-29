@@ -447,6 +447,147 @@ func _glow_check() -> Dictionary:
 	return res
 
 
+## The pickaxe: grab it, drop it, dig 5 times into the Meadow's rocky
+## underside, climb into the red room, and get close to the black fuzz.
+func _mine_check() -> Dictionary:
+	var res := {}
+	var mn: Mining = m.mining
+	var ph: Phys = m.level.phys
+	var crashes := [0]
+	mn.crash_fn = func() -> void: crashes[0] += 1
+	var t_idx := Time.get_ticks_usec()
+	mn._finish_index()
+	res["index_wait_ms"] = snappedf((Time.get_ticks_usec() - t_idx) / 1000.0, 0.1)
+	res["rock_triangles"] = mn.rock_tris.size() / 3
+	var run := func(frames: int) -> void:
+		for i in range(frames):
+			P.update_vr(DT, now)
+			mn.update(DT, now)
+			now += DT
+	# wherever you dig (steep sides up by the grass, or right at the bottom),
+	# the room fits wholly inside the island
+	var o := Mining.ISLAND_ROCK * 13
+	var rc0 := Vector3(ph.cx[Mining.ISLAND_ROCK], ph.cy[Mining.ISLAND_ROCK], ph.cz[Mining.ISLAND_ROCK])
+	var worst_fit := -INF
+	var walls := 0
+	var probes := 0
+	for yy in [-2.8, -4.0, -6.0, -9.0, -12.0, -15.0, -16.6]:
+		for az in range(0, 360, 30):
+			var ey: float = yy - rc0.y
+			var rr: float = ph.cp[o] * sqrt(maxf(0.0, 1.0 - pow(ey / ph.cp[o + 1], 2.0)))
+			var pp := Vector3(rc0.x + sin(deg_to_rad(az)) * rr, yy, rc0.z + cos(deg_to_rad(az)) * rr)
+			var nn := ph.normal_at(Mining.ISLAND_ROCK, pp.x, pp.y, pp.z)
+			mn._place_room(pp, nn)
+			worst_fit = maxf(worst_fit, mn._room_clearance(mn.room_c))
+			probes += 1
+			if mn.door_local.y > -1.0:
+				walls += 1
+	res["rooms_fit_everywhere_m"] = snappedf(-worst_fit, 0.01)
+	res["dig_spots_tried"] = probes
+	res["wall_doorways"] = walls
+	# grab it with grip, carry it, let go: it drops and lands on the ground
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.45, -0.35)
+	_place(Vector3(2, 0.95, 9), 0.0)
+	run.call(10)
+	mn.held = -1
+	mn.pick.global_transform = Transform3D(Basis.IDENTITY, P.hands[1].pos + Vector3(0, 0, 0.15))
+	mn.fake["1:grip"] = 0.0
+	run.call(3)
+	res["not_grabbed_without_grip"] = mn.held == -1
+	mn.fake["1:grip"] = 1.0
+	run.call(3)
+	res["grabbed_with_grip"] = mn.held == 1
+	P.hands[1].local = P.head_local + Vector3(0.3, 0.1, -0.4)
+	run.call(20)
+	res["follows_hand_cm"] = snappedf(mn.pick.global_position.distance_to(P.hands[1].pos) * 100.0, 0.1)
+	mn.fake["1:grip"] = 0.0
+	run.call(int(2.0 / DT))
+	res["dropped"] = mn.held == -1
+	res["landed_on_ground"] = mn.resting and absf(mn.pick.global_position.y) < 0.15
+	# swings at the underside of the Meadow, under the spawn side
+	# (-- --side digs into the steep side just under the grass instead)
+	var c := Vector3(0.8, -3.6, 22.9) if "--side" in OS.get_cmdline_user_args() else Vector3(0, -11.26, 18)
+	var n := Vector3.UP
+	for i in range(3):
+		n = ph.normal_at(Mining.ISLAND_ROCK, c.x, c.y, c.z)
+		c -= n * ph.sdf_one(Mining.ISLAND_ROCK, c.x, c.y, c.z)
+	mn.cool = 0.0
+	res["slow_push_ignored"] = not mn._swing(c + n * 0.8, c + n * 0.795, DT)
+	res["pulling_out_ignored"] = not mn._swing(c - n * 0.8, c + n * 0.8, DT)
+	var t_hit := Time.get_ticks_usec()
+	res["first_swing_hit"] = mn._swing(c + n * 0.8, c - n * 0.8, DT)
+	res["first_hit_ms"] = snappedf((Time.get_ticks_usec() - t_hit) / 1000.0, 0.1)
+	res["look_vs_collider_cm"] = snappedf(ph.sdf_one(Mining.ISLAND_ROCK, mn.spot.x, mn.spot.y, mn.spot.z) * 100.0, 0.1)
+	res["room_inside_rock_m"] = snappedf(-mn._room_clearance(mn.room_c), 0.01)
+	res["door"] = "floor" if mn.door_local.y < -1.0 else "wall"
+	res["not_open_after_1"] = not mn.opened
+	var radii := [mn.hole_mat.get_shader_parameter("hole").w]
+	var hits := 1
+	while not mn.opened and hits < 10:
+		mn.cool = 0.0
+		var off := Vector3(randf_range(-0.2, 0.2), 0, randf_range(-0.2, 0.2))
+		if mn._swing(c + n * 0.8 + off, c - n * 0.8 + off, DT):
+			hits += 1
+			radii.append(mn.hole_mat.get_shader_parameter("hole").w)
+	res["hits_to_open"] = hits
+	res["hole_grows"] = radii
+	res["rock_shows_hole"] = mn.solid_mi.material_override == mn.hole_mat
+	# the tunnel and room are hollow now, the rock around the hole isn't
+	var ax: Vector3 = (mn.door_pos - mn.spot).normalized()
+	var tun := 1e9
+	for k in range(11):
+		var q: Vector3 = mn.spot.lerp(mn.door_pos, k / 10.0)
+		tun = minf(tun, ph.sdf(q.x, q.y, q.z, ph.gather(q.x, q.y, q.z, 0.2)))
+	res["tunnel_clear_m"] = snappedf(tun, 0.01)
+	var rc: Vector3 = mn.room_c
+	res["room_clear_m"] = snappedf(ph.sdf(rc.x, rc.y, rc.z, ph.gather(rc.x, rc.y, rc.z, 0.2)), 0.01)
+	var side := ax.cross(Vector3.UP).normalized()
+	var beside: Vector3 = mn.spot + side * 2.0 - n * 0.4
+	res["rock_beside_still_solid"] = ph.sdf(beside.x, beside.y, beside.z, ph.gather(beside.x, beside.y, beside.z, 0.2)) < 0.0
+	# climb in: in the tunnel nothing happens...
+	P.hands[0].local = P.head_local + Vector3(-0.25, -0.2, -0.3)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.2, -0.3)
+	_place(mn.spot.lerp(mn.door_pos, 0.4), 0.0)
+	var inside := [true]
+	for i in range(int(1.5 / DT)):
+		P.update_vr(DT, now)
+		mn.update(DT, now)
+		now += DT
+	res["no_crash_in_tunnel"] = crashes[0] == 0
+	# ...in the room you stay inside it, and getting close to the fuzz crashes
+	_place(rc + Vector3(0, -0.4, 0), 0.0)
+	var room_inv := Transform3D(mn.room_basis, rc).affine_inverse()
+	for i in range(int(1.0 / DT)):
+		mn.fuzz_t = 0.0 # keep the fuzz still, away from the door
+		P.update_vr(DT, now)
+		var l := room_inv * P.head
+		if absf(l.x) > Mining.ROOM_HALF.x or absf(l.y) > Mining.ROOM_HALF.y or absf(l.z) > Mining.ROOM_HALF.z:
+			inside[0] = false
+		now += DT
+	res["player_stays_in_room"] = inside[0]
+	# hold the fuzz still on the floor for the next bit
+	mn.fuzz_to = mn.fuzz_from
+	var fz: Vector3 = mn.fuzz_from
+	res["fuzz_feet_on_floor_cm"] = snappedf((fz.y - mn.fuzz_lift - (rc.y - Mining.ROOM_HALF.y)) * 100.0, 0.1)
+	res["fuzz_is_black"] = (mn.fuzz.material_override as StandardMaterial3D).albedo_color == Color.BLACK
+	res["fuzz_stays_off_the_door"] = Vector2(fz.x - mn.door_pos.x, fz.z - mn.door_pos.z).length() > 1.5
+	var step_near := func(head: Vector3) -> void:
+		mn.fuzz_t = 0.0
+		_place(head, 0.0)
+		P.update_vr(DT, now)
+		mn.update(DT, now)
+		now += DT
+	step_near.call(fz + (rc - fz).normalized() * 1.6 + Vector3(0, 0.3, 0))
+	res["no_crash_1_6m_away"] = crashes[0] == 0
+	step_near.call(fz + Vector3(0, 0.6, 0))
+	res["crash_when_close"] = crashes[0] == 1 and mn.crashed
+	res["index_ms"] = mn.index_ms
+	# done: leave the game running for the rest of the tests
+	mn.crash_fn = func() -> void: pass
+	return res
+
+
 func _place(head_world: Vector3, yaw: float) -> void:
 	P.needs_spawn = false
 	P.yaw = yaw
@@ -613,6 +754,9 @@ func run(main) -> void:
 	out["colliders"] = m.level.phys.count
 	out["nav_nodes"] = m.level.nav.n
 	out["nav_edges"] = m.level.nav.e_to.size()
+	if "--only-mine" in OS.get_cmdline_user_args():
+		print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
+		return
 
 	# 1. idle
 	_reset(Vector3(2, 1.5, 9))
@@ -699,6 +843,7 @@ func run(main) -> void:
 	print("SELFTEST_VOID ", JSON.stringify(_void_check()))
 	print("SELFTEST_MOD ", JSON.stringify(_mod_check()))
 	print("SELFTEST_GLOW ", JSON.stringify(_glow_check()))
+	print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

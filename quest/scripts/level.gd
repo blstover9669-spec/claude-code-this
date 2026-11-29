@@ -62,6 +62,8 @@ void fragment() {
 
 var data: Dictionary
 var meshes := {}
+## world_solid's triangles (3 verts each), kept for the pickaxe's rock lookups
+var solid_verts := PackedVector3Array()
 var phys := Phys.new()
 var nav := Nav.new()
 var spawn := Vector3(0, 1.5, 17.5)
@@ -165,6 +167,8 @@ func _load_meshes() -> void:
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes[String(h["name"])] = am
+		if String(h["name"]) == "world_solid":
+			solid_verts = verts
 
 
 static func lambert(color := Color.WHITE, vertex_colors := false) -> StandardMaterial3D:

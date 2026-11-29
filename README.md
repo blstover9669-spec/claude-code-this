@@ -10,7 +10,16 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**V10 (build 10) — what's new**
+**V11 (build 11) — what's new**
+- **A pickaxe and a secret room.** A small pickaxe lies on the grass in front of the spawn, by the console.
+  - **Grab it:** hold **grip** near it. Let go of grip to drop it, and it falls wherever you drop it.
+  - **Dig:** climb down under the Meadow and swing the pickaxe hard into the rock underneath the island. Every hit clinks and chips a bigger hole, and red light leaks out.
+  - **Get in:** after **5 hits** the hole is big enough to climb through. A tunnel leads to a glowing red room inside the island.
+  - **Inside:** a black fuzz bounces around in total silence. Don't get too close to it...
+
+V11 installs over V10 as a normal update, since it uses the same signing key.
+
+**V10 (build 10)**
 - **Weird music in every weird place.** Each place has its own looping track that fades in when you arrive and out when you leave:
   - **Maze halls:** a buzzing light hum and an out-of-tune music box.
   - **Tilted halls:** a wobbly drone and stray wind chimes.

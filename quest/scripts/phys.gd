@@ -27,6 +27,8 @@ var cy := PackedFloat64Array()
 var cz := PackedFloat64Array()
 var cbr := PackedFloat64Array()
 var cp := PackedFloat64Array()
+## carving colliders (1): they hollow out the solids instead of adding to them
+var cneg := PackedByteArray()
 
 var hit_col := -1
 # sphere_cast results
@@ -55,6 +57,8 @@ func load_level(level: Dictionary) -> void:
 	cz.resize(count)
 	cbr.resize(count)
 	cp.resize(count * 13)
+	cneg.resize(count)
+	cneg.fill(0)
 	for i in range(count):
 		var c: Dictionary = cols[i]
 		ctype[i] = int(c["t"])
@@ -74,6 +78,13 @@ func load_level(level: Dictionary) -> void:
 
 
 func sdf_one(i: int, x: float, y: float, z: float) -> float:
+	if cneg[i] == 1:
+		# a carved space: the solid is everything outside it
+		return -_shape_sdf(i, x, y, z)
+	return _shape_sdf(i, x, y, z)
+
+
+func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 	var o := i * 13
 	var t := ctype[i]
 	if t == SPHERE:
@@ -146,7 +157,30 @@ func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round :=
 	cz.append(0.0)
 	cbr.append(0.0)
 	cp.resize(cp.size() + 13)
+	cneg.append(0)
 	set_box(i, center, half, basis, round)
+	return i
+
+
+## Carve a capsule-shaped space (a tunnel, or a ball when a == b) out of
+## whatever solid it overlaps, like a cave inside an island's rock.
+func carve(a: Vector3, b: Vector3, r: float) -> int:
+	var i := count
+	count += 1
+	ctype.append(CAPSULE)
+	cmat.append("stone")
+	cslip.append(0.0)
+	cbounce.append(0.0)
+	var c := (a + b) * 0.5
+	cx.append(c.x)
+	cy.append(c.y)
+	cz.append(c.z)
+	cbr.append(a.distance_to(b) * 0.5 + r)
+	var d := b - a
+	var l2 := maxf(d.length_squared(), 1e-9)
+	for v in [a.x, a.y, a.z, d.x, d.y, d.z, 1.0 / l2, r, 0.0, 0.0, 0.0, 0.0, 0.0]:
+		cp.append(v)
+	cneg.append(1)
 	return i
 
 
@@ -179,23 +213,36 @@ func gather(x: float, y: float, z: float, radius: float) -> PackedInt32Array:
 func sdf(x: float, y: float, z: float, lst: PackedInt32Array) -> float:
 	var best := 1e9
 	var bc := -1
+	var cut := -1e9
+	var cc := -1
 	for i in lst:
-		var d := sdf_one(i, x, y, z)
-		if d < best:
+		var d := _shape_sdf(i, x, y, z)
+		if cneg[i] == 1:
+			d = -d
+			if d > cut:
+				cut = d
+				cc = i
+		elif d < best:
 			best = d
 			bc = i
+	# carved spaces hollow out the solids: max(solid, -inside_of_cave)
+	if cc >= 0 and cut > best:
+		hit_col = cc
+		return cut
 	hit_col = bc
 	return best
 
 
 func normal_at(i: int, x: float, y: float, z: float) -> Vector3:
 	var e := 0.001
-	var nx := sdf_one(i, x + e, y, z) - sdf_one(i, x - e, y, z)
-	var ny := sdf_one(i, x, y + e, z) - sdf_one(i, x, y - e, z)
-	var nz := sdf_one(i, x, y, z + e) - sdf_one(i, x, y, z - e)
+	var nx := _shape_sdf(i, x + e, y, z) - _shape_sdf(i, x - e, y, z)
+	var ny := _shape_sdf(i, x, y + e, z) - _shape_sdf(i, x, y - e, z)
+	var nz := _shape_sdf(i, x, y, z + e) - _shape_sdf(i, x, y, z - e)
 	var l := sqrt(nx * nx + ny * ny + nz * nz)
 	if l < 1e-9:
 		return Vector3.UP
+	if cneg[i] == 1:
+		l = -l # a carved space's surface faces into the space
 	return Vector3(nx / l, ny / l, nz / l)
 
 
