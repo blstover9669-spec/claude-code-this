@@ -234,6 +234,7 @@ func _build() -> void:
 	player.spawn_point = level.spawn
 	player.on_respawn = _on_player_respawn
 	player.set_name_font(fonts["semibold"])
+	player.badge_font = fonts["bold"]
 
 	spawn_mirror = Mirror.new()
 	level.add_child(spawn_mirror)
@@ -273,6 +274,8 @@ func _build() -> void:
 		b.setup(Bot.PROFILES[i], level.phys, level.nav, sfx, fx, shared, level)
 		b.place_at(level.nav.random_good())
 		bots.append(b)
+		if xmas:
+			b.wear_christmas(level.meshes["hatonly_santa" if i % 2 == 0 else "hatonly_candycane"], level.meshes["mouth"])
 		# name tags face your eyes as usual; mirrors get their own copy that
 		# faces out of the glass, so names read the right way round in there
 		b.tag_label.layers = Mirror.EYES_ONLY
@@ -296,6 +299,7 @@ func _build() -> void:
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
 	wardrobe.on_exit = _on_room_exit
 	wardrobe.on_shop_save = save_shop
+	wardrobe.xmas = xmas
 	game.on_shrooms = _on_shrooms
 	ui.on_wardrobe = _open_wardrobe
 	glowshrooms = Glowshrooms.new()
@@ -314,6 +318,7 @@ func _build() -> void:
 		add_child(modmenu)
 		modmenu.setup(player, level.phys, sfx, ui, fonts)
 	load_profile()
+	_christmas_badge()
 
 
 ## Name + color persist between launches.
@@ -337,6 +342,7 @@ func _load_shop() -> void:
 	player.tag_progress = int(profile.get_value("shop", "tag_progress", 0))
 	player.spore_progress = int(profile.get_value("shop", "spore_progress", 0))
 	player.set_hat(str(profile.get_value("shop", "hat", "")))
+	player.set_face_badge(str(profile.get_value("shop", "face_badge", "")))
 
 
 ## Shrooms, hats and the badge (kept apart from the name, so earning Shrooms
@@ -347,6 +353,7 @@ func save_shop() -> void:
 	profile.set_value("shop", "hat", player.hat)
 	profile.set_value("shop", "badge", player.badge)
 	profile.set_value("shop", "badge_on", player.badge_on)
+	profile.set_value("shop", "face_badge", player.face_badge)
 	profile.set_value("shop", "tag_progress", player.tag_progress)
 	profile.set_value("shop", "spore_progress", player.spore_progress)
 	profile.save(profile_path)
@@ -358,9 +365,21 @@ func save_shop() -> void:
 func _on_shrooms(n: int, why: String) -> void:
 	if n > 0:
 		player.shrooms += n
-		var text := "+%d Shrooms · %s" % [n, why]
+		var text := "+%d %s · %s" % [n, "Candy Canes" if xmas else "Shrooms", why]
 		get_tree().create_timer(1.4).timeout.connect(func() -> void: ui.toast(text, Color("#ffd43b"), true))
 	save_shop()
+
+
+## Playing during the Christmas season gets you the "Played in christmas
+## update" badge, for keeps.
+func _christmas_badge() -> void:
+	if not xmas or player.owned.has("xmas_badge"):
+		return
+	player.owned.append("xmas_badge")
+	save_shop()
+	if xr_on:
+		get_tree().create_timer(5.0).timeout.connect(func() -> void:
+			ui.toast("You got the Played in christmas update badge!", Color("#ff6b6b"), true, 3.5))
 
 
 func save_profile() -> void:
@@ -735,6 +754,10 @@ func _setup_shot() -> void:
 			player.visible = true
 			game.set_human(true)
 			player.pname = "SHRMONK"
+			if "--badge" in args:
+				player.owned = PackedStringArray(["santa", "xmas_badge"])
+				player.set_hat("santa")
+				player.set_face_badge("xmas_badge")
 			var turn := Basis(Vector3.UP, MIRROR_YAW)
 			var stand := MIRROR_POS + turn.z * 1.9
 			player.spawn_point = Vector3(stand.x, 1.0, stand.z)

@@ -105,6 +105,17 @@ var attack_at := 0.0
 var swing_until := 0.0
 var sword: Node3D
 var hp_label: Label3D
+var hat_node: MeshInstance3D
+
+
+## Christmas season: a Santa hat or a candy cane instead of the usual hat
+## (that hat carried the mouth, so the mouth goes on by itself).
+func wear_christmas(hat_mesh: Mesh, mouth_mesh: Mesh) -> void:
+	hat_node.mesh = hat_mesh
+	var mouth := MeshInstance3D.new()
+	mouth.mesh = mouth_mesh
+	mouth.material_override = hat_node.material_override
+	body.add_child(mouth)
 var shadow_at := 0.0
 var shadow_y := -100.0
 var last_chirp := 0.0
@@ -144,10 +155,10 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	eyes.material_override = shared["vc_mat"]
 	eyes.position = Vector3(0, 0.08, 0)
 	body.add_child(eyes)
-	var hat_mesh := MeshInstance3D.new()
-	hat_mesh.mesh = shared["hat_" + hat]
-	hat_mesh.material_override = shared["vc_mat"]
-	body.add_child(hat_mesh)
+	hat_node = MeshInstance3D.new()
+	hat_node.mesh = shared["hat_" + hat]
+	hat_node.material_override = shared["vc_mat"]
+	body.add_child(hat_node)
 	ring_mat = Level.unshaded(Color8(0xff, 0x8a, 0x2a))
 	ring = MeshInstance3D.new()
 	ring.mesh = shared["bot_ring"]

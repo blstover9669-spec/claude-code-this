@@ -18,8 +18,26 @@ const HOLD_TO_BUY := 3.0
 const PILL_BLUE := Color("#4dabf7")
 const COIN := Color("#ffd43b")
 const CARD_H := 0.095
-const PILL_W := 0.135
+const PILL_W := 0.125
 const PILL_H := 0.04
+## everything in the shop, in order (cards that aren't available are hidden)
+const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "badge", "xmas_badge", "owner_badge"]
+const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE"}
+const FACE_BADGES := ["xmas_badge", "owner_badge"]
+## the OWNER badge is free to grab for now; set this false to take it out of
+## the shop (whoever has it keeps it, saves survive updates)
+const OWNER_IN_SHOP := true
+const PEPPERMINT_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 lp;
+void vertex() { lp = VERTEX; }
+void fragment() {
+	float a = atan(lp.z, lp.x) / 6.2831853;
+	float s = step(0.5, fract(a * 6.0 + length(lp.xz) * 25.0));
+	ALBEDO = mix(vec3(1.0), vec3(0.88, 0.1, 0.12), s);
+}
+"""
 ## the Hollow One's badge, as it reads on its card
 const BADGE_NAME := "⌋⌉⌟⌞⌢"
 
@@ -31,6 +49,8 @@ var on_save: Callable
 var on_exit: Callable
 ## saves Shrooms, hats and the badge
 var on_shop_save: Callable
+## Christmas season: seasonal items in the shop, and Shrooms are Candy Canes
+var xmas := false
 ## hat cards: id -> {spin, fill, text, coin}
 var cards := {}
 var hold_id := ""
@@ -183,14 +203,12 @@ func _build_color_view() -> void:
 ## pill reading "Buy 6" with a yellow Shroom coin. Hold the pill 3 s to buy.
 func _build_cosmetics_view() -> void:
 	var root := _view_root("cosmetics")
-	var ids: Array = VRPlayer.HAT_IDS + ["badge"]
+	var ids: Array = ITEMS
 	var vc := Level.lambert(Color.WHITE, true)
 	for i in range(ids.size()):
 		var id: String = ids[i]
-		var row := i / 4
-		var col := i % 4
-		var x := (-0.24 + col * 0.16) if row == 0 else (-0.16 + col * 0.16)
-		var y := 0.13 - row * 0.21
+		var x := 0.0
+		var y := 0.0
 		var card := _key(root, "cosmetics", "H:" + id, "???" if id == "badge" else "", x, y, PILL_W, CARD_H, Color("#efe4ff"))
 		var spin := Node3D.new()
 		var stand := Node3D.new()
@@ -198,7 +216,12 @@ func _build_cosmetics_view() -> void:
 		stand.rotation.x = 0.55 # undo the panel's tilt so hats stand upright
 		card["mesh"].add_child(stand)
 		stand.add_child(spin)
-		if id != "badge":
+		if id in FACE_BADGES:
+			var mini := Badges.make(id, fonts["bold"], false)
+			var bw: float = ((mini.get_child(0) as MeshInstance3D).mesh as BoxMesh).size.x
+			mini.scale = Vector3.ONE * minf(1.0, 0.11 / bw)
+			stand.add_child(mini) # badges face you instead of spinning
+		elif id != "badge":
 			var model := MeshInstance3D.new()
 			model.mesh = player.hat_models["hatonly_" + id]
 			model.material_override = vc
@@ -242,29 +265,100 @@ func _build_cosmetics_view() -> void:
 		coin.rotation.x = PI / 2.0
 		coin.position = Vector3(PILL_W / 2.0 - 0.02, 0, KEY_D / 2.0 + 0.003)
 		pill["mesh"].add_child(coin)
-		cards[id] = {"spin": spin, "fill": fill, "text": text, "coin": coin, "card": card}
-	_key(root, "cosmetics", "BACK", "BACK", 0.0, -0.27, 0.2, 0.06, Color("#b197fc"))
+		cards[id] = {"spin": spin, "fill": fill, "text": text, "coin": coin, "card": card, "pill": pill}
+	_key(root, "cosmetics", "BACK", "BACK", 0.47, -0.05, 0.1, 0.08, Color("#b197fc"))
+
+
+func money_name() -> String:
+	return "Candy Canes" if xmas else "Shrooms"
+
+
+func _price(id: String) -> int:
+	return PRICES.get(id, 0)
+
+
+func _item_name(id: String) -> String:
+	return NAMES.get(id, id.to_upper())
+
+
+## Seasonal items only show up in season, the OWNER badge while it's in the
+## shop; anything you own always stays (with EQUIP).
+func _available(id: String) -> bool:
+	if player.owned.has(id):
+		return true
+	match id:
+		"santa", "candycane":
+			return xmas
+		"xmas_badge":
+			return false
+		"owner_badge":
+			return OWNER_IN_SHOP
+	return true
+
+
+func _owns(id: String) -> bool:
+	return player.badge if id == "badge" else player.owned.has(id)
 
 
 func _refresh_cosmetics() -> void:
-	for id in cards:
+	var slot := 0
+	for id in ITEMS:
 		var c: Dictionary = cards[id]
+		var show := _available(id)
+		for k in [c["card"], c["pill"]]:
+			k["mesh"].visible = show
+			k["hidden"] = not show
+		if not show:
+			continue
+		# five to a row
+		var x := -0.30 + (slot % 5) * 0.15
+		var y := 0.16 - (slot / 5) * 0.21
+		slot += 1
+		for pair in [[c["card"], y], [c["pill"], y - 0.09]]:
+			var k: Dictionary = pair[0]
+			k["x"] = x
+			k["y"] = pair[1]
+			k["mesh"].position = Vector3(x, pair[1], k["mesh"].position.z)
 		var coin: MeshInstance3D = c["coin"]
 		var text: Label3D = c["text"]
 		var label: Label3D = c["card"]["label"]
+		coin.material_override = _coin_mat()
 		if id == "badge":
 			coin.visible = false
 			label.text = BADGE_NAME if player.badge else "???"
 			label.modulate = Color("#0b0b0f") if player.badge else INK
 			text.text = ("EQUIPPED" if player.badge_on else "EQUIP") if player.badge else "LOCKED"
-		elif player.owned.has(id):
+		elif _owns(id):
 			coin.visible = false
-			text.text = "WEARING" if player.hat == id else "WEAR"
+			var on: bool = (player.face_badge == id) if id in FACE_BADGES else (player.hat == id)
+			text.text = "EQUIPPED" if on else "EQUIP"
+		elif _price(id) == 0:
+			coin.visible = false
+			text.text = "FREE"
 		else:
 			coin.visible = true
-			text.text = "Buy %d" % PRICES[id]
+			text.text = "Buy %d" % _price(id)
 	if view == "cosmetics":
-		hint.text = "You have %d Shrooms" % player.shrooms
+		hint.text = "You have %d %s" % [player.shrooms, money_name()]
+
+
+var _coin_std: Material
+var _coin_xmas: Material
+
+
+## The Shroom coin, or a peppermint candy in the Christmas season.
+func _coin_mat() -> Material:
+	if not xmas:
+		if _coin_std == null:
+			_coin_std = Level.unshaded(COIN)
+		return _coin_std
+	if _coin_xmas == null:
+		var m := ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = PEPPERMINT_SHADER
+		m.shader = sh
+		_coin_xmas = m
+	return _coin_xmas
 
 
 func _save_shop() -> void:
@@ -280,6 +374,12 @@ func _tap_item(id: String) -> void:
 			ui.toast("You're pitch black now..." if player.badge_on else "Your color is back", Color("#cbb8f0"))
 		else:
 			ui.toast("???", Color("#cbb8f0"))
+	elif id in FACE_BADGES:
+		if player.owned.has(id):
+			player.set_face_badge("" if player.face_badge == id else id)
+			_save_shop()
+		else:
+			ui.toast("Hold the pill to get it", Color("#fff7ec"))
 	elif player.owned.has(id):
 		trying = ""
 		player.set_hat("" if player.hat == id else id)
@@ -287,7 +387,7 @@ func _tap_item(id: String) -> void:
 	else:
 		trying = id
 		player.show_hat(id)
-		ui.toast("Trying on the %s" % id.to_upper(), Color("#fff7ec"))
+		ui.toast("Trying on the %s" % _item_name(id), Color("#fff7ec"))
 	_refresh_cosmetics()
 
 
@@ -295,29 +395,33 @@ func _start_hold(id: String, hand) -> void:
 	if id == "badge" or player.owned.has(id):
 		_tap_item(id)
 		return
-	var price: int = PRICES[id]
+	var price := _price(id)
 	if player.shrooms < price:
-		ui.toast("You need %d more Shrooms" % (price - player.shrooms), Color("#ffa94d"))
+		ui.toast("You need %d more %s" % [price - player.shrooms, money_name()], Color("#ffa94d"))
 		return
 	hold_id = id
 	hold_t = 0.0
 	next_tick = 0.0
-	trying = id
-	player.show_hat(id)
+	if not id in FACE_BADGES:
+		trying = id
+		player.show_hat(id)
 
 
 func _buy(id: String) -> void:
-	var price: int = PRICES[id]
+	var price := _price(id)
 	if player.shrooms < price or player.owned.has(id):
 		return
 	player.shrooms -= price
 	player.owned.append(id)
 	trying = ""
-	player.set_hat(id)
+	if id in FACE_BADGES:
+		player.set_face_badge(id)
+	else:
+		player.set_hat(id)
 	_save_shop()
 	var at: Vector3 = (cards[id]["fill"] as Node3D).global_position
 	sfx.orb(at, true)
-	ui.toast("You got the %s!" % id.to_upper(), Color("#ffd43b"), true)
+	ui.toast("You got the %s!" % _item_name(id), Color("#ffd43b"), true)
 	_refresh_cosmetics()
 
 
@@ -476,7 +580,7 @@ func update(dt: float, t: float) -> void:
 		var h = player.hands[hi]
 		var lp: Vector3 = inv * h.pos
 		for k in keys:
-			if k["view"] != view:
+			if k["view"] != view or k.get("hidden", false):
 				continue
 			var inside: bool = absf(lp.x - k["x"]) < k["w"] / 2.0 + 0.01 and absf(lp.y - k["y"]) < k["h"] / 2.0 + 0.01 \
 				and lp.z < KEY_D + VRPlayer.HAND_R + 0.01 and lp.z > -0.08

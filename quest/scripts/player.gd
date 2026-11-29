@@ -150,6 +150,10 @@ var tag_progress := 0
 var spore_progress := 0
 var hat_mesh: MeshInstance3D
 var hat_models: Dictionary
+## the face badge you're wearing ("" = none): a little sign seen in mirrors
+var face_badge := ""
+var face_node: Node3D
+var badge_font: Font
 var body_eyes: MeshInstance3D
 var body_mat: StandardMaterial3D
 var mirror_arms: Array[MeshInstance3D] = []
@@ -272,6 +276,19 @@ func show_hat(id: String) -> void:
 	hat_mesh.visible = id != "" and hat_models.has("hatonly_" + id)
 	if hat_mesh.visible:
 		hat_mesh.mesh = hat_models["hatonly_" + id]
+
+
+## Wear a face badge (one at a time; "" takes it off).
+func set_face_badge(id: String) -> void:
+	face_badge = id if (id == "" or owned.has(id)) else ""
+	if face_node:
+		face_node.queue_free()
+		face_node = null
+	if face_badge != "" and badge_font:
+		face_node = Badges.make(face_badge, badge_font, true, BODY_LAYER)
+		# on the face, below the eyes, where the fuzz is widest
+		face_node.position = Vector3(0, -0.17, 0.33)
+		body_mesh.add_child(face_node)
 
 
 ## The Hollow One's badge: while it's on you're pitch black, whatever color you picked.

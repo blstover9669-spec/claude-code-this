@@ -118,7 +118,7 @@ func _shop_check() -> Dictionary:
 	res["tap_doesnt_buy"] = not P.owned.has("horns")
 	_hold_key(w, "B:horns", 3.3)
 	res["hold_3s_buys_and_wears"] = P.owned.has("horns") and P.shrooms == 5 and P.hat == "horns"
-	res["pill_after"] = (w.cards["horns"]["text"] as Label3D).text
+	res["pill_after"] = (w.cards["horns"]["text"] as Label3D).text # EQUIPPED
 	_hold_key(w, "B:antenna", 3.3)
 	res["too_few_for_antenna"] = not P.owned.has("antenna") and P.shrooms == 5
 	_tap_key(w, "H:cap")
@@ -417,6 +417,69 @@ func _hollow_check() -> Dictionary:
 		now += DT
 	res["crashed_after_2s"] = crashes[0] == 1
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## Christmas: the season dates, the seasonal shop (FREE candy cane and
+## Christmas hat, the badge for playing, the OWNER badge), one face badge at a
+## time, and what you got staying after the season. With -- --xmas also the
+## snowy map, icy lava, Jingle Bells and the shrmonks' Christmas gear.
+func _xmas_check() -> Dictionary:
+	var res := {}
+	var w: Wardrobe = m.wardrobe
+	var days := []
+	for d in [[12, 1], [12, 24], [12, 25], [11, 30], [1, 1]]:
+		days.append(m.is_xmas_season({"month": d[0], "day": d[1]}))
+	res["season_dec1_dec24_only"] = days == [true, true, false, false, false]
+	m.profile_path = "user://selftest_profile.cfg"
+	P.owned = PackedStringArray()
+	P.shrooms = 0
+	P.set_hat("")
+	P.set_face_badge("")
+	P.head_local = Vector3(0, 1.6, 0)
+	P.head_basis_local = Basis.IDENTITY
+	P.hands[0].local = Vector3(-0.25, 0.9, -0.1)
+	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
+	var txt := func(id: String) -> String: return (w.cards[id]["text"] as Label3D).text
+	var hidden := func(id: String) -> bool: return w.cards[id]["card"]["hidden"]
+	w.xmas = false
+	w.enter(false)
+	_tap_key(w, "COSMETICS")
+	res["off_season_no_christmas_items"] = hidden.call("santa") and hidden.call("candycane") and hidden.call("xmas_badge")
+	res["owner_badge_free"] = not hidden.call("owner_badge") and txt.call("owner_badge") == "FREE"
+	_tap_key(w, "BACK")
+	w.xmas = true
+	P.owned.append("xmas_badge") # what loading in December does
+	_tap_key(w, "COSMETICS")
+	res["in_season_free"] = txt.call("santa") == "FREE" and txt.call("candycane") == "FREE" and not hidden.call("santa")
+	res["money_is_candy_canes"] = w.hint.text.contains("Candy Canes")
+	_hold_key(w, "B:santa", 3.3)
+	res["got_christmas_hat"] = P.owned.has("santa") and P.hat == "santa" and P.shrooms == 0
+	_hold_key(w, "B:owner_badge", 3.3)
+	res["got_owner_badge"] = P.owned.has("owner_badge") and P.face_badge == "owner_badge"
+	_tap_key(w, "B:xmas_badge")
+	res["one_face_badge_at_a_time"] = P.face_badge == "xmas_badge" and txt.call("owner_badge") == "EQUIP" and txt.call("xmas_badge") == "EQUIPPED"
+	res["badge_on_your_face"] = P.face_node != null and P.face_node.get_parent() == P.body_mesh
+	_tap_key(w, "BACK")
+	_tap_key(w, "EXIT")
+	var cfg := ConfigFile.new()
+	res["saved"] = cfg.load(m.profile_path) == OK and cfg.get_value("shop", "face_badge", "") == "xmas_badge" and cfg.get_value("shop", "hat", "") == "santa"
+	# after the 24th: what you got stays (EQUIP), the rest leaves the shop
+	w.xmas = false
+	w._refresh_cosmetics()
+	res["after_season_kept"] = not hidden.call("santa") and txt.call("santa") == "EQUIPPED" and hidden.call("candycane") and not hidden.call("xmas_badge")
+	if m.xmas:
+		var mat = (m.level.get_node("world_solid") as MeshInstance3D).material_override
+		res["snowy_map"] = mat is ShaderMaterial and (mat as ShaderMaterial).shader.code.contains("snowy")
+		res["snow_falling"] = m.level.snowfall != null and m.level.snowfall.visible
+		res["icy_lava"] = ((m.level.lava.material_override as ShaderMaterial).get_shader_parameter("col_a") as Color).b > 0.9
+		res["jingle_bells_s"] = snappedf((m.sfx.wind.stream as AudioStreamWAV).get_length(), 0.1)
+		res["bots_in_christmas_gear"] = m.bots[0].hat_node.mesh == m.level.meshes["hatonly_santa"] and m.bots[1].hat_node.mesh == m.level.meshes["hatonly_candycane"]
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	P.owned = PackedStringArray()
+	P.set_hat("")
+	P.set_face_badge("")
+	w.xmas = m.xmas
 	return res
 
 
@@ -1126,7 +1189,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1220,6 +1283,7 @@ func run(main) -> void:
 	print("SELFTEST_COMBO ", JSON.stringify(_combo_check()))
 	print("SELFTEST_HARD ", JSON.stringify(_hard_check()))
 	print("SELFTEST_SWORD ", JSON.stringify(_sword_check()))
+	print("SELFTEST_XMAS ", JSON.stringify(_xmas_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

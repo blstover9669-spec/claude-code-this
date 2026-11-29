@@ -191,6 +191,7 @@ func build() -> void:
 	var sd: Array = data["sunDir"]
 	sun_dir = Vector3(sd[0], sd[1], sd[2]).normalized()
 	_load_meshes()
+	_build_christmas_meshes()
 	_build_static()
 	_build_environment()
 	load_ms = Time.get_ticks_msec() - t0
@@ -230,6 +231,70 @@ func _load_meshes() -> void:
 			solid_cols = cols
 		elif String(h["name"]).begins_with("hat_"):
 			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
+
+
+## Christmas cosmetics (built every time, so owned ones work all year): a
+## Santa hat and a candy cane sticking up from the head, in body space like
+## the shrmonks' hats.
+func _build_christmas_meshes() -> void:
+	var red := Color("#d62828")
+	var white := Color("#f8f9fa")
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.25
+	cone.height = 0.36
+	cone.radial_segments = 14
+	var cx := Transform3D(Basis(Vector3.RIGHT, -0.4), Vector3(0, 0.45, -0.05))
+	_add_prim(st, cone, cx, red)
+	var band := TorusMesh.new()
+	band.inner_radius = 0.21
+	band.outer_radius = 0.31
+	band.rings = 18
+	band.ring_segments = 8
+	_add_prim(st, band, Transform3D(Basis(), Vector3(0, 0.29, -0.01)), white)
+	var pom := SphereMesh.new()
+	pom.radius = 0.06
+	pom.height = 0.12
+	pom.radial_segments = 10
+	pom.rings = 6
+	_add_prim(st, pom, Transform3D(Basis(), cx * Vector3(0, 0.19, 0)), white)
+	meshes["hatonly_santa"] = st.commit()
+	# candy cane: red and white bands up a stick, then round the hook
+	var st2 := SurfaceTool.new()
+	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts := PackedVector3Array()
+	for i in range(7):
+		pts.append(Vector3(0, 0.3 + i * 0.05, 0))
+	var c := Vector3(0.075, 0.6, 0)
+	for i in range(1, 9):
+		var a := PI - i * (PI + 0.5) / 8.0
+		pts.append(c + Vector3(cos(a), sin(a), 0) * 0.075)
+	var tilt := Transform3D(Basis(Vector3.FORWARD, 0.22), Vector3(0.05, 0.0, 0.0))
+	for i in range(pts.size() - 1):
+		var a: Vector3 = tilt * pts[i]
+		var b: Vector3 = tilt * pts[i + 1]
+		var seg := CylinderMesh.new()
+		seg.top_radius = 0.03
+		seg.bottom_radius = 0.03
+		seg.height = a.distance_to(b) + 0.012
+		seg.radial_segments = 10
+		seg.rings = 1
+		var d := (b - a).normalized()
+		_add_prim(st2, seg, Transform3D(Basis(Quaternion(Vector3.UP, d)), (a + b) * 0.5), red if i % 2 == 0 else white)
+	meshes["hatonly_candycane"] = st2.commit()
+
+
+func _add_prim(st: SurfaceTool, prim: PrimitiveMesh, xf: Transform3D, color: Color) -> void:
+	var arr := prim.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	for i in idx:
+		st.set_color(color)
+		st.set_normal((xf.basis * n[i]).normalized())
+		st.add_vertex(xf * v[i])
 
 
 ## The shrmonks' hat models carry their mouth too. Split them so a hat can be
