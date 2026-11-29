@@ -10,11 +10,22 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (31 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
-**Mod version:** [Download ModShroomScramble.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ModShroomScramble.apk). It's a separate app called "Shroom Scramble MOD" (`com.shroomscramble.vr.mod`), so it installs next to the normal game and keeps its own name and color. Tap **X** on the left controller to open **ModeratorMenu** on your left hand, then poke its toggles with your right hand:
+**V6 (build 6) — what's new**
+- **A bigger map.** Four new islands you can reach from the Meadow:
+  - **Sunset Isle**, behind the spawn: stepping rocks, a treehouse tree and mushrooms.
+  - **Spire Isle**, up a log ramp: a giant red mushroom, the new highest spot to escape the lava.
+  - **Cloud Cliffs**, up a staircase of clouds off the west edge.
+  - **South Grove**, past the bouncy shroom: stepping rocks, a big tree and crystals.
+
+  The shrmonks find their way to all of them.
+
+V6 installs over V5 as a normal update, since it uses the same signing key. The old V5 notes are below.
+
+**Mod version (frozen, it won't get updates):** [Download ModShroomScramble.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ModShroomScramble.apk). It's a separate app called "Shroom Scramble MOD" (`com.shroomscramble.vr.mod`), so it installs next to the normal game and keeps its own name and color. Tap **X** on the left controller to open **ModeratorMenu** on your left hand, then poke its toggles with your right hand:
 - **Fly:OFF/ON**: hold a trigger to fly the way that hand points.
 - **platforms:OFF/ON**: hold grip (or A on the right, or hold X on the left) to put a platform under that hand, so you can push off it even in mid-air. Let go and it disappears.
 
-**V5 (build 5) — what's new**
+**V5 (build 5)**
 - **The void is deadly during a round.** Fall off the islands mid-game and you're out, just like melting in lava. You spectate as a ghost until the next round. If you were IT, someone else becomes IT. In free play you still just pop back onto the meadow.
 - **Shrmonks see the lava coming.** They know how fast it rises, so they climb early to spots that stay dry the longest. They spread out instead of piling onto one ledge, and they move higher well before the lava reaches them. They won't take a route the lava will cut off, chase someone into the lava, or flee toward it.
 - **Shrmonks don't fall off things.** They check the landing before leaping, dodging or bouncing, they stop at ledges, and if they get stuck on a dead-end ledge they hop off to safety.

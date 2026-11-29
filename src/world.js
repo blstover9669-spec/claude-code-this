@@ -530,6 +530,55 @@ export function buildWorld(scene) {
   stump(ctx, -8.6, -15.8, 0, 1.0, 1.0);
   stump(ctx, 8.4, 19.5, 0, 0.9, 0.7);
 
+  // more islands to explore (V6) ---------------------------------------
+  // Sunset Isle, behind the spawn: stepping rocks, a treehouse, mushrooms
+  island(ctx, 0, 2, 44, 10, 9);
+  boulder(ctx, -1.5, 0.6, 27.5, 1.3, 0.7, 1.3);
+  boulder(ctx, 1.2, 1.2, 31.0, 1.2, 0.7, 1.2);
+  boulder(ctx, -0.8, 1.8, 34.4, 1.1, 0.6, 1.1);
+  tree(ctx, 3.5, 47.5, 2, 10, 0.9, 4.0, { platform: 4.5, rot: 0.6, branches: [[2.0, 6.8, 2.8, 0.8]] });
+  mushroom(ctx, -4.5, 41, 2, 3.2, 1.7, 0.8, 'violet');
+  mushroom(ctx, 5.5, 39.5, 2, 0.9, 1.4, 0.6, 'bouncy');
+  boulder(ctx, -6.2, 2.5, 48.5, 1.4, 1.2, 1.3);
+  crystal(ctx, -2.2, 1.8, 51.5, 3.6, 0.42, 0.2, 0.4, -0.1, 0);
+  stump(ctx, 7.5, 44.5, 2, 1.1, 1.2);
+
+  // Spire Isle, up a log ramp: a giant red mushroom to escape the lava on
+  island(ctx, 34, 6, 30, 7.5, 7);
+  log(ctx, 18.5, 0.4, 15.5, 27.8, 6.3, 25.2, 0.6, 4);
+  mushroom(ctx, 35.5, 31.5, 6, 8.0, 2.3, 1.0, 'red');
+  mushroom(ctx, 31.2, 33.8, 6, 3.4, 1.5, 0.7, 'tan');
+  deck(ctx, 37.4, 9.6, 27.2, 1.2, 1.2, 0.3, true, 6);
+  stump(ctx, 30.2, 27.8, 6, 1.2, 1.4);
+
+  // Cloud Cliffs, up a staircase of clouds off the west edge of the Meadow
+  island(ctx, -44, 9, 6, 7, 6);
+  cloudPlatform(ctx, -28.5, 3.2, 4.5, 2.0, 0.6);
+  cloudPlatform(ctx, -33.0, 5.4, 6.5, 1.9, 0.6);
+  cloudPlatform(ctx, -36.8, 7.6, 5.2, 1.8, 0.6);
+  tree(ctx, -46.5, 3.5, 9, 8, 0.7, 3.2, {});
+  crystal(ctx, -42, 8.8, 9.5, 4.5, 0.45, 0.1, 0.5, 0.1, 1);
+  boulder(ctx, -47.8, 9.6, 8.2, 1.2, 1.0, 1.1);
+  mushroom(ctx, -41.2, 3.2, 9, 1.0, 1.4, 0.6, 'bouncy');
+
+  // South Grove, past the bouncy shroom: stepping rocks, a big tree, crystals
+  island(ctx, 6, 1, -45, 9, 8);
+  boulder(ctx, 4.5, 0.2, -27.0, 1.3, 0.7, 1.3);
+  boulder(ctx, 7.5, 0.6, -30.5, 1.2, 0.7, 1.2);
+  boulder(ctx, 5.5, 1.0, -34.0, 1.2, 0.6, 1.2);
+  tree(ctx, 9.5, -48.5, 1, 11, 0.95, 4.2, { platform: 5.0, rot: -0.5, branches: [[1.0, 7.5, 3.0, 0.9]] });
+  mushroom(ctx, 1.2, -42, 1, 4.5, 1.6, 0.75, 'violet');
+  mushroom(ctx, 11.8, -41, 1, 1.0, 1.4, 0.6, 'bouncy');
+  crystal(ctx, 0.5, 0.8, -50.5, 4.2, 0.45, 0.15, 0.4, 0.1, 1);
+  crystal(ctx, 2.0, 0.8, -52.0, 2.6, 0.32, -0.2, 1.1, -0.3, 0);
+
+  const newLanterns = [[-3, 38, 2], [6, 49, 2], [32, 26, 6], [38, 33, 6], [-45, 3, 9], [-41, 8.5, 9], [3, -39, 1], [12, -47, 1]];
+  for (const [lx, lz, gy] of newLanterns) {
+    for (let i = 0; i < 3; i++) {
+      lantern(ctx, lx + (ctx.rng() - 0.5) * 0.9, lz + (ctx.rng() - 0.5) * 0.9, gy, 0.7 + ctx.rng() * 0.8, ctx.rng() < 0.35);
+    }
+  }
+
   // lantern shrooms (decor)
   const lanterns = [[-1, 11], [2.5, 10.5], [-4.5, 9.5], [-10, 1.5], [9.5, 2], [-3, -12], [12, -4], [-14, -4], [3, -20], [-21, 5],
     [20, 6], [-7, 18], [7, 17], [15, -16], [-16, -16], [-27, -24], [-33, -29], [-29, -20], [42, -1], [36, -7], [45, -7], [39, -11]];
@@ -555,7 +604,10 @@ export function buildWorld(scene) {
   }
   for (let i = 0; i < 26; i++) {
     const a = ctx.rng() * Math.PI * 2, d = 35 + ctx.rng() * 120;
-    cloudDecor(ctx, Math.cos(a) * d, -22 + ctx.rng() * 50 - (d < 60 ? 14 : 0), Math.sin(a) * d, 4 + ctx.rng() * 7);
+    const cx = Math.cos(a) * d, cy = -22 + ctx.rng() * 50 - (d < 60 ? 14 : 0), cz = Math.sin(a) * d, cs = 4 + ctx.rng() * 7;
+    // keep the big decorative clouds out of the islands
+    if (ctx.regions.some((r) => Math.hypot(cx - r.cx, cz - r.cz) < r.r + cs * 1.6 + 4 && Math.abs(cy - r.y) < cs * 1.6 + 10)) continue;
+    cloudDecor(ctx, cx, cy, cz, cs);
   }
   ctx.solid = true;
 

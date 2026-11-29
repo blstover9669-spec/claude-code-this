@@ -361,6 +361,9 @@ func _setup_shot() -> void:
 		"spawn":
 			mode = "freecam"
 			_look(Vector3(1.5, 2.2, 19.0), Vector3(-1.0, 3.0, 4.0))
+		"map":
+			mode = "freecam"
+			_look(Vector3(-20.0, 55.0, 80.0), Vector3(-2.0, 0.0, 0.0))
 		"bots":
 			mode = "freecam"
 			game.mode_idx = 0
