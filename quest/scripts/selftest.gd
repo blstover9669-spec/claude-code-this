@@ -274,6 +274,79 @@ func _hard_check() -> Dictionary:
 	return res
 
 
+## SWORD FIGHT: 150 health and swords for all; your fast swing hits (-15),
+## a really fast one crits (-21); a hit can't land twice within half a second;
+## bots slash back; at 0 you go poof; last one standing wins (+4 Shrooms).
+func _sword_check() -> Dictionary:
+	var res := {}
+	var g: Game = m.game
+	var was_human := g.human_active
+	m.profile_path = "user://selftest_profile.cfg"
+	g.set_human(true)
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.3, -0.35)
+	P.hands[1].basis_local = Basis.IDENTITY
+	_place(Vector3(2, 0.95, 9), 0.0)
+	_steps(0.3, func(_t): pass)
+	g.mode_idx = Game.MODES.size() - 1
+	res["mode"] = g.mode()["name"]
+	g.start_countdown()
+	g._begin_play(now)
+	var all_full := true
+	var swords := P.sword.visible
+	for e in g.ents:
+		all_full = all_full and e.health == Game.MAX_HEALTH
+		if e.is_bot:
+			swords = swords and e.sword.visible and e.hp_label.visible
+	res["all_150_and_swords_out"] = all_full and swords
+	var b: Bot = g.ents[1]
+	var ends: Array = P.sword_ends()
+	# put a bot right on the blade, then sweep the sword through it
+	var swing := func(speed: float) -> void:
+		ends = P.sword_ends()
+		b.pos = (ends[0] + ends[1]) * 0.5
+		g.tip_prev = ends[1] - Vector3(0, 1, 0) * speed * DT
+		g._sword_step(DT, now)
+	b.target = null
+	swing.call(0.5)
+	res["slow_touch_no_damage"] = b.health == 150.0
+	swing.call(3.0)
+	res["hit_does_15"] = b.health == 135.0
+	swing.call(3.0)
+	res["no_double_hit_in_half_a_second"] = b.health == 135.0
+	now += 0.6
+	swing.call(7.0)
+	res["fast_swing_crits_21"] = b.health == 114.0
+	# a bot slashes the player when it's close
+	var c: Bot = g.ents[2]
+	c.pos = P.body_pos + Vector3(0.6, 0, 0)
+	c.target = P
+	c.attack_at = 0.0
+	c.stun_until = 0.0
+	b.pos = Vector3(60, 60, 60)
+	g._sword_step(DT, now)
+	res["bot_slashes_you"] = P.health < 150.0
+	# poof
+	now += 0.6
+	b.health = 10.0
+	swing.call(3.0)
+	res["poofed_at_zero"] = not b.alive and b.out_how == "poofed"
+	# everyone else poofs: you're the last one standing
+	var before := P.shrooms
+	for e in g.ents:
+		if e != P and e.alive:
+			g._knock_out(e, "poofed")
+	res["last_one_standing_wins"] = g.state == "results" and g.results.size() > 0 and g.results[0]["me"]
+	res["win_gives_shrooms"] = P.shrooms - before
+	res["swords_away_after"] = not P.sword.visible
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	P.shrooms = before
+	g.mode_idx = 0
+	g.stop_round(true)
+	g.set_human(was_human)
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -979,7 +1052,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1072,6 +1145,7 @@ func run(main) -> void:
 	print("SELFTEST_SHOP ", JSON.stringify(_shop_check()))
 	print("SELFTEST_COMBO ", JSON.stringify(_combo_check()))
 	print("SELFTEST_HARD ", JSON.stringify(_hard_check()))
+	print("SELFTEST_SWORD ", JSON.stringify(_sword_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

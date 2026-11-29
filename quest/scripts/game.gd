@@ -9,7 +9,17 @@ const MODES := [
 	{"id": "orbs", "name": "ORB RUSH", "time": 90.0, "desc": "Grab the glowing orbs scattered over the islands. Most orbs wins!"},
 	{"id": "lava", "name": "LAVA RISE", "time": 150.0, "desc": "The lava is rising! Climb high and be the last one standing."},
 	{"id": "combined", "name": "COMBINED", "time": 150.0, "desc": "Everything at once! Rising lava, orbs, spores, and someone is IT. Survive with the most orbs!"},
+	{"id": "sword", "name": "SWORD FIGHT", "time": 120.0, "desc": "Everyone gets 150 health and a sword. Swing hard for a crit! Last one standing wins!"},
 ]
+## SWORD FIGHT
+const MAX_HEALTH := 150.0
+const SWORD_HIT := 15.0
+const SWORD_CRIT := 21.0
+## how fast your sword tip must move to hit, and to crit (m/s)
+const SWING_SPEED := 1.6
+const CRIT_SPEED := 4.5
+const HIT_GRACE := 0.5
+const BOT_REACH := 1.3
 const COMBINED_LAVA_RATE := 0.65
 ## in COMBINED, bots drop everything and head for safety when the lava will
 ## reach them within this many seconds (sooner on easy, later on hard)
@@ -59,6 +69,8 @@ var on_change: Callable
 ## Shroom rewards for the player: on_shrooms(amount, why) (0 just saves progress)
 var on_shrooms: Callable
 
+## where the player's sword tip was last frame (for swing speed)
+var tip_prev := Vector3.ZERO
 var orb_pos: Array[Vector3] = []
 var orb_node := PackedInt32Array()
 var orb_active := PackedByteArray()
@@ -187,16 +199,38 @@ func _reset_roles() -> void:
 		e.out_how = ""
 		e.infected_at = 0.0
 		e.speed_mult = 1.0
+		e.health = MAX_HEALTH
+		e.hurt_until = 0.0
 		e.set_status_look("")
 	for b in bots:
+		b.attack_at = 0.0
+		b.hp_label.visible = false
 		if not b.alive:
 			b.set_alive(true)
 	for i in range(ORB_COUNT):
 		orb_active[i] = 0
 
 
+## Swords out for SWORD FIGHT (from the countdown until the round ends).
+func _set_swords(on: bool) -> void:
+	player.sword.visible = on and ents.has(player)
+	for b in bots:
+		b.sword.visible = on and b.active
+		b.hp_label.visible = on and b.active
+		if on:
+			_show_hp(b)
+
+
+func _show_hp(e) -> void:
+	if e.is_bot:
+		var k: float = clampf(e.health / MAX_HEALTH, 0.0, 1.0)
+		e.hp_label.text = "%d HP" % ceili(e.health)
+		e.hp_label.modulate = Color("#ff5a5a").lerp(Color("#7bed9f"), k)
+
+
 func stop_round(silent: bool) -> void:
 	state = "free"
+	_set_swords(false)
 	free_timer = 0.0
 	_reset_roles()
 	results = []
@@ -213,6 +247,7 @@ func start_countdown() -> void:
 	state = "countdown"
 	timer = 3.5
 	last_beep = 4
+	_set_swords(mode()["id"] == "sword")
 	if has_lava():
 		var ground := []
 		for i in range(nav.n):
@@ -306,6 +341,9 @@ func _begin_play(t: float) -> void:
 	elif m == "lava":
 		lava_y = lava_start
 		toast("THE LAVA IS RISING!", Color("#ff7a45"), true)
+	elif m == "sword":
+		tip_prev = player.sword_ends()[1]
+		toast("SWORDS OUT! Last one standing wins!", Color("#ffd166"), true)
 	_apply_speed()
 	sfx.horn()
 	_changed()
@@ -323,12 +361,15 @@ func _end_round(reason: String) -> void:
 	elif results.size() > 0:
 		toast("%s WINS!" % results[0]["name"], Color("#fff7ec"), true)
 	sfx.fanfare(me_won)
+	_set_swords(false)
 	if ents.has(player) and player.alive:
 		var m: String = mode()["id"]
 		if m == "lava":
 			_award(6, "you survived the lava!")
 		elif m == "combined":
 			_award(26, "you survived COMBINED!")
+		elif m == "sword" and me_won:
+			_award(4, "you won the sword fight!")
 	for e in ents:
 		e.it = false
 		e.infected = false
@@ -357,6 +398,11 @@ func _compute_results() -> Array:
 			if a.score != b.score:
 				return a.score > b.score
 			return a.out_time > b.out_time if not a.alive else a.body_pos.y > b.body_pos.y)
+	elif m == "sword":
+		rows.sort_custom(func(a, b):
+			if a.alive != b.alive:
+				return a.alive
+			return a.health > b.health if a.alive else a.out_time > b.out_time)
 	else:
 		# survivors: the highest one is king of the hill
 		rows.sort_custom(func(a, b):
@@ -375,6 +421,8 @@ func _compute_results() -> Array:
 			stat = "%d orbs" % e.score + out_tag
 		elif m == "combined":
 			stat = "%d orbs" % e.score + out_tag
+		elif m == "sword":
+			stat = ("%d HP" % ceili(e.health)) if e.alive else "poofed " + fmt_time(e.out_time)
 		else:
 			stat = "SURVIVED" if e.alive else (e.out_how if e.out_how != "" else "melted") + " " + fmt_time(e.out_time)
 		out.append({"name": e.pname, "color": e.color, "stat": stat, "me": not e.is_bot})
@@ -496,6 +544,8 @@ func _mode_update(dt: float, t: float) -> void:
 		_orbs_step(t)
 		if state == "play":
 			_lava_step(_lava_rate())
+	elif m == "sword":
+		_sword_step(dt, t)
 
 
 func _orbs_step(t: float) -> void:
@@ -712,6 +762,63 @@ func _it_meets_spores(it_e, sp_e, t: float) -> void:
 		log_event("%s tagged %s" % [it_e.pname, sp_e.pname])
 
 
+## SWORD FIGHT: your swings (the sword in your right hand hits whatever bot
+## it sweeps through fast enough), and the bots' slashes at whoever they chase.
+func _sword_step(dt: float, t: float) -> void:
+	if ents.has(player) and player.alive:
+		var ends: Array = player.sword_ends()
+		var tip: Vector3 = ends[1]
+		var speed := tip.distance_to(tip_prev) / maxf(dt, 1e-4)
+		tip_prev = tip
+		if speed > SWING_SPEED:
+			for b in ents:
+				if b == player or not b.alive or t < b.hurt_until:
+					continue
+				var c: Vector3 = Geometry3D.get_closest_point_to_segment(b.pos, ends[0], tip)
+				if c.distance_to(b.pos) < Bot.BOT_R + 0.06:
+					_sword_hit(player, b, speed > CRIT_SPEED, t)
+	for b in ents:
+		if not b.is_bot or not b.alive or b.target == null or t < b.stun_until or t < b.attack_at:
+			continue
+		var foe = b.target
+		if not foe.alive or foe.body_pos.distance_to(b.pos) > BOT_REACH:
+			continue
+		b.swing_until = t + 0.3
+		b.attack_at = t + randf_range(0.8, 1.3) / b.skill
+		sfx._play3d("whoosh", b.pos, 0.5, randf_range(1.2, 1.5))
+		if t >= foe.hurt_until:
+			_sword_hit(b, foe, randf() < 0.2, t)
+
+
+func _sword_hit(a, b, crit: bool, t: float) -> void:
+	var dmg := SWORD_CRIT if crit else SWORD_HIT
+	b.health = maxf(0.0, b.health - dmg)
+	b.hurt_until = t + HIT_GRACE
+	var push: Vector3 = b.body_pos - a.body_pos
+	push.y = 0.0
+	push = push.normalized() if push.length() > 0.01 else Vector3.FORWARD
+	if b.is_bot:
+		b.vel = b.vel + push * 3.0 + Vector3(0, 2.5, 0)
+		b._start_jump(t, -1)
+	else:
+		b.vel += push * 2.0 + Vector3(0, 1.2, 0)
+	sfx._play3d("clink", b.body_pos, 0.9, 1.35 if crit else 1.0)
+	fx.burst(b.body_pos, Color("#ffd43b") if crit else Color("#fff7ec"), 18 if crit else 10, 3.0, 0.5)
+	_show_hp(b)
+	if b == player:
+		toast(("CRIT! -%d" if crit else "OUCH! -%d") % int(dmg), Color("#ff5a5a"), crit)
+		_haptic_player(1.0 if crit else 0.7, 0.1)
+	elif a == player:
+		toast(("CRIT! %s -%d" if crit else "Hit %s -%d") % [b.pname, int(dmg)], Color("#ffd43b") if crit else Color("#7bed9f"))
+		player.haptic(player.hands[1], 1.0 if crit else 0.6, 0.06)
+	if b.health <= 0.0:
+		# no blood here: they just go poof in a burst of sparkles
+		for col in [Color("#ff8cc6"), Color("#7bdff2"), Color("#ffd166")]:
+			fx.burst(b.body_pos, col, 14, 4.0, 0.8)
+		sfx.boing(b.body_pos, 0.6)
+		_knock_out(b, "poofed")
+
+
 func _melt(e) -> void:
 	fx.burst(Vector3(e.body_pos.x, lava_y + 0.2, e.body_pos.z), Color("#ff5a1f"), 26, 4.0, 0.9)
 	sfx.sizzle(e.body_pos)
@@ -730,9 +837,12 @@ func _knock_out(e, how: String) -> void:
 	else:
 		e.ghost = true
 		e.set_status_look("ghost")
-		toast(("YOU MELTED!" if how == "melted" else "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
+		toast({"melted": "YOU MELTED!", "poofed": "YOU GOT POOFED!"}.get(how, "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
 		_haptic_player(1.0, 0.2)
-	log_event("%s %s!" % [e.pname, "melted" if how == "melted" else "fell off"])
+	log_event("%s %s!" % [e.pname, {"melted": "melted", "poofed": "got poofed"}.get(how, "fell off")])
+	if e.is_bot:
+		e.hp_label.visible = false
+		e.sword.visible = false
 	if was_it:
 		_hand_it_on(e)
 	_check_round_over()
@@ -793,7 +903,7 @@ func _check_round_over() -> void:
 	var m: String = mode()["id"]
 	if alive_n == 0:
 		_end_round("Everyone fell!")
-	elif m == "tag" and ents.size() > 1 and alive_n <= 1:
+	elif (m == "tag" or m == "sword") and ents.size() > 1 and alive_n <= 1:
 		_end_round("%s is the last one standing!" % last.pname)
 	elif m == "infection" and spores == 0:
 		_end_round("The spores are gone! The clean ones win.")
@@ -929,6 +1039,16 @@ func _brain(bot: Bot, t: float) -> void:
 		bot.intent = "goto"
 		bot.intent_node = _safe_node(bot, t)
 		bot.target = null
+	elif m == "sword":
+		# hunt the nearest fighter; back off for a bit when nearly poofed
+		var cur = bot.target if bot.intent == "chase" else null
+		var tgt = _pick_target(bot, "sword", t, cur)
+		if bot.health <= 45.0 and tgt != null and tgt.body_pos.distance_to(bot.pos) < 6.0 and fmod(t + bot.personal * 10.0, 8.0) < 5.0:
+			bot.intent = "flee"
+			bot.target = tgt
+		else:
+			bot.intent = "chase" if tgt != null else "wander"
+			bot.target = tgt
 	elif m == "combined":
 		var cur = bot.target if bot.intent == "chase" else null
 		bot.target = null
@@ -1089,13 +1209,15 @@ func _pick_target(bot: Bot, m: String, t: float, current):
 		if m == "tag":
 			if e.it or t < e.immune_until:
 				continue
+		elif m == "sword":
+			pass
 		elif e.infected:
 			continue
 		var their_dry := dry_time(e.body_pos.y)
 		if their_dry < 5.0 or (nav.floor_flooded() and their_dry < timer):
 			continue
 		var d: float = e.body_pos.distance_to(bot.pos)
-		if not e.is_bot:
+		if not e.is_bot and m != "sword":
 			d *= 0.75
 		d += maxf(0.0, e.body_pos.y - bot.pos.y - 1.5) * 1.5
 		if e == current:

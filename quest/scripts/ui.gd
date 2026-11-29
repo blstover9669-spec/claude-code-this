@@ -281,6 +281,10 @@ func _status() -> Array:
 	if game.state != "play":
 		var txt := "ROUND OVER" if game.state == "results" else ("GET READY" if game.state == "countdown" else "FREE PLAY")
 		return [txt, Color("#7bdff2")]
+	if m == "sword":
+		if not player.alive:
+			return ["POOFED" if player.out_how == "poofed" else "OUT", Color("#ff7a45")]
+		return ["HP %d" % ceili(player.health), Color("#ff5a5a").lerp(Color("#7bed9f"), clampf(player.health / Game.MAX_HEALTH, 0.0, 1.0))]
 	if not player.alive and (m == "tag" or m == "infection" or m == "orbs"):
 		return ["YOU FELL" if player.out_how == "fell" else "OUT", Color("#ff7a45")]
 	if m == "tag":
@@ -363,6 +367,8 @@ func _row_stat(e) -> String:
 		return str(e.score)
 	if m == "combined":
 		return str(e.score) if e.alive else "out"
+	if m == "sword":
+		return "%d HP" % ceili(e.health)
 	return "alive" if e.alive else (e.out_how if e.out_how != "" else "melted")
 
 

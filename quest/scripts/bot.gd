@@ -98,6 +98,13 @@ var anim_phase := 0.0
 var blink_at := 2.0
 var blink_end := 0.0
 var hand_pos := [Vector3.ZERO, Vector3.ZERO]
+## SWORD FIGHT
+var health := 150.0
+var hurt_until := 0.0
+var attack_at := 0.0
+var swing_until := 0.0
+var sword: Node3D
+var hp_label: Label3D
 var shadow_at := 0.0
 var shadow_y := -100.0
 var last_chirp := 0.0
@@ -182,6 +189,20 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 		a.material_override = hm
 		world.add_child(a)
 		arm_nodes.append(a)
+	sword = Level.make_sword()
+	sword.rotation.y = PI # bots' hands face +Z
+	sword.visible = false
+	hand_nodes[1].add_child(sword)
+	hp_label = Label3D.new()
+	hp_label.font = shared["font_semibold"]
+	hp_label.font_size = 44
+	hp_label.pixel_size = 0.0034
+	hp_label.outline_size = 12
+	hp_label.outline_modulate = Color(0.1, 0.06, 0.18, 0.85)
+	hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	hp_label.position.y = 1.0
+	hp_label.visible = false
+	add_child(hp_label)
 	shadow = MeshInstance3D.new()
 	shadow.mesh = shared["shadow_mesh"]
 	shadow.material_override = shared["shadow_mat"]
@@ -681,6 +702,10 @@ func _animate(dt: float, now: float) -> void:
 		ring.rotation.y = now * 2.5
 		ring.position.y = 0.62 + sin(now * 4.0) * 0.03
 
+	if sword.visible:
+		# a quick downward slash while swinging, otherwise held up and forward
+		var k := clampf(1.0 - (swing_until - now) / 0.3, 0.0, 1.0)
+		sword.rotation.x = 0.5 if now >= swing_until else lerpf(1.4, -0.5, k)
 	var fx_ := sin(facing)
 	var fz := cos(facing)
 	var sx := cos(facing)

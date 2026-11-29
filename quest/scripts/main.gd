@@ -477,6 +477,30 @@ func _setup_shot() -> void:
 				var rc := mining.room_c
 				mining.fuzz.global_position = rc + rb * Vector3(0.3, -Mining.ROOM_HALF.y + mining.fuzz_lift + 0.5, -1.2)
 				_look(rc + rb * Vector3(0.5, -0.2, 1.8), rc + rb * Vector3(0.2, -0.9, -1.6))
+		"sword":
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			game.mode_idx = Game.MODES.size() - 1
+			player.spawn_point = Vector3(2.0, 1.5, 9.0)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			game.start_countdown()
+			game._begin_play(clock)
+			var spots := [Vector3(0.9, 0.36, 6.7), Vector3(3.3, 0.36, 6.4), Vector3(2.1, 0.36, 5.2)]
+			for i in range(3):
+				bots[i].pos = spots[i]
+			bots[1].health = 87.0
+			game._show_hp(bots[1])
+			var look6 := Basis.from_euler(Vector3(-0.28, 0.0, 0))
+			sim_step = func(t: float, _dt: float) -> void:
+				player.head_basis_local = look6
+				player.hands[0].local = Vector3(-0.25, 0.95, -0.25)
+				player.hands[1].local = Vector3(0.22, 1.2, -0.38)
+				player.hands[1].basis_local = Basis.from_euler(Vector3(0.35, 0.25, 0.0))
+				for i in range(3):
+					bots[i].pos = spots[i]
 		"stairs":
 			game.difficulty = Game.HARD
 			level.set_hard(true)

@@ -118,6 +118,10 @@ var out_time := 0.0
 var out_how := ""
 var infected_at := 0.0
 var speed_mult := 1.0
+## SWORD FIGHT
+var health := 150.0
+var hurt_until := 0.0
+var sword: Node3D
 var sph_pos := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
 var sph_r := PackedFloat32Array([0.24, 0.26, 0.075, 0.075])
 
@@ -221,6 +225,9 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 	name_tag.layers = BODY_LAYER
 	body_root.add_child(name_tag)
 	hat_models = meshes
+	sword = Level.make_sword()
+	sword.visible = false
+	hands[1].node.add_child(sword)
 	var vc := Level.lambert(Color.WHITE, true)
 	hat_mesh = MeshInstance3D.new()
 	hat_mesh.material_override = vc
@@ -246,6 +253,13 @@ func set_color(i: int) -> void:
 	hand_mat.albedo_color = color
 	arm_mat.albedo_color = color * 0.8
 	arm_mat.albedo_color.a = hand_mat.albedo_color.a
+
+
+## The sword's grip and tip in the world (it's in the right hand).
+func sword_ends() -> Array:
+	var h := hands[1]
+	var b := h.world_basis.orthonormalized()
+	return [h.pos + b * Vector3(0, 0, -0.1), h.pos + b * Vector3(0, 0, -0.76)]
 
 
 ## Wear a hat ("" = none). show_hat() alone just tries one on.

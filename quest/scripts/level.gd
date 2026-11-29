@@ -208,6 +208,30 @@ static func lambert(color := Color.WHITE, vertex_colors := false) -> StandardMat
 	return m
 
 
+## A cartoon sword for SWORD FIGHT: the blade runs along -Z from the grip at
+## the origin (turn it round for the bots, whose hands face +Z).
+static func make_sword() -> Node3D:
+	var root := Node3D.new()
+	var parts := [
+		[Vector3(0.035, 0.035, 0.16), Vector3(0, 0, 0.02), Color("#7a4a2c")],   # grip
+		[Vector3(0.2, 0.035, 0.04), Vector3(0, 0, -0.08), Color("#ffd166")],    # guard
+		[Vector3(0.055, 0.014, 0.66), Vector3(0, 0, -0.43), Color("#dfe7f5")],  # blade
+		[Vector3(0.03, 0.016, 0.62), Vector3(0, 0, -0.43), Color("#9ad7ff")],   # glowing edge
+	]
+	for pt in parts:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = pt[0]
+		mi.mesh = bm
+		mi.position = pt[1]
+		var mat := lambert(pt[2])
+		mat.emission_enabled = true
+		mat.emission = (pt[2] as Color) * 0.35
+		mi.material_override = mat
+		root.add_child(mi)
+	return root
+
+
 static func unshaded(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
