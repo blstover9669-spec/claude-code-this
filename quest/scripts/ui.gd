@@ -5,6 +5,43 @@ extends Node3D
 const FACE_Z := 0.07
 const BTN_D := 0.07
 const INK := Color("#2a1640")
+## The spawn buttons, painted like the web version's: the face is the button's
+## color with a shine (lighter at the top, darker at the bottom) and a dark
+## edge all the way round; the sides are a darker shade of the color.
+const BTN_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+uniform vec4 color : source_color = vec4(1.0);
+uniform vec2 size = vec2(0.5, 0.2);
+varying vec3 lpos;
+varying vec3 lnor;
+void vertex() {
+	lpos = VERTEX;
+	lnor = NORMAL;
+}
+vec3 to_srgb(vec3 c) {
+	return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+vec3 to_linear(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+void fragment() {
+	vec3 c = to_srgb(color.rgb);
+	if (lnor.z > 0.5) {
+		float v = clamp(0.5 - lpos.y / size.y, 0.0, 1.0);
+		vec4 shine = v < 0.5 ? vec4(1.0, 1.0, 1.0, 0.35 * (1.0 - v * 2.0)) : vec4(0.0, 0.0, 0.0, 0.18 * (v * 2.0 - 1.0));
+		c = mix(c, shine.rgb, shine.a);
+		float edge = size.x * 8.0 / 256.0;
+		float d = min(size.x * 0.5 - abs(lpos.x), size.y * 0.5 - abs(lpos.y));
+		float fw = max(fwidth(d), 1e-5);
+		float e = 1.0 - smoothstep(edge - fw, edge + fw, d);
+		c = mix(c, vec3(40.0, 20.0, 60.0) / 255.0, 0.35 * e);
+	} else {
+		c *= 0.6;
+	}
+	ALBEDO = to_linear(c);
+}
+"""
 ## The watch is strapped to the back of the left wrist and moves with the hand
 ## like a real watch (it never turns to face you). In grip space the back of
 ## the left hand faces -X and the wrist is toward +Z. The text runs toward the
@@ -92,6 +129,8 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	panel = Node3D.new()
 	add_child(panel)
 	panel.transform = m4(data["panelMatrix"])
+	var btn_shader := Shader.new()
+	btn_shader.code = BTN_SHADER
 	for d in data["buttons"]:
 		var b := {"id": d["id"], "x": float(d["x"]), "y": float(d["y"]), "w": float(d["w"]), "h": float(d["h"]), "z": float(d["z"]),
 			"color": Color(d["color"]), "cool": 0.0, "down_until": 0.0, "inside": [false, false]}
@@ -99,9 +138,10 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 		var bx := BoxMesh.new()
 		bx.size = Vector3(b["w"], b["h"], BTN_D)
 		mesh.mesh = bx
-		var mat := Level.lambert(b["color"])
-		mat.emission_enabled = true
-		mat.emission = b["color"] * 0.35
+		var mat := ShaderMaterial.new()
+		mat.shader = btn_shader
+		mat.set_shader_parameter("size", Vector2(b["w"], b["h"]))
+		mat.set_shader_parameter("color", b["color"])
 		mesh.material_override = mat
 		mesh.position = Vector3(b["x"], b["y"], b["z"])
 		panel.add_child(mesh)
@@ -139,6 +179,18 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 			b["swatch_mat"] = Level.unshaded(player.color)
 			sw.material_override = b["swatch_mat"]
 			mesh.add_child(sw)
+			# a dark ring round the swatch, like the web version's
+			var ring := MeshInstance3D.new()
+			var rm := CylinderMesh.new()
+			rm.top_radius = 0.051
+			rm.bottom_radius = 0.051
+			rm.height = 0.01
+			rm.radial_segments = 20
+			ring.mesh = rm
+			ring.rotation.x = PI / 2.0
+			ring.position = Vector3(b["w"] * 0.5 - 0.08, 0, BTN_D / 2.0 + 0.004)
+			ring.material_override = Level.unshaded(INK)
+			mesh.add_child(ring)
 			label.position.x = -0.04
 		buttons.append(b)
 
@@ -350,13 +402,10 @@ func _draw_labels() -> void:
 		var tw := font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 		label.pixel_size = minf(b["h"] * 0.42 / 64.0, room / maxf(tw, 1.0))
 		if error_mode:
-			b["mat"].albedo_color = Color("#d61f1f")
-			b["mat"].emission = Color("#ff2a2a") * 0.6
+			b["mat"].set_shader_parameter("color", Color("#d61f1f"))
 			label.modulate = Color("#1a0000")
 		elif b["id"] == "start":
-			var col := Color("#51cf66") if game.state == "free" else Color("#ff6b6b")
-			b["mat"].albedo_color = col
-			b["mat"].emission = col * 0.35
+			b["mat"].set_shader_parameter("color", Color("#51cf66") if game.state == "free" else Color("#ff6b6b"))
 		if b.has("swatch_mat"):
 			b["swatch_mat"].albedo_color = Color.BLACK if error_mode else player.color
 
