@@ -1,0 +1,1077 @@
+class_name Net
+extends Node
+## Online rooms (multiplayer, part 1). The server board at the spawn lists the
+## rooms; host one (public or private with a 4-digit code) or join one.
+##
+## There's no server of ours: rooms are announced on free public MQTT brokers
+## (message boards, no account needed). A joining player swaps addresses with
+## the host through them, both headsets punch a hole through their routers
+## (STUN + UDP hole punching), and then they talk directly over ENet. The
+## host's headset runs the room: everyone sends it their head and hands, and it
+## passes them on to the others.
+##
+## Dropping out: no data for 3 s and your fuzz goes ghost and sits on a chair
+## (played by everyone else's headset); 30 s and it dissolves blue and you're
+## removed. No word from the host for 15 s and the room closes. Not moving for
+## a minute counts as AFK (ghost + chair); 1:50 and you dissolve and leave.
+
+signal rooms_changed
+signal changed
+
+const PROTO := 1
+const MAX_PLAYERS := 8
+const PREFIX := "shroomscramble/v1/"
+const BROKERS := ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"]
+const STUN := [["stun.l.google.com", 19302], ["stun1.l.google.com", 19302]]
+const ANNOUNCE_EVERY := 2.0
+const ROOM_TTL := 6.5
+const SEND_EVERY := 1.0 / 15.0
+const AWAY_AFTER := 3.0
+const GONE_AFTER := 30.0
+const HOST_GONE_AFTER := 15.0
+const AFK_AFTER := 60.0
+const AFK_KICK := 110.0
+const PUNCH_TIME := 6.0
+const PUNCH_EVERY := 0.1
+const STUN_WAIT := 1.5
+const JOIN_TIMEOUT := 14.0
+const PUNCH_MAGIC := "SSPUNCH:"
+const BAD := ["shpx", "fuvg", "ovgpu", "phag", "qvpx", "chffl", "pbpx", "avttre", "avttn", "snttbg", "fyhg", "juber", "encr", "cbea", "cravf", "intvan", "obbo", "gvgf", "uvgyre", "anmv", "ergneq", "xlf", "jnax", "gjng", "onfgneq", "frk"]
+
+enum { OFFLINE, HOSTING, JOINING, JOINED }
+
+var main
+var player: VRPlayer
+var avatars_root: Node3D
+var mode := OFFLINE
+var my_id := ""
+var brokers: Array[MqttClient] = []
+var broker_urls: Array = []
+var seen := {}
+## host id -> {name, mode, n, max, v, at}
+var rooms := {}
+var private_room := false
+var code := ""
+var room_name := ""
+var status := ""
+## network check: "", "checking", "ok", "strict", "blocked"
+var nat := ""
+var local_test := false
+## for screenshots: pretend the message boards answered
+var fake_online := false
+## for the self-test: stop sending poses (as if your Wi-Fi died)
+var test_mute := false
+
+# --- connection ---
+var enet: ENetMultiplayerPeer
+var port := 0
+var pub_ep: Array = []
+var stun_udp: PacketPeerUDP
+var stun_ips: Array = []
+var stun_q: Array = []
+var stun_tx := PackedByteArray()
+var stun_until := 0.0
+var stun_got: Array = []
+var stun_then := ""
+var host_id := ""
+var host_eps: Array = []
+var punch_until := 0.0
+var punch_at := 0.0
+var join_deadline := 0.0
+var join_sent_at := 0.0
+var code_wait_until := 0.0
+var closing_at := -1.0
+var closing_msg := ""
+## host: net id -> {eps, until} of players we're punching toward
+var punching := {}
+
+# --- the room ---
+## slot -> {id (net id), peer (ENet id, host only), name, color, hat, badge,
+## black, last_rx, afk, away, pose}
+var players := {}
+var my_slot := -1
+var avatars := {}
+var send_at := 0.0
+var announce_at := 0.0
+var last_host_rx := 0.0
+var host_away := false
+var lost_since := -1.0
+
+# --- AFK ---
+var afk := false
+var still_since := 0.0
+var ref_head := Vector3.ZERO
+var ref_l := Vector3.ZERO
+var ref_r := Vector3.ZERO
+var clock := 0.0
+
+
+func setup(p_main) -> void:
+	main = p_main
+	player = main.player
+	my_id = Crypto.new().generate_random_bytes(6).hex_encode()
+	avatars_root = Node3D.new()
+	avatars_root.name = "RemotePlayers"
+	main.level.add_child(avatars_root)
+	broker_urls = BROKERS.duplicate()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--brokers="):
+			broker_urls = Array(a.substr(10).split(",", false))
+			local_test = true
+	if "--selftest" in OS.get_cmdline_user_args() and not local_test:
+		broker_urls = []
+	for u in broker_urls:
+		var c := MqttClient.new(u, "ss-" + my_id + "-" + str(brokers.size()))
+		c.message.connect(_on_message)
+		c.subscribe(PREFIX + "rooms")
+		c.subscribe(PREFIX + "p/" + my_id)
+		brokers.append(c)
+	if not broker_urls.is_empty():
+		_check_network()
+
+
+## Talks to at least one message board right now.
+func online_ok() -> bool:
+	if fake_online:
+		return true
+	for c in brokers:
+		if c.connected:
+			return true
+	return false
+
+
+func in_room() -> bool:
+	return mode == HOSTING or mode == JOINED
+
+
+# =============================================================== the boards
+
+func _publish(topic: String, msg: Dictionary) -> void:
+	msg["mid"] = Crypto.new().generate_random_bytes(5).hex_encode()
+	var data := JSON.stringify(msg).to_utf8_buffer()
+	for c in brokers:
+		c.publish(topic, data)
+
+
+func _on_message(topic: String, payload: PackedByteArray) -> void:
+	var msg = JSON.parse_string(payload.get_string_from_utf8())
+	if typeof(msg) != TYPE_DICTIONARY:
+		return
+	var mid := str(msg.get("mid", ""))
+	if mid != "":
+		if seen.has(mid):
+			return # the same message through another board
+		seen[mid] = _now()
+	var k := str(msg.get("k", ""))
+	if k == "room":
+		_on_room(topic, msg)
+	elif topic == PREFIX + "p/" + my_id:
+		if k == "join" and mode == HOSTING:
+			_on_join_request(msg)
+		elif k == "ok" and mode == JOINING and str(msg.get("from", "")) == host_id:
+			_on_join_ok(msg)
+		elif k == "no" and mode == JOINING and str(msg.get("from", "")) == host_id:
+			_fail(str(msg.get("why", "Couldn't join that room")))
+
+
+func _on_room(topic: String, msg: Dictionary) -> void:
+	var id := str(msg.get("id", ""))
+	if id == "" or id == my_id:
+		return
+	var priv := topic != PREFIX + "rooms"
+	rooms[id] = {"name": str(msg.get("name", "?")).substr(0, 24), "mode": str(msg.get("mode", "")).substr(0, 14),
+		"n": int(msg.get("n", 1)), "max": int(msg.get("max", MAX_PLAYERS)), "v": int(msg.get("v", 0)),
+		"at": _now(), "private": priv}
+	rooms_changed.emit()
+	# joining by code: the room we were waiting for just showed up
+	if priv and mode == JOINING and host_id == "" and _now() < code_wait_until:
+		_start_join(id)
+
+
+func _announce() -> void:
+	var msg := {"k": "room", "id": my_id, "name": room_name, "mode": main.game.mode()["name"],
+		"n": players.size(), "max": MAX_PLAYERS, "v": PROTO}
+	_publish(_code_topic(code) if private_room else PREFIX + "rooms", msg)
+
+
+static func _code_topic(c: String) -> String:
+	return PREFIX + "priv/" + ("shroom-" + c).sha256_text().substr(0, 16)
+
+
+## Rooms seen lately, newest first (yours isn't in it).
+func room_list() -> Array:
+	var out := []
+	for id in rooms:
+		var r: Dictionary = rooms[id]
+		if not r["private"]:
+			out.append([id, r])
+	out.sort_custom(func(a, b): return a[1]["name"] < b[1]["name"])
+	return out
+
+
+# ============================================================ host / join
+
+func host_room(priv: bool) -> void:
+	if mode != OFFLINE:
+		return
+	private_room = priv
+	code = "%04d" % (randi() % 10000) if priv else ""
+	room_name = clean_name(player.pname) + "'s room"
+	mode = HOSTING
+	status = "Starting your room..."
+	_stun_begin("host")
+	changed.emit()
+
+
+func join_room(id: String) -> void:
+	if mode != OFFLINE or not rooms.has(id):
+		return
+	if int(rooms[id]["v"]) != PROTO:
+		_say("That room has a different version of the game")
+		return
+	if int(rooms[id]["n"]) >= int(rooms[id]["max"]):
+		_say("That room is full")
+		return
+	mode = JOINING
+	room_name = str(rooms[id]["name"])
+	_start_join(id)
+	changed.emit()
+
+
+func join_code(c: String) -> void:
+	if mode != OFFLINE:
+		return
+	mode = JOINING
+	host_id = ""
+	code = c
+	status = "Looking for room " + c + "..."
+	code_wait_until = _now() + 8.0
+	join_deadline = code_wait_until
+	for b in brokers:
+		b.subscribe(_code_topic(c))
+	changed.emit()
+
+
+func _start_join(id: String) -> void:
+	host_id = id
+	if rooms.has(id):
+		room_name = str(rooms[id]["name"])
+	status = "Joining " + room_name + "..."
+	join_deadline = _now() + JOIN_TIMEOUT
+	_stun_begin("join")
+
+
+## Leave the room you're in (or stop hosting): why = "" (you pressed LEAVE),
+## "afk", "lost", "closed".
+func leave(why := "") -> void:
+	if mode == OFFLINE:
+		return
+	if mode == HOSTING and enet:
+		_send_event_all({"t": "close"})
+	elif mode == JOINED and enet:
+		_send_event(1, {"t": "bye", "why": why})
+	if enet:
+		enet.poll()
+		closing_at = _now() + 0.25
+	_go_offline_soon(why)
+
+
+func _go_offline_soon(why: String) -> void:
+	var msgs := {"": "You left the room", "afk": "You were away too long",
+		"lost": "Connection lost", "closed": "The room closed", "hostlost": "Your room closed: connection lost"}
+	closing_msg = msgs.get(why, why)
+	if closing_at < 0.0:
+		closing_at = _now()
+
+
+func _finish_leaving() -> void:
+	closing_at = -1.0
+	if enet:
+		enet.close()
+	enet = null
+	if stun_udp:
+		stun_udp.close()
+	stun_udp = null
+	for b in brokers:
+		if code != "":
+			b.unsubscribe(_code_topic(code))
+	for s in avatars.keys():
+		avatars[s].queue_free()
+	avatars.clear()
+	players.clear()
+	punching.clear()
+	my_slot = -1
+	host_id = ""
+	code = ""
+	mode = OFFLINE
+	afk = false
+	status = ""
+	main.set_online(false)
+	if closing_msg != "":
+		main.blink()
+		_say(closing_msg)
+	changed.emit()
+
+
+func _fail(msg: String) -> void:
+	if enet:
+		enet.close()
+	enet = null
+	if stun_udp:
+		stun_udp.close()
+	stun_udp = null
+	mode = OFFLINE
+	host_id = ""
+	status = ""
+	_say(msg)
+	changed.emit()
+
+
+func _say(text: String) -> void:
+	main.ui.toast(text, Color("#7bdff2"), true, 3.0)
+
+
+# ===================================================================== STUN
+# Ask a STUN server what our address looks like from the internet. Two
+# servers: if they see the same port, direct connections should work.
+
+func _check_network() -> void:
+	nat = "checking"
+	_stun_begin("check")
+
+
+func _stun_begin(then: String) -> void:
+	if stun_udp:
+		stun_udp.close()
+	stun_udp = PacketPeerUDP.new()
+	port = 0
+	for i in range(20):
+		var p := 40000 + randi() % 20000
+		if stun_udp.bind(p) == OK:
+			port = p
+			break
+	if port == 0:
+		stun_udp = null
+		if then == "check":
+			nat = "blocked"
+		else:
+			_fail("Couldn't open a network port")
+		return
+	stun_then = then
+	stun_got = []
+	pub_ep = []
+	stun_tx = Crypto.new().generate_random_bytes(12)
+	stun_until = _now() + STUN_WAIT
+	if local_test:
+		stun_until = _now() # no internet in tests: local addresses only
+		return
+	if stun_ips.is_empty():
+		stun_q = []
+		for s in STUN:
+			stun_q.append(IP.resolve_hostname_queue_item(s[0], IP.TYPE_IPV4))
+		stun_until = _now() + STUN_WAIT + 2.0
+	else:
+		_stun_send()
+
+
+func _stun_send() -> void:
+	var req := PackedByteArray([0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42])
+	req.append_array(stun_tx)
+	for i in range(stun_ips.size()):
+		stun_udp.set_dest_address(stun_ips[i], STUN[i % STUN.size()][1])
+		stun_udp.put_packet(req)
+
+
+func _stun_poll(now: float) -> void:
+	if stun_udp == null or stun_then == "":
+		return
+	if not stun_q.is_empty():
+		var waiting := false
+		for id in stun_q:
+			if IP.get_resolve_item_status(id) == IP.RESOLVER_STATUS_WAITING:
+				waiting = true
+		if not waiting or now > stun_until - STUN_WAIT:
+			stun_ips = []
+			for id in stun_q:
+				if IP.get_resolve_item_status(id) == IP.RESOLVER_STATUS_DONE:
+					stun_ips.append(IP.get_resolve_item_address(id))
+				IP.erase_resolve_item(id)
+			stun_q = []
+			stun_until = now + STUN_WAIT
+			_stun_send()
+		return
+	while stun_udp.get_available_packet_count() > 0:
+		var pkt := stun_udp.get_packet()
+		var ep := parse_stun(pkt, stun_tx)
+		if not ep.is_empty():
+			stun_got.append(ep)
+	if now >= stun_until or stun_got.size() >= stun_ips.size() and stun_ips.size() > 0:
+		if not stun_got.is_empty():
+			pub_ep = stun_got[0]
+		var then := stun_then
+		stun_then = ""
+		if stun_got.is_empty():
+			nat = "blocked" if not local_test else "ok"
+		elif stun_got.size() >= 2 and stun_got[0][1] != stun_got[1][1]:
+			nat = "strict"
+		else:
+			nat = "ok"
+		if then == "check":
+			stun_udp.close()
+			stun_udp = null
+			changed.emit()
+		elif then == "host":
+			_host_ready()
+		elif then == "join":
+			_join_ready()
+
+
+## The mapped address in a STUN binding response, as [ip, port] ([] if not one).
+static func parse_stun(pkt: PackedByteArray, tx: PackedByteArray) -> Array:
+	if pkt.size() < 20 or pkt[0] != 0x01 or pkt[1] != 0x01:
+		return []
+	if pkt.slice(8, 20) != tx:
+		return []
+	var i := 20
+	var plain: Array = []
+	while i + 4 <= pkt.size():
+		var t := (pkt[i] << 8) | pkt[i + 1]
+		var l := (pkt[i + 2] << 8) | pkt[i + 3]
+		var v := pkt.slice(i + 4, i + 4 + l)
+		if (t == 0x0020 or t == 0x0001) and v.size() >= 8 and v[1] == 0x01:
+			var p := (v[2] << 8) | v[3]
+			var a := [v[4], v[5], v[6], v[7]]
+			if t == 0x0020:
+				p ^= 0x2112
+				a = [a[0] ^ 0x21, a[1] ^ 0x12, a[2] ^ 0xA4, a[3] ^ 0x42]
+				return ["%d.%d.%d.%d" % a, p]
+			plain = ["%d.%d.%d.%d" % a, p]
+		i += 4 + ((l + 3) / 4) * 4
+	return plain
+
+
+## Our own addresses: the internet one (from STUN) and the Wi-Fi ones.
+func _my_eps() -> Array:
+	var out: Array = []
+	if not pub_ep.is_empty():
+		out.append(pub_ep)
+	for a in IP.get_local_addresses():
+		if a.count(".") == 3 and (a.begins_with("10.") or a.begins_with("192.168.") or _is_172(a) or (local_test and a == "127.0.0.1")):
+			out.append([a, port])
+	return out
+
+
+static func _is_172(a: String) -> bool:
+	if not a.begins_with("172."):
+		return false
+	var b := int(a.get_slice(".", 1))
+	return b >= 16 and b <= 31
+
+
+# ===================================================================== host
+
+func _host_ready() -> void:
+	stun_udp.close()
+	stun_udp = null
+	enet = ENetMultiplayerPeer.new()
+	if enet.create_server(port, MAX_PLAYERS - 1) != OK:
+		_fail("Couldn't start the room")
+		return
+	enet.peer_connected.connect(_on_peer_connected)
+	enet.peer_disconnected.connect(_on_peer_disconnected)
+	players.clear()
+	my_slot = 0
+	players[0] = _me_entry()
+	if private_room:
+		for b in brokers:
+			b.subscribe(_code_topic(code))
+	announce_at = 0.0
+	status = ""
+	_reset_afk()
+	main.set_online(true)
+	main.blink()
+	_say("Room open! Code " + code if private_room else "Your room is open")
+	changed.emit()
+
+
+func _me_entry() -> Dictionary:
+	return {"id": my_id, "peer": 0, "name": clean_name(player.pname), "color": player.color_idx,
+		"hat": player.hat, "badge": player.face_badge, "black": player.badge_on, "last_rx": _now(),
+		"afk": false, "away": false, "pose": {}}
+
+
+func _on_join_request(msg: Dictionary) -> void:
+	var from := str(msg.get("from", ""))
+	if from == "":
+		return
+	if int(msg.get("v", 0)) != PROTO:
+		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room has a different version of the game"})
+		return
+	var rejoin := _slot_of_id(from) >= 0
+	if players.size() >= MAX_PLAYERS and not rejoin:
+		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room is full"})
+		return
+	var eps: Array = msg.get("eps", [])
+	punching[from] = {"eps": eps, "until": _now() + PUNCH_TIME}
+	_publish(PREFIX + "p/" + from, {"k": "ok", "from": my_id, "eps": _my_eps(), "name": room_name})
+
+
+func _punch_from_host(now: float) -> void:
+	if enet == null or now < punch_at:
+		return
+	punch_at = now + PUNCH_EVERY
+	var magic := (PUNCH_MAGIC + my_id).to_utf8_buffer()
+	for id in punching.keys():
+		var p: Dictionary = punching[id]
+		if now > float(p["until"]):
+			punching.erase(id)
+			continue
+		for ep in p["eps"]:
+			if typeof(ep) == TYPE_ARRAY and ep.size() == 2:
+				enet.host.socket_send(str(ep[0]), int(ep[1]), magic)
+
+
+func _on_peer_connected(peer: int) -> void:
+	if mode == HOSTING:
+		var pp := enet.get_peer(peer)
+		if pp:
+			pp.set_timeout(32, int(GONE_AFTER * 1000.0) - 2000, int(GONE_AFTER * 1000.0) + 5000)
+
+
+func _on_peer_disconnected(peer: int) -> void:
+	if mode == HOSTING:
+		var s := _slot_of_peer(peer)
+		if s > 0:
+			_remove_player(s, "dissolve" if players[s].get("leaving", "") == "" else "poof")
+	elif mode == JOINED and peer == 1:
+		_host_gone()
+
+
+func _slot_of_peer(peer: int) -> int:
+	for s in players:
+		if int(players[s]["peer"]) == peer and s != 0:
+			return s
+	return -1
+
+
+func _slot_of_id(id: String) -> int:
+	for s in players:
+		if str(players[s]["id"]) == id:
+			return s
+	return -1
+
+
+func _free_slot() -> int:
+	for s in range(1, MAX_PLAYERS):
+		if not players.has(s):
+			return s
+	return -1
+
+
+func _remove_player(s: int, how: String) -> void:
+	if not players.has(s):
+		return
+	players.erase(s)
+	_drop_avatar(s, how)
+	_send_event_all({"t": "left", "slot": s, "how": how})
+	_send_roster()
+	changed.emit()
+
+
+func _send_roster() -> void:
+	var list := []
+	for s in players:
+		var p: Dictionary = players[s]
+		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"]})
+	for s in players:
+		if s != 0:
+			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
+	_sync_avatars()
+
+
+# ===================================================================== join
+
+func _join_ready() -> void:
+	# keep the socket open: we punch through our router with it
+	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": PROTO})
+	join_sent_at = _now()
+
+
+func _on_join_ok(msg: Dictionary) -> void:
+	host_eps = msg.get("eps", [])
+	punch_until = _now() + PUNCH_TIME
+	punch_at = 0.0
+
+
+func _punch_from_client(now: float) -> void:
+	if stun_udp == null or host_eps.is_empty():
+		return
+	# a punch from the host got through: that's the address to use
+	while stun_udp.get_available_packet_count() > 0:
+		var pkt := stun_udp.get_packet()
+		var ip := stun_udp.get_packet_ip()
+		var p := stun_udp.get_packet_port()
+		if pkt.get_string_from_utf8() == PUNCH_MAGIC + host_id:
+			_connect_enet(ip, p)
+			return
+	if now >= punch_until:
+		# nothing came back: try the host's internet address anyway
+		var ep: Array = host_eps[0]
+		_connect_enet(str(ep[0]), int(ep[1]))
+		return
+	if now >= punch_at:
+		punch_at = now + PUNCH_EVERY
+		var magic := (PUNCH_MAGIC + my_id).to_utf8_buffer()
+		for ep in host_eps:
+			if typeof(ep) == TYPE_ARRAY and ep.size() == 2:
+				stun_udp.set_dest_address(str(ep[0]), int(ep[1]))
+				stun_udp.put_packet(magic)
+
+
+func _connect_enet(ip: String, p: int) -> void:
+	stun_udp.close()
+	stun_udp = null
+	host_eps = []
+	enet = ENetMultiplayerPeer.new()
+	if enet.create_client(ip, p, 0, 0, 0, port) != OK:
+		_fail("Couldn't connect to that room")
+		return
+	enet.peer_connected.connect(_on_peer_connected_client)
+	enet.peer_disconnected.connect(_on_peer_disconnected)
+
+
+func _on_peer_connected_client(peer: int) -> void:
+	if peer != 1:
+		return
+	var pp := enet.get_peer(1)
+	if pp:
+		pp.set_timeout(32, int(HOST_GONE_AFTER * 1000.0) - 1000, int(HOST_GONE_AFTER * 1000.0) + 5000)
+	_send_event(1, {"t": "hello", "id": my_id, "name": player.pname, "color": player.color_idx,
+		"hat": player.hat, "badge": player.face_badge, "black": player.badge_on})
+
+
+func _host_gone() -> void:
+	if mode != JOINED or closing_at >= 0.0:
+		return
+	if avatars.has(0):
+		avatars[0].dissolve(_now())
+	_go_offline_soon("closed")
+	closing_at = _now() + 1.9 # let them see it dissolve
+
+
+# ================================================================= messages
+# First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON).
+
+func _send_event(peer: int, ev: Dictionary) -> void:
+	if enet == null:
+		return
+	var b := PackedByteArray([3])
+	b.append_array(JSON.stringify(ev).to_utf8_buffer())
+	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	enet.set_target_peer(peer)
+	enet.put_packet(b)
+
+
+func _send_event_all(ev: Dictionary) -> void:
+	for s in players:
+		if s != 0:
+			_send_event(int(players[s]["peer"]), ev)
+
+
+func _read_packets(now: float) -> void:
+	enet.poll()
+	while enet and enet.get_available_packet_count() > 0:
+		var peer := enet.get_packet_peer()
+		var pkt := enet.get_packet()
+		if pkt.is_empty():
+			continue
+		if mode == HOSTING:
+			_host_packet(peer, pkt, now)
+		else:
+			_client_packet(pkt, now)
+
+
+func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
+	var s := _slot_of_peer(peer)
+	if pkt[0] == 3:
+		var ev = JSON.parse_string(pkt.slice(1).get_string_from_utf8())
+		if typeof(ev) != TYPE_DICTIONARY:
+			return
+		match str(ev.get("t", "")):
+			"hello":
+				var id := str(ev.get("id", ""))
+				var old := _slot_of_id(id)
+				if old > 0:
+					s = old # back after a drop-out
+				elif s < 0:
+					s = _free_slot()
+				if s < 0:
+					enet.disconnect_peer(peer)
+					return
+				var was: bool = players.has(s)
+				players[s] = {"id": id, "peer": peer, "name": clean_name(str(ev.get("name", "?"))),
+					"color": int(ev.get("color", 0)), "hat": str(ev.get("hat", "")), "badge": str(ev.get("badge", "")),
+					"black": bool(ev.get("black", false)), "last_rx": now, "afk": false, "away": false, "pose": {}}
+				punching.erase(id)
+				_send_roster()
+				if not was:
+					main.ui.toast(players[s]["name"] + " joined", Color("#7bed9f"))
+				changed.emit()
+			"profile":
+				if s > 0:
+					var p: Dictionary = players[s]
+					p["name"] = clean_name(str(ev.get("name", p["name"])))
+					p["color"] = int(ev.get("color", p["color"]))
+					p["hat"] = str(ev.get("hat", p["hat"]))
+					p["badge"] = str(ev.get("badge", p["badge"]))
+					p["black"] = bool(ev.get("black", p["black"]))
+					_send_roster()
+			"bye":
+				if s > 0:
+					var how := "dissolve" if str(ev.get("why", "")) == "afk" else "poof"
+					players[s]["leaving"] = how
+					_remove_player(s, how)
+		return
+	if s < 0 or not players.has(s):
+		return
+	if pkt[0] == 1 and pkt.size() >= 2 + POSE_BYTES:
+		var p: Dictionary = players[s]
+		p["last_rx"] = now
+		p["afk"] = (pkt[1] & 1) != 0
+		p["pose"] = unpack_pose(pkt, 2)
+		if avatars.has(s):
+			avatars[s].push_pose(now, p["pose"])
+
+
+func _client_packet(pkt: PackedByteArray, now: float) -> void:
+	last_host_rx = now
+	if pkt[0] == 3:
+		var ev = JSON.parse_string(pkt.slice(1).get_string_from_utf8())
+		if typeof(ev) != TYPE_DICTIONARY:
+			return
+		match str(ev.get("t", "")):
+			"roster":
+				var first := mode == JOINING
+				my_slot = int(ev.get("you", -1))
+				room_name = str(ev.get("room", room_name))
+				var keep := {}
+				for e in ev.get("players", []):
+					var s := int(e.get("slot", -1))
+					if s < 0:
+						continue
+					var p: Dictionary = players.get(s, {"last_rx": now, "afk": false, "away": false, "pose": {}})
+					p["name"] = str(e.get("name", "?"))
+					p["color"] = int(e.get("color", 0))
+					p["hat"] = str(e.get("hat", ""))
+					p["badge"] = str(e.get("badge", ""))
+					p["black"] = bool(e.get("black", false))
+					keep[s] = p
+				players = keep
+				_sync_avatars()
+				if first:
+					mode = JOINED
+					status = ""
+					lost_since = -1.0
+					_reset_afk()
+					main.set_online(true)
+					main.blink()
+					_say("You joined " + room_name)
+				changed.emit()
+			"left":
+				var s := int(ev.get("slot", -1))
+				if players.has(s):
+					players.erase(s)
+					_drop_avatar(s, str(ev.get("how", "poof")))
+					changed.emit()
+			"close":
+				if avatars.has(0):
+					avatars[0].poof()
+				_go_offline_soon("closed")
+				closing_at = now + 0.6
+		return
+	if pkt[0] == 2 and pkt.size() >= 2:
+		var count := pkt[1]
+		var off := 2
+		for i in range(count):
+			if off + 2 + POSE_BYTES > pkt.size():
+				break
+			var s := pkt[off]
+			var flags := pkt[off + 1]
+			var pose := unpack_pose(pkt, off + 2)
+			off += 2 + POSE_BYTES
+			if s == my_slot or not players.has(s):
+				continue
+			var p: Dictionary = players[s]
+			p["afk"] = (flags & 1) != 0
+			p["away"] = (flags & 2) != 0
+			p["pose"] = pose
+			if avatars.has(s) and not p["away"]:
+				avatars[s].push_pose(now, pose)
+
+
+# ==================================================================== poses
+
+const POSE_BYTES := 60
+
+
+func my_pose() -> Dictionary:
+	return {"h": player.head, "hq": player.head_basis.get_rotation_quaternion(),
+		"l": player.hands[0].pos, "lq": player.hands[0].world_basis.orthonormalized().get_rotation_quaternion(),
+		"r": player.hands[1].pos, "rq": player.hands[1].world_basis.orthonormalized().get_rotation_quaternion()}
+
+
+static func pack_pose(b: PackedByteArray, off: int, pose: Dictionary) -> void:
+	var o := off
+	for k in ["h", "l", "r"]:
+		var v: Vector3 = pose[k]
+		b.encode_float(o, v.x)
+		b.encode_float(o + 4, v.y)
+		b.encode_float(o + 8, v.z)
+		o += 12
+	for k in ["hq", "lq", "rq"]:
+		var q: Quaternion = (pose[k] as Quaternion).normalized()
+		b.encode_s16(o, int(round(q.x * 32767.0)))
+		b.encode_s16(o + 2, int(round(q.y * 32767.0)))
+		b.encode_s16(o + 4, int(round(q.z * 32767.0)))
+		b.encode_s16(o + 6, int(round(q.w * 32767.0)))
+		o += 8
+
+
+static func unpack_pose(b: PackedByteArray, off: int) -> Dictionary:
+	var pose := {}
+	var o := off
+	for k in ["h", "l", "r"]:
+		pose[k] = Vector3(b.decode_float(o), b.decode_float(o + 4), b.decode_float(o + 8))
+		o += 12
+	for k in ["hq", "lq", "rq"]:
+		var q := Quaternion(b.decode_s16(o) / 32767.0, b.decode_s16(o + 2) / 32767.0, b.decode_s16(o + 4) / 32767.0, b.decode_s16(o + 6) / 32767.0)
+		pose[k] = q.normalized() if q.length_squared() > 1e-6 else Quaternion.IDENTITY
+		o += 8
+	return pose
+
+
+func _send_poses(now: float) -> void:
+	if now < send_at or enet == null:
+		return
+	send_at = now + SEND_EVERY
+	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	var flags := 1 if (afk or player.room_mode) else 0
+	if mode == JOINED:
+		if test_mute:
+			return
+		var b := PackedByteArray()
+		b.resize(2 + POSE_BYTES)
+		b[0] = 1
+		b[1] = flags
+		pack_pose(b, 2, my_pose())
+		enet.set_target_peer(1)
+		enet.put_packet(b)
+	elif mode == HOSTING:
+		if test_mute:
+			return
+		players[0]["pose"] = my_pose()
+		players[0]["afk"] = flags & 1 != 0
+		var list := []
+		for s in players:
+			if not players[s]["pose"].is_empty():
+				list.append(s)
+		var b := PackedByteArray()
+		b.resize(2 + list.size() * (2 + POSE_BYTES))
+		b[0] = 2
+		b[1] = list.size()
+		var off := 2
+		for s in list:
+			var p: Dictionary = players[s]
+			b[off] = s
+			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0)
+			pack_pose(b, off + 2, p["pose"])
+			off += 2 + POSE_BYTES
+		for s in players:
+			if s != 0:
+				enet.set_target_peer(int(players[s]["peer"]))
+				enet.put_packet(b)
+
+
+# ================================================================== avatars
+
+func _sync_avatars() -> void:
+	for s in players:
+		if s == my_slot:
+			continue
+		var p: Dictionary = players[s]
+		var a: RemoteAvatar = avatars.get(s)
+		if a == null:
+			a = RemoteAvatar.new()
+			avatars_root.add_child(a)
+			a.setup(main.level.meshes, main.fonts, main.level.phys, main.fx)
+			avatars[s] = a
+		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
+	for s in avatars.keys():
+		if not players.has(s):
+			_drop_avatar(s, "poof")
+
+
+func _drop_avatar(s: int, how: String) -> void:
+	if not avatars.has(s):
+		return
+	var a: RemoteAvatar = avatars[s]
+	avatars.erase(s)
+	if how == "dissolve":
+		a.dissolve(_now(), true)
+	else:
+		a.poof(true)
+
+
+# ==================================================================== update
+
+func update(dt: float, now: float) -> void:
+	clock = now
+	for c in brokers:
+		c.poll(now)
+	for mid in seen.keys():
+		if now - float(seen[mid]) > 30.0:
+			seen.erase(mid)
+	var pruned := false
+	for id in rooms.keys():
+		if now - float(rooms[id]["at"]) > ROOM_TTL:
+			rooms.erase(id)
+			pruned = true
+	if pruned:
+		rooms_changed.emit()
+	_stun_poll(now)
+	if closing_at >= 0.0 and now >= closing_at:
+		_finish_leaving()
+		return
+	match mode:
+		JOINING:
+			_punch_from_client(now)
+			if enet:
+				_read_packets(now)
+			if mode == JOINING and now > join_deadline:
+				_fail("Couldn't connect to that room" if host_id != "" else "No room with that code")
+		HOSTING:
+			if enet:
+				_punch_from_host(now)
+				_read_packets(now)
+				if now >= announce_at:
+					announce_at = now + ANNOUNCE_EVERY
+					_announce()
+				_host_presence(now)
+		JOINED:
+			if enet:
+				_read_packets(now)
+			_client_presence(now)
+	if in_room():
+		_afk_step(now)
+		_send_poses(now)
+	for s in avatars:
+		var a: RemoteAvatar = avatars[s]
+		var p: Dictionary = players.get(s, {})
+		var away: bool = p.get("away", false) or p.get("afk", false) or (s == 0 and host_away)
+		a.set_away(away, now)
+		a.update(dt, now)
+
+
+func _host_presence(now: float) -> void:
+	var anyone := false
+	for s in players.keys():
+		if s == 0:
+			continue
+		var p: Dictionary = players[s]
+		var quiet := now - float(p["last_rx"])
+		p["away"] = quiet > AWAY_AFTER
+		if quiet < HOST_GONE_AFTER:
+			anyone = true
+		if quiet > GONE_AFTER:
+			_remove_player(s, "dissolve")
+	# can't reach a message board or any player for 15 s: close the room
+	var boards_down := not online_ok() and not local_test
+	if boards_down and not anyone:
+		if lost_since < 0.0:
+			lost_since = now
+		elif now - lost_since > HOST_GONE_AFTER:
+			leave("hostlost")
+	else:
+		lost_since = -1.0
+
+
+func _client_presence(now: float) -> void:
+	var quiet := now - last_host_rx
+	var was := host_away
+	host_away = quiet > AWAY_AFTER
+	if host_away and not was:
+		_say("Reconnecting...")
+	elif was and not host_away:
+		_say("Back online")
+	if quiet > HOST_GONE_AFTER:
+		_host_gone()
+
+
+func _afk_step(now: float) -> void:
+	var moved := player.head.distance_to(ref_head) > 0.05 or player.hands[0].pos.distance_to(ref_l) > 0.06 \
+		or player.hands[1].pos.distance_to(ref_r) > 0.06
+	if moved:
+		ref_head = player.head
+		ref_l = player.hands[0].pos
+		ref_r = player.hands[1].pos
+		still_since = now
+		if afk:
+			afk = false
+			main.blink()
+			_say("Welcome back!")
+		return
+	var still := now - still_since
+	if not afk and still > AFK_AFTER:
+		afk = true
+		main.blink()
+		main.ui.toast("You're away, move to come back", Color("#c59bff"), true, 6.0)
+	if afk and still > AFK_KICK:
+		leave("afk")
+
+
+func _reset_afk() -> void:
+	afk = false
+	still_since = clock
+	ref_head = player.head
+	ref_l = player.hands[0].pos
+	ref_r = player.hands[1].pos
+
+
+## Your name/color/hat changed: tell the room.
+func profile_changed() -> void:
+	if mode == JOINED:
+		_send_event(1, {"t": "profile", "name": player.pname, "color": player.color_idx,
+			"hat": player.hat, "badge": player.face_badge, "black": player.badge_on})
+	elif mode == HOSTING:
+		players[0] = _me_entry().merged({"pose": players[0].get("pose", {})}, true)
+		_send_roster()
+
+
+func ping_ms() -> int:
+	if mode != JOINED or enet == null:
+		return -1
+	var pp := enet.get_peer(1)
+	return int(pp.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)) if pp else -1
+
+
+func _now() -> float:
+	return clock
+
+
+## Names that show to everyone: no bad words.
+static func clean_name(n: String) -> String:
+	var s := n.to_lower()
+	for pair in [["0", "o"], ["1", "i"], ["3", "e"], ["4", "a"], ["5", "s"], ["7", "t"], ["@", "a"], ["$", "s"], ["!", "i"]]:
+		s = s.replace(pair[0], pair[1])
+	var letters := ""
+	for ch in s:
+		if ch >= "a" and ch <= "z":
+			letters += ch
+	for w in BAD:
+		var word: String = w
+		var plain := ""
+		for i in range(word.length()):
+			plain += char((word.unicode_at(i) - 97 + 13) % 26 + 97)
+		if letters.contains(plain):
+			return "SHRMONK"
+	return n if n.strip_edges() != "" else "SHRMONK"

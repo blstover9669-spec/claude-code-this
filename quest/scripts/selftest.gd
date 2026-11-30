@@ -696,6 +696,277 @@ func _budget_check() -> Dictionary:
 	return res
 
 
+## Online rooms, the parts that need no network: STUN replies, poses, MQTT
+## packets, the name filter, the SERVERS board, and another player's fuzz
+## going ghost on a chair and dissolving (simulated clock).
+func _net_check() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	# STUN: a reply saying we're 203.0.113.7:54321 on the internet
+	var tx := PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+	var rep := PackedByteArray([0x01, 0x01, 0x00, 0x0C, 0x21, 0x12, 0xA4, 0x42])
+	rep.append_array(tx)
+	var xp := 54321 ^ 0x2112
+	rep.append_array(PackedByteArray([0x00, 0x20, 0x00, 0x08, 0x00, 0x01, (xp >> 8) & 0xFF, xp & 0xFF, 203 ^ 0x21, 0 ^ 0x12, 113 ^ 0xA4, 7 ^ 0x42]))
+	res["stun_reads_address"] = Net.parse_stun(rep, tx) == ["203.0.113.7", 54321]
+	res["stun_ignores_strangers"] = Net.parse_stun(rep, PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).is_empty()
+	# a pose survives packing
+	var pose := {"h": Vector3(1.5, 2.25, -3.0), "hq": Quaternion(Vector3.UP, 0.7), "l": Vector3(1.0, 1.4, -2.8),
+		"lq": Quaternion(Vector3.RIGHT, 0.3), "r": Vector3(2.0, 1.3, -2.9), "rq": Quaternion.IDENTITY}
+	var pb := PackedByteArray()
+	pb.resize(Net.POSE_BYTES)
+	Net.pack_pose(pb, 0, pose)
+	var back := Net.unpack_pose(pb, 0)
+	res["pose_round_trip"] = (back["h"] as Vector3).distance_to(pose["h"]) < 1e-4 and (back["r"] as Vector3).distance_to(pose["r"]) < 1e-4 \
+		and (back["hq"] as Quaternion).angle_to(pose["hq"]) < 0.002 and (back["lq"] as Quaternion).angle_to(pose["lq"]) < 0.002
+	# MQTT: a message split across two pieces still comes out whole
+	var mc := MqttClient.new("ws://test", "t")
+	var got := []
+	mc.message.connect(func(t: String, p: PackedByteArray) -> void: got.append([t, p.get_string_from_utf8()]))
+	var body := MqttClient._str("shroomscramble/v1/rooms")
+	body.append_array("{\"k\":\"room\"}".to_utf8_buffer())
+	var pkt := PackedByteArray([0x30, body.size()])
+	pkt.append_array(body)
+	mc.buf = pkt.slice(0, 9)
+	mc._parse(0.0)
+	var none_yet := got.is_empty()
+	mc.buf.append_array(pkt.slice(9))
+	mc._parse(0.0)
+	res["mqtt_split_message"] = none_yet and got == [["shroomscramble/v1/rooms", "{\"k\":\"room\"}"]]
+	# names other players see
+	var rude := ""
+	for i in range(Net.BAD[0].length()):
+		rude += char((Net.BAD[0].unicode_at(i) - 97 + 13) % 26 + 97)
+	res["names_kept"] = Net.clean_name("Pip") == "Pip" and Net.clean_name("SHRMONK") == "SHRMONK"
+	res["bad_names_hidden"] = Net.clean_name("x" + rude.to_upper() + "y") == "SHRMONK" and Net.clean_name(rude.replace("i", "1")) == "SHRMONK"
+	# another player: live, then away (chair, ghost, sitting), back, then dissolving
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, m.fx)
+	av.set_profile("PIP", 3, "cap", "", false)
+	var t0 := 500.0
+	var head := Vector3(1.5, 1.55, 11.0)
+	for i in range(10):
+		av.push_pose(t0 + i * 0.066, {"h": head, "hq": Quaternion.IDENTITY, "l": head + Vector3(-0.3, -0.5, -0.3),
+			"lq": Quaternion.IDENTITY, "r": head + Vector3(0.3, -0.5, -0.3), "rq": Quaternion.IDENTITY})
+	av.update(0.016, t0 + 0.7)
+	res["avatar_shows"] = av.visible and (av.cur["h"] as Vector3).distance_to(head) < 0.01 and av.hat_mesh.visible
+	res["avatar_color"] = av.body_mat.albedo_color.is_equal_approx(VRPlayer.COLORS[3])
+	av.set_away(true, t0 + 1.0)
+	var mid_hop := false
+	for i in range(200):
+		var t := t0 + 1.0 + i * 0.02
+		av.update(0.02, t)
+		if absf(t - (t0 + 2.0)) < 0.011:
+			mid_hop = av.body_root.global_position.distance_to(av.walk_from) > 0.1
+	res["chair_poofs_in"] = av.chair != null and av.chair.visible and av.chair.scale.x > 0.9
+	res["ghostly"] = absf(av.body_mat.albedo_color.a - RemoteAvatar.GHOST_ALPHA) < 0.01
+	res["hops_over"] = mid_hop
+	var sit := av.seat + av.chair_basis * Vector3(0, RemoteAvatar.SEAT_Y + RemoteAvatar.SIT_UP, 0.03)
+	res["sits_on_chair"] = av.body_root.global_position.distance_to(sit) < 0.06
+	res["chair_on_ground"] = m.level.phys.sdf(av.seat.x, av.seat.y - 0.03, av.seat.z, m.level.phys.gather(av.seat.x, av.seat.y, av.seat.z, 1.0)) < 0.03
+	res["name_says_away"] = av.name_tag.text.ends_with("(away)")
+	av.set_away(false, t0 + 6.0)
+	res["back_from_away"] = not av.chair.visible and av.body_mat.albedo_color.a > 0.99 and not av.name_tag.text.ends_with("(away)")
+	av.set_away(true, t0 + 7.0)
+	av.update(0.02, t0 + 10.0)
+	av.dissolve(t0 + 10.0, false)
+	av.update(0.02, t0 + 10.9)
+	var half: float = av.dissolve_mat.get_shader_parameter("amount")
+	var blue: bool = (av.body_mesh.material_override == av.dissolve_mat) and ((av.chair.get_child(0) as MeshInstance3D).material_override == av.dissolve_mat)
+	av.update(0.02, t0 + 12.0)
+	res["dissolves_blue_with_chair"] = blue and half > 0.4 and half < 0.6 and not av.visible
+	av.queue_free()
+	# the room's rules on the host: quiet 3 s = away, 30 s = removed (dissolve)
+	net.mode = Net.HOSTING
+	net.players = {0: net._me_entry(), 1: {"id": "x", "peer": 7, "name": "PIP", "color": 1, "hat": "", "badge": "", "black": false,
+		"last_rx": t0, "afk": false, "away": false, "pose": {}}}
+	net._host_presence(t0 + 2.0)
+	var fresh: bool = not net.players[1]["away"]
+	net._host_presence(t0 + 3.5)
+	res["quiet_3s_away"] = fresh and net.players[1]["away"]
+	net._host_presence(t0 + 29.0)
+	var still_in := net.players.has(1)
+	net._host_presence(t0 + 30.5)
+	res["quiet_30s_removed"] = still_in and not net.players.has(1)
+	net.players.clear()
+	net.mode = Net.OFFLINE
+	# a player's view of the host: quiet 3 s = reconnecting (ghost), 15 s = room closed
+	net.mode = Net.JOINED
+	net.players = {0: {"name": "HOSTY", "color": 0, "hat": "", "badge": "", "black": false, "last_rx": t0, "afk": false, "away": false, "pose": {}}}
+	net.last_host_rx = t0
+	net.clock = t0 + 3.5
+	net._client_presence(t0 + 3.5)
+	var host_ghost := net.host_away
+	net._client_presence(t0 + 14.0)
+	var not_yet := net.closing_at < 0.0
+	net._client_presence(t0 + 15.5)
+	res["host_quiet_3s_ghost"] = host_ghost
+	res["host_quiet_15s_room_closes"] = not_yet and net.closing_at > 0.0 and net.closing_msg == "The room closed"
+	net._finish_leaving()
+	res["back_offline"] = net.mode == Net.OFFLINE and not m.game.online
+	# AFK: a minute still = away, 1:50 = you leave
+	net.mode = Net.JOINED
+	net.clock = t0
+	net._reset_afk()
+	net._afk_step(t0 + 59.0)
+	var not_afk := not net.afk
+	net._afk_step(t0 + 60.5)
+	var afk_now := net.afk
+	net._afk_step(t0 + 109.0)
+	var stays := net.closing_at < 0.0
+	net._afk_step(t0 + 110.5)
+	res["afk_1min_away"] = not_afk and afk_now
+	res["afk_1m50_leaves"] = stays and net.closing_at >= 0.0 and net.closing_msg == "You were away too long"
+	net._finish_leaving()
+	# the SERVERS board: poke CODE, type 4 8 2 1, DEL, 1, OK -> looking for room 4821
+	var board: ServerBoard = m.server_board
+	res["board_on_ground"] = absf(m.level.phys.sdf(board.global_position.x, board.global_position.y - 0.03, board.global_position.z,
+		m.level.phys.gather(board.global_position.x, board.global_position.y, board.global_position.z, 1.0))) < 0.06
+	var far := board.global_position + Vector3(0, 5, 0)
+	var poke := func(id: String) -> void:
+		var bt: Dictionary = board.buttons[id]
+		var at: Vector3 = board.face.global_transform * Vector3(bt["x"], bt["y"], ServerBoard.BTN_D * 0.5)
+		board.fake_hands = [far, at]
+		board.update(0.02, now)
+		now += 0.5
+		board.fake_hands = [far, far]
+		board.update(0.02, now)
+		now += 0.5
+	board.refresh()
+	res["board_buttons"] = board.buttons["host"]["mesh"].visible and board.buttons["private"]["mesh"].visible and board.buttons["code"]["mesh"].visible \
+		and not board.buttons["leave"]["mesh"].visible
+	poke.call("code")
+	var keypad: bool = board.view == "code" and board.buttons["k5"]["mesh"].visible
+	for k in ["k4", "k8", "k2", "k1", "kDEL", "k1"]:
+		poke.call(k)
+	var typed := board.typed
+	poke.call("kOK")
+	res["code_keypad"] = keypad and typed == "4821" and net.mode == Net.JOINING and net.code == "4821"
+	net._fail("test")
+	board.fake_hands = []
+	board.view = "list"
+	board.refresh()
+	return res
+
+
+## Live online test, two copies of the game through a local message board:
+##   -- --selftest --only=mphost   --brokers=ws://127.0.0.1:8883/mqtt
+##   -- --selftest --only=mpjoin   --brokers=...   (public room)
+##   -- --selftest --only=mpprivhost / mpprivjoin --codefile=PATH (private)
+var mp_box := [""]
+
+
+func _mp_run(seconds: float, until := Callable()) -> bool:
+	var end := Time.get_ticks_msec() * 0.001 + seconds
+	while Time.get_ticks_msec() * 0.001 < end:
+		var t := Time.get_ticks_msec() * 0.001
+		P.update_vr(1.0 / 60.0, t)
+		m.net.update(1.0 / 60.0, t)
+		if until.is_valid() and until.call():
+			return true
+		OS.delay_msec(16)
+	return false
+
+
+func _mp_arg(prefix: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(prefix):
+			return a.substr(prefix.length())
+	return ""
+
+
+func _mp_host(priv: bool) -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	P.pname = "HOSTY"
+	_reset(Vector3(0.0, 1.5, 15.0))
+	_place(Vector3(0.0, 1.6, 15.0), 0.0)
+	net.host_room(priv)
+	res["hosting"] = _mp_run(8.0, func() -> bool: return net.in_room())
+	if priv:
+		var f := FileAccess.open(_mp_arg("--codefile="), FileAccess.WRITE)
+		f.store_string(net.code)
+		f.close()
+	res["someone_joined"] = _mp_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	res["their_name"] = net.players[s]["name"]
+	_mp_run(3.0)
+	var av: RemoteAvatar = net.avatars.get(s)
+	res["sees_them"] = av != null and av.visible
+	var seen_at: Vector3 = av.cur.get("h", Vector3.ZERO) if av else Vector3.ZERO
+	res["sees_them_at"] = [snappedf(seen_at.x, 0.01), snappedf(seen_at.y, 0.01), snappedf(seen_at.z, 0.01)]
+	res["my_head"] = [snappedf(P.head.x, 0.01), snappedf(P.head.y, 0.01), snappedf(P.head.z, 0.01)]
+	if priv:
+		# go quiet: after 15 s they give up on the room, and drop out here
+		net.test_mute = true
+		var t0 := Time.get_ticks_msec() * 0.001
+		res["they_leave_when_host_quiet"] = _mp_run(40.0, func() -> bool: return net.players.size() == 1)
+		res["after_s"] = snappedf(Time.get_ticks_msec() * 0.001 - t0, 0.1)
+		net.test_mute = false
+	else:
+		res["saw_them_go_away"] = _mp_run(20.0, func() -> bool: return net.players.has(s) and net.players[s]["away"])
+		res["chair_out"] = av != null and av.chair != null and av.chair.visible
+		res["saw_them_come_back"] = _mp_run(20.0, func() -> bool: return net.players.has(s) and not net.players[s]["away"])
+		res["saw_them_leave"] = _mp_run(20.0, func() -> bool: return net.players.size() == 1)
+	net.leave("")
+	_mp_run(1.0)
+	res["closed_room"] = net.mode == Net.OFFLINE
+	return res
+
+
+func _mp_join(priv: bool) -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	P.pname = "JOINY"
+	_reset(Vector3(3.0, 1.5, 12.0))
+	_place(Vector3(3.0, 1.6, 12.0), 0.0)
+	if priv:
+		mp_box[0] = ""
+		res["got_code"] = _mp_run(40.0, func() -> bool:
+			var f := FileAccess.open(_mp_arg("--codefile="), FileAccess.READ)
+			if f:
+				mp_box[0] = f.get_as_text().strip_edges()
+			return str(mp_box[0]).length() == 4)
+		net.join_code(mp_box[0])
+	else:
+		res["sees_room"] = _mp_run(40.0, func() -> bool:
+			for e in net.room_list():
+				if e[1]["name"] == "HOSTY's room":
+					mp_box[0] = e[0]
+					return true
+			return false)
+		net.join_room(mp_box[0])
+	res["joined"] = _mp_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		res["status"] = net.status
+		return res
+	res["room_name"] = net.room_name
+	_mp_run(3.0)
+	var av: RemoteAvatar = net.avatars.get(0)
+	res["sees_host"] = av != null and av.visible
+	var seen_at: Vector3 = av.cur.get("h", Vector3.ZERO) if av else Vector3.ZERO
+	res["sees_them_at"] = [snappedf(seen_at.x, 0.01), snappedf(seen_at.y, 0.01), snappedf(seen_at.z, 0.01)]
+	res["my_head"] = [snappedf(P.head.x, 0.01), snappedf(P.head.y, 0.01), snappedf(P.head.z, 0.01)]
+	res["ping_ms"] = net.ping_ms()
+	if priv:
+		var t0 := Time.get_ticks_msec() * 0.001
+		res["host_ghost_when_quiet"] = _mp_run(12.0, func() -> bool: return net.host_away)
+		res["room_closed_when_quiet"] = _mp_run(30.0, func() -> bool: return net.mode == Net.OFFLINE)
+		res["closed_after_s"] = snappedf(Time.get_ticks_msec() * 0.001 - t0, 0.1)
+	else:
+		net.test_mute = true # as if our Wi-Fi died for 8 s
+		_mp_run(8.0)
+		net.test_mute = false
+		_mp_run(6.0)
+		net.leave("")
+		_mp_run(1.5)
+		res["left"] = net.mode == Net.OFFLINE
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -1402,7 +1673,8 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "net": _net_check,
+				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true)}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1500,6 +1772,7 @@ func run(main) -> void:
 	print("SELFTEST_ROPE ", JSON.stringify(_rope_check()))
 	print("SELFTEST_CONSOLE ", JSON.stringify(_console_check()))
 	print("SELFTEST_BUDGET ", JSON.stringify(_budget_check()))
+	print("SELFTEST_NET ", JSON.stringify(_net_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

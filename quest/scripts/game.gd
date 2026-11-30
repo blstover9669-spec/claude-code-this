@@ -49,6 +49,8 @@ var fx: FX
 
 var mode_idx := 0
 var state := "free"
+## in an online room (multiplayer part 1: rounds stay off until part 2)
+var online := false
 var timer := 0.0
 var elapsed := 0.0
 var result_timer := 0.0

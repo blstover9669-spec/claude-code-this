@@ -381,6 +381,8 @@ func _label(id: String) -> String:
 		"prev", "next":
 			return "MODE"
 		"start":
+			if game.online:
+				return "ONLINE"
 			return "START" if game.state == "free" else "STOP"
 		"bots":
 			return "BOTS %d" % game.bot_count()
@@ -566,7 +568,10 @@ func press(b: Dictionary, t: float, hand) -> void:
 		"next":
 			game.next_mode(1)
 		"start":
-			game.toggle_round()
+			if game.online:
+				toast("Online rounds are coming in the next update!", Color("#7bdff2"), true)
+			else:
+				game.toggle_round()
 		"bots":
 			game.cycle_bots()
 			toast("%d BOTS" % game.bot_count(), Color("#74c0fc"))

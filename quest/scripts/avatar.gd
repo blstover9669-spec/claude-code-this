@@ -1,0 +1,444 @@
+class_name RemoteAvatar
+extends Node3D
+## Another player in your room: the same fuzzy shrmonk as your mirror self,
+## with their hands, name, color, hat and face badge, moving smoothly from the
+## poses their headset sends (shown a tenth of a second late so there's always
+## a next pose to glide toward).
+##
+## When they drop out or go AFK, everyone's headset plays the same little
+## scene by itself: a chair poofs in, their fuzz turns ghostly, hops over and
+## sits down. If they never come back, fuzz and chair turn blue and dissolve.
+
+const INTERP := 0.1
+const EYE_SPOT := Vector3(0, 0.08, 0.3)
+const GHOST_ALPHA := 0.45
+const DISSOLVE_TIME := 1.8
+const SEAT_Y := 0.46
+const SIT_UP := 0.3
+const BADGE_BLACK := Color(0.035, 0.035, 0.04)
+const DISSOLVE_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform float amount = 0.0;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+float h(vec3 p) {
+	return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+float n3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h(i), h(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h(i + vec3(0.0, 1.0, 0.0)), h(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+		mix(mix(h(i + vec3(0.0, 0.0, 1.0)), h(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h(i + vec3(0.0, 1.0, 1.0)), h(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+void fragment() {
+	float n = n3(wpos * 11.0) * 0.7 + n3(wpos * 27.0) * 0.3;
+	if (n < amount) {
+		discard;
+	}
+	float edge = 1.0 - smoothstep(0.0, 0.08, n - amount);
+	ALBEDO = mix(vec3(0.18, 0.5, 1.0), vec3(0.75, 0.95, 1.0), edge);
+}
+"""
+
+var meshes: Dictionary
+var phys: Phys
+var fx: FX
+var badge_font: Font
+var body_root: Node3D
+var body_mesh: MeshInstance3D
+var body_mat: StandardMaterial3D
+var eyes: MeshInstance3D
+var hat_mesh: MeshInstance3D
+var face_node: Node3D
+var name_tag: Label3D
+var hands: Array[Node3D] = []
+var arms: Array[MeshInstance3D] = []
+var hand_mat: StandardMaterial3D
+var arm_mat: StandardMaterial3D
+var vc_mat: StandardMaterial3D
+var eye_mat: StandardMaterial3D
+var pname := ""
+var badge_id := ""
+var snaps: Array = []
+var cur := {}
+var away := false
+var away_t := 0.0
+var chair: Node3D
+var chair_mats: Array[StandardMaterial3D] = []
+var walk_from := Vector3.ZERO
+var seat := Vector3.ZERO
+var chair_basis := Basis.IDENTITY
+var start_yaw := 0.0
+var dissolving := -1.0
+var free_after := false
+var dissolve_mat: ShaderMaterial
+var blink_at := 2.0
+var blink_end := 0.0
+
+
+func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> void:
+	meshes = p_meshes
+	phys = p_phys
+	fx = p_fx
+	badge_font = fonts["bold"]
+	hand_mat = Level.lambert(Color.WHITE)
+	arm_mat = Level.lambert(Color.WHITE)
+	body_mat = Level.lambert(Color.WHITE)
+	vc_mat = Level.lambert(Color.WHITE, true)
+	eye_mat = Level.lambert(Color.WHITE, true)
+	for side in range(2):
+		var n := Node3D.new()
+		n.top_level = true
+		var mitt := MeshInstance3D.new()
+		mitt.mesh = meshes["player_mitt"]
+		mitt.material_override = hand_mat
+		n.add_child(mitt)
+		var thumb := MeshInstance3D.new()
+		thumb.mesh = meshes["player_thumb"]
+		thumb.material_override = hand_mat
+		thumb.position = Vector3(-0.035 if side == 1 else 0.035, 0.0, -0.04)
+		n.add_child(thumb)
+		add_child(n)
+		hands.append(n)
+		var arm := MeshInstance3D.new()
+		arm.mesh = meshes["player_arm"]
+		arm.material_override = arm_mat
+		arm.top_level = true
+		add_child(arm)
+		arms.append(arm)
+	body_root = Node3D.new()
+	body_root.top_level = true
+	add_child(body_root)
+	body_mesh = MeshInstance3D.new()
+	body_mesh.mesh = meshes["bot_body"]
+	body_mesh.material_override = body_mat
+	body_root.add_child(body_mesh)
+	eyes = MeshInstance3D.new()
+	eyes.mesh = meshes["bot_eyes"]
+	eyes.material_override = eye_mat
+	eyes.position = Vector3(0, 0.08, 0)
+	body_root.add_child(eyes)
+	if meshes.has("mouth"):
+		var mouth := MeshInstance3D.new()
+		mouth.mesh = meshes["mouth"]
+		mouth.material_override = vc_mat
+		body_mesh.add_child(mouth)
+	hat_mesh = MeshInstance3D.new()
+	hat_mesh.material_override = vc_mat
+	hat_mesh.visible = false
+	body_mesh.add_child(hat_mesh)
+	name_tag = Label3D.new()
+	name_tag.font = fonts.get("semibold", fonts["bold"])
+	name_tag.font_size = 48
+	name_tag.pixel_size = 0.0036
+	name_tag.outline_size = 14
+	name_tag.outline_modulate = Color(0.1, 0.06, 0.18, 0.85)
+	name_tag.modulate = Color(1, 0.97, 0.93)
+	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_tag.top_level = true
+	add_child(name_tag)
+	dissolve_mat = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = DISSOLVE_SHADER
+	dissolve_mat.shader = sh
+	visible = false
+
+
+func set_profile(n: String, color_idx: int, hat: String, badge: String, black: bool) -> void:
+	pname = n
+	name_tag.text = n + (" (away)" if away else "")
+	var c: Color = BADGE_BLACK if black else VRPlayer.COLORS[posmod(color_idx, VRPlayer.COLORS.size())]
+	for m in [body_mat, hand_mat]:
+		m.albedo_color = Color(c, m.albedo_color.a)
+	arm_mat.albedo_color = Color(c * 0.8, arm_mat.albedo_color.a)
+	hat_mesh.visible = hat != "" and meshes.has("hatonly_" + hat)
+	if hat_mesh.visible:
+		hat_mesh.mesh = meshes["hatonly_" + hat]
+	if badge != badge_id:
+		badge_id = badge
+		if face_node:
+			face_node.queue_free()
+			face_node = null
+		if badge != "" and Badges.INFO.has(badge):
+			face_node = Badges.make(badge, badge_font, false)
+			face_node.position = Vector3(0, -0.17, 0.33)
+			body_mesh.add_child(face_node)
+
+
+func push_pose(t: float, pose: Dictionary) -> void:
+	snaps.append([t, pose])
+	while snaps.size() > 12:
+		snaps.pop_front()
+	if cur.is_empty():
+		cur = pose
+
+
+func update(_dt: float, now: float) -> void:
+	if dissolving >= 0.0:
+		var k := (now - dissolving) / DISSOLVE_TIME
+		dissolve_mat.set_shader_parameter("amount", clampf(k, 0.0, 1.0))
+		name_tag.modulate.a = clampf(1.0 - k * 2.0, 0.0, 1.0)
+		if k >= 1.0:
+			visible = false
+			if free_after:
+				queue_free()
+		return
+	if away:
+		_away_step(now)
+		return
+	if snaps.is_empty():
+		return
+	visible = true
+	# a tenth of a second behind, gliding between the two poses around then
+	var rt := now - INTERP
+	var a: Array = snaps[0]
+	var b: Array = snaps[snaps.size() - 1]
+	for i in range(snaps.size() - 1):
+		if float(snaps[i][0]) <= rt and float(snaps[i + 1][0]) >= rt:
+			a = snaps[i]
+			b = snaps[i + 1]
+			break
+	var span := float(b[0]) - float(a[0])
+	var k := clampf((rt - float(a[0])) / span, 0.0, 1.0) if span > 1e-4 else 1.0
+	if rt >= float(b[0]):
+		k = 1.0
+	cur = _mix(a[1], b[1], k)
+	_show_pose(cur, now)
+
+
+static func _mix(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
+	return {"h": (a["h"] as Vector3).lerp(b["h"], k), "hq": (a["hq"] as Quaternion).slerp(b["hq"], k),
+		"l": (a["l"] as Vector3).lerp(b["l"], k), "lq": (a["lq"] as Quaternion).slerp(b["lq"], k),
+		"r": (a["r"] as Vector3).lerp(b["r"], k), "rq": (a["rq"] as Quaternion).slerp(b["rq"], k)}
+
+
+## Where the body goes for a head pose (the same as your own mirror self).
+static func body_basis(hq: Quaternion) -> Basis:
+	var f := Basis(hq) * Vector3(0, 0, -1)
+	var flat := sqrt(f.x * f.x + f.z * f.z)
+	var pitch := atan2(f.y, flat)
+	return Basis(Vector3.UP, atan2(f.x, f.z)) * Basis(Vector3.RIGHT, clampf(-pitch * 0.35, -0.35, 0.45))
+
+
+func _show_pose(pose: Dictionary, now: float) -> void:
+	var head: Vector3 = pose["h"]
+	var bb := body_basis(pose["hq"])
+	var body_c := head - bb * EYE_SPOT
+	body_root.global_transform = Transform3D(bb, body_c)
+	body_mesh.scale = Vector3.ONE
+	name_tag.global_position = body_c + Vector3(0, 0.82, 0)
+	_blink(now)
+	var side_x := -bb.x.normalized()
+	for i in range(2):
+		var hp: Vector3 = pose["l"] if i == 0 else pose["r"]
+		var hq: Quaternion = pose["lq"] if i == 0 else pose["rq"]
+		hands[i].visible = true
+		hands[i].global_transform = Transform3D(Basis(hq), hp)
+		var shoulder := body_c + side_x * ((1.0 if i == 1 else -1.0) * 0.25) + Vector3(0, 0.02, 0)
+		_arm(i, shoulder, hp)
+
+
+func _arm(i: int, from: Vector3, to: Vector3) -> void:
+	var dv := to - from
+	var dl := dv.length()
+	arms[i].visible = dl > 0.08
+	if dl > 1e-4:
+		arms[i].global_transform = Transform3D(Basis(Quaternion(Vector3.UP, dv / dl)) * Basis.from_scale(Vector3(1.0, maxf(0.01, dl - 0.04), 1.0)), from)
+
+
+func _blink(now: float) -> void:
+	if now > blink_at:
+		blink_end = now + 0.12
+		blink_at = now + randf_range(2.0, 6.0)
+	eyes.scale.y = 0.12 if now < blink_end else 1.0
+
+
+# ============================================================ ghost + chair
+
+func set_away(on: bool, now: float) -> void:
+	if on == away or dissolving >= 0.0:
+		return
+	away = on
+	name_tag.text = pname + (" (away)" if on else "")
+	if on:
+		away_t = now
+		_place_chair()
+		_set_ghost(true)
+		if fx:
+			fx.burst(seat + Vector3(0, 0.4, 0), Color("#fff7ec"), 14, 2.0, 0.5)
+	else:
+		_set_ghost(false)
+		if chair:
+			chair.visible = false
+			if fx:
+				fx.burst(seat + Vector3(0, 0.4, 0), Color("#fff7ec"), 14, 2.0, 0.5)
+		snaps.clear()
+
+
+func _set_ghost(on: bool) -> void:
+	for m in [body_mat, hand_mat, arm_mat, vc_mat, eye_mat]:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if on else BaseMaterial3D.TRANSPARENCY_DISABLED
+		m.albedo_color.a = GHOST_ALPHA if on else 1.0
+	if face_node:
+		face_node.visible = not on
+
+
+## The chair goes a step in front of them, on the ground, facing back toward
+## them: they hop over, turn round and sit.
+func _place_chair() -> void:
+	if cur.is_empty():
+		return
+	if not visible:
+		_show_pose(cur, away_t)
+	walk_from = body_root.global_position
+	var fwd := body_root.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var spot := walk_from + fwd * 0.9
+	var gy := _ground_y(spot, walk_from.y + 0.5)
+	if gy == INF or not _clear(Vector3(spot.x, gy + 0.6, spot.z)):
+		spot = walk_from
+		gy = _ground_y(spot, walk_from.y + 0.5)
+		if gy == INF:
+			gy = walk_from.y - SEAT_Y - SIT_UP
+	seat = Vector3(spot.x, gy, spot.z)
+	var back := walk_from - seat
+	back.y = 0.0
+	var yaw := atan2(back.x, back.z) if back.length() > 0.05 else atan2(fwd.x, fwd.z) + PI
+	chair_basis = Basis(Vector3.UP, yaw)
+	start_yaw = atan2(-back.x, -back.z) if back.length() > 0.05 else yaw
+	if chair == null:
+		_build_chair()
+	chair.global_transform = Transform3D(chair_basis, seat)
+	chair.scale = Vector3.ONE * 0.01
+	chair.visible = true
+
+
+func _ground_y(p: Vector3, from_y: float) -> float:
+	if phys == null:
+		return INF
+	var y := from_y
+	var lst := phys.gather(p.x, from_y - 3.0, p.z, 4.0)
+	while y > from_y - 6.0:
+		if phys.sdf(p.x, y, p.z, lst) < 0.02:
+			return y
+		y -= 0.04
+	return INF
+
+
+func _clear(p: Vector3) -> bool:
+	if phys == null:
+		return true
+	return phys.sdf(p.x, p.y, p.z, phys.gather(p.x, p.y, p.z, 1.0)) > 0.3
+
+
+func _build_chair() -> void:
+	chair = Node3D.new()
+	chair.top_level = true
+	add_child(chair)
+	var wood := Level.lambert(Color("#b07a45"))
+	var dark := Level.lambert(Color("#7d5230"))
+	chair_mats = [wood, dark]
+	var leg_h := SEAT_Y - 0.06
+	_part(Vector3(0.46, 0.06, 0.44), Vector3(0, SEAT_Y - 0.03, 0), wood)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_part(Vector3(0.05, leg_h, 0.05), Vector3(sx * 0.19, leg_h * 0.5, sz * 0.18), dark)
+		_part(Vector3(0.05, 0.5, 0.05), Vector3(sx * 0.19, SEAT_Y + 0.25, -0.2), dark)
+	_part(Vector3(0.42, 0.2, 0.04), Vector3(0, SEAT_Y + 0.36, -0.2), wood)
+
+
+func _part(size: Vector3, pos: Vector3, m: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = m
+	mi.position = pos
+	chair.add_child(mi)
+
+
+## The little scene: chair pops in, fuzz hops over, turns round, sits.
+func _away_step(now: float) -> void:
+	if cur.is_empty():
+		visible = false # never got a pose from them: nothing to show yet
+		return
+	visible = true
+	var t := now - away_t
+	if chair:
+		var s := clampf(t / 0.35, 0.0, 1.0)
+		chair.scale = Vector3.ONE * maxf(0.01, s + sin(s * PI) * 0.15)
+	for a in arms:
+		a.visible = false
+	var sit_c := seat + chair_basis * Vector3(0, SEAT_Y + SIT_UP, 0.03)
+	var pos := walk_from
+	var yaw := start_yaw
+	var squash := 1.0
+	if t < 0.4:
+		pos = walk_from
+	elif t < 1.9:
+		var p := (t - 0.4) / 1.5
+		pos = walk_from.lerp(sit_c + Vector3(0, 0.1, 0), p) + Vector3(0, absf(sin(p * PI * 3.0)) * 0.25, 0)
+	elif t < 2.3:
+		pos = sit_c + Vector3(0, 0.1, 0)
+		yaw = lerp_angle(start_yaw, _yaw_of(chair_basis), (t - 1.9) / 0.4)
+	elif t < 2.6:
+		var k := (t - 2.3) / 0.3
+		pos = sit_c + Vector3(0, 0.1 * (1.0 - k), 0)
+		yaw = _yaw_of(chair_basis)
+		squash = 1.0 - sin(k * PI) * 0.15
+	else:
+		pos = sit_c
+		yaw = _yaw_of(chair_basis)
+		squash = 1.0 + sin(now * 2.0) * 0.02
+	var bb := Basis(Vector3.UP, yaw)
+	body_root.global_transform = Transform3D(bb, pos)
+	body_mesh.scale = Vector3(1.0, squash, 1.0)
+	name_tag.global_position = pos + Vector3(0, 0.82, 0)
+	_blink(now)
+	var side_x := bb.x.normalized()
+	for i in range(2):
+		hands[i].visible = true
+		var sg := 1.0 if i == 1 else -1.0
+		hands[i].global_transform = Transform3D(bb, pos + side_x * (-sg * 0.33) + bb * Vector3(0, -0.12, 0.08))
+
+
+static func _yaw_of(b: Basis) -> float:
+	var z := b.z
+	return atan2(z.x, z.z)
+
+
+# ================================================================ goodbyes
+
+## Turn blue and dissolve away (with the chair, if they're sitting).
+func dissolve(now: float, then_free := false) -> void:
+	if dissolving >= 0.0:
+		return
+	dissolving = now
+	free_after = then_free
+	visible = true
+	dissolve_mat.set_shader_parameter("amount", 0.0)
+	_dissolve_all(self)
+
+
+func _dissolve_all(n: Node) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).material_override = dissolve_mat
+		elif c is Label3D and c != name_tag:
+			(c as Label3D).visible = false
+		_dissolve_all(c)
+
+
+## Gone in a puff (they left on purpose).
+func poof(then_free := false) -> void:
+	if fx and visible:
+		fx.burst(body_root.global_position, Color("#fff7ec"), 18, 2.5, 0.5)
+	visible = false
+	dissolving = 1e9
+	if then_free:
+		queue_free()

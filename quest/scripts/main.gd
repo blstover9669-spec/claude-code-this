@@ -40,6 +40,14 @@ var spawn_mirror: Mirror
 var modmenu: ModMenu
 var console: InGameConsole
 var budget: BudgetMenu
+## online rooms (multiplayer) and the SERVERS board at the spawn
+var net: Net
+var server_board: ServerBoard
+const BOARD_POS := Vector3(4.3, 0.0, 16.3)
+## the quick black blink when you go online, away or back
+var blink_mesh: MeshInstance3D
+var blink_mat: StandardMaterial3D
+var blink_t := -1.0
 var glowshrooms: Glowshrooms
 var mining: Mining
 var hollow: Hollow
@@ -334,6 +342,14 @@ func _build() -> void:
 	budget.setup(player, sfx, ui, fonts, mono)
 	console.other = budget
 	budget.other = console
+	_make_blink()
+	net = Net.new()
+	add_child(net)
+	net.setup(self)
+	server_board = ServerBoard.new()
+	level.add_child(server_board)
+	_place_board()
+	server_board.setup(net, player, sfx, fonts)
 	load_profile()
 	_christmas_badge()
 	print("Shroom Scramble started on %s, Christmas season %s" % [headset, "on" if xmas else "off"])
@@ -367,6 +383,8 @@ func _load_shop() -> void:
 ## Shrooms, hats and the badge (kept apart from the name, so earning Shrooms
 ## never marks the name as chosen)
 func save_shop() -> void:
+	if net:
+		net.profile_changed()
 	profile.set_value("shop", "shrooms", player.shrooms)
 	profile.set_value("shop", "owned", player.owned)
 	profile.set_value("shop", "hat", player.hat)
@@ -406,6 +424,8 @@ func save_profile() -> void:
 	profile.set_value("player", "color", player.color_idx)
 	profile.save(profile_path)
 	has_saved_name = true
+	if net:
+		net.profile_changed()
 	ui.labels_dirty = true
 	ui.dirty = true
 
@@ -498,6 +518,10 @@ func step(dt: float, now: float) -> void:
 		_attract(now)
 		view_pos = camera.global_position
 		view_basis = camera.global_transform.basis
+	net.update(dt, now)
+	if mode == "vr" or mode == "vrsim":
+		server_board.update(dt, now)
+	_blink_step(dt)
 	Bot.replans_left = 2
 	for b in bots:
 		b.update(dt, now)
@@ -530,6 +554,80 @@ static func night_amount(t: float) -> float:
 		return 1.0
 	c -= DAY_CYCLE[2]
 	return 1.0 - smoothstep(0.0, 1.0, c / DAY_CYCLE[3])
+
+
+## Online (in a room) or back to playing alone. Part 1 of multiplayer: in a
+## room you hang out, climb and swing together; your own bots and rounds
+## pause until you leave.
+func set_online(on: bool) -> void:
+	game.online = on
+	if on:
+		game.stop_round(true)
+		for b in bots:
+			b.set_active(false)
+		game._rebuild_ents()
+	else:
+		game.apply_bot_count()
+	ui.labels_dirty = true
+	ui.dirty = true
+
+
+## The SERVERS board stands right of the spawn, past the mirror, turned to
+## face you, its feet on the ground.
+func ground_y(x: float, z: float) -> float:
+	var lst := level.phys.gather(x, 1.0, z, 4.0)
+	var y := 3.0
+	while y > -3.0 and level.phys.sdf(x, y, z, lst) > 0.02:
+		y -= 0.02
+	return y
+
+
+func _place_board() -> void:
+	var p := BOARD_POS
+	var lst := level.phys.gather(p.x, 1.0, p.z, 4.0)
+	var y := 3.0
+	while y > -3.0 and level.phys.sdf(p.x, y, p.z, lst) > 0.02:
+		y -= 0.02
+	var to := level.spawn - p
+	server_board.transform = Transform3D(Basis(Vector3.UP, atan2(to.x, to.z)), Vector3(p.x, y, p.z))
+
+
+func _make_blink() -> void:
+	blink_mesh = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.25
+	sm.height = 0.5
+	blink_mesh.mesh = sm
+	blink_mat = Level.unshaded(Color(0, 0, 0, 0))
+	blink_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	blink_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	blink_mat.no_depth_test = true
+	blink_mat.render_priority = 118
+	blink_mesh.material_override = blink_mat
+	blink_mesh.visible = false
+	camera.add_child(blink_mesh)
+
+
+## A split second of black, fading out and back in (easy on the eyes).
+func blink() -> void:
+	blink_t = 0.0
+
+
+func _blink_step(dt: float) -> void:
+	if blink_t < 0.0:
+		return
+	blink_t += dt
+	var a := 0.0
+	if blink_t < 0.08:
+		a = blink_t / 0.08
+	elif blink_t < 0.14:
+		a = 1.0
+	elif blink_t < 0.32:
+		a = 1.0 - (blink_t - 0.14) / 0.18
+	else:
+		blink_t = -1.0
+	blink_mat.albedo_color.a = a
+	blink_mesh.visible = a > 0.0
 
 
 ## Eye positions for the mirror cameras: both eyes in VR, the camera otherwise.
@@ -824,6 +922,47 @@ func _setup_shot() -> void:
 			shot_view = "wrist"
 			_setup_shot()
 			return
+		"servers":
+			# the SERVERS board with a few rooms open
+			net.brokers.clear()
+			net.fake_online = true
+			net.stun_then = ""
+			net.nat = "ok"
+			net.rooms = {"a1": {"name": "PIP's room", "mode": "TAG", "n": 3, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false},
+				"b2": {"name": "MOSS's room", "mode": "LAVA RISE", "n": 5, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false},
+				"c3": {"name": "ZUZU's room", "mode": "SWORD FIGHT", "n": 8, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false}}
+			server_board.refresh()
+			mode = "freecam"
+			var fc := server_board.face.global_position
+			_look(fc + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fc)
+		"players":
+			# other players: one live, one sitting on its chair as a ghost, one dissolving
+			net.brokers.clear()
+			var t := 100.0
+			var specs := [["PIP", 3, "cap", Vector3(-0.9, 0.0, 12.6)], ["MOSS", 2, "leaf", Vector3(0.5, 0.0, 12.2)], ["ZUZU", 4, "horns", Vector3(1.9, 0.0, 12.8)]]
+			for i in range(specs.size()):
+				var sp: Array = specs[i]
+				var av := RemoteAvatar.new()
+				net.avatars_root.add_child(av)
+				av.setup(level.meshes, fonts, level.phys, null)
+				av.set_profile(sp[0], sp[1], sp[2], "", false)
+				var base: Vector3 = sp[3]
+				var head := Vector3(base.x, ground_y(base.x, base.z) + 0.85, base.z)
+				var look := Quaternion(Vector3.UP, PI + (0.35 if i == 0 else -0.2))
+				for k in range(6):
+					av.push_pose(t + k * 0.066, {"h": head, "hq": look, "l": head + Basis(look) * Vector3(-0.3, -0.45, -0.25), "lq": look,
+						"r": head + Basis(look) * Vector3(0.32, -0.2 + 0.25 * float(i == 0), -0.35), "rq": look})
+				av.update(0.016, t + 0.6)
+				if i == 1:
+					av.set_away(true, t + 1.0)
+					av.update(0.016, t + 4.0)
+				if i == 2:
+					av.set_away(true, t + 1.0)
+					av.update(0.016, t + 4.0)
+					av.dissolve(t + 5.0)
+					av.update(0.016, t + 5.7)
+			mode = "freecam"
+			_look(Vector3(0.5, ground_y(0.5, 15.4) + 1.35, 15.4), Vector3(0.5, ground_y(0.5, 12.5) + 0.65, 12.5))
 		"budget":
 			player.owned.append("owner_badge")
 			budget.set_open(true)
