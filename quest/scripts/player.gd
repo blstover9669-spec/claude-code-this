@@ -96,6 +96,15 @@ var room_mode := false
 ## just float there; even walking around your real room doesn't move you
 var pinned := false
 var pin_at := Vector3.ZERO
+## on a swinging rope (ropes.gd): the hand holding it is put at rope_point,
+## the body hangs from it; rope_push/rope_vel_after tell the rope when the
+## head was pushed out of something
+var rope_on := false
+var rope_hand := 0
+var rope_point := Vector3.ZERO
+var rope_vel := Vector3.ZERO
+var rope_push := Vector3.ZERO
+var rope_vel_after := Vector3.ZERO
 ## mod build: the way to fly this frame (zero when not flying) and how fast
 var fly_dir := Vector3.ZERO
 const FLY_SPEED := 10.0
@@ -528,6 +537,9 @@ func update_vr(dt: float, now: float) -> void:
 		h.last_t = h.target
 	_update_head()
 	var any_prev := hands[0].contact or hands[1].contact
+	if rope_on:
+		_rope_frame(dt)
+		return
 
 	# 0. mod build fly: let go of everything and glide the way you point,
 	# no gravity (the head still can't pass through things)
@@ -691,6 +703,32 @@ func update_vr(dt: float, now: float) -> void:
 	if vel.length_squared() > MAX_SPEED * MAX_SPEED:
 		vel = vel.normalized() * MAX_SPEED
 
+	_finish_frame(dt)
+
+
+## Hanging on a rope: the rope moves the hand that holds it, the body hangs
+## from that hand, and the head still can't go through things.
+func _rope_frame(dt: float) -> void:
+	for h in hands:
+		h.contact = false
+	hist_n = 0
+	rig_pos += rope_point - _target(hands[rope_hand])
+	_update_head()
+	vel = rope_vel
+	rope_push = Vector3.ZERO
+	near = phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9)
+	if phys.resolve_sphere(near, head, HEAD_R, vel, true):
+		rope_push = phys.rs_pos - head
+		rig_pos += rope_push
+		vel = phys.rs_vel
+		_update_head()
+	rope_vel_after = vel
+	for h in hands:
+		h.pos = _target(h)
+	_finish_frame(dt)
+
+
+func _finish_frame(dt: float) -> void:
 	for h in hands:
 		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
 		h.world_basis = rig_basis * h.basis_local

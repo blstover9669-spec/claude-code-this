@@ -488,6 +488,80 @@ func _xmas_check() -> Dictionary:
 	return res
 
 
+## Swinging ropes: hanging clear of everything; grab one with grip while
+## running at it and you swing (the hand stays on the rope), let go and you
+## fling off; grab higher with the other hand to climb.
+func _rope_check() -> Dictionary:
+	var res := {}
+	var rp: Ropes = m.ropes
+	var ph: Phys = m.level.phys
+	res["ropes"] = Ropes.ROPES.size()
+	var worst := INF
+	for r in Ropes.ROPES:
+		var a: Vector3 = r[0]
+		var l: float = r[1]
+		for k in range(1, 21):
+			var p := a + Vector3(0, -l * k / 20.0, 0)
+			worst = minf(worst, ph.sdf(p.x, p.y, p.z, ph.gather(p.x, p.y, p.z, 0.3)))
+	res["rope_clearance_m"] = snappedf(worst, 0.01)
+	var step := func(n: int) -> void:
+		for i in range(n):
+			rp.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+	var a0: Vector3 = Ropes.ROPES[0][0]
+	var l0: float = Ropes.ROPES[0][1]
+	rp.fake = {"0:grip": 0.0, "1:grip": 0.0}
+	P.head_local = Vector3(0, 1.6, 0)
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.6, -0.1)
+	P.hands[1].local = P.head_local + Vector3(0.0, 0.45, -0.1)
+	var grab_at := a0 + Vector3(0, -l0 + 0.7, 0)
+	_place(grab_at - (P.hands[1].local - P.head_local), 0.0)
+	P.update_vr(DT, now)
+	now += DT
+	res["hand_near_rope_m"] = snappedf(rp._closest(0, P.hands[1].pos)[0], 0.01)
+	P.vel = Vector3(3.5, 0, 0) # running at it
+	rp.fake["1:grip"] = 1.0
+	step.call(1)
+	res["grabbed"] = P.rope_on and rp.swing_rope == 0
+	var st := {"max_out": 0.0, "off_rope": 0.0, "min_head": 1e9}
+	for i in range(int(3.0 / DT)):
+		step.call(1)
+		var hp: Vector3 = P.hands[1].pos
+		st["max_out"] = maxf(st["max_out"], Vector2(hp.x - a0.x, hp.z - a0.z).length())
+		st["off_rope"] = maxf(st["off_rope"], hp.distance_to(a0) - rp.swing_s)
+		st["min_head"] = minf(st["min_head"], P.head.y)
+	res["swing_reach_m"] = snappedf(st["max_out"], 0.01)
+	res["hand_stays_on_rope"] = st["off_rope"] < 0.05
+	res["head_lowest_y"] = snappedf(st["min_head"], 0.01)
+	var v_before: Vector3 = rp.swing_v
+	rp.fake["1:grip"] = 0.0
+	step.call(1)
+	res["let_go"] = not P.rope_on and rp.swing_rope == -1
+	res["fling_speed"] = snappedf(P.vel.length(), 0.01)
+	res["fling_matches_swing"] = P.vel.distance_to(v_before * 1.1) < 1.0
+	# climb: hang on with the right hand, then grab higher with the left (the
+	# rope still swings after you let go, so reach for where it is now)
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.6, -0.1)
+	var rope_now: PackedVector3Array = rp.pts[0]
+	_place(rope_now[Ropes.SEGS - 1] - (P.hands[1].local - P.head_local), 0.0)
+	P.vel = Vector3.ZERO
+	P.update_vr(DT, now)
+	now += DT
+	rp.fake["1:grip"] = 1.0
+	step.call(2)
+	var s_low: float = rp.swing_s
+	P.hands[0].local = P.hands[1].local + Vector3(0, 0.35, 0)
+	step.call(2)
+	rp.fake["0:grip"] = 1.0
+	step.call(2)
+	res["climbed_up_m"] = snappedf(s_low - rp.swing_s, 0.01)
+	rp.fake = {}
+	rp._let_go_all(false)
+	P.rope_on = false
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -1194,7 +1268,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1289,6 +1363,7 @@ func run(main) -> void:
 	print("SELFTEST_HARD ", JSON.stringify(_hard_check()))
 	print("SELFTEST_SWORD ", JSON.stringify(_sword_check()))
 	print("SELFTEST_XMAS ", JSON.stringify(_xmas_check()))
+	print("SELFTEST_ROPE ", JSON.stringify(_rope_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

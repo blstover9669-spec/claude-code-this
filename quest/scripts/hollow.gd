@@ -211,6 +211,10 @@ func _enter_error_world() -> void:
 		b.set_active(false)
 	main.mining.visible = false
 	main.mining.crashed = true
+	# the trees fell: their ropes are gone too
+	main.ropes._let_go_all(false)
+	main.ropes.enabled = false
+	main.ropes.visible = false
 	var gl = main.glowshrooms
 	if gl.away:
 		gl._go_home()

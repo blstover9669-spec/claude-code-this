@@ -41,6 +41,7 @@ var modmenu: ModMenu
 var glowshrooms: Glowshrooms
 var mining: Mining
 var hollow: Hollow
+var ropes: Ropes
 var mirror_tags: Array = []
 var ipd := 0.063
 ## day/night: 2 min of day, 30 s of dusk, 3 min of night, 30 s of dawn
@@ -308,6 +309,9 @@ func _build() -> void:
 	mining = Mining.new()
 	add_child(mining)
 	mining.setup(player, level.phys, sfx, fx, level)
+	ropes = Ropes.new()
+	level.add_child(ropes)
+	ropes.setup(player, level.phys, sfx)
 	hollow = Hollow.new()
 	add_child(hollow)
 	hollow.setup(self)
@@ -439,6 +443,7 @@ func step(dt: float, now: float) -> void:
 			player.reset_hands()
 		if modmenu:
 			modmenu.update(dt, now)
+		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
 		else:
@@ -455,6 +460,7 @@ func step(dt: float, now: float) -> void:
 			sim_step.call(now, dt)
 		if modmenu:
 			modmenu.update(dt, now)
+		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
 		else:
@@ -679,6 +685,9 @@ func _setup_shot() -> void:
 			_look(Vector3(0, 1.6, 30), Vector3(0, 1.6, 20))
 			if loading_spin:
 				loading_spin.rotation.z = 0.6
+		"ropes":
+			mode = "freecam"
+			_look(Vector3(-4.5, 3.4, -4.0), Vector3(-10.0, 4.0, -9.4))
 		"stairs":
 			game.difficulty = Game.HARD
 			level.set_hard(true)
