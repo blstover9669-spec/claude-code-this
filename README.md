@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.0.8 (build 20) — Budget menu (owners only):** if you own the OWNER badge, press **A and Y** together to open a "Budget" panel on your left hand. It shows how much of the headset's budget the game uses: FPS vs. the refresh rate, time spent on game code vs. the frame budget, draw calls, triangles, memory and video memory, each with a bar that's green (fine), yellow (getting close) or red (over), plus object and node counts. It shares the spot with the Ingame console, so opening one closes the other.
+
 **V1.0.7 (build 19) — Ingame console (owners only):** if you own the OWNER badge, press **X and A** together to open a black panel on your left hand titled "Ingame console". It shows the game's console: info in white, warnings in yellow, errors in red. Press X and A again to close it.
 
 **V1.0.6 (build 18) — rope fixes:** the part of a rope below your hand no longer hangs through your face (your head and body push it aside), a swinging rope no longer looks bent and jagged, and a bump from your last swing can't jerk your next grab anymore.

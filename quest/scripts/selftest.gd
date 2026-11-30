@@ -640,6 +640,62 @@ func _console_check() -> Dictionary:
 	return res
 
 
+## Budget menu: owners only, A + Y opens it on the left hand, every row shows a
+## number, bars are colored by how much of the budget is used, and it shares
+## the spot with the Ingame console.
+func _budget_check() -> Dictionary:
+	var res := {}
+	var b: BudgetMenu = m.budget
+	var c: InGameConsole = m.console
+	var had := P.owned.duplicate()
+	var press := func(a: bool, y: bool) -> void:
+		b.fake = {"1:ax_button": a, "0:by_button": y}
+		b.update(DT, now)
+		now += DT
+	P.owned = PackedStringArray()
+	press.call(true, true)
+	res["needs_owner_badge"] = not b.open
+	press.call(false, false)
+	P.owned.append("owner_badge")
+	press.call(true, false)
+	res["a_alone_does_nothing"] = not b.open
+	press.call(false, false)
+	press.call(false, true)
+	res["y_alone_does_nothing"] = not b.open
+	press.call(true, true)
+	res["a_and_y_opens"] = b.open and b.panel.visible and b.panel.get_parent() == P.hands[0].node
+	res["title"] = b.title.text
+	res["watch_hidden"] = m.ui.hide_watch
+	var rows_ok := true
+	var digit := RegEx.create_from_string("\\d")
+	for i in range(BudgetMenu.ROW_NAMES.size()):
+		var t: String = b.labels[i].text
+		rows_ok = rows_ok and t.begins_with(BudgetMenu.ROW_NAMES[i]) and digit.search(t.substr(11)) != null
+	res["every_row_has_a_number"] = rows_ok
+	res["rows"] = b.labels.map(func(l: Label3D) -> String: return l.text)
+	var bars_ok := true
+	for i in range(6):
+		bars_ok = bars_ok and b.fractions[i] >= 0.0 and b.bars[i].visible
+	res["bars_on_budget_rows_only"] = bars_ok and not b.bars[6].visible and not b.bars[7].visible
+	res["green_yellow_red"] = BudgetMenu.color_for(0.5, false) == BudgetMenu.GREEN and BudgetMenu.color_for(0.7, false) == BudgetMenu.YELLOW \
+		and BudgetMenu.color_for(0.95, false) == BudgetMenu.RED and BudgetMenu.color_for(1.0, true) == BudgetMenu.GREEN \
+		and BudgetMenu.color_for(0.85, true) == BudgetMenu.YELLOW and BudgetMenu.color_for(0.5, true) == BudgetMenu.RED
+	res["short_numbers"] = BudgetMenu.short(108204.0) == "108k" and BudgetMenu.short(1000000.0) == "1.0M" and BudgetMenu.short(126.0) == "126"
+	# one spot on your hand: the console and the budget menu replace each other
+	c.set_open(true)
+	res["console_closes_budget"] = c.open and not b.open
+	press.call(false, false)
+	press.call(true, true)
+	res["budget_closes_console"] = b.open and not c.open
+	press.call(false, false)
+	press.call(true, true)
+	res["a_and_y_again_closes"] = not b.open and not b.panel.visible and not m.ui.hide_watch
+	press.call(false, false)
+	b.fake = {}
+	P.owned = had
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -1346,7 +1402,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1443,6 +1499,7 @@ func run(main) -> void:
 	print("SELFTEST_XMAS ", JSON.stringify(_xmas_check()))
 	print("SELFTEST_ROPE ", JSON.stringify(_rope_check()))
 	print("SELFTEST_CONSOLE ", JSON.stringify(_console_check()))
+	print("SELFTEST_BUDGET ", JSON.stringify(_budget_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game
