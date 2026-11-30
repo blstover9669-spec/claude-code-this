@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.0.6 (build 18) — rope fixes:** the part of a rope below your hand no longer hangs through your face (your head and body push it aside), a swinging rope no longer looks bent and jagged, and a bump from your last swing can't jerk your next grab anymore.
+
 **V1.0.5 (build 17) — swinging ropes:** ropes hang from the branches of the four big Meadow trees (right above the step boulders) and from under the Great Shroom's cap. Hold **grip** near one to grab it and swing; run or jump onto it to swing harder. Grab higher with your other hand to climb, grab another rope to swing across, and let go to fling off.
 
 **V1.0.4 (build 16):** fixes the whole world turning gray after you hit the rock with the pickaxe (the hole's effect failed to load).
