@@ -804,9 +804,11 @@ func _setup_shot() -> void:
 			return
 		"console":
 			# one line of each kind, so the shot shows all three colors
-			print("console shot: an info line")
-			push_warning("console shot: a warning line")
-			push_error("console shot: an error line")
+			# (--real: only what the game really logged)
+			if not "--real" in OS.get_cmdline_user_args():
+				print("console shot: an info line")
+				push_warning("console shot: a warning line")
+				push_error("console shot: an error line")
 			player.owned.append("owner_badge")
 			console.set_open(true)
 			shot_view = "wrist"
