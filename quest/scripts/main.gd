@@ -40,6 +40,7 @@ var spawn_mirror: Mirror
 var modmenu: ModMenu
 var console: InGameConsole
 var budget: BudgetMenu
+var testing: TestingMenu
 ## online rooms (multiplayer) and the SERVERS board at the spawn
 var net: Net
 var server_board: ServerBoard
@@ -340,8 +341,13 @@ func _build() -> void:
 	budget = BudgetMenu.new()
 	add_child(budget)
 	budget.setup(player, sfx, ui, fonts, mono)
-	console.other = budget
-	budget.other = console
+	# Y + B: the Testing menu (every animation and effect, spawned with the trigger)
+	testing = TestingMenu.new()
+	add_child(testing)
+	testing.setup(self)
+	console.others = [budget, testing]
+	budget.others = [console, testing]
+	testing.others = [console, budget]
 	_make_blink()
 	net = Net.new()
 	add_child(net)
@@ -480,6 +486,7 @@ func step(dt: float, now: float) -> void:
 			modmenu.update(dt, now)
 		console.update(dt, now)
 		budget.update(dt, now)
+		testing.update(dt, now)
 		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
@@ -499,6 +506,7 @@ func step(dt: float, now: float) -> void:
 			modmenu.update(dt, now)
 		console.update(dt, now)
 		budget.update(dt, now)
+		testing.update(dt, now)
 		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
@@ -963,6 +971,28 @@ func _setup_shot() -> void:
 					av.update(0.016, t + 5.7)
 			mode = "freecam"
 			_look(Vector3(0.5, ground_y(0.5, 15.4) + 1.35, 15.4), Vector3(0.5, ground_y(0.5, 12.5) + 0.65, 12.5))
+		"testing":
+			player.owned.append("owner_badge")
+			testing.set_open(true)
+			testing.picked = "ritual"
+			testing._paint()
+			shot_view = "wrist"
+			_setup_shot()
+			return
+		"testing_fx":
+			# a few effects spawned around the spawn: ritual circle, ghost on its chair, Hollow One, peppermint
+			net.brokers.clear()
+			testing.clock = 100.0
+			testing.spawn("ritual", Vector3(-0.5, 1.0, 9.5))
+			testing.spawn("ghost", Vector3(1.6, 1.0, 12.0))
+			testing.spawn("candy", Vector3(-0.2, 1.3, 12.6))
+			testing.spawn("hollow", Vector3(-0.5, 1.0, 9.5))
+			for s in testing.spawned:
+				if s["kind"] == "ghost":
+					(s["node"] as RemoteAvatar).update(0.016, 103.5)
+			testing.spawned = testing.spawned.filter(func(s) -> bool: return s["kind"] != "ghost")
+			mode = "freecam"
+			_look(Vector3(0.4, ground_y(0.4, 15.6) + 1.7, 15.6), Vector3(0.0, ground_y(0.0, 10.5) + 0.5, 10.5))
 		"budget":
 			player.owned.append("owner_badge")
 			budget.set_open(true)

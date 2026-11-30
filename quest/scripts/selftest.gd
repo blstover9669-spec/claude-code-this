@@ -696,6 +696,87 @@ func _budget_check() -> Dictionary:
 	return res
 
 
+## Testing menu: owners only, Y + B opens it on the left hand; poke an effect
+## to pick it, pull the trigger to spawn it; it shares the spot with the
+## console and the Budget menu.
+func _testing_check() -> Dictionary:
+	var res := {}
+	var tm: TestingMenu = m.testing
+	var c: InGameConsole = m.console
+	var had := P.owned.duplicate()
+	_reset(Vector3(0.0, 1.5, 15.0))
+	var press := func(y: bool, b: bool) -> void:
+		tm.fake["0:by_button"] = y
+		tm.fake["1:by_button"] = b
+		tm.update(DT, now)
+		now += DT
+	var tick := func(n: int) -> void:
+		for i in range(n):
+			tm.update(DT, now)
+			now += DT
+	tm.fake["trigger"] = 0.0
+	P.owned = PackedStringArray()
+	press.call(true, true)
+	res["needs_owner_badge"] = not tm.open
+	press.call(false, false)
+	P.owned.append("owner_badge")
+	press.call(true, false)
+	res["y_alone_does_nothing"] = not tm.open
+	press.call(false, false)
+	press.call(false, true)
+	res["b_alone_does_nothing"] = not tm.open
+	press.call(true, true)
+	res["y_and_b_opens"] = tm.open and tm.panel.visible and tm.panel.get_parent() == P.hands[0].node
+	res["title"] = tm.title.text
+	res["effects"] = tm.buttons.size()
+	press.call(false, false)
+	# poke RITUAL with the right hand: picked (yellow), and the hint says so
+	var rb: Dictionary = tm.buttons.filter(func(b) -> bool: return b["id"] == "ritual")[0]
+	tm.fake_poke = tm.panel.global_transform * Vector3(rb["x"], rb["y"], TestingMenu.BTN_D * 0.5)
+	tick.call(1)
+	tm.fake_poke = tm.panel.global_transform * Vector3(0, 0, 0.5)
+	tick.call(1)
+	res["poke_picks"] = tm.picked == "ritual" and tm.hint.text.ends_with("RITUAL") \
+		and (rb["mat"].get_shader_parameter("color") as Color).is_equal_approx(TestingMenu.PICKED)
+	# pull the trigger: one ritual circle; holding it down doesn't keep spawning
+	var before := tm.root.get_child_count()
+	tm.fake["trigger"] = 1.0
+	tick.call(1)
+	var one := tm.root.get_child_count() == before + 1
+	tick.call(20)
+	res["one_per_pull"] = one and tm.root.get_child_count() == before + 1
+	tm.fake["trigger"] = 0.0
+	tick.call(2)
+	# every effect spawns and tidies itself up
+	for it in TestingMenu.ITEMS:
+		tm.spawn(it[0], P.head + Vector3(0, 0, -1.5))
+	var count := tm.spawned.size()
+	tick.call(int(9.0 / DT))
+	res["all_effects_clean_up"] = count >= 6 and tm.spawned.is_empty()
+	# the ghost chair: after 3 s the ghost fuzz sits on its chair
+	tm.spawn("ghost", P.head + Vector3(0, 0, -1.5))
+	tick.call(int(3.0 / DT))
+	var g: RemoteAvatar = tm.spawned[0]["node"]
+	res["ghost_sits"] = g.chair != null and g.chair.visible and absf(g.body_mat.albedo_color.a - RemoteAvatar.GHOST_ALPHA) < 0.01 \
+		and g.body_root.global_position.distance_to(g.seat + g.chair_basis * Vector3(0, RemoteAvatar.SEAT_Y + RemoteAvatar.SIT_UP, 0.03)) < 0.06
+	# one spot on your hand: the console replaces Testing, and back
+	c.set_open(true)
+	res["console_closes_testing"] = c.open and not tm.open
+	press.call(true, true)
+	res["testing_closes_console"] = tm.open and not c.open
+	press.call(false, false)
+	press.call(true, true)
+	res["y_and_b_again_closes"] = not tm.open and not m.ui.hide_watch
+	press.call(false, false)
+	for s in tm.spawned:
+		s["node"].queue_free()
+	tm.spawned.clear()
+	tm.fake = {}
+	tm.fake_poke = null
+	P.owned = had
+	return res
+
+
 ## Online rooms, the parts that need no network: STUN replies, poses, MQTT
 ## packets, the name filter, the SERVERS board, and another player's fuzz
 ## going ghost on a chair and dissolving (simulated clock).
@@ -1673,7 +1754,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "net": _net_check,
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true)}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
@@ -1772,6 +1853,7 @@ func run(main) -> void:
 	print("SELFTEST_ROPE ", JSON.stringify(_rope_check()))
 	print("SELFTEST_CONSOLE ", JSON.stringify(_console_check()))
 	print("SELFTEST_BUDGET ", JSON.stringify(_budget_check()))
+	print("SELFTEST_TESTING ", JSON.stringify(_testing_check()))
 	print("SELFTEST_NET ", JSON.stringify(_net_check()))
 
 	# 8. bot-only rounds of every mode

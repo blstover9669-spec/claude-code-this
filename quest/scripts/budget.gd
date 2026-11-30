@@ -28,8 +28,8 @@ const ROW_NAMES := ["FPS", "Game code", "Draw calls", "Triangles", "Memory", "Vi
 var player: VRPlayer
 var sfx: Sfx
 var ui: GameUI
-## the Ingame console (it shares the spot on your hand)
-var other: InGameConsole
+## the Ingame console and the Testing menu (they share the spot on your hand)
+var others: Array = []
 var open := false
 var panel: Node3D
 var title: Label3D
@@ -126,8 +126,10 @@ func update(_dt: float, now: float) -> void:
 
 
 func set_open(v: bool) -> void:
-	if v and other != null and other.open:
-		other.set_open(false)
+	if v:
+		for o in others:
+			if o.open:
+				o.set_open(false)
 	open = v
 	panel.visible = v
 	ui.hide_watch = v

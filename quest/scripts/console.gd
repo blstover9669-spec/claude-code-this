@@ -39,9 +39,8 @@ var last_kind := INFO
 var poll_at := 0.0
 var dirty := true
 var both_was := false
-## the Budget menu (it shares the spot on your hand; untyped to keep the two
-## scripts from depending on each other)
-var other = null
+## the Budget and Testing menus (they share the spot on your hand)
+var others: Array = []
 ## for the self-test: {"0": X held, "1": A held} instead of the controllers
 var fake := {}
 
@@ -119,8 +118,10 @@ func update(_dt: float, now: float) -> void:
 
 
 func set_open(v: bool) -> void:
-	if v and other != null and other.open:
-		other.set_open(false)
+	if v:
+		for o in others:
+			if o.open:
+				o.set_open(false)
 	open = v
 	panel.visible = v
 	ui.hide_watch = v
