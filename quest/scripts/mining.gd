@@ -158,7 +158,12 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_level: Leve
 	var o := ISLAND_ROCK * 13
 	var c0 := Vector3(phys.cx[ISLAND_ROCK], phys.cy[ISLAND_ROCK], phys.cz[ISLAND_ROCK])
 	var rad := Vector3(phys.cp[o], phys.cp[o + 1], phys.cp[o + 2])
-	rock_task = WorkerThreadPool.add_task(_index_rock.bind(level.solid_verts, c0, rad))
+	if OS.has_feature("web"):
+		# no background threads on the web: index it now
+		_index_rock(level.solid_verts, c0, rad)
+		rock_ready = true
+	else:
+		rock_task = WorkerThreadPool.add_task(_index_rock.bind(level.solid_verts, c0, rad))
 
 
 func _build_pick() -> Node3D:

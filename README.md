@@ -146,6 +146,8 @@ https://raw.githack.com/blstover9669-spec/claude-code-this/claude/wonderful-brah
 
 The first time, githack shows a one-off "External Content Notice". Tap **Open the page** to continue.
 
+**Two modes on the link:** the start screen has **Mode 1: Old** (this web game, with a desktop preview) and a **Mode 2: New** button. Mode 2 is the Quest app itself, exported to the web (`new/`): the shop and hats, Sword Fight, Christmas, the pickaxe and the Hollow One, the ropes, the owner panels and the rest. It leaves out the Quest checker (the headset model). It's VR only: press **ENTER VR** in the Meta Quest Browser. The first load is bigger (about 60 MB before the browser compresses it), your save on the web is separate from the APK's, and online rooms stay in the APK for now, because browsers can't make the direct connections it uses. **Back to Mode 1: Old** returns to this game. To rebuild Mode 2, run `godot --headless --path quest --export-release "Web" ../new/index.html`.
+
 This runs on the headset itself, with no PC involved. Both arms are tracked by your two Touch controllers, just like any other Quest game.
 
 The web version has the **swinging ropes** too. They hang from the four big Meadow trees (above the step boulders) and under the Great Shroom's cap; squeeze **grip** near one to grab it. That makes the web link a quick way to try them without downloading the APK. Ropes only work in VR; in the desktop preview they just hang there.

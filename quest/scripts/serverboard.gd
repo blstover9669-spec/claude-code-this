@@ -143,6 +143,12 @@ func refresh() -> void:
 	_show("leave", online)
 	info_label.text = ""
 	net_label.text = ""
+	if net.unavailable != "":
+		for id in buttons:
+			_show(id, false)
+		status_label.text = ""
+		info_label.text = net.unavailable
+		return
 	if coding:
 		for r in KEYS:
 			for k in r:

@@ -68,19 +68,27 @@ var loading: Node3D
 var loading_spin: Node3D
 var loading_fade := -1.0
 var loading_mats: Array = []
+## the web version ("Mode 2: New" on the link): the same game in the browser,
+## starting VR through WebXR from a screen with ENTER VR on it
+var web := false
+var web_ui: CanvasLayer
+var web_vr_btn: Button
+var web_note: Label
 
 
 func _ready() -> void:
 	args = OS.get_cmdline_user_args()
-	xr_interface = XRServer.find_interface("OpenXR")
-	if xr_interface and xr_interface.is_initialized():
+	web = OS.has_feature("web")
+	xr_interface = XRServer.find_interface("WebXR" if web else "OpenXR")
+	if not web and xr_interface and xr_interface.is_initialized():
 		get_viewport().use_xr = true
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		xr_on = true
 		xr_interface.connect("pose_recentered", _on_recentered)
 	_make_fonts()
 	_make_rig()
-	headset = OS.get_model_name()
+	# which headset (the web version leaves the Quest checker out)
+	headset = "" if web else OS.get_model_name()
 	xmas = is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args
 	if xr_on or "--view=loading" in args:
 		_show_loading()
@@ -111,8 +119,137 @@ func _ready() -> void:
 	else:
 		mode = "attract"
 		player.visible = false
+	if web and shot_path == "":
+		_web_setup()
 	if shot_path != "":
 		_setup_shot()
+
+
+# ===================================================================== web
+# "Mode 2: New" on the link: a card over the spinning island with ENTER VR.
+# WebXR needs a click to start, and the browser asks before it opens.
+
+func _web_setup() -> void:
+	_make_web_ui()
+	if xr_interface == null:
+		_web_status("VR isn't available in this browser", "Open this link in the Meta Quest Browser to play.")
+		return
+	xr_interface.connect("session_supported", _on_web_supported)
+	xr_interface.connect("session_started", _on_web_started)
+	xr_interface.connect("session_ended", _on_web_ended)
+	xr_interface.connect("session_failed", _on_web_failed)
+	xr_interface.call("is_session_supported", "immersive-vr")
+
+
+func _make_web_ui() -> void:
+	web_ui = CanvasLayer.new()
+	add_child(web_ui)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	web_ui.add_child(center)
+	var card := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.11, 0.06, 0.2, 0.9)
+	sb.set_corner_radius_all(24)
+	sb.set_content_margin_all(30)
+	card.add_theme_stylebox_override("panel", sb)
+	center.add_child(card)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	card.add_child(box)
+	var title := _web_label("SHROOM SCRAMBLE", 46, Color("#ffd166"))
+	box.add_child(title)
+	box.add_child(_web_label("Mode 2: New  ·  the Quest app in your browser", 20, Color("#e9d9ff")))
+	web_vr_btn = _web_button("Checking for VR...", Color("#51cf66"))
+	web_vr_btn.disabled = true
+	web_vr_btn.pressed.connect(_web_enter_vr)
+	box.add_child(web_vr_btn)
+	web_note = _web_label("", 16, Color("#cbb8f0"))
+	web_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	web_note.custom_minimum_size = Vector2(460, 0)
+	box.add_child(web_note)
+	var back := _web_button("Back to Mode 1: Old", Color("#74c0fc"))
+	back.pressed.connect(func() -> void: JavaScriptBridge.eval("window.location.href = '../index.html';"))
+	box.add_child(back)
+
+
+func _web_label(text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", fonts["bold"])
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func _web_button(text: String, color: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(380, 64)
+	b.add_theme_font_override("font", fonts["bold"])
+	b.add_theme_font_size_override("font_size", 26)
+	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var s := StyleBoxFlat.new()
+		s.bg_color = color.darkened(0.45) if st == "disabled" else (color.lightened(0.15) if st == "hover" else color)
+		s.set_corner_radius_all(16)
+		s.border_color = Color(0.16, 0.08, 0.24, 0.5)
+		s.set_border_width_all(3)
+		b.add_theme_stylebox_override(st, s)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, Color("#2a1640"))
+	b.add_theme_color_override("font_disabled_color", Color("#cbb8f0"))
+	return b
+
+
+func _web_status(button_text: String, note: String) -> void:
+	web_vr_btn.text = button_text
+	web_note.text = note
+
+
+func _on_web_supported(session_mode: String, supported: bool) -> void:
+	if session_mode != "immersive-vr":
+		return
+	web_vr_btn.disabled = not supported
+	if supported:
+		_web_status("ENTER VR", "Put your headset on, then press ENTER VR. Your save on the web is separate from the APK's.")
+	else:
+		_web_status("VR isn't available here", "Open this link in the Meta Quest Browser to play.")
+
+
+func _web_enter_vr() -> void:
+	xr_interface.set("session_mode", "immersive-vr")
+	xr_interface.set("requested_reference_space_types", "local-floor, local")
+	xr_interface.set("required_features", "local-floor")
+	xr_interface.set("optional_features", "bounded-floor")
+	if not xr_interface.initialize():
+		web_note.text = "Couldn't start VR."
+
+
+func _on_web_started() -> void:
+	get_viewport().use_xr = true
+	xr_on = true
+	web_ui.visible = false
+	mode = "vr"
+	player.visible = true
+	player.needs_spawn = true
+	game.set_human(true)
+	pending_first_room = not has_saved_name
+	if not pending_first_room:
+		get_tree().create_timer(2.5).timeout.connect(_hello)
+
+
+func _on_web_ended() -> void:
+	get_viewport().use_xr = false
+	xr_on = false
+	mode = "attract"
+	player.visible = false
+	game.set_human(false)
+	web_ui.visible = true
+
+
+func _on_web_failed(message: String) -> void:
+	web_note.text = "Couldn't start VR: " + message
 
 
 func _hello() -> void:
@@ -358,7 +495,7 @@ func _build() -> void:
 	server_board.setup(net, player, sfx, fonts)
 	load_profile()
 	_christmas_badge()
-	print("Shroom Scramble started on %s, Christmas season %s" % [headset, "on" if xmas else "off"])
+	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else "the web", "on" if xmas else "off"])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 

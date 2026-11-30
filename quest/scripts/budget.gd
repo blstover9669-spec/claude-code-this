@@ -188,11 +188,12 @@ static func short(n: float) -> String:
 	return str(roundi(n))
 
 
-## The headset's refresh rate (72 Hz until OpenXR says otherwise).
+## The headset's refresh rate (72 Hz until OpenXR or WebXR says otherwise).
 func _target_fps() -> float:
 	var xr := XRServer.primary_interface
-	if xr is OpenXRInterface:
-		var r := (xr as OpenXRInterface).get_display_refresh_rate()
-		if r > 1.0:
-			return r
+	if xr:
+		# OpenXR (the app) and WebXR (the web) both have this; the web has no OpenXR class
+		var r = xr.get("display_refresh_rate")
+		if r != null and float(r) > 1.0:
+			return float(r)
 	return 72.0

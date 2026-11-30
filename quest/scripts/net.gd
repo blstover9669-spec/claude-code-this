@@ -57,6 +57,9 @@ var status := ""
 ## network check: "", "checking", "ok", "strict", "blocked"
 var nat := ""
 var local_test := false
+## why online rooms can't work here ("" = they can): the web version can't
+## make the direct connections the Quest app uses
+var unavailable := ""
 ## for screenshots: pretend the message boards answered
 var fake_online := false
 ## for the self-test: stop sending poses (as if your Wi-Fi died)
@@ -119,6 +122,9 @@ func setup(p_main) -> void:
 			broker_urls = Array(a.substr(10).split(",", false))
 			local_test = true
 	if "--selftest" in OS.get_cmdline_user_args() and not local_test:
+		broker_urls = []
+	if OS.has_feature("web"):
+		unavailable = "Online rooms are in the Quest app (APK) for now."
 		broker_urls = []
 	for u in broker_urls:
 		var c := MqttClient.new(u, "ss-" + my_id + "-" + str(brokers.size()))
@@ -212,6 +218,9 @@ func room_list() -> Array:
 # ============================================================ host / join
 
 func host_room(priv: bool) -> void:
+	if unavailable != "":
+		_say(unavailable)
+		return
 	if mode != OFFLINE:
 		return
 	private_room = priv
@@ -239,6 +248,9 @@ func join_room(id: String) -> void:
 
 
 func join_code(c: String) -> void:
+	if unavailable != "":
+		_say(unavailable)
+		return
 	if mode != OFFLINE:
 		return
 	mode = JOINING
