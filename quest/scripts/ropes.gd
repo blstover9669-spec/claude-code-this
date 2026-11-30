@@ -9,6 +9,10 @@ extends Node3D
 const SEGS := 10
 const GRAB_R := 0.2
 const RADIUS := 0.048
+## your head and body push the rope aside (so the bit below your hand hangs
+## around you, not through your eyes): how far it stays from their centres
+const HEAD_PUSH := 0.2 + RADIUS
+const BODY_PUSH := 0.26 + RADIUS
 ## anchor (under a branch end or the cap), rope length
 const ROPES := [
 	[Vector3(-9.59, 7.75, -9.01), 5.45],
@@ -95,7 +99,7 @@ func _anchor(r: int) -> Vector3:
 func update(dt: float, now: float) -> void:
 	if not enabled or player.room_mode or player.pinned or player.needs_spawn:
 		_let_go_all(false)
-		_simulate(dt, now)
+		_simulate(dt, now, false)
 		_draw()
 		return
 	# grab / let go
@@ -108,8 +112,10 @@ func update(dt: float, now: float) -> void:
 	# hanging on: swing like a pendulum about the anchor
 	if swing_rope >= 0:
 		if player.rope_push.length_squared() > 0.0:
+			# your head bumped into something last frame
 			swing_p += player.rope_push
 			swing_v = player.rope_vel_after
+			player.rope_push = Vector3.ZERO
 		swing_v += Vector3(0, -9.8, 0) * dt
 		swing_v *= maxf(0.0, 1.0 - 0.12 * dt)
 		swing_p += swing_v * dt
@@ -129,7 +135,7 @@ func update(dt: float, now: float) -> void:
 		player.rope_vel = swing_v
 	else:
 		player.rope_on = false
-	_simulate(dt, now)
+	_simulate(dt, now, true)
 	_draw()
 
 
@@ -179,6 +185,7 @@ func _try_grab(side: int) -> void:
 		if first:
 			# keep the run-up: whatever speed you had swings you
 			swing_v = player.vel.limit_length(9.0)
+			player.rope_push = Vector3.ZERO
 
 
 func _let_go(side: int) -> void:
@@ -210,6 +217,7 @@ func _release(fling: bool) -> void:
 	swing_rope = -1
 	swing_hand = -1
 	player.rope_on = false
+	player.rope_push = Vector3.ZERO
 	if fling:
 		player.vel = swing_v * 1.1
 		player.hist_n = 0
@@ -217,9 +225,12 @@ func _release(fling: bool) -> void:
 			sfx.whoosh_up()
 
 
-## The ropes themselves: a little chain each, swaying, pulled taut by you.
-func _simulate(dt: float, now: float) -> void:
+## The ropes themselves: a little chain each, swaying, pulled taut by you and
+## pushed aside by your head and body (when you're in the world: push_body).
+func _simulate(dt: float, now: float, push_body: bool) -> void:
 	var g := Vector3(0, -9.8, 0) * dt * dt
+	var head := player.head
+	var body := player.body_pos
 	for r in range(ROPES.size()):
 		var p: PackedVector3Array = pts[r]
 		var o: PackedVector3Array = old[r]
@@ -237,23 +248,41 @@ func _simulate(dt: float, now: float) -> void:
 			if hold_i > 0:
 				p[hold_i] = swing_p
 			for i in range(SEGS):
+				# the anchor and the point you hold are pinned: only the other end moves
+				var pin_a := i == 0 or i == hold_i
+				var pin_b := i + 1 == hold_i
+				if pin_a and pin_b:
+					continue
 				var d := p[i + 1] - p[i]
 				var l := maxf(d.length(), 1e-5)
 				var fix := d * (1.0 - seg_len / l) * 0.5
-				if i == 0:
+				if pin_a:
 					p[i + 1] -= fix * 2.0
-				elif i + 1 == hold_i:
+				elif pin_b:
 					p[i] += fix * 2.0
-				elif i == hold_i:
-					p[i + 1] -= fix * 2.0
 				else:
 					p[i] += fix
 					p[i + 1] -= fix
+			if push_body:
+				for i in range(1, SEGS + 1):
+					if i == hold_i:
+						continue
+					p[i] = _push_out(p[i], head, HEAD_PUSH)
+					p[i] = _push_out(p[i], body, BODY_PUSH)
 		p[0] = _anchor(r)
 		if hold_i > 0:
 			p[hold_i] = swing_p
 		pts[r] = p
 		old[r] = o
+
+
+## Point q moved out of the ball (centre c, radius rad) if it's inside.
+static func _push_out(q: Vector3, c: Vector3, rad: float) -> Vector3:
+	var d := q - c
+	var l := d.length()
+	if l >= rad or l < 1e-5:
+		return q
+	return c + d * (rad / l)
 
 
 func _draw() -> void:
@@ -265,5 +294,7 @@ func _draw() -> void:
 			var b := p[i + 1]
 			var d := b - a
 			var l := maxf(d.length(), 1e-4)
-			(list[i] as MeshInstance3D).global_transform = Transform3D(Basis(Quaternion(Vector3.UP, d / l)).scaled(Vector3(1, l + 0.02, 1)), (a + b) * 0.5)
+			# scaled along the piece itself (Basis.scaled() would stretch it along
+			# the world's up instead, which bends a swinging rope out of shape)
+			(list[i] as MeshInstance3D).global_transform = Transform3D(Basis(Quaternion(Vector3.UP, d / l)) * Basis.from_scale(Vector3(1, l + 0.02, 1)), (a + b) * 0.5)
 		(list[SEGS] as MeshInstance3D).global_position = p[SEGS]

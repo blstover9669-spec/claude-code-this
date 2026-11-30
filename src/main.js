@@ -8,6 +8,7 @@ import { Game } from './game.js';
 import { Sfx } from './audio.js';
 import { FX } from './fx.js';
 import { UI, buildKiosk } from './ui.js';
+import { Ropes } from './ropes.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,7 +41,8 @@ async function boot() {
   nav.build(world.regions, world.perches);
   const player = new Player({ scene, rig, camera, phys: world.phys, sfx, fx });
   player.spawnPoint.copy(world.spawn);
-  const bots = BOT_PROFILES.map((p, i) => new Bot(i, p, { scene, phys: world.phys, nav, sfx, fx }));
+  const ropes = new Ropes({ scene, player, sfx });
+  const bots =BOT_PROFILES.map((p, i) => new Bot(i, p, { scene, phys: world.phys, nav, sfx, fx }));
   for (const b of bots) b.placeAt(nav.randomGood());
   const game = new Game({ scene, player, bots, nav, world, sfx, fx });
   const ui = new UI({ scene, camera, kiosk, game, player, sfx });
@@ -207,7 +209,7 @@ async function boot() {
   }
 
   const api = {
-    THREE, renderer, scene, camera, rig, world, nav, player, bots, game, ui, sfx, fx,
+    THREE, renderer, scene, camera, rig, world, nav, player, bots, game, ui, sfx, fx, ropes,
     get mode() { return mode; },
     setMode(m) {
       mode = m;
@@ -229,22 +231,27 @@ async function boot() {
     if (mode === 'vr' && frame) {
       readXR(frame);
       player.handleVRInput();
+      ropes.update(dt, now, true);
       player.updateVR(dt, now);
       view.pos.copy(player.head); view.quat.copy(player.headQuat);
     } else if (mode === 'vrsim') {
       if (api.simStep) api.simStep(now, dt);
+      ropes.update(dt, now, true);
       player.updateVR(dt, now);
       camera.position.copy(player.headLocal);
       camera.quaternion.copy(player.headQuatLocal);
       view.pos.copy(player.head); view.quat.copy(player.headQuat);
     } else if (mode === 'desktop') {
+      ropes.update(dt, now, false);
       player.updateDesktop(dt, now, deskInput());
       view.pos.copy(player.head); view.quat.copy(camera.quaternion);
     } else if (mode === 'freecam') {
+      ropes.update(dt, now, false);
       camera.updateMatrixWorld();
       camera.getWorldPosition(view.pos);
       camera.getWorldQuaternion(view.quat);
     } else {
+      ropes.update(dt, now, false);
       attract(now);
       camera.updateMatrixWorld();
       camera.getWorldPosition(view.pos);

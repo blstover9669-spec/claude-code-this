@@ -136,6 +136,8 @@ The first time, githack shows a one-off "External Content Notice". Tap **Open th
 
 This runs on the headset itself, with no PC involved. Both arms are tracked by your two Touch controllers, just like any other Quest game.
 
+The web version has the **swinging ropes** too. They hang from the four big Meadow trees (above the step boulders) and under the Great Shroom's cap; squeeze **grip** near one to grab it. That makes the web link a quick way to try them without downloading the APK. Ropes only work in VR; in the desktop preview they just hang there.
+
 **On a computer:** open the same link and press **Desktop preview**. It's a keyboard-and-mouse preview for people without a headset, not the real thing.
 
 **Shorter link (optional):** in the repo, go to *Settings → Pages*, choose *Deploy from a branch*, select this branch and `/ (root)`, then save. The game will then be at `https://blstover9669-spec.github.io/claude-code-this/`.
@@ -146,6 +148,7 @@ This runs on the headset itself, with no PC involved. Both arms are tracked by y
 - **Jump:** push down hard with both hands, then lift them.
 - **Climb:** reach up a trunk, stem or wall and pull down; repeat hand over hand.
 - **Fling:** let go mid-push. Your speed carries you through the air.
+- **Swing:** squeeze **grip** near a rope to grab it. Run or jump onto it to swing harder, grab higher with your other hand to climb, and let go to fling off.
 - **Pink spotted caps are bouncy** — slap one (or land on it) to launch. **Crystals are slippery.** **Clouds** are soft and climbable.
 - **Right thumbstick:** snap turn (you can switch it off on the console).
 

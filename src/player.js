@@ -56,6 +56,12 @@ export class Player {
     this.spawnPoint = new THREE.Vector3(0, 1.5, 17.5);
     this.mode = 'none';
     this.airTime = 0;
+    // on a swinging rope (ropes.js): the hand holding it is put at ropePoint and
+    // the body hangs from it; ropePush/ropeVelAfter tell the rope when the head
+    // bumped into something
+    this.ropeOn = false; this.ropeHand = 0;
+    this.ropePoint = new THREE.Vector3(); this.ropeVel = new THREE.Vector3();
+    this.ropePush = new THREE.Vector3(); this.ropeVelAfter = new THREE.Vector3();
 
     // game state (shared shape with bots)
     this.it = false; this.infected = false; this.alive = true; this.ghost = false;
@@ -286,6 +292,7 @@ export class Player {
     if (this.needsSpawn) this.spawnVR();
     for (const h of H) { h.bounceCool -= dt; h.prev.copy(h.pos); h.lastT.copy(h.target); }
     this._updateHead();
+    if (this.ropeOn) { this._ropeFrame(dt); return; }
     const anyPrev = H[0].contact || H[1].contact;
     const locked = now < this.bounceLock;
 
@@ -418,8 +425,35 @@ export class Player {
       this.histN = 0;
     }
     if (this.vel.lengthSq() > MAX_SPEED * MAX_SPEED) this.vel.setLength(MAX_SPEED);
+    this._finishFrame(dt);
+  }
 
-    for (const h of H) {
+  // Hanging on a rope: the rope moves the hand that holds it, the body hangs
+  // from that hand, and the head still can't go through things.
+  _ropeFrame(dt) {
+    const H = this.hands;
+    for (const h of H) h.contact = false;
+    this.histN = 0;
+    this.airTime = 0;
+    const T = this._target(H[this.ropeHand], this.tmpV);
+    this.rigPos.x += this.ropePoint.x - T.x; this.rigPos.y += this.ropePoint.y - T.y; this.rigPos.z += this.ropePoint.z - T.z;
+    this._updateHead();
+    this.vel.copy(this.ropeVel);
+    this.ropePush.set(0, 0, 0);
+    this.phys.gather(this.head.x, this.head.y - 0.3, this.head.z, MAX_ARM + 0.9, this.near);
+    this.tmpHead.copy(this.head);
+    if (this.phys.resolveSphere(this.near, this.tmpHead, HEAD_R, this.vel, this.res2)) {
+      this.ropePush.subVectors(this.tmpHead, this.head);
+      this.rigPos.add(this.ropePush);
+      this._updateHead();
+    }
+    this.ropeVelAfter.copy(this.vel);
+    for (const h of H) this._target(h, h.pos);
+    this._finishFrame(dt);
+  }
+
+  _finishFrame(dt) {
+    for (const h of this.hands) {
       h.vel.subVectors(h.pos, h.prev).divideScalar(Math.max(dt, 1e-4));
       h.worldQuat.multiplyQuaternions(this.rigQuat, h.quatLocal);
       this._target(h, h.target);

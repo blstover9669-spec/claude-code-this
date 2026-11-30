@@ -524,16 +524,35 @@ func _rope_check() -> Dictionary:
 	rp.fake["1:grip"] = 1.0
 	step.call(1)
 	res["grabbed"] = P.rope_on and rp.swing_rope == 0
-	var st := {"max_out": 0.0, "off_rope": 0.0, "min_head": 1e9}
+	var st := {"max_out": 0.0, "off_rope": 0.0, "min_head": 1e9, "gap": 1e9, "tilt": 0.0}
 	for i in range(int(3.0 / DT)):
 		step.call(1)
 		var hp: Vector3 = P.hands[1].pos
 		st["max_out"] = maxf(st["max_out"], Vector2(hp.x - a0.x, hp.z - a0.z).length())
 		st["off_rope"] = maxf(st["off_rope"], hp.distance_to(a0) - rp.swing_s)
 		st["min_head"] = minf(st["min_head"], P.head.y)
+		# the rope below your hand hangs around your head, not through it
+		var rq: PackedVector3Array = rp.pts[0]
+		for k in range(2, Ropes.SEGS + 1):
+			st["gap"] = minf(st["gap"], rq[k].distance_to(P.head) - Ropes.RADIUS)
+		var sd := rp.swing_p - a0
+		st["tilt"] = maxf(st["tilt"], rad_to_deg(acos(clampf(-sd.y / sd.length(), -1.0, 1.0))))
 	res["swing_reach_m"] = snappedf(st["max_out"], 0.01)
 	res["hand_stays_on_rope"] = st["off_rope"] < 0.05
 	res["head_lowest_y"] = snappedf(st["min_head"], 0.01)
+	res["rope_head_gap_m"] = snappedf(st["gap"], 0.01)
+	res["max_tilt_deg"] = snappedf(st["tilt"], 0.1)
+	# every drawn piece of the (now leaning) rope runs between its two points
+	var seg_err := 0.0
+	var q: PackedVector3Array = rp.pts[0]
+	var lst: Array = rp.segs[0]
+	for k in range(Ropes.SEGS):
+		var t: Transform3D = (lst[k] as MeshInstance3D).global_transform
+		var top := t.origin + t.basis.y * 0.5
+		var bot := t.origin - t.basis.y * 0.5
+		seg_err = maxf(seg_err, minf(top.distance_to(q[k + 1]) + bot.distance_to(q[k]), top.distance_to(q[k]) + bot.distance_to(q[k + 1])))
+	res["rope_lean_now_deg"] = snappedf(rad_to_deg(acos(clampf(-(q[3] - q[0]).normalized().y, -1.0, 1.0))), 0.1)
+	res["pieces_follow_rope"] = seg_err < 0.05
 	var v_before: Vector3 = rp.swing_v
 	rp.fake["1:grip"] = 0.0
 	step.call(1)
