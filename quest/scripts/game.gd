@@ -247,6 +247,7 @@ func start_countdown() -> void:
 	state = "countdown"
 	timer = 3.5
 	last_beep = 4
+	print("Round starting: %s" % mode()["name"])
 	_set_swords(mode()["id"] == "sword")
 	if has_lava():
 		var ground := []
@@ -354,6 +355,7 @@ func _end_round(reason: String) -> void:
 	result_timer = 9.0
 	results = _compute_results()
 	var me_won: bool = results.size() > 0 and results[0]["me"]
+	print("Round over" + (": " + reason if reason != "" else ""))
 	if reason != "":
 		log_event(reason)
 	if me_won:

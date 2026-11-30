@@ -13,10 +13,15 @@ config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.141, 0.086, 0.278, 1)
 boot_splash/show_image=false
+run/flush_stdout_on_print=true
 
 [audio]
 
 general/default_playback_type.web=0
+
+[debug]
+
+file_logging/enable_file_logging=true
 
 [display]
 

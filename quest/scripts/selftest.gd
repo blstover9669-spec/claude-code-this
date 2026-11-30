@@ -581,6 +581,65 @@ func _rope_check() -> Dictionary:
 	return res
 
 
+## Ingame console: owners only, X + A opens it on the left hand, and it shows
+## the real log: info white, warnings yellow, errors red.
+func _console_check() -> Dictionary:
+	var res := {}
+	var c: InGameConsole = m.console
+	var had := P.owned.duplicate()
+	var press := func(x: bool, a: bool) -> void:
+		c.fake = {"0": x, "1": a}
+		c.update(DT, now)
+		now += DT
+	P.owned = PackedStringArray()
+	press.call(true, true)
+	res["needs_owner_badge"] = not c.open
+	press.call(false, false)
+	P.owned.append("owner_badge")
+	press.call(true, false)
+	res["x_alone_does_nothing"] = not c.open
+	press.call(true, true)
+	res["x_and_a_opens"] = c.open and c.panel.visible and c.panel.get_parent() == P.hands[0].node
+	res["title"] = c.title.text
+	res["watch_hidden"] = m.ui.hide_watch
+	res["log_file_found"] = FileAccess.file_exists(c.log_path)
+	print("console check: an info line")
+	push_warning("console check: a warning line")
+	push_error("console check: an error line")
+	c.poll_at = 0.0
+	press.call(true, true) # still holding both: stays open, reads the new lines
+	var kinds := {}
+	for e in c.entries:
+		var t: String = e[0]
+		if t.contains("console check: "):
+			kinds[t.get_slice("console check: ", 1)] = e[1]
+	res["info_is_info"] = kinds.get("an info line", -1) == InGameConsole.INFO
+	res["warning_is_warning"] = kinds.get("a warning line", -1) == InGameConsole.WARN
+	res["error_is_error"] = kinds.get("an error line", -1) == InGameConsole.ERR
+	var shown := {}
+	for r in c.rows:
+		if r.text.contains("console check: "):
+			shown[r.text.get_slice("console check: ", 1)] = r.modulate
+	var none := Color(0, 0, 0, 0)
+	res["white_yellow_red"] = shown.get("an info line", none) == InGameConsole.COLORS[0] \
+		and shown.get("a warning line", none) == InGameConsole.COLORS[1] \
+		and shown.get("an error line", none) == InGameConsole.COLORS[2]
+	c.add_line("long " + "x".repeat(110))
+	c._show()
+	var li := -1
+	for r in range(InGameConsole.ROWS):
+		if c.rows[r].text.begins_with("long "):
+			li = r
+	res["long_lines_wrap"] = li >= 0 and li + 2 < InGameConsole.ROWS and c.rows[li + 1].text.begins_with("  x") and c.rows[li + 2].text.begins_with("  x")
+	press.call(false, false)
+	press.call(true, true)
+	res["x_and_a_again_closes"] = not c.open and not c.panel.visible and not m.ui.hide_watch
+	press.call(false, false)
+	c.fake = {}
+	P.owned = had
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -1287,7 +1346,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check}
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -1383,6 +1442,7 @@ func run(main) -> void:
 	print("SELFTEST_SWORD ", JSON.stringify(_sword_check()))
 	print("SELFTEST_XMAS ", JSON.stringify(_xmas_check()))
 	print("SELFTEST_ROPE ", JSON.stringify(_rope_check()))
+	print("SELFTEST_CONSOLE ", JSON.stringify(_console_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

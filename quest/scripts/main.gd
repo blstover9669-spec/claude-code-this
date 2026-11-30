@@ -38,6 +38,7 @@ const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
 var modmenu: ModMenu
+var console: InGameConsole
 var glowshrooms: Glowshrooms
 var mining: Mining
 var hollow: Hollow
@@ -321,8 +322,14 @@ func _build() -> void:
 		modmenu = ModMenu.new()
 		add_child(modmenu)
 		modmenu.setup(player, level.phys, sfx, ui, fonts)
+	# owners only: X + A opens the Ingame console on the left hand
+	console = InGameConsole.new()
+	add_child(console)
+	console.setup(player, sfx, ui, fonts, load("res://data/fonts/FreeMonoBold.ttf"))
 	load_profile()
 	_christmas_badge()
+	print("Shroom Scramble started on %s, Christmas season %s" % [headset, "on" if xmas else "off"])
+	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 
 ## Name + color persist between launches.
@@ -443,6 +450,7 @@ func step(dt: float, now: float) -> void:
 			player.reset_hands()
 		if modmenu:
 			modmenu.update(dt, now)
+		console.update(dt, now)
 		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
@@ -460,6 +468,7 @@ func step(dt: float, now: float) -> void:
 			sim_step.call(now, dt)
 		if modmenu:
 			modmenu.update(dt, now)
+		console.update(dt, now)
 		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
@@ -790,6 +799,16 @@ func _setup_shot() -> void:
 			modmenu.panel.visible = true
 			modmenu.fly = true
 			modmenu._refresh()
+			shot_view = "wrist"
+			_setup_shot()
+			return
+		"console":
+			# one line of each kind, so the shot shows all three colors
+			print("console shot: an info line")
+			push_warning("console shot: a warning line")
+			push_error("console shot: an error line")
+			player.owned.append("owner_badge")
+			console.set_open(true)
 			shot_view = "wrist"
 			_setup_shot()
 			return
