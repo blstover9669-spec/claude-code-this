@@ -230,7 +230,12 @@ func update(dt: float, now: float) -> void:
 		mesh.position.z += (target - mesh.position.z) * (1.0 - exp(-30.0 * dt))
 
 
+## how many buttons have been pressed (a computer click stops reaching at one)
+var presses := 0
+
+
 func press(id: String, hand := 1) -> void:
+	presses += 1
 	sfx.click(face.global_position)
 	if fake_hands.is_empty():
 		player.haptic(player.hands[hand], 0.5, 0.04)

@@ -520,7 +520,12 @@ func exit_room() -> void:
 		on_exit.call(first_time)
 
 
+## how many keys have been pressed (a computer click stops reaching at one)
+var presses := 0
+
+
 func _press(k: Dictionary, t: float, hand) -> void:
+	presses += 1
 	if t < k["cool"]:
 		return
 	k["cool"] = t + 0.22

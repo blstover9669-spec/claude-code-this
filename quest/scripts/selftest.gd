@@ -696,6 +696,107 @@ func _budget_check() -> Dictionary:
 	return res
 
 
+## Playing on a computer: land, walk, jump, click START on the spawn stand,
+## click WARDROBE (the dark room and back), and owner panels facing you.
+func _desktop_check() -> Dictionary:
+	var res := {}
+	var was_mode: String = m.mode
+	m.mode = "desktop"
+	m.desk_test = true
+	P.visible = true
+	P.spawn_point = Vector3(0.0, 1.5, 17.5)
+	P.start_desktop()
+	m.game.set_human(true)
+	m.desk = {"fwd": 0.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": false, "yaw": 0.0, "pitch": -0.08}
+	var run := func(seconds: float) -> void:
+		for i in range(int(seconds / DT)):
+			m.step(DT, now)
+			now += DT
+	run.call(1.5)
+	var lst: PackedInt32Array = m.level.phys.gather(P.head.x, P.head.y - 1.0, P.head.z, 2.0)
+	res["stands_on_ground"] = P.vel.length() < 0.2 and m.level.phys.sdf(P.head.x, P.head.y - 0.7, P.head.z, lst) < 0.05
+	var z0 := P.head.z
+	m.desk["fwd"] = 1.0
+	run.call(1.0)
+	m.desk["fwd"] = 0.0
+	res["walks_forward_m"] = snappedf(z0 - P.head.z, 0.01)
+	run.call(0.5)
+	var y0 := P.head.y
+	var top := y0
+	m.desk["jump"] = true
+	for i in range(int(0.8 / DT)):
+		m.step(DT, now)
+		now += DT
+		m.desk["jump"] = false
+		top = maxf(top, P.head.y)
+	res["jumps_m"] = snappedf(top - y0, 0.01)
+	run.call(1.0)
+	# walk up to START on the spawn stand and click it
+	var poke := func(id: String) -> bool:
+		var b: Dictionary = m.ui.buttons.filter(func(x) -> bool: return x["id"] == id)[0]
+		var at: Vector3 = m.ui.panel.global_transform * Vector3(b["x"], b["y"], b["z"] + GameUI.BTN_D * 0.5)
+		var n: Vector3 = m.ui.panel.global_transform.basis.z.normalized()
+		var flat := Vector3(n.x, 0.0, n.z).normalized()
+		P.desk_body = Vector3(at.x, at.y, at.z) + flat * 0.75
+		P.vel = Vector3.ZERO
+		run.call(0.6)
+		for i in range(int(0.5 / DT)):
+			var to := at - P.head
+			m.desk["yaw"] = atan2(-to.x, -to.z)
+			m.desk["pitch"] = atan2(to.y, Vector2(to.x, to.z).length())
+			m.desk["reach"] = i > 5
+			m.step(DT, now)
+			now += DT
+		m.desk["reach"] = false
+		var lp: Vector3 = m.ui.panel.global_transform.affine_inverse() * P.hands[1].pos
+		res["poke_" + id] = [snappedf(P.head.distance_to(at), 0.01), snappedf(lp.x - b["x"], 0.01), snappedf(lp.y - b["y"], 0.01), snappedf(lp.z, 0.01)]
+		run.call(0.3)
+		return true
+	m.game.stop_round(true)
+	var p0: int = m.ui.presses
+	poke.call("start")
+	res["start_presses"] = m.ui.presses - p0
+	res["pressed"] = m.ui.last_press
+	res["state_after_start"] = m.game.state
+	res["click_start_starts_round"] = m.game.state == "countdown" or m.game.state == "play"
+	m.game.stop_round(true)
+	run.call(0.4)
+	poke.call("color")
+	res["click_wardrobe_opens_room"] = P.room_mode and P.head.distance_to(Wardrobe.ROOM_POS) < 0.05
+	# resting hands don't press anything: only a click's reach does
+	var wp: int = m.wardrobe.presses
+	m.desk["yaw"] = 0.0
+	m.desk["pitch"] = -0.6
+	run.call(1.0)
+	res["resting_hands_press_nothing"] = m.wardrobe.presses == wp and m.wardrobe.view == "menu"
+	m.wardrobe.exit_room()
+	run.call(0.6)
+	res["back_from_room"] = not P.room_mode and P.head.distance_to(Wardrobe.ROOM_POS) > 50.0
+	# a first visit's name room: when you're done you land at the spawn, not in the sky
+	m.wardrobe.enter(true)
+	run.call(0.3)
+	m.wardrobe.exit_room()
+	run.call(1.0)
+	res["first_room_lands_at_spawn"] = not P.room_mode and P.head.distance_to(P.spawn_point) < 2.0
+	# owner panels show up in front of you, facing you
+	var had := P.owned.duplicate()
+	P.owned.append("owner_badge")
+	m.console.fake = {"0": true, "1": true}
+	run.call(0.1)
+	m.console.fake = {"0": false, "1": false}
+	run.call(0.1)
+	var pt: Transform3D = m.console.panel.global_transform
+	res["panel_faces_you"] = m.console.open and pt.basis.z.normalized().dot(P.head_basis.z.normalized()) > 0.98 \
+		and absf(P.head.distance_to(pt.origin) - 0.45) < 0.06
+	m.console.set_open(false)
+	m.console.fake = {}
+	P.owned = had
+	m.game.set_human(false)
+	m.desk_test = false
+	m.mode = was_mode
+	return res
+
+
 ## Testing menu: owners only, Y + B opens it on the left hand; poke an effect
 ## to pick it, pull the trigger to spawn it; it shares the spot with the
 ## console and the Budget menu.
@@ -1754,7 +1855,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "net": _net_check,
+			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true)}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
@@ -1854,6 +1955,7 @@ func run(main) -> void:
 	print("SELFTEST_CONSOLE ", JSON.stringify(_console_check()))
 	print("SELFTEST_BUDGET ", JSON.stringify(_budget_check()))
 	print("SELFTEST_TESTING ", JSON.stringify(_testing_check()))
+	print("SELFTEST_DESKTOP ", JSON.stringify(_desktop_check()))
 	print("SELFTEST_NET ", JSON.stringify(_net_check()))
 
 	# 8. bot-only rounds of every mode

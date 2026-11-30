@@ -550,7 +550,14 @@ func _paint_board(c: Control) -> void:
 
 
 # --------------------------------------------------------------- input
+## how many buttons have been pressed (a computer click stops reaching at one)
+var presses := 0
+var last_press := ""
+
+
 func press(b: Dictionary, t: float, hand) -> void:
+	presses += 1
+	last_press = str(b["id"])
 	if t < b["cool"]:
 		return
 	if error_mode:

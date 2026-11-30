@@ -74,6 +74,17 @@ var web := false
 var web_ui: CanvasLayer
 var web_vr_btn: Button
 var web_note: Label
+## playing on a computer (PLAY ON COMPUTER on the web): what the keys and mouse say
+var desk := {"fwd": 0.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": false, "yaw": 0.0, "pitch": -0.08}
+## for the self-test: drive desk by hand instead of the keyboard
+var desk_test := false
+var desk_room_was := false
+## presses counted when this click began (a click stops reaching once it presses something)
+var desk_press_mark := 0
+## when the mouse got locked (browsers can report one big jump right then)
+var desk_capture_t := -10.0
+var desk_hud: CanvasLayer
+var desk_look_hint: Label
 
 
 func _ready() -> void:
@@ -132,7 +143,7 @@ func _ready() -> void:
 func _web_setup() -> void:
 	_make_web_ui()
 	if xr_interface == null:
-		_web_status("VR isn't available in this browser", "Open this link in the Meta Quest Browser to play.")
+		_web_status("VR isn't available here", "Play on your computer, or open this link in the Meta Quest Browser for VR.")
 		return
 	xr_interface.connect("session_supported", _on_web_supported)
 	xr_interface.connect("session_started", _on_web_started)
@@ -164,6 +175,9 @@ func _make_web_ui() -> void:
 	web_vr_btn.disabled = true
 	web_vr_btn.pressed.connect(_web_enter_vr)
 	box.add_child(web_vr_btn)
+	var pc := _web_button("PLAY ON COMPUTER", Color("#ffd166"))
+	pc.pressed.connect(_start_desktop)
+	box.add_child(pc)
 	web_note = _web_label("", 16, Color("#cbb8f0"))
 	web_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	web_note.custom_minimum_size = Vector2(460, 0)
@@ -214,7 +228,7 @@ func _on_web_supported(session_mode: String, supported: bool) -> void:
 	if supported:
 		_web_status("ENTER VR", "Put your headset on, then press ENTER VR. Your save on the web is separate from the APK's.")
 	else:
-		_web_status("VR isn't available here", "Open this link in the Meta Quest Browser to play.")
+		_web_status("VR isn't available here", "Play on your computer, or open this link in the Meta Quest Browser for VR.")
 
 
 func _web_enter_vr() -> void:
@@ -250,6 +264,133 @@ func _on_web_ended() -> void:
 
 func _on_web_failed(message: String) -> void:
 	web_note.text = "Couldn't start VR: " + message
+
+
+# ================================================================ computer
+
+func _start_desktop() -> void:
+	mode = "desktop"
+	web_ui.visible = false
+	_show_desk_hud(true)
+	player.visible = true
+	desk["yaw"] = 0.0
+	desk["pitch"] = -0.08
+	player.start_desktop()
+	game.set_human(true)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	desk_capture_t = clock
+	if not has_saved_name:
+		wardrobe.enter(true) # first time: make your name in the dark room
+	else:
+		get_tree().create_timer(1.2).timeout.connect(func() -> void: ui.toast("Click START on the console!", Color("#ffd166"), true))
+
+
+func _exit_desktop() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for p in [console, budget, testing]:
+		if p.open:
+			p.set_open(false)
+		p.fake = {}
+	mining.fake = {}
+	mode = "attract"
+	player.visible = false
+	game.set_human(false)
+	_show_desk_hud(false)
+	web_ui.visible = true
+
+
+static func _key2(a: Key, b: Key) -> bool:
+	return Input.is_key_pressed(a) or Input.is_key_pressed(b)
+
+
+func _desk_input() -> void:
+	if desk_test:
+		return
+	desk["fwd"] = (1.0 if _key2(KEY_W, KEY_UP) else 0.0) - (1.0 if _key2(KEY_S, KEY_DOWN) else 0.0)
+	desk["strafe"] = (1.0 if _key2(KEY_D, KEY_RIGHT) else 0.0) - (1.0 if _key2(KEY_A, KEY_LEFT) else 0.0)
+	desk["jump"] = Input.is_key_pressed(KEY_SPACE)
+	desk["sprint"] = Input.is_key_pressed(KEY_SHIFT)
+	var looking := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	desk["reach"] = looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if desk_look_hint:
+		desk_look_hint.visible = not looking
+	# owner panels: 1 console, 2 Budget, 3 Testing (T spawns); F grabs the pickaxe
+	var k1 := Input.is_key_pressed(KEY_1)
+	var k2 := Input.is_key_pressed(KEY_2)
+	var k3 := Input.is_key_pressed(KEY_3)
+	console.fake = {"0": k1, "1": k1}
+	budget.fake = {"1:ax_button": k2, "0:by_button": k2}
+	testing.fake = {"0:by_button": k3, "1:by_button": k3, "trigger": 1.0 if Input.is_key_pressed(KEY_T) else 0.0}
+	mining.fake = {"0:grip": 0.0, "1:grip": 1.0 if Input.is_key_pressed(KEY_F) else 0.0}
+
+
+func _input(event: InputEvent) -> void:
+	if mode != "desktop" or desk_test:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		if clock - desk_capture_t < 0.25 or mm.relative.length() > 250.0:
+			return # the jump some browsers report as the mouse gets locked
+		desk["yaw"] = float(desk["yaw"]) - mm.relative.x * 0.0022
+		desk["pitch"] = clampf(float(desk["pitch"]) - mm.relative.y * 0.0022, -1.45, 1.45)
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		desk_capture_t = clock
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var kc := (event as InputEventKey).keycode
+		if wardrobe.active and wardrobe.view == "name":
+			# type your name on the real keyboard
+			var id := ""
+			if (kc >= KEY_A and kc <= KEY_Z) or (kc >= KEY_0 and kc <= KEY_9):
+				id = char(kc)
+			elif kc == KEY_BACKSPACE:
+				id = "DEL"
+			elif kc == KEY_ENTER or kc == KEY_KP_ENTER:
+				id = "ENTER"
+			var k = wardrobe.find_key(id) if id != "" else null
+			if k != null:
+				wardrobe._press(k, clock, 1)
+				return
+		match kc:
+			KEY_ENTER, KEY_KP_ENTER:
+				if game.online:
+					ui.toast("Online rounds are coming in the next update!", Color("#7bdff2"), true)
+				else:
+					game.toggle_round()
+			KEY_Q:
+				game.next_mode(-1)
+			KEY_E:
+				game.next_mode(1)
+			KEY_M:
+				_exit_desktop()
+			KEY_ESCAPE:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _show_desk_hud(on: bool) -> void:
+	if desk_hud == null:
+		desk_hud = CanvasLayer.new()
+		add_child(desk_hud)
+		var dot := ColorRect.new()
+		dot.color = Color(1, 1, 1, 0.85)
+		dot.size = Vector2(6, 6)
+		dot.set_anchors_preset(Control.PRESET_CENTER)
+		dot.position -= Vector2(3, 3)
+		desk_hud.add_child(dot)
+		var keys := _web_label("WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)", 15, Color(1, 1, 1, 0.9))
+		keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		keys.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		keys.offset_top = -64
+		keys.offset_bottom = -12
+		keys.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.18, 0.9))
+		keys.add_theme_constant_override("outline_size", 6)
+		desk_hud.add_child(keys)
+		desk_look_hint = _web_label("Click to look around", 24, Color("#ffd166"))
+		desk_look_hint.set_anchors_preset(Control.PRESET_CENTER)
+		desk_look_hint.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.18, 0.9))
+		desk_look_hint.add_theme_constant_override("outline_size", 8)
+		desk_hud.add_child(desk_look_hint)
+	desk_hud.visible = on
 
 
 func _hello() -> void:
@@ -656,6 +797,30 @@ func step(dt: float, now: float) -> void:
 		camera.transform = Transform3D(player.head_basis_local, player.head_local)
 		view_pos = player.head
 		view_basis = player.head_basis
+	elif mode == "desktop":
+		_desk_input()
+		console.update(dt, now)
+		budget.update(dt, now)
+		testing.update(dt, now)
+		player.desk_panel = console.open or budget.open or testing.open
+		if player.room_mode and not desk_room_was:
+			# the dark room's keys are straight ahead
+			desk["yaw"] = 0.0
+			desk["pitch"] = -0.05
+		desk_room_was = player.room_mode
+		var pressed_now := ui.presses + wardrobe.presses + testing.presses + server_board.presses
+		if not bool(desk["reach"]):
+			desk_press_mark = pressed_now
+			player.desk_freeze = false
+		elif pressed_now != desk_press_mark:
+			player.desk_freeze = true
+		player.update_desktop(dt, now, desk)
+		if not hollow.active:
+			glowshrooms.update(dt, now)
+			mining.update(dt, now)
+		hollow.update(dt, now)
+		view_pos = player.head
+		view_basis = player.head_basis
 	elif mode == "freecam":
 		view_pos = camera.global_position
 		view_basis = camera.global_transform.basis
@@ -664,7 +829,7 @@ func step(dt: float, now: float) -> void:
 		view_pos = camera.global_position
 		view_basis = camera.global_transform.basis
 	net.update(dt, now)
-	if mode == "vr" or mode == "vrsim":
+	if mode == "vr" or mode == "vrsim" or mode == "desktop":
 		server_board.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
@@ -672,7 +837,7 @@ func step(dt: float, now: float) -> void:
 		b.update(dt, now)
 	Bot.separate(bots)
 	game.update(dt, now)
-	ui.update(dt, now, mode == "vr" or mode == "vrsim", view_pos, view_basis)
+	ui.update(dt, now, mode == "vr" or mode == "vrsim" or mode == "desktop", view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
 	day_clock += dt
@@ -680,7 +845,7 @@ func step(dt: float, now: float) -> void:
 	if not hollow.active and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
-	sfx.update(dt, player.speed() if mode == "vr" else 0.0, view_pos)
+	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
 
 
 ## How dark it is at a point in the day/night cycle (0 day, 1 night).

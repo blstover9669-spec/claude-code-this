@@ -819,3 +819,169 @@ func update_visuals() -> void:
 
 func speed() -> float:
 	return vel.length()
+
+
+# ============================================================== on a computer
+# The web version's PLAY ON COMPUTER: WASD to move, the mouse to look, Space
+# to jump, Shift to sprint, push into a wall to climb, and click to reach out
+# with your right hand (it presses buttons, tags and swings), holding the
+# click to keep reaching (for the shop's hold-to-buy).
+
+const DESK_R := 0.3
+const DESK_EYE := 0.36
+const DESK_REACH := 1.0
+var desk_body := Vector3.ZERO
+var desk_ground_t := -1.0
+var desk_jump_t := -1.0
+var desk_wall := false
+var desk_wall_n := Vector3.ZERO
+var desk_wall_mat := "wood"
+var desk_phase := 0.0
+var desk_reach := 0.0
+var desk_climb_sfx := 0.0
+var desk_was_room := false
+## this click already pressed something: stop reaching (no pressing it twice)
+var desk_freeze := false
+## an owner panel is open: hold the left hand so it shows in front of you
+var desk_panel := false
+## where the hands are drawn (resting hands are drawn bobbing but kept tucked in,
+## so only a click's reach presses or touches things)
+var desk_show: Array = [Vector3.ZERO, Vector3.ZERO]
+
+
+func start_desktop() -> void:
+	desk_body = spawn_point
+	vel = Vector3.ZERO
+	needs_spawn = false
+	desk_was_room = room_mode
+	for h in hands:
+		h.contact = false
+
+
+## inp: fwd, strafe (-1..1), jump, sprint, reach (bools), yaw, pitch (radians)
+func update_desktop(dt: float, now: float, inp: Dictionary) -> void:
+	var cam_b := Basis.from_euler(Vector3(float(inp["pitch"]), float(inp["yaw"]), 0.0))
+	if room_mode:
+		# in the dark room you stand where it put you; look and poke
+		head = rig_pos + rig_basis * head_local
+		vel = Vector3.ZERO
+		desk_was_room = true
+	else:
+		if desk_was_room:
+			# back from the dark room, where the room put you back (a first
+			# visit sends you to the spawn instead)
+			desk_was_room = false
+			if not needs_spawn:
+				desk_body = rig_pos + rig_basis * head_local - Vector3(0, DESK_EYE, 0)
+			vel = Vector3.ZERO
+		if needs_spawn:
+			desk_body = spawn_point
+			vel = Vector3.ZERO
+			needs_spawn = false
+		_desk_move(dt, now, inp)
+		head = desk_body + Vector3(0, DESK_EYE, 0)
+	# the rig stays upright; the camera does the looking
+	rig_basis = Basis.IDENTITY
+	yaw = 0.0
+	rig_pos = head - head_local
+	head_basis_local = cam_b
+	head_basis = cam_b
+	origin.transform = Transform3D(Basis.IDENTITY, rig_pos)
+	camera.transform = Transform3D(cam_b, head_local)
+	_desk_hands(dt, now, cam_b, bool(inp["reach"]))
+	if head.y < -28.0:
+		respawn()
+	update_body()
+	sph_r[3] = 0.16 if desk_reach > 0.3 else 0.075
+	update_visuals()
+	for h in hands:
+		h.arm.visible = false
+		if not ((h.side == 1 and desk_reach > 0.05) or (h.side == 0 and desk_panel)):
+			h.node.global_transform = Transform3D(cam_b, desk_show[h.side])
+
+
+func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
+	var fwd := float(inp["fwd"])
+	var strafe := float(inp["strafe"])
+	var y := float(inp["yaw"])
+	var wx := -sin(y) * fwd + cos(y) * strafe
+	var wz := -cos(y) * fwd - sin(y) * strafe
+	var wl := sqrt(wx * wx + wz * wz)
+	if wl > 1.0:
+		wx /= wl
+		wz /= wl
+	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult
+	var grounded := now - desk_ground_t < 0.12
+	var accel := (38.0 if grounded else 9.0) * dt
+	var ax := wx * top - vel.x
+	var az := wz * top - vel.z
+	var al := sqrt(ax * ax + az * az)
+	if al > accel:
+		ax *= accel / al
+		az *= accel / al
+	vel.x += ax
+	vel.z += az
+	if grounded and bool(inp["jump"]) and now - desk_jump_t > 0.3:
+		vel.y = 5.6
+		desk_jump_t = now
+		sfx.tap("grass", 0.3, desk_body)
+	# climbing: push into a steep wall to scramble up it
+	if desk_wall and fwd > 0.0 and wx * -desk_wall_n.x + wz * -desk_wall_n.z > 0.35:
+		vel.y = maxf(vel.y, 3.4)
+		if now - desk_climb_sfx > 0.22:
+			desk_climb_sfx = now
+			sfx.tap(desk_wall_mat, 0.25, desk_body)
+	vel.y -= G * dt
+	desk_body += vel * dt
+	var near := phys.gather(desk_body.x, desk_body.y, desk_body.z, 1.2 + vel.length() * dt)
+	desk_wall = false
+	if phys.resolve_sphere(near, desk_body, DESK_R, vel, true):
+		desk_body = phys.rs_pos
+		vel = phys.rs_vel
+		var c := phys.rs_col
+		if phys.rs_ground:
+			desk_ground_t = now
+		if absf(phys.rs_n.y) < 0.5:
+			desk_wall = true
+			desk_wall_n = phys.rs_n
+			desk_wall_mat = phys.cmat[c]
+		if phys.cbounce[c] > 0.0 and phys.rs_impact > 2.0:
+			vel.y = clampf(phys.rs_impact * 1.1 + 4.5, 8.5, 13.0)
+			sfx.boing(desk_body, 0.8)
+			fx.burst(desk_body - Vector3(0, 0.3, 0), Color("#ff7ab8"), 12, 3.0, 0.6)
+		elif phys.rs_impact > 3.0 and now - last_land > 0.25:
+			last_land = now
+			sfx.tap(phys.cmat[c], minf(1.0, phys.rs_impact / 8.0), desk_body)
+
+
+## Hands bob as you run; click reaches the right one out to what you look at.
+func _desk_hands(dt: float, now: float, cam_b: Basis, reach: bool) -> void:
+	var speed2 := Vector2(vel.x, vel.z).length()
+	if now - desk_ground_t < 0.12:
+		desk_phase += dt * (speed2 * 2.2 + 0.5)
+	if not (reach and desk_freeze):
+		desk_reach = move_toward(desk_reach, 1.0 if reach else 0.0, dt * (7.0 if reach else 5.0))
+	for h in hands:
+		var s := 1.0 if h.side == 1 else -1.0
+		var bob := sin(desk_phase * 2.0 + h.side * PI) * minf(1.0, speed2 / 5.0)
+		var local := Vector3(0.23 * s, -0.27 + bob * 0.06, -0.42 + bob * 0.08)
+		if h.side == 1 and desk_reach > 0.0:
+			# onto the crosshair first, then straight out along it, so the hand
+			# lands on exactly what you're looking at
+			var out := clampf((desk_reach - 0.25) / 0.75, 0.0, 1.0)
+			var on_ray := Vector3(0.02, -0.03, -lerpf(0.42, DESK_REACH, out))
+			local = local.lerp(on_ray, minf(1.0, desk_reach / 0.25))
+		h.prev = h.pos
+		h.world_basis = cam_b
+		desk_show[h.side] = head + cam_b * local
+		var active := (h.side == 1 and desk_reach > 0.05) or (h.side == 0 and desk_panel)
+		h.pos = desk_show[h.side] if active else head + cam_b * Vector3(0.12 * s, -0.25, -0.05)
+		if h.side == 0 and desk_panel:
+			# an owner panel (console, Budget, Testing) faces you, just ahead
+			var pb := cam_b * InGameConsole.PANEL.basis.inverse()
+			h.world_basis = pb
+			h.pos = head + cam_b * Vector3(0.0, -0.05, -0.45) - pb * InGameConsole.PANEL.origin
+		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
+		h.target = h.pos
+		h.last_t = h.pos
+		h.contact = false

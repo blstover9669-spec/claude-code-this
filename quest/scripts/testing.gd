@@ -37,6 +37,8 @@ var picked := "ghost"
 var both_was := false
 var trig_was := false
 var spawned: Array = []
+## how many effects have been picked (a computer click stops reaching at one)
+var presses := 0
 var root: Node3D
 var clock := 0.0
 ## for the self-test: {"0:by_button": Y, "1:by_button": B, "trigger": 0..1}
@@ -185,6 +187,7 @@ func _poke(now: float) -> void:
 		if inside and not b["inside"] and now > b["cool"]:
 			b["cool"] = now + 0.3
 			picked = b["id"]
+			presses += 1
 			_paint()
 			sfx.click(b["mesh"].global_position)
 			player.haptic(player.hands[1], 0.5, 0.04)
