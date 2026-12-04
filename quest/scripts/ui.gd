@@ -530,7 +530,12 @@ func _paint_board(c: Control) -> void:
 			x += 38.0
 		c.draw_circle(Vector2(x + 12, cy + 20), 12, r["color"])
 		var name_col := Color("#ffd166") if r["me"] else Color("#fff7ec")
-		c.draw_string(font_semi, Vector2(x + 34, cy + 30), r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 28, name_col)
+		if r["me"] and my_id != "":
+			# your ID, small under your name
+			c.draw_string(font_semi, Vector2(x + 34, cy + 22), r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, name_col)
+			c.draw_string(font_semi, Vector2(x + 34, cy + 39), "Id: " + my_id, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#cbb8f0"))
+		else:
+			c.draw_string(font_semi, Vector2(x + 34, cy + 30), r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 28, name_col)
 		var badge: String = r.get("badge", "")
 		if badge != "":
 			var nw := font_semi.get_string_size(r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
@@ -551,6 +556,8 @@ func _paint_board(c: Control) -> void:
 ## how many buttons have been pressed (a computer click stops reaching at one)
 var presses := 0
 var last_press := ""
+## your player ID (shown under your name on the scoreboard)
+var my_id := ""
 
 
 func press(b: Dictionary, t: float, hand) -> void:

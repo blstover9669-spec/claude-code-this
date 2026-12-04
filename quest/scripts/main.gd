@@ -45,6 +45,8 @@ var testing: TestingMenu
 var net: Net
 var netgame: NetGame
 var server_board: ServerBoard
+## your player ID and secret stamp (made the first time the game starts)
+var identity := Identity.new()
 const BOARD_POS := Vector3(4.3, 0.0, 16.3)
 ## the quick black blink when you go online, away or back
 var blink_mesh: MeshInstance3D
@@ -502,6 +504,8 @@ func _make_rig() -> void:
 
 ## Everything else, a step at a time so the loading circle keeps turning.
 func _build() -> void:
+	# your ID: the stamp it comes from is made in the background the first time
+	identity.setup(OS.has_feature("web"))
 	level = Level.new()
 	add_child(level)
 	level.xmas = xmas
@@ -754,6 +758,12 @@ func _attract(now: float) -> void:
 func step(dt: float, now: float) -> void:
 	var view_pos: Vector3
 	var view_basis: Basis
+	if ui.my_id == "":
+		identity.poll()
+		if identity.ready:
+			ui.my_id = identity.id
+			wardrobe.set_player_id(identity.id)
+			ui.dirty = true
 	if mode == "vr":
 		player.read_xr()
 		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5):

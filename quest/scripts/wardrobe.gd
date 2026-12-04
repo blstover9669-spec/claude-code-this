@@ -74,6 +74,8 @@ var saved_rig_pos := Vector3.ZERO
 var saved_yaw := 0.0
 ## a mirror on the far side of the room, so you can see your new color
 var mirror: Mirror
+## your player ID (shown on the WARDROBE menu)
+var player_id := ""
 
 
 func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_on_save: Callable) -> void:
@@ -110,6 +112,13 @@ func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_
 	mirror.position = Vector3(0, -0.05, -1.9)
 	mirror.setup(Vector2(1.1, 1.3), Color("#7a4a2c"), true)
 	mirror.enabled = false
+
+
+## Your ID is ready (the first time it's made a moment after the game starts).
+func set_player_id(id: String) -> void:
+	player_id = id
+	if active and view == "menu":
+		hint.text = "Your Id: " + id
 
 
 func _label(text: String, size: int, pos: Vector3, color: Color, font: Font, px: float) -> Label3D:
@@ -443,7 +452,7 @@ func _show_view(v: String) -> void:
 		hint.text = "Punch the keys · ENTER when done"
 	elif v == "menu":
 		title.text = "WARDROBE"
-		hint.text = ""
+		hint.text = ("Your Id: " + player_id) if player_id != "" else ""
 	elif v == "cosmetics":
 		title.text = "COSMETICS"
 	else:

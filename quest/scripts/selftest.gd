@@ -1182,6 +1182,40 @@ func _mp_join(priv: bool) -> Dictionary:
 	return res
 
 
+## Your player ID: made from your secret stamp the first time, the same every
+## start after, and only your stamp's marks check out against it.
+func _id_check() -> Dictionary:
+	var res := {}
+	var paths := ["user://selftest_id_key.pem", "user://selftest_id_key2.pem"]
+	for p in paths:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	var a := Identity.new()
+	a.setup(false, paths[0])
+	var t0 := Time.get_ticks_msec()
+	a.finish()
+	res["stamp_made_ms"] = Time.get_ticks_msec() - t0
+	res["id"] = a.id
+	res["id_ok"] = a.ready and Identity.is_id(a.id)
+	res["no_lookalikes"] = not (a.id.contains("O") or a.id.contains("0") or a.id.contains("I") or a.id.contains("1"))
+	var b := Identity.new()
+	b.setup(false, paths[0])
+	res["same_id_next_start"] = b.ready and b.id == a.id
+	var sig := a.sign("hello room 42")
+	res["stamp_checks_out"] = Identity.verify(a.pub_pem, "hello room 42", sig)
+	res["other_message_fails"] = not Identity.verify(a.pub_pem, "hello room 43", sig)
+	var c := Identity.new()
+	c.setup(false, paths[1])
+	c.finish()
+	res["copied_id_cant_stamp"] = not Identity.verify(c.pub_pem, "hello room 42", sig) and c.id != a.id
+	res["internet_date_read"] = Identity.parse_http_date("Fri, 04 Dec 2026 02:16:42 GMT") == 1796350602.0
+	for p in paths:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	m.identity.finish()
+	res["game_has_id"] = Identity.is_id(m.identity.id)
+	return res
+
+
 ## Multiplayer part 2, live between two real copies of the game over a local
 ## message board: the whole game runs (bots, rounds, the pickaxe...).
 ##   -- --selftest --only=mp2host --brokers=ws://127.0.0.1:8883/mqtt
@@ -2123,7 +2157,7 @@ func run(main) -> void:
 			var only := a.substr(7)
 			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
-				"mp2host": _mp2_host, "mp2join": _mp2_join}
+				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -2224,6 +2258,7 @@ func run(main) -> void:
 	print("SELFTEST_TESTING ", JSON.stringify(_testing_check()))
 	print("SELFTEST_DESKTOP ", JSON.stringify(_desktop_check()))
 	print("SELFTEST_NET ", JSON.stringify(_net_check()))
+	print("SELFTEST_ID ", JSON.stringify(_id_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

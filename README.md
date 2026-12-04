@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.1.3 (build 25) — your player ID:** the first time you start this version, your headset makes a secret stamp (a key that never leaves it), and your player ID is made from it: 20 letters and numbers, with no look-alikes like O and 0. Press **WARDROBE** to see "Your Id" in big letters; it's also under your name on the scoreboard. It stays the same every time you play, even after updates. It isn't sent online yet; roles and bans that use it come next.
+
 **V1.1.2 (build 24) — playing together online (multiplayer part 2):**
 - **Rounds online:** every game mode works in a room, Lava Rise included. The host's game runs the round with its own bots, and everyone in the room plays in it, bots too. Only the host can press START, MODE, BOTS and the difficulty.
 - **Minimum real players:** Tag, Orb Rush, Lava Rise and Sword Fight need 2, Spore Tag needs 4 and COMBINED needs 7 (bots don't count). With too few, START says "NEED 2 MORE PLAYERS" (or however many are missing).

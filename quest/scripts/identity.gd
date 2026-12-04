@@ -1,0 +1,201 @@
+class_name Identity
+extends RefCounted
+## Your player ID and your secret stamp.
+##
+## The first time the game starts, your headset makes a secret key (the
+## "secret stamp") that never leaves it, saved next to your save file. Your ID
+## is made from the stamp's public half: 20 letters and numbers, without the
+## look-alikes (no O and 0, no I and 1). When you join a room the host asks
+## your game to stamp a random number, and only the real stamp makes a mark
+## that matches your ID, so nobody can copy someone else's ID. Role passes and
+## bans are stamped the same way, so nobody can fake one either.
+##
+## Also here: the time on the internet (bans count down in real time, so
+## changing your headset's clock doesn't skip one).
+
+const ALPHABET := "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+const ID_LEN := 20
+const KEY_BITS := 2048
+const TIME_URL := "https://www.google.com/generate_204"
+const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+var key_path := "user://id_key.pem"
+var key: CryptoKey
+var pub_pem := ""
+var id := ""
+## true once the stamp is made (a moment after the very first start)
+var ready := false
+## the web version can't go online: it just gets an ID (no stamp)
+var web := false
+var crypto := Crypto.new()
+var task := -1
+var made_key: CryptoKey
+## internet time minus this headset's clock (seconds), once we've asked
+var time_offset := 0.0
+var time_known := false
+var http: HTTPRequest
+
+
+func setup(on_web: bool, path := "") -> void:
+	web = on_web
+	if path != "":
+		key_path = path
+	if web:
+		_web_id()
+		return
+	if FileAccess.file_exists(key_path):
+		var k := CryptoKey.new()
+		if k.load(key_path, false) == OK:
+			_use(k)
+			return
+	# first start: make the stamp in the background (it takes a moment)
+	task = WorkerThreadPool.add_task(_make_key)
+
+
+func _make_key() -> void:
+	made_key = Crypto.new().generate_rsa(KEY_BITS)
+
+
+## Call every frame until ready: picks up the freshly made stamp.
+func poll() -> void:
+	if ready or task < 0:
+		return
+	if WorkerThreadPool.is_task_completed(task):
+		WorkerThreadPool.wait_for_task_completion(task)
+		task = -1
+		if made_key:
+			made_key.save(key_path, false)
+			_use(made_key)
+
+
+## Wait for the stamp right now (the self-test, and anything that can't wait).
+func finish() -> void:
+	if task >= 0:
+		WorkerThreadPool.wait_for_task_completion(task)
+		task = -1
+		if made_key:
+			made_key.save(key_path, false)
+			_use(made_key)
+
+
+func _use(k: CryptoKey) -> void:
+	key = k
+	pub_pem = k.save_to_string(true)
+	id = id_of(pub_pem)
+	ready = true
+
+
+func _web_id() -> void:
+	var p := "user://id_web.txt"
+	if FileAccess.file_exists(p):
+		var f := FileAccess.open(p, FileAccess.READ)
+		id = f.get_as_text().strip_edges()
+	if id.length() != ID_LEN:
+		var b := Crypto.new().generate_random_bytes(ID_LEN)
+		id = ""
+		for i in range(ID_LEN):
+			id += ALPHABET[b[i] % ALPHABET.length()]
+		var f := FileAccess.open(p, FileAccess.WRITE)
+		if f:
+			f.store_string(id)
+	ready = true
+
+
+## The ID that goes with a stamp's public half.
+static func id_of(pem: String) -> String:
+	var h := pem.strip_edges().sha256_buffer()
+	var out := ""
+	var acc := 0
+	var bits := 0
+	for byte in h:
+		acc = ((acc << 8) | byte) & 0xFFFF
+		bits += 8
+		while bits >= 5 and out.length() < ID_LEN:
+			bits -= 5
+			out += ALPHABET[(acc >> bits) & 31]
+		if out.length() >= ID_LEN:
+			break
+	return out
+
+
+## Looks like an ID (20 of the right letters and numbers).
+static func is_id(s: String) -> bool:
+	if s.length() != ID_LEN:
+		return false
+	for ch in s:
+		if not ALPHABET.contains(ch):
+			return false
+	return true
+
+
+## Stamp a message (hex). Nothing to stamp with on the web.
+func sign(text: String) -> String:
+	if key == null:
+		return ""
+	return crypto.sign(HashingContext.HASH_SHA256, text.sha256_buffer(), key).hex_encode()
+
+
+## Was this message stamped by the stamp whose public half is pem?
+static func verify(pem: String, text: String, sig_hex: String) -> bool:
+	if pem == "" or sig_hex == "":
+		return false
+	var k := CryptoKey.new()
+	if k.load_from_string(pem, true) != OK:
+		return false
+	var sig := sig_hex.hex_decode()
+	if sig.is_empty():
+		return false
+	return Crypto.new().verify(HashingContext.HASH_SHA256, text.sha256_buffer(), sig, k)
+
+
+## The exact text that gets stamped for a dictionary (keys in order).
+static func canon(d: Dictionary) -> String:
+	return JSON.stringify(d, "", true)
+
+
+static func nonce() -> String:
+	return Crypto.new().generate_random_bytes(16).hex_encode()
+
+
+# ---------------------------------------------------------- internet time
+## Now, by the internet's clock if we know it (else this headset's).
+func now_unix() -> float:
+	return Time.get_unix_time_from_system() + time_offset
+
+
+## Ask a website what time it is (its reply carries the date).
+func fetch_time(parent: Node) -> void:
+	if web or http != null:
+		return
+	http = HTTPRequest.new()
+	http.timeout = 8.0
+	parent.add_child(http)
+	http.request_completed.connect(_on_time)
+	if http.request(TIME_URL, [], HTTPClient.METHOD_HEAD) != OK:
+		http.queue_free()
+		http = null
+
+
+func _on_time(_result: int, _code: int, headers: PackedStringArray, _body: PackedByteArray) -> void:
+	for h in headers:
+		if h.to_lower().begins_with("date:"):
+			var t := parse_http_date(h.substr(5).strip_edges())
+			if t > 0.0:
+				time_offset = t - Time.get_unix_time_from_system()
+				time_known = true
+	if http:
+		http.queue_free()
+		http = null
+
+
+## "Fri, 04 Dec 2026 02:16:42 GMT" -> seconds since 1970 (0 if it isn't one).
+static func parse_http_date(s: String) -> float:
+	var p := s.replace(",", "").split(" ", false)
+	if p.size() < 5:
+		return 0.0
+	var mon := MONTHS.find(p[2]) + 1
+	var hms := p[4].split(":")
+	if mon <= 0 or hms.size() != 3:
+		return 0.0
+	return float(Time.get_unix_time_from_datetime_dict({"year": int(p[3]), "month": mon, "day": int(p[1]),
+		"hour": int(hms[0]), "minute": int(hms[1]), "second": int(hms[2])}))
