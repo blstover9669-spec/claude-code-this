@@ -127,6 +127,8 @@ var out_time := 0.0
 var out_how := ""
 var infected_at := 0.0
 var speed_mult := 1.0
+## online: AFK or in the wardrobe (can't be tagged or be IT meanwhile)
+var away := false
 ## SWORD FIGHT
 var health := 150.0
 var hurt_until := 0.0

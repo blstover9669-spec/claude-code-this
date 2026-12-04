@@ -49,8 +49,31 @@ var fx: FX
 
 var mode_idx := 0
 var state := "free"
-## in an online room (multiplayer part 1: rounds stay off until part 2)
+## in an online room
 var online := false
+## online, in someone else's room: the host's headset runs every round and
+## this game just mirrors it (no dice rolls of its own), telling the host what
+## your own player did (tags, orbs, falls, sword hits)
+var remote := false
+## replaying something the host decided (no decisions of our own follow from it)
+var replay := false
+## online (set by NetGame): tell the room what happened / what you did, and
+## name a fuzz for the room ("p0" a player's slot, "b3" a bot)
+var on_net: Callable
+var on_report: Callable
+var key_of: Callable
+## online: everyone else in the room (their fuzz, RemoteAvatar), part of rounds
+var remotes: Array = []
+## online: real players in the room (you included)
+var humans := 1
+## online rounds need this many real players (bots don't count)
+const MIN_PLAYERS := {"tag": 2, "infection": 4, "orbs": 2, "lava": 2, "combined": 7, "sword": 2}
+## a remote proxy melts on the host only this far under the lava (its own
+## headset says so first; this is the backstop if it never does)
+const REMOTE_MELT_SLACK := 0.8
+var touch_cool := {}
+var orb_cool := PackedFloat32Array()
+var out_sent := false
 var timer := 0.0
 var elapsed := 0.0
 var result_timer := 0.0
@@ -126,6 +149,38 @@ func log_event(text: String) -> void:
 	_changed()
 
 
+## Online, hosting: tell the room what just happened (they replay it).
+func _net(ev: Dictionary) -> void:
+	if online and not remote and on_net.is_valid():
+		on_net.call(ev)
+
+
+## Online, in someone else's room: tell the host what your own player did.
+func _report(r: Dictionary) -> void:
+	if remote and on_report.is_valid():
+		on_report.call(r)
+
+
+## A fuzz's name for the room ("" for nobody).
+func _k(e) -> String:
+	if e == null or not key_of.is_valid():
+		return ""
+	return str(key_of.call(e))
+
+
+## Online: how many more real players this mode needs (0 = enough).
+func missing_players() -> int:
+	if not online:
+		return 0
+	return maxi(0, int(MIN_PLAYERS.get(mode()["id"], 2)) - humans)
+
+
+## Someone who's away (ghost on the chair, AFK or in the wardrobe) can't be
+## tagged, spored, hit or be IT.
+static func _away(e) -> bool:
+	return e.away
+
+
 # ------------------------------------------------------------ setup
 func apply_bot_count() -> void:
 	for i in range(bots.size()):
@@ -137,19 +192,42 @@ func apply_bot_count() -> void:
 	_rebuild_ents()
 
 
-func _rebuild_ents() -> void:
+## Who's playing: you, the active bots and (online) everyone else in the room.
+## For a round, anyone away right now sits it out.
+func _rebuild_ents(for_round := false) -> void:
+	if remote:
+		return # the host says who's playing
 	ents = []
-	if human_active:
+	if human_active and not (for_round and player.away):
 		ents.append(player)
 	for b in bots:
 		if b.active:
 			ents.append(b)
+	for r in remotes:
+		if r.ready_to_play() and not (for_round and r.away):
+			ents.append(r)
 
 
 func set_human(on: bool) -> void:
 	human_active = on
+	if remote:
+		return
 	_rebuild_ents()
 	stop_round(true)
+
+
+## Online, hosting: someone left the room. If they were IT, someone else is.
+func drop_ent(e) -> void:
+	if not ents.has(e):
+		return
+	var was_it: bool = e.it
+	e.it = false
+	ents.erase(e)
+	if state == "play":
+		if was_it:
+			_hand_it_on(e)
+		_check_round_over()
+	_changed()
 
 
 func next_mode(dir := 1) -> void:
@@ -221,10 +299,16 @@ func _set_swords(on: bool) -> void:
 		b.hp_label.visible = on and b.active
 		if on:
 			_show_hp(b)
+	for r in remotes:
+		if is_instance_valid(r):
+			r.sword.visible = on and ents.has(r)
+			r.hp_label.visible = on and ents.has(r)
+			if on:
+				_show_hp(r)
 
 
 func _show_hp(e) -> void:
-	if e.is_bot:
+	if e is Bot or e is RemoteAvatar:
 		var k: float = clampf(e.health / MAX_HEALTH, 0.0, 1.0)
 		e.hp_label.text = "%d HP" % ceili(e.health)
 		e.hp_label.modulate = Color("#ff5a5a").lerp(Color("#7bed9f"), k)
@@ -234,24 +318,29 @@ func stop_round(silent: bool) -> void:
 	state = "free"
 	_set_swords(false)
 	free_timer = 0.0
+	if not remote:
+		_rebuild_ents()
 	_reset_roles()
 	results = []
 	if not silent:
 		toast("FREE PLAY", Color("#7bdff2"))
+	_net({"e": "stop", "silent": silent})
 	_changed()
 
 
 func start_countdown() -> void:
-	_rebuild_ents()
+	_rebuild_ents(true)
 	_reset_roles()
 	results = []
 	feed.clear() # last round's news doesn't belong on this round's board
 	state = "countdown"
 	timer = 3.5
 	last_beep = 4
+	out_sent = false
+	touch_cool.clear()
 	print("Round starting: %s" % mode()["name"])
 	_set_swords(mode()["id"] == "sword")
-	if has_lava():
+	if has_lava() and not remote:
 		var ground := []
 		for i in range(nav.n):
 			if nav.ngood[i] == 1 and nav.nkind[i] == 0 and nav.nregion[i] == 0:
@@ -260,6 +349,10 @@ func start_countdown() -> void:
 			if b.active and ground.size() > 0:
 				b.place_at(ground[randi() % ground.size()])
 	toast(mode()["name"], Color("#ffd166"), true)
+	var keys := []
+	for e in ents:
+		keys.append(_k(e))
+	_net({"e": "count", "ents": keys})
 	_changed()
 
 
@@ -277,69 +370,94 @@ func has_orbs() -> bool:
 	return m == "orbs" or m == "combined"
 
 
+## Go! Who starts as IT / with the spores is a dice roll (the host's, online:
+## everyone else is told and replays it with _apply_begin).
 func _begin_play(t: float) -> void:
+	var m: String = mode()["id"]
+	var it_e = null
+	var inf_e = null
+	var here := []
+	for e in ents:
+		if not _away(e):
+			here.append(e)
+	if here.is_empty():
+		here = ents.duplicate()
+	if m == "combined" and not here.is_empty():
+		var pool := []
+		for e in here:
+			if e.is_bot:
+				pool.append(e)
+		if pool.is_empty():
+			pool = here.duplicate()
+		inf_e = pool[randi() % pool.size()]
+		# ...and someone else is IT
+		var it_pool := []
+		for e in here:
+			if e != inf_e:
+				it_pool.append(e)
+		if not it_pool.is_empty():
+			it_e = it_pool[randi() % it_pool.size()]
+	elif (m == "tag" or m == "infection") and not here.is_empty():
+		var pool := []
+		if here.size() > 1 and randf() < 0.75:
+			for e in here:
+				if e.is_bot:
+					pool.append(e)
+		if pool.is_empty():
+			pool = here.duplicate()
+		var first = pool[randi() % pool.size()]
+		if m == "tag":
+			it_e = first
+		else:
+			inf_e = first
+	if has_orbs():
+		for i in range(ORB_COUNT):
+			_place_orb(i)
+	_net({"e": "begin", "it": _k(it_e), "inf": _k(inf_e)})
+	_apply_begin(t, it_e, inf_e)
+
+
+func _apply_begin(t: float, it_e, inf_e) -> void:
 	state = "play"
 	timer = round_time()
 	elapsed = 0.0
 	var m: String = mode()["id"]
 	if m == "combined":
-		var pool := []
-		for e in ents:
-			if e.is_bot:
-				pool.append(e)
-		if pool.is_empty():
-			pool = ents.duplicate()
-		var first = pool[randi() % pool.size()]
-		first.infected = true
-		first.set_status_look("infected")
-		first.stun_until = t + 3.0
-		# ...and someone else is IT
-		var it_pool := []
-		for e in ents:
-			if e != first:
-				it_pool.append(e)
-		var it_e = null
-		if not it_pool.is_empty():
-			it_e = it_pool[randi() % it_pool.size()]
+		if inf_e != null:
+			inf_e.infected = true
+			inf_e.set_status_look("infected")
+			inf_e.stun_until = t + 3.0
+		if it_e != null:
 			it_e.it = true
 			it_e.set_status_look("it")
 			it_e.stun_until = t + 3.0
-		for i in range(ORB_COUNT):
-			_place_orb(i)
 		lava_y = lava_start
-		if first == player:
+		if inf_e == player:
 			toast("YOU HAVE SPORES!", Color("#6dff7a"), true)
 		elif it_e == player:
 			toast("YOU'RE IT!", Color("#ff7a45"), true)
 		else:
 			toast("EVERYTHING AT ONCE!", Color("#ffd166"), true)
-		log_event("%s carries the spores" % first.pname)
+		if inf_e != null:
+			log_event("%s carries the spores" % inf_e.pname)
 		if it_e != null:
 			log_event("%s is IT" % it_e.pname)
 	elif m == "tag" or m == "infection":
-		var pool := []
-		if ents.size() > 1 and randf() < 0.75:
-			for e in ents:
-				if e.is_bot:
-					pool.append(e)
-		if pool.is_empty():
-			pool = ents.duplicate()
-		var first = pool[randi() % pool.size()]
-		if m == "tag":
-			first.it = true
-			first.set_status_look("it")
-		else:
-			first.infected = true
-			first.set_status_look("infected")
-		first.stun_until = t + 2.0
-		if first == player:
-			toast("YOU'RE IT!" if m == "tag" else "YOU HAVE SPORES!", Color("#ff7a45") if m == "tag" else Color("#6dff7a"), true)
-		else:
-			toast(("%s is IT — RUN!" if m == "tag" else "%s has spores — RUN!") % first.pname, Color("#ffd166"), true)
-		log_event(("%s starts as IT" if m == "tag" else "%s starts spored") % first.pname)
+		var first = it_e if m == "tag" else inf_e
+		if first != null:
+			if m == "tag":
+				first.it = true
+				first.set_status_look("it")
+			else:
+				first.infected = true
+				first.set_status_look("infected")
+			first.stun_until = t + 2.0
+			if first == player:
+				toast("YOU'RE IT!" if m == "tag" else "YOU HAVE SPORES!", Color("#ff7a45") if m == "tag" else Color("#6dff7a"), true)
+			else:
+				toast(("%s is IT — RUN!" if m == "tag" else "%s has spores — RUN!") % first.pname, Color("#ffd166"), true)
+			log_event(("%s starts as IT" if m == "tag" else "%s starts spored") % first.pname)
 	elif m == "orbs":
-		for i in range(ORB_COUNT):
-			_place_orb(i)
 		toast("GRAB THE ORBS!", Color("#ffd166"), true)
 	elif m == "lava":
 		lava_y = lava_start
@@ -353,9 +471,19 @@ func _begin_play(t: float) -> void:
 
 
 func _end_round(reason: String) -> void:
+	var res := _compute_results()
+	var rows := []
+	for r in res:
+		rows.append({"name": r["name"], "color": (r["color"] as Color).to_html(false), "stat": r["stat"], "key": r["key"]})
+	_net({"e": "end", "why": reason, "res": rows})
+	_apply_end(reason, res)
+
+
+## The round's over: the results board, the winner's fanfare and your rewards.
+func _apply_end(reason: String, res: Array) -> void:
 	state = "results"
 	result_timer = 9.0
-	results = _compute_results()
+	results = res
 	var me_won: bool = results.size() > 0 and results[0]["me"]
 	print("Round over" + (": " + reason if reason != "" else ""))
 	if reason != "":
@@ -429,7 +557,7 @@ func _compute_results() -> Array:
 			stat = ("%d HP" % ceili(e.health)) if e.alive else "poofed " + fmt_time(e.out_time)
 		else:
 			stat = "SURVIVED" if e.alive else (e.out_how if e.out_how != "" else "melted") + " " + fmt_time(e.out_time)
-		out.append({"name": e.pname, "color": e.color, "stat": stat, "me": not e.is_bot})
+		out.append({"name": e.pname, "color": e.color, "stat": stat, "me": e == player, "key": _k(e)})
 	return out
 
 
@@ -447,6 +575,9 @@ func _apply_speed() -> void:
 func update(dt: float, t: float) -> void:
 	now = t
 	Nav.floods_left = 1
+	if remote:
+		_remote_update(dt, t)
+		return
 	var skill: float = DIFFICULTY[difficulty]["skill"]
 	for b in bots:
 		if not b.active:
@@ -481,7 +612,15 @@ func update(dt: float, t: float) -> void:
 		"results":
 			result_timer -= dt
 			if result_timer <= 0.0:
-				start_countdown()
+				var need := missing_players()
+				if need > 0:
+					# not enough real players left in the room for another round
+					stop_round(true)
+					toast("NEED %d MORE PLAYER%s" % [need, "S" if need > 1 else ""], Color("#ffd166"), true)
+				else:
+					start_countdown()
+	if state == "play":
+		_away_check()
 	if not (state == "play" and has_lava()) and lava_y > -40.0:
 		lava_y = maxf(-40.0, lava_y - dt * 3.0)
 	level.set_lava(lava_y, lava_y > -39.5)
@@ -494,6 +633,147 @@ func update(dt: float, t: float) -> void:
 	_animate_orbs(t)
 
 
+## Online, hosting: whoever goes away mid-round (ghost on the chair, AFK, the
+## wardrobe) can't stay IT: it passes on.
+func _away_check() -> void:
+	for e in ents:
+		if e.it and e.alive and _away(e):
+			e.it = false
+			e.set_status_look("infected" if e.infected else "")
+			_hand_it_on(e)
+			_apply_speed()
+
+
+## Online, in someone else's room: the host runs the round; here the clocks
+## just tick along (the host corrects them), the lava rises with them, and
+## your own player is checked for what only your headset sees exactly.
+func _remote_update(dt: float, t: float) -> void:
+	match state:
+		"countdown":
+			timer -= dt
+			var sec := ceili(timer)
+			if sec < last_beep and sec >= 1 and sec <= 3:
+				last_beep = sec
+				sfx.beep(false)
+				toast(str(sec), Color("#fff7ec"), true)
+		"play":
+			timer = maxf(0.0, timer - dt)
+			elapsed += dt
+			for e in ents:
+				if e.it and e.alive:
+					e.it_time += dt
+			if has_lava():
+				lava_y = lava_height(lava_start, _lava_rate(), elapsed)
+			_local_checks(dt, t)
+		"results":
+			result_timer = maxf(0.0, result_timer - dt)
+	if not (state == "play" and has_lava()) and lava_y > -40.0:
+		lava_y = maxf(-40.0, lava_y - dt * 3.0)
+	level.set_lava(lava_y, lava_y > -39.5)
+	_animate_orbs(t)
+
+
+## In someone else's room: what your own fuzz just did, as your headset sees
+## it (favor the tagger: if it looked like a tag to you, it counts), sent to
+## the host. Nothing changes here until the host says so.
+func _local_checks(dt: float, t: float) -> void:
+	if not ents.has(player) or not player.alive or player.away:
+		return
+	var m: String = mode()["id"]
+	if (m == "tag" or m == "infection" or m == "combined") and (player.it or player.infected) and t >= player.stun_until:
+		for b in ents:
+			if b == player or not b.alive or _away(b) or t < b.immune_until:
+				continue
+			if t < float(touch_cool.get(b, 0.0)) or not _touching(player, b):
+				continue
+			touch_cool[b] = t + 0.3
+			_report({"r": "touch", "b": _k(b)})
+	if has_orbs():
+		if orb_cool.size() != ORB_COUNT:
+			orb_cool.resize(ORB_COUNT)
+		for i in range(ORB_COUNT):
+			if orb_active[i] == 1 and t >= orb_cool[i] and _near_point(player, orb_pos[i], 0.3):
+				orb_cool[i] = t + 0.6
+				_report({"r": "orb", "i": i})
+	if has_lava() and not out_sent and player.body_pos.y - 0.05 < lava_y:
+		out_sent = true
+		_report({"r": "out", "how": "frozen" if level.xmas else "melted"})
+	if m == "sword":
+		var ends: Array = player.sword_ends()
+		var tip: Vector3 = ends[1]
+		var speed := tip.distance_to(tip_prev) / maxf(dt, 1e-4)
+		tip_prev = tip
+		if speed > SWING_SPEED:
+			for b in ents:
+				if b == player or not b.alive or _away(b) or t < b.hurt_until or t < float(touch_cool.get(b, 0.0)):
+					continue
+				var c: Vector3 = Geometry3D.get_closest_point_to_segment(b.pos, ends[0], tip)
+				if c.distance_to(b.pos) < _hit_r(b):
+					touch_cool[b] = t + HIT_GRACE
+					_report({"r": "hit", "b": _k(b), "crit": speed > CRIT_SPEED})
+
+
+## How close a sword has to pass to someone's middle to hit them.
+static func _hit_r(e) -> float:
+	return Bot.BOT_R + 0.06 if e.is_bot else 0.36
+
+
+## Hosting: what someone in the room says their fuzz did. Their view counts
+## (favor the tagger), as long as it's plausible from here too.
+func remote_report(a, r: Dictionary, t: float) -> void:
+	if state != "play" or not ents.has(a) or not a.alive:
+		return
+	match str(r.get("r", "")):
+		"touch":
+			var b = _ent_named(str(r.get("b", "")))
+			if b != null and a.body_pos.distance_to(b.body_pos) < 3.0:
+				_touch_pair(a, b, t)
+		"orb":
+			var i := int(r.get("i", -1))
+			if has_orbs() and i >= 0 and i < ORB_COUNT and orb_active[i] == 1 and a.body_pos.distance_to(orb_pos[i]) < 2.5:
+				_collect(i, a, t)
+		"out":
+			var how := str(r.get("how", "fell"))
+			if how == "melted" or how == "frozen":
+				if has_lava() and a.body_pos.y < lava_y + 1.5:
+					_melt(a)
+			else:
+				_knock_out(a, "fell")
+		"hit":
+			var b = _ent_named(str(r.get("b", "")))
+			if mode()["id"] == "sword" and b != null and b.alive and t >= b.hurt_until and a.body_pos.distance_to(b.body_pos) < 3.0:
+				_sword_hit(a, b, bool(r.get("crit", false)), t)
+
+
+func _ent_named(k: String):
+	for e in ents:
+		if _k(e) == k:
+			return e
+	return null
+
+
+## One touch between a (who's chasing) and b, by the current mode's rules.
+func _touch_pair(a, b, t: float) -> void:
+	if a == b or not b.alive or _away(b) or _away(a) or t < a.stun_until or t < b.immune_until:
+		return
+	var m: String = mode()["id"]
+	if m == "tag":
+		if a.it and not b.it:
+			_pass_tag(a, b, t)
+	elif m == "infection":
+		if a.infected and not b.infected:
+			_infect(a, b, t)
+	elif m == "combined":
+		if a.it and not b.it and not b.infected:
+			_pass_tag(a, b, t)
+		elif a.infected and not b.infected and not b.it:
+			_infect(a, b, t)
+		elif a.it and b.infected:
+			_it_meets_spores(a, b, t, 0)
+		elif a.infected and b.it:
+			_it_meets_spores(b, a, t, 1)
+
+
 func _mode_update(dt: float, t: float) -> void:
 	var m: String = mode()["id"]
 	if m == "tag":
@@ -501,20 +781,21 @@ func _mode_update(dt: float, t: float) -> void:
 			if not a.it or not a.alive:
 				continue
 			a.it_time += dt
-			if t < a.stun_until:
+			# someone else's headset says who they tag (their view counts)
+			if t < a.stun_until or a is RemoteAvatar:
 				continue
 			for b in ents:
-				if b == a or b.it or not b.alive or t < b.immune_until:
+				if b == a or b.it or not b.alive or t < b.immune_until or _away(b):
 					continue
 				if _touching(a, b):
 					_pass_tag(a, b, t)
 					break
 	elif m == "infection":
 		for a in ents:
-			if not a.infected or not a.alive or t < a.stun_until:
+			if not a.infected or not a.alive or t < a.stun_until or a is RemoteAvatar:
 				continue
 			for b in ents:
-				if b != a and b.alive and not b.infected and _touching(a, b):
+				if b != a and b.alive and not b.infected and not _away(b) and _touching(a, b):
 					_infect(a, b, t)
 		var all_in := ents.size() > 1
 		for e in ents:
@@ -532,10 +813,10 @@ func _mode_update(dt: float, t: float) -> void:
 			if a.it and a.alive:
 				a.it_time += dt
 		for a in ents:
-			if not a.alive or not (a.it or a.infected) or t < a.stun_until:
+			if not a.alive or not (a.it or a.infected) or t < a.stun_until or a is RemoteAvatar:
 				continue
 			for b in ents:
-				if b == a or not b.alive or t < b.immune_until or not _touching(a, b):
+				if b == a or not b.alive or t < b.immune_until or _away(b) or not _touching(a, b):
 					continue
 				if a.it and not b.it and not b.infected:
 					_pass_tag(a, b, t)
@@ -559,7 +840,8 @@ func _orbs_step(t: float) -> void:
 				_place_orb(i)
 			continue
 		for e in ents:
-			if e.alive and _near_point(e, orb_pos[i], 0.3):
+			# other players' headsets say which orbs they grab
+			if e.alive and not e is RemoteAvatar and _near_point(e, orb_pos[i], 0.3):
 				_collect(i, e, t)
 				break
 
@@ -593,7 +875,8 @@ func _lava_step(rate: float) -> void:
 		if not e.alive:
 			continue
 		var y: float = e.pos.y - 0.12 if e.is_bot else e.body_pos.y - 0.05
-		if y < lava_y:
+		# (other players' own headsets tell us first; this is the backstop)
+		if y < lava_y - (REMOTE_MELT_SLACK if e is RemoteAvatar else 0.0):
 			_melt(e)
 		else:
 			alive_n += 1
@@ -668,6 +951,7 @@ func _pass_tag(a, b, t: float) -> void:
 	else:
 		sfx.tag("other", b.body_pos)
 	log_event("%s tagged %s" % [a.pname, b.pname])
+	_net({"e": "tag", "a": _k(a), "b": _k(b)})
 
 
 func _infect(a, b, t: float) -> void:
@@ -703,6 +987,7 @@ func _infect(a, b, t: float) -> void:
 		if not e.infected:
 			left += 1
 	log_event("%s spored %s (%d left)" % [a.pname, b.pname, left])
+	_net({"e": "spore", "a": _k(a), "b": _k(b)})
 
 
 ## Whose hands are on whom: true when one of a's hands touches any part of b.
@@ -726,8 +1011,11 @@ func _hand_touching(a, b) -> bool:
 ## the carrier becomes IT); if IT got there first (or both at once), the
 ## carrier is tagged and becomes IT, and the old IT stays clean. Nobody is ever
 ## IT and spored at once, so the new IT drops their spores.
-func _it_meets_spores(it_e, sp_e, t: float) -> void:
-	var spore_first: bool = _hand_touching(sp_e, it_e) and not _hand_touching(it_e, sp_e)
+func _it_meets_spores(it_e, sp_e, t: float, forced := -1) -> void:
+	# online the one who reported the touch got there first (forced 0: IT did,
+	# 1: the spores did), and replays are told who
+	var spore_first: bool = (forced == 1) if forced >= 0 else (_hand_touching(sp_e, it_e) and not _hand_touching(it_e, sp_e))
+	_net({"e": "itsp", "it": _k(it_e), "sp": _k(sp_e), "first": 1 if spore_first else 0})
 	sp_e.infected = false
 	sp_e.it = true
 	sp_e.set_status_look("it")
@@ -776,16 +1064,16 @@ func _sword_step(dt: float, t: float) -> void:
 		tip_prev = tip
 		if speed > SWING_SPEED:
 			for b in ents:
-				if b == player or not b.alive or t < b.hurt_until:
+				if b == player or not b.alive or t < b.hurt_until or _away(b):
 					continue
 				var c: Vector3 = Geometry3D.get_closest_point_to_segment(b.pos, ends[0], tip)
-				if c.distance_to(b.pos) < Bot.BOT_R + 0.06:
+				if c.distance_to(b.pos) < _hit_r(b):
 					_sword_hit(player, b, speed > CRIT_SPEED, t)
 	for b in ents:
 		if not b.is_bot or not b.alive or b.target == null or t < b.stun_until or t < b.attack_at:
 			continue
 		var foe = b.target
-		if not foe.alive or foe.body_pos.distance_to(b.pos) > BOT_REACH:
+		if not foe.alive or _away(foe) or not ents.has(foe) or foe.body_pos.distance_to(b.pos) > BOT_REACH:
 			continue
 		b.swing_until = t + 0.3
 		b.attack_at = t + randf_range(0.8, 1.3) / b.skill
@@ -795,6 +1083,7 @@ func _sword_step(dt: float, t: float) -> void:
 
 
 func _sword_hit(a, b, crit: bool, t: float) -> void:
+	_net({"e": "hit", "a": _k(a), "b": _k(b), "crit": crit})
 	var dmg := SWORD_CRIT if crit else SWORD_HIT
 	b.health = maxf(0.0, b.health - dmg)
 	b.hurt_until = t + HIT_GRACE
@@ -836,6 +1125,9 @@ func _melt(e) -> void:
 
 ## Out for the rest of the round ("melted" in the lava or "fell" into the void).
 func _knock_out(e, how: String) -> void:
+	if not e.alive:
+		return
+	_net({"e": "out", "k": _k(e), "how": how})
 	e.alive = false
 	e.out_time = elapsed
 	e.out_how = how
@@ -846,12 +1138,16 @@ func _knock_out(e, how: String) -> void:
 	else:
 		e.ghost = true
 		e.set_status_look("ghost")
-		toast({"melted": "YOU MELTED!", "frozen": "YOU FROZE!", "poofed": "YOU GOT POOFED!"}.get(how, "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
-		_haptic_player(1.0, 0.2)
+		if e == player:
+			toast({"melted": "YOU MELTED!", "frozen": "YOU FROZE!", "poofed": "YOU GOT POOFED!"}.get(how, "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
+			_haptic_player(1.0, 0.2)
 	log_event("%s %s!" % [e.pname, {"melted": "melted", "frozen": "froze", "poofed": "got poofed"}.get(how, "fell off")])
-	if e.is_bot:
+	if e is Bot or e is RemoteAvatar:
 		e.hp_label.visible = false
 		e.sword.visible = false
+	# what happens next is the host's call (it tells everyone)
+	if remote:
+		return
 	if was_it:
 		_hand_it_on(e)
 	_check_round_over()
@@ -862,6 +1158,12 @@ func _knock_out(e, how: String) -> void:
 func on_fell(e) -> bool:
 	if state != "play" or not e.alive or not ents.has(e):
 		return false
+	if remote:
+		# in someone else's room: the host knocks you out (and tells everyone)
+		if e == player and not out_sent:
+			out_sent = true
+			_report({"r": "out", "how": "fell"})
+		return e == player
 	_knock_out(e, "fell")
 	return true
 
@@ -872,7 +1174,7 @@ func _hand_it_on(from) -> void:
 		return
 	var pool := []
 	for e in ents:
-		if e != from and e.alive:
+		if e != from and e.alive and not _away(e):
 			pool.append(e)
 	if pool.is_empty():
 		return
@@ -883,6 +1185,12 @@ func _hand_it_on(from) -> void:
 	if not clean.is_empty():
 		pool = clean
 	var nxt = pool[randi() % pool.size()]
+	_net({"e": "itnow", "k": _k(nxt)})
+	make_it(nxt)
+
+
+## Someone's IT now (the host picked them).
+func make_it(nxt) -> void:
 	nxt.infected = false # nobody is IT and spored at once
 	nxt.it = true
 	nxt.set_status_look("it")
@@ -973,13 +1281,19 @@ func _place_orb(i: int) -> void:
 			break
 	if best < 0:
 		best = randi() % nav.n
-	orb_node[i] = best
-	orb_pos[i] = nav.pos(best) + Vector3(0, 0.15, 0)
+	put_orb(i, best, nav.pos(best) + Vector3(0, 0.15, 0))
+	_net({"e": "orbp", "i": i, "n": best, "p": [snappedf(orb_pos[i].x, 0.01), snappedf(orb_pos[i].y, 0.01), snappedf(orb_pos[i].z, 0.01)]})
+
+
+func put_orb(i: int, node: int, p: Vector3) -> void:
+	orb_node[i] = node
+	orb_pos[i] = p
 	orb_active[i] = 1
 	orb_respawn[i] = 0.0
 
 
 func _collect(i: int, e, t: float) -> void:
+	_net({"e": "orb", "i": i, "k": _k(e)})
 	orb_active[i] = 0
 	orb_respawn[i] = t + 4.0
 	e.score += 1
@@ -1213,7 +1527,7 @@ func _pick_target(bot: Bot, m: String, t: float, current):
 	var best = null
 	var bd := 1e9
 	for e in ents:
-		if e == bot or not e.alive:
+		if e == bot or not e.alive or _away(e):
 			continue
 		if m == "tag":
 			if e.it or t < e.immune_until:

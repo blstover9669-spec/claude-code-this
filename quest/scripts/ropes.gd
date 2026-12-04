@@ -39,6 +39,10 @@ var swing_hand := -1
 var swing_s := 0.0
 var swing_p := Vector3.ZERO
 var swing_v := Vector3.ZERO
+## online: other players hanging on ropes, [rope, how far down, their hand],
+## and their heads and bodies (which push the ropes aside like yours do)
+var others: Array = []
+var other_bodies := PackedVector3Array()
 
 
 func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx) -> void:
@@ -240,17 +244,23 @@ func _simulate(dt: float, now: float, push_body: bool) -> void:
 			p[i] = cur + (cur - o[i]) * 0.985 + g + wind
 			o[i] = cur
 		var seg_len := _len(r) / SEGS
-		var hold_i := -1
+		# pinned points: where you hold it, and where anyone else in the room does
+		var pins := {}
 		if r == swing_rope:
-			hold_i = clampi(int(round(swing_s / seg_len)), 1, SEGS)
+			pins[clampi(int(round(swing_s / seg_len)), 1, SEGS)] = swing_p
+		for h in others:
+			if int(h[0]) == r:
+				var hi := clampi(int(round(float(h[1]) / seg_len)), 1, SEGS)
+				if not pins.has(hi):
+					pins[hi] = h[2]
 		for _it in range(4):
 			p[0] = _anchor(r)
-			if hold_i > 0:
-				p[hold_i] = swing_p
+			for hi in pins:
+				p[hi] = pins[hi]
 			for i in range(SEGS):
-				# the anchor and the point you hold are pinned: only the other end moves
-				var pin_a := i == 0 or i == hold_i
-				var pin_b := i + 1 == hold_i
+				# the anchor and the points held are pinned: only the free ends move
+				var pin_a := i == 0 or pins.has(i)
+				var pin_b := pins.has(i + 1)
 				if pin_a and pin_b:
 					continue
 				var d := p[i + 1] - p[i]
@@ -263,15 +273,18 @@ func _simulate(dt: float, now: float, push_body: bool) -> void:
 				else:
 					p[i] += fix
 					p[i + 1] -= fix
-			if push_body:
-				for i in range(1, SEGS + 1):
-					if i == hold_i:
-						continue
+			for i in range(1, SEGS + 1):
+				if pins.has(i):
+					continue
+				if push_body:
 					p[i] = _push_out(p[i], head, HEAD_PUSH)
 					p[i] = _push_out(p[i], body, BODY_PUSH)
+				for k in range(0, other_bodies.size() - 1, 2):
+					p[i] = _push_out(p[i], other_bodies[k], HEAD_PUSH)
+					p[i] = _push_out(p[i], other_bodies[k + 1], BODY_PUSH)
 		p[0] = _anchor(r)
-		if hold_i > 0:
-			p[hold_i] = swing_p
+		for hi in pins:
+			p[hi] = pins[hi]
 		pts[r] = p
 		old[r] = o
 

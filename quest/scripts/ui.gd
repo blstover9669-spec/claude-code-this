@@ -381,8 +381,6 @@ func _label(id: String) -> String:
 		"prev", "next":
 			return "MODE"
 		"start":
-			if game.online:
-				return "ONLINE"
 			return "START" if game.state == "free" else "STOP"
 		"bots":
 			return "BOTS %d" % game.bot_count()
@@ -471,7 +469,7 @@ func _paint_board(c: Control) -> void:
 		if m == "tag":
 			for e in ents:
 				if e.it:
-					sub = ("%s is IT" % e.pname) if e.is_bot else "YOU are IT"
+					sub = "YOU are IT" if e == player else ("%s is IT" % e.pname)
 		elif m == "infection":
 			var clean := 0
 			for e in ents:
@@ -517,7 +515,7 @@ func _paint_board(c: Control) -> void:
 				badge = "SPORED"
 			elif not e.alive and game.state == "play":
 				badge = "OUT"
-			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": not e.is_bot, "badge": badge})
+			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": e == player, "badge": badge})
 	var col_w := (W - 100.0) / 2.0
 	var row_h := 46.0
 	for i in range(mini(rows.size(), 10)):
@@ -570,13 +568,34 @@ func press(b: Dictionary, t: float, hand) -> void:
 	if hand != null:
 		player.haptic(hand, 0.55, 0.035)
 	match b["id"]:
+		"prev", "next", "start", "bots", "level":
+			round_button(str(b["id"]))
+		"color":
+			if on_wardrobe.is_valid():
+				on_wardrobe.call()
+		"turn":
+			player.snap_turn = not player.snap_turn
+			toast("SNAP TURN ON" if player.snap_turn else "SNAP TURN OFF", Color("#ffd43b"))
+	labels_dirty = true
+	dirty = true
+
+
+## MODE, START, BOTS and the difficulty (also the computer's Q/E/Enter keys).
+## Online only the host changes the round, and a round needs enough real
+## players for its mode.
+func round_button(id: String) -> void:
+	if game.remote:
+		toast("Only the host can change the round", Color("#7bdff2"), true)
+		return
+	match id:
 		"prev":
 			game.next_mode(-1)
 		"next":
 			game.next_mode(1)
 		"start":
-			if game.online:
-				toast("Online rounds are coming in the next update!", Color("#7bdff2"), true)
+			var need := game.missing_players()
+			if game.state == "free" and need > 0:
+				toast("NEED %d MORE PLAYER%s" % [need, "S" if need > 1 else ""], Color("#ffd166"), true)
 			else:
 				game.toggle_round()
 		"bots":
@@ -585,12 +604,6 @@ func press(b: Dictionary, t: float, hand) -> void:
 		"level":
 			game.cycle_difficulty()
 			toast(Game.DIFFICULTY[game.difficulty]["name"], Color("#b197fc"))
-		"color":
-			if on_wardrobe.is_valid():
-				on_wardrobe.call()
-		"turn":
-			player.snap_turn = not player.snap_turn
-			toast("SNAP TURN ON" if player.snap_turn else "SNAP TURN OFF", Color("#ffd43b"))
 	labels_dirty = true
 	dirty = true
 

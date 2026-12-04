@@ -18,7 +18,8 @@ extends Node
 signal rooms_changed
 signal changed
 
-const PROTO := 1
+## 2: rounds, bots and the shared world online (part 2); 1 can't join 2
+const PROTO := 2
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
 const BROKERS := ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"]
@@ -42,8 +43,12 @@ enum { OFFLINE, HOSTING, JOINING, JOINED }
 
 var main
 var player: VRPlayer
+## rounds and the shared world (set up by main once everything exists)
+var netgame: NetGame
 var avatars_root: Node3D
 var mode := OFFLINE
+## your last pose out in the world (shown while you're in the wardrobe)
+var world_pose := {}
 var my_id := ""
 var brokers: Array[MqttClient] = []
 var broker_urls: Array = []
@@ -186,8 +191,8 @@ func _on_room(topic: String, msg: Dictionary) -> void:
 		return
 	var priv := topic != PREFIX + "rooms"
 	rooms[id] = {"name": str(msg.get("name", "?")).substr(0, 24), "mode": str(msg.get("mode", "")).substr(0, 14),
-		"n": int(msg.get("n", 1)), "max": int(msg.get("max", MAX_PLAYERS)), "v": int(msg.get("v", 0)),
-		"at": _now(), "private": priv}
+		"st": str(msg.get("st", "")).substr(0, 10), "n": int(msg.get("n", 1)), "max": int(msg.get("max", MAX_PLAYERS)),
+		"v": int(msg.get("v", 0)), "at": _now(), "private": priv}
 	rooms_changed.emit()
 	# joining by code: the room we were waiting for just showed up
 	if priv and mode == JOINING and host_id == "" and _now() < code_wait_until:
@@ -196,7 +201,7 @@ func _on_room(topic: String, msg: Dictionary) -> void:
 
 func _announce() -> void:
 	var msg := {"k": "room", "id": my_id, "name": room_name, "mode": main.game.mode()["name"],
-		"n": players.size(), "max": MAX_PLAYERS, "v": PROTO}
+		"st": "" if main.game.state == "free" else "playing", "n": players.size(), "max": MAX_PLAYERS, "v": PROTO}
 	_publish(_code_topic(code) if private_room else PREFIX + "rooms", msg)
 
 
@@ -509,7 +514,7 @@ func _host_ready() -> void:
 func _me_entry() -> Dictionary:
 	return {"id": my_id, "peer": 0, "name": clean_name(player.pname), "color": player.color_idx,
 		"hat": player.hat, "badge": player.face_badge, "black": player.badge_on, "last_rx": _now(),
-		"afk": false, "away": false, "pose": {}}
+		"afk": false, "away": false, "wardrobe": false, "pose": {}}
 
 
 func _on_join_request(msg: Dictionary) -> void:
@@ -583,6 +588,8 @@ func _free_slot() -> int:
 func _remove_player(s: int, how: String) -> void:
 	if not players.has(s):
 		return
+	if netgame:
+		netgame.on_player_left(s)
 	players.erase(s)
 	_drop_avatar(s, how)
 	_send_event_all({"t": "left", "slot": s, "how": how})
@@ -675,7 +682,7 @@ func _host_gone() -> void:
 # First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON).
 
 func _send_event(peer: int, ev: Dictionary) -> void:
-	if enet == null:
+	if enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		return
 	var b := PackedByteArray([3])
 	b.append_array(JSON.stringify(ev).to_utf8_buffer())
@@ -690,7 +697,36 @@ func _send_event_all(ev: Dictionary) -> void:
 			_send_event(int(players[s]["peer"]), ev)
 
 
+# --- for NetGame: rounds and the shared world ---
+func send_event_all(ev: Dictionary) -> void:
+	if mode == HOSTING:
+		_send_event_all(ev)
+
+
+func send_event_to(s: int, ev: Dictionary) -> void:
+	if mode == HOSTING and players.has(s) and s != 0:
+		_send_event(int(players[s]["peer"]), ev)
+
+
+func send_event_host(ev: Dictionary) -> void:
+	if mode == JOINED:
+		_send_event(1, ev)
+
+
+## A raw packet to everyone in your room (hosting), reliable or not.
+func send_all(pkt: PackedByteArray, reliable: bool) -> void:
+	if enet == null or mode != HOSTING:
+		return
+	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	for s in players:
+		if s != 0:
+			enet.set_target_peer(int(players[s]["peer"]))
+			enet.put_packet(pkt)
+
+
 func _read_packets(now: float) -> void:
+	if enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return # the host already hung up (we're on our way out)
 	enet.poll()
 	while enet and enet.get_available_packet_count() > 0:
 		var peer := enet.get_packet_peer()
@@ -723,9 +759,11 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				var was: bool = players.has(s)
 				players[s] = {"id": id, "peer": peer, "name": clean_name(str(ev.get("name", "?"))),
 					"color": int(ev.get("color", 0)), "hat": str(ev.get("hat", "")), "badge": str(ev.get("badge", "")),
-					"black": bool(ev.get("black", false)), "last_rx": now, "afk": false, "away": false, "pose": {}}
+					"black": bool(ev.get("black", false)), "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {}}
 				punching.erase(id)
 				_send_roster()
+				if netgame:
+					netgame.on_player_joined(s)
 				if not was:
 					main.ui.toast(players[s]["name"] + " joined", Color("#7bed9f"))
 				changed.emit()
@@ -743,6 +781,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 					var how := "dissolve" if str(ev.get("why", "")) == "afk" else "poof"
 					players[s]["leaving"] = how
 					_remove_player(s, how)
+			"rp", "wd":
+				if s > 0 and players.has(s) and netgame:
+					netgame.host_event(s, ev)
 		return
 	if s < 0 or not players.has(s):
 		return
@@ -750,6 +791,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		var p: Dictionary = players[s]
 		p["last_rx"] = now
 		p["afk"] = (pkt[1] & 1) != 0
+		p["wardrobe"] = (pkt[1] & 4) != 0
 		p["pose"] = unpack_pose(pkt, 2)
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
@@ -800,6 +842,13 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					avatars[0].poof()
 				_go_offline_soon("closed")
 				closing_at = now + 0.6
+			"gs", "ge", "wv":
+				if mode == JOINED and netgame:
+					netgame.client_event(ev)
+		return
+	if pkt[0] == 4:
+		if mode == JOINED and netgame:
+			netgame.on_bots(pkt, now)
 		return
 	if pkt[0] == 2 and pkt.size() >= 2:
 		var count := pkt[1]
@@ -816,6 +865,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			var p: Dictionary = players[s]
 			p["afk"] = (flags & 1) != 0
 			p["away"] = (flags & 2) != 0
+			p["wardrobe"] = (flags & 4) != 0
 			p["pose"] = pose
 			if avatars.has(s) and not p["away"]:
 				avatars[s].push_pose(now, pose)
@@ -823,13 +873,39 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 
 # ==================================================================== poses
 
-const POSE_BYTES := 60
+## head + hands (60 bytes), then how purple a glowshroom made you (1) and the
+## rope you hang on: its number + 1 (0 none), which hand, how far down (3)
+const POSE_BYTES := 64
 
 
 func my_pose() -> Dictionary:
-	return {"h": player.head, "hq": player.head_basis.get_rotation_quaternion(),
-		"l": player.hands[0].pos, "lq": player.hands[0].world_basis.orthonormalized().get_rotation_quaternion(),
-		"r": player.hands[1].pos, "rq": player.hands[1].world_basis.orthonormalized().get_rotation_quaternion()}
+	# in the wardrobe: everyone else sees you where you left (sat on a chair)
+	if main.wardrobe.active and not world_pose.is_empty():
+		return world_pose
+	var head := player.head
+	var hb := player.head_basis
+	var l: Vector3 = player.hands[0].pos
+	var lb: Basis = player.hands[0].world_basis.orthonormalized()
+	var r: Vector3 = player.hands[1].pos
+	var rb: Basis = player.hands[1].world_basis.orthonormalized()
+	var g: Glowshrooms = main.glowshrooms
+	if g.away:
+		# a glowshroom trip took you off somewhere weird: everyone else sees your
+		# fuzz still standing where you left, moving its head and hands like you
+		var home := g.home_xform()
+		head = home * head
+		hb = home.basis * hb
+		l = home * l
+		lb = home.basis * lb
+		r = home * r
+		rb = home.basis * rb
+	var ropes: Ropes = main.ropes
+	var pose := {"h": head, "hq": hb.orthonormalized().get_rotation_quaternion(),
+		"l": l, "lq": lb.get_rotation_quaternion(), "r": r, "rq": rb.get_rotation_quaternion(),
+		"tint": g.tint, "rope": [ropes.swing_rope, maxi(ropes.swing_hand, 0), ropes.swing_s]}
+	if not main.wardrobe.active and not player.room_mode:
+		world_pose = pose
+	return pose
 
 
 static func pack_pose(b: PackedByteArray, off: int, pose: Dictionary) -> void:
@@ -847,6 +923,12 @@ static func pack_pose(b: PackedByteArray, off: int, pose: Dictionary) -> void:
 		b.encode_s16(o + 4, int(round(q.z * 32767.0)))
 		b.encode_s16(o + 6, int(round(q.w * 32767.0)))
 		o += 8
+	b[o] = clampi(int(round(float(pose.get("tint", 0.0)) * 255.0)), 0, 255)
+	var rope: Array = pose.get("rope", [-1, 0, 0.0])
+	var ri := int(rope[0])
+	b[o + 1] = ri + 1 if ri >= 0 and ri < 255 else 0
+	b[o + 2] = clampi(int(rope[1]), 0, 1)
+	b[o + 3] = clampi(int(round(float(rope[2]) * 40.0)), 0, 255)
 
 
 static func unpack_pose(b: PackedByteArray, off: int) -> Dictionary:
@@ -859,15 +941,19 @@ static func unpack_pose(b: PackedByteArray, off: int) -> Dictionary:
 		var q := Quaternion(b.decode_s16(o) / 32767.0, b.decode_s16(o + 2) / 32767.0, b.decode_s16(o + 4) / 32767.0, b.decode_s16(o + 6) / 32767.0)
 		pose[k] = q.normalized() if q.length_squared() > 1e-6 else Quaternion.IDENTITY
 		o += 8
+	if o + 4 <= b.size():
+		pose["tint"] = b[o] / 255.0
+		pose["rope"] = [b[o + 1] - 1, b[o + 2], b[o + 3] / 40.0]
 	return pose
 
 
 func _send_poses(now: float) -> void:
-	if now < send_at or enet == null:
+	if now < send_at or enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		return
 	send_at = now + SEND_EVERY
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
-	var flags := 1 if (afk or player.room_mode) else 0
+	# 1: AFK, 4: in the wardrobe (2, "quiet", is the host's to say)
+	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0)
 	if mode == JOINED:
 		if test_mute:
 			return
@@ -883,6 +969,7 @@ func _send_poses(now: float) -> void:
 			return
 		players[0]["pose"] = my_pose()
 		players[0]["afk"] = flags & 1 != 0
+		players[0]["wardrobe"] = flags & 4 != 0
 		var list := []
 		for s in players:
 			if not players[s]["pose"].is_empty():
@@ -895,7 +982,7 @@ func _send_poses(now: float) -> void:
 		for s in list:
 			var p: Dictionary = players[s]
 			b[off] = s
-			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0)
+			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0) | (4 if p.get("wardrobe", false) else 0)
 			pack_pose(b, off + 2, p["pose"])
 			off += 2 + POSE_BYTES
 		for s in players:
@@ -917,6 +1004,7 @@ func _sync_avatars() -> void:
 			avatars_root.add_child(a)
 			a.setup(main.level.meshes, main.fonts, main.level.phys, main.fx)
 			avatars[s] = a
+		a.slot = s
 		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
 	for s in avatars.keys():
 		if not players.has(s):
@@ -979,9 +1067,12 @@ func update(dt: float, now: float) -> void:
 	for s in avatars:
 		var a: RemoteAvatar = avatars[s]
 		var p: Dictionary = players.get(s, {})
-		var away: bool = p.get("away", false) or p.get("afk", false) or (s == 0 and host_away)
-		a.set_away(away, now)
+		var gone: bool = p.get("away", false) or (s == 0 and host_away)
+		var wardrobe: bool = p.get("wardrobe", false) and not gone
+		a.set_away(gone or p.get("afk", false) or wardrobe, now, wardrobe)
 		a.update(dt, now)
+	if netgame and in_room():
+		netgame.update(dt, now)
 
 
 func _host_presence(now: float) -> void:
@@ -992,6 +1083,8 @@ func _host_presence(now: float) -> void:
 		var p: Dictionary = players[s]
 		var quiet := now - float(p["last_rx"])
 		p["away"] = quiet > AWAY_AFTER
+		if p["away"]:
+			p["wardrobe"] = false # gone quiet: just "away"
 		if quiet < HOST_GONE_AFTER:
 			anyone = true
 		if quiet > GONE_AFTER:

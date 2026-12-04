@@ -165,6 +165,8 @@ func refresh() -> void:
 			var tag := " (host)" if s == 0 else ""
 			if p.get("away", false) or p.get("afk", false):
 				tag += " (away)"
+			elif p.get("wardrobe", false):
+				tag += " (In wardrobe)"
 			names.append(str(p.get("name", "?")) + tag + (" (you)" if s == net.my_slot else ""))
 		info_label.text = "\n".join(names)
 		var line := ("Hosting " if net.mode == Net.HOSTING else "In ") + net.room_name + "  ·  %d/%d" % [net.players.size(), Net.MAX_PLAYERS]
@@ -186,7 +188,8 @@ func refresh() -> void:
 			var r: Dictionary = list[i][1]
 			row_rooms[i] = id
 			var full := int(r["n"]) >= int(r["max"])
-			var lab := "%s  ·  %s  ·  %d/%d" % [r["name"], r["mode"], r["n"], r["max"]]
+			var mode_txt: String = r["mode"] + (" (playing)" if str(r.get("st", "")) != "" else "")
+			var lab := "%s  ·  %s  ·  %d/%d" % [r["name"], mode_txt, r["n"], r["max"]]
 			if int(r["v"]) != Net.PROTO:
 				lab += "  ·  other version"
 			elif full:

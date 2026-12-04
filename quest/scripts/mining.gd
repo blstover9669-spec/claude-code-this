@@ -103,6 +103,15 @@ var crashed := false
 var crash_fn: Callable
 ## for the self-test: grip values per hand instead of the controllers
 var fake := {}
+## online (set by NetGame): tell the room you grabbed, dropped or swung the
+## pickaxe: net_hook.call("grab", side) / ("drop", transform, velocity) /
+## ("rest", transform) / ("hit", point, normal)
+var net_hook: Callable
+## online: someone else holds the pickaxe (their fuzz, and which hand)
+var other_holder: Node3D = null
+var other_side := 1
+## you dropped it, so you tell everyone where it ends up
+var dropped_by_me := false
 
 # the rock's look (its triangles, bucketed into a grid) so hits land on what you see
 var rock_tris := PackedVector3Array()
@@ -231,6 +240,14 @@ func update(dt: float, _now: float) -> void:
 	if not rock_ready and rock_task >= 0 and WorkerThreadPool.is_task_completed(rock_task):
 		_finish_index()
 	cool -= dt
+	if other_holder != null:
+		# someone else in the room holds it: it's in their fuzz's hand
+		if is_instance_valid(other_holder) and other_holder.visible:
+			var hn: Node3D = other_holder.hands[other_side]
+			pick.global_transform = hn.global_transform.orthonormalized()
+		if cave != null:
+			_fuzz(dt)
+		return
 	# pick it up / drop it
 	if held < 0:
 		for side in range(2):
@@ -238,14 +255,20 @@ func update(dt: float, _now: float) -> void:
 			if _grip(side) > 0.6 and h.pos.distance_to(pick.global_transform * Vector3(0, 0, -0.15)) < 0.22:
 				held = side
 				resting = false
+				dropped_by_me = false
 				player.haptic(h, 0.4, 0.04)
 				sfx.click(h.pos)
 				pick.global_transform = Transform3D(h.world_basis.orthonormalized(), h.pos)
 				tips_prev = _tips()
+				if net_hook.is_valid():
+					net_hook.call("grab", side)
 				break
 	elif _grip(held) < 0.4:
 		pick_vel = player.hands[held].vel
 		held = -1
+		dropped_by_me = true
+		if net_hook.is_valid():
+			net_hook.call("drop", pick.global_transform, pick_vel)
 	if held >= 0:
 		var h = player.hands[held]
 		pick.global_transform = Transform3D(h.world_basis.orthonormalized(), h.pos)
@@ -271,12 +294,97 @@ func _fall(dt: float) -> void:
 		if phys.rs_ground and pick_vel.length() < 0.4:
 			resting = true
 			_lay_down(p - phys.rs_n * 0.02, randf() * TAU)
+			_rested()
 			return
 	if p.y < -30.0:
 		resting = true
 		_lay_down(PICK_SPOT, 0.3)
+		_rested()
 		return
 	pick.global_position = p
+
+
+## It settled: if you dropped it, everyone gets where exactly (their falls
+## can end up a little different).
+func _rested() -> void:
+	if dropped_by_me and net_hook.is_valid():
+		net_hook.call("rest", pick.global_transform)
+	dropped_by_me = false
+
+
+# ------------------------------------------------------------------ online
+## Someone else picked it up (the host said so).
+func net_grabbed(holder: Node3D, side: int) -> void:
+	other_holder = holder
+	other_side = side
+	resting = false
+	held = -1
+	dropped_by_me = false
+
+
+## Someone else let go of it: it falls the same way here.
+func net_dropped(xf: Transform3D, v: Vector3) -> void:
+	other_holder = null
+	pick.global_transform = xf
+	pick_vel = v
+	resting = false
+	dropped_by_me = false
+
+
+## Where it came to rest (as the one who dropped it saw it).
+func net_rest(xf: Transform3D) -> void:
+	other_holder = null
+	held = -1
+	resting = true
+	pick.global_transform = xf
+
+
+## Someone else's blow (no buzz in your hands for theirs).
+func net_hit(p: Vector3, n: Vector3) -> void:
+	hit(p, n, true)
+
+
+## Everything about the pickaxe and the hole, for someone joining the room.
+func net_state() -> Dictionary:
+	var t := pick.global_transform
+	return {"t": _xf_arr(t), "rest": resting, "spot": _v_arr(spot), "n": _v_arr(spot_n), "hits": hits}
+
+
+func net_apply(s: Dictionary) -> void:
+	var hits_there := int(s.get("hits", 0))
+	if hits_there > 0:
+		var p := _arr_v(s.get("spot", []))
+		var n := _arr_v(s.get("n", []))
+		_clear_hole()
+		hits = 0
+		for i in range(hits_there):
+			hit(p, n, true)
+	if bool(s.get("rest", true)):
+		net_rest(_arr_xf(s.get("t", [])))
+
+
+static func _v_arr(v: Vector3) -> Array:
+	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
+
+
+static func _arr_v(a) -> Vector3:
+	if typeof(a) != TYPE_ARRAY or a.size() < 3:
+		return Vector3.ZERO
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
+static func _xf_arr(t: Transform3D) -> Array:
+	var q := t.basis.orthonormalized().get_rotation_quaternion()
+	return [snappedf(t.origin.x, 0.001), snappedf(t.origin.y, 0.001), snappedf(t.origin.z, 0.001),
+		snappedf(q.x, 0.0001), snappedf(q.y, 0.0001), snappedf(q.z, 0.0001), snappedf(q.w, 0.0001)]
+
+
+static func _arr_xf(a) -> Transform3D:
+	if typeof(a) != TYPE_ARRAY or a.size() < 7:
+		return Transform3D(Basis.IDENTITY, PICK_SPOT)
+	var q := Quaternion(float(a[3]), float(a[4]), float(a[5]), float(a[6]))
+	q = q.normalized() if q.length_squared() > 1e-6 else Quaternion.IDENTITY
+	return Transform3D(Basis(q), Vector3(float(a[0]), float(a[1]), float(a[2])))
 
 
 ## A pick point moving fast into the island's rocky underside is a hit.
@@ -304,9 +412,12 @@ func _swing(prev: Vector3, tip: Vector3, dt: float) -> bool:
 
 
 ## One pickaxe blow at a point on the rock (n = the rock's outward normal).
-func hit(p: Vector3, n: Vector3) -> void:
+## quiet: someone else's (or replayed) blow, not yours to tell the room about.
+func hit(p: Vector3, n: Vector3, quiet := false) -> void:
 	if not rock_ready:
 		_finish_index()
+	if not quiet and net_hook.is_valid():
+		net_hook.call("hit", p, n)
 	cool = 0.3
 	if hits == 0 or p.distance_to(spot) > 1.2:
 		# a fresh spot: start the hole here

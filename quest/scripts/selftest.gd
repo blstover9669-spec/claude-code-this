@@ -578,6 +578,18 @@ func _rope_check() -> Dictionary:
 	rp.fake = {}
 	rp._let_go_all(false)
 	P.rope_on = false
+	# online: someone else hangs on rope 1 two metres down, their hand off to
+	# the side: the rope bends to their hand
+	var held_at: Vector3 = Ropes.ROPES[1][0] + Vector3(0.9, -1.8, 0.3)
+	rp.others = [[1, 2.0, held_at]]
+	for i in range(30):
+		rp.update(DT, now)
+		now += DT
+	var seg_len: float = Ropes.ROPES[1][1] / Ropes.SEGS
+	var pinned: Vector3 = rp.pts[1][int(round(2.0 / seg_len))]
+	res["rope_follows_their_hand_cm"] = snappedf(pinned.distance_to(held_at) * 100.0, 0.1)
+	res["rope_follows_their_hand"] = pinned.distance_to(held_at) < 0.01
+	rp.others = []
 	return res
 
 
@@ -1029,6 +1041,27 @@ func _net_check() -> Dictionary:
 	board.fake_hands = []
 	board.view = "list"
 	board.refresh()
+	# the board is solid now: its face and posts stop you (the buttons stick out)
+	var ph: Phys = m.level.phys
+	var face_mid: Vector3 = board.global_transform * Vector3(0, ServerBoard.FACE_Y, -0.06)
+	var post: Vector3 = board.global_transform * Vector3(ServerBoard.W * 0.5 + 0.08, 0.6, -0.05)
+	var btn: Vector3 = board.face.global_transform * Vector3(-0.6, ServerBoard.BOTTOM_Y, ServerBoard.BTN_D + 0.04)
+	res["board_face_solid"] = ph.sdf(face_mid.x, face_mid.y, face_mid.z, ph.gather(face_mid.x, face_mid.y, face_mid.z, 1.0)) < 0.0
+	res["board_post_solid"] = ph.sdf(post.x, post.y, post.z, ph.gather(post.x, post.y, post.z, 1.0)) < 0.0
+	res["buttons_still_reachable"] = ph.sdf(btn.x, btn.y, btn.z, ph.gather(btn.x, btn.y, btn.z, 1.0)) > VRPlayer.HAND_R
+	# rounds online: Spore Tag needs 4 real players, the rest 2, COMBINED 7
+	var g: Game = m.game
+	g.online = true
+	g.humans = 3
+	var need := {}
+	for mi in range(Game.MODES.size()):
+		g.mode_idx = mi
+		need[Game.MODES[mi]["id"]] = g.missing_players()
+	g.mode_idx = 0
+	g.online = false
+	g.humans = 1
+	res["missing_with_3"] = need
+	res["min_players_right"] = need["tag"] == 0 and need["infection"] == 1 and need["combined"] == 4 and need["sword"] == 0
 	return res
 
 
@@ -1146,6 +1179,239 @@ func _mp_join(priv: bool) -> Dictionary:
 		net.leave("")
 		_mp_run(1.5)
 		res["left"] = net.mode == Net.OFFLINE
+	return res
+
+
+## Multiplayer part 2, live between two real copies of the game over a local
+## message board: the whole game runs (bots, rounds, the pickaxe...).
+##   -- --selftest --only=mp2host --brokers=ws://127.0.0.1:8883/mqtt
+##   -- --selftest --only=mp2join --brokers=ws://127.0.0.1:8883/mqtt
+func _mp2_run(seconds: float, until := Callable()) -> bool:
+	var end := Time.get_ticks_msec() * 0.001 + seconds
+	while Time.get_ticks_msec() * 0.001 < end:
+		var t := Time.get_ticks_msec() * 0.001
+		m.clock = t
+		m.net._reset_afk() # (not testing AFK here: the test stands still a lot)
+		m.step(1.0 / 60.0, t)
+		if until.is_valid() and until.call():
+			return true
+		OS.delay_msec(16)
+	return false
+
+
+func _mp2_setup(pname: String, at: Vector3) -> void:
+	m.mode = "vrsim"
+	m.sim_step = Callable()
+	P.pname = pname
+	_reset(at)
+	_place(at + Vector3(0, 0.1, 0), 0.0)
+	m.game.set_human(true)
+
+
+func _mp2_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var g: Game = m.game
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	g.mode_idx = 0
+	g.bot_count_idx = 0
+	g.apply_bot_count()
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	var box := {}
+	# free play: they're on the scoreboard
+	res["board_shows_them"] = _mp2_run(10.0, func() -> bool:
+		box["av"] = net.avatars.get(s)
+		return box["av"] != null and g.ents.has(box["av"]))
+	var av: RemoteAvatar = box["av"]
+	# Spore Tag needs 4 real players: START says so
+	g.mode_idx = 1
+	g._changed()
+	m.ui.round_button("start")
+	res["spore_tag_needs_4"] = g.state == "free" and m.ui.toast_text == "NEED 2 MORE PLAYERS"
+	# 1. TAG with 3 bots
+	g.mode_idx = 0
+	g._changed()
+	_mp2_run(1.0)
+	m.ui.round_button("start")
+	res["tag_round_starts"] = _mp2_run(8.0, func() -> bool: return g.state == "play")
+	res["they_play"] = g.ents.has(av)
+	# the dice pick them as IT (forced here), then they tag me on their screen
+	for e in g.ents:
+		if e.it:
+			e.it = false
+			e.set_status_look("")
+	g._net({"e": "itnow", "k": g._k(av)})
+	g.make_it(av)
+	res["their_tag_on_me_counted"] = _mp2_run(20.0, func() -> bool: return P.it)
+	res["reports_in"] = m.netgame.stats["reports"]
+	# now I'm IT: once they're not immune, my own touch tags them back
+	res["my_tag_on_them"] = _mp2_run(15.0, func() -> bool: return av.it)
+	_mp2_run(2.0)
+	# 2. LAVA RISE: they drop under the island and melt (their headset says so)
+	m.ui.round_button("start")
+	_mp2_run(1.0)
+	g.mode_idx = 3
+	g._changed()
+	_mp2_run(1.0)
+	m.ui.round_button("start")
+	res["lava_round_starts"] = _mp2_run(8.0, func() -> bool: return g.state == "play")
+	res["they_melt"] = _mp2_run(25.0, func() -> bool: return not av.alive)
+	res["melt_how"] = av.out_how
+	_mp2_run(2.0)
+	m.ui.round_button("start")
+	_mp2_run(1.0)
+	# 3. ORB RUSH: they grab an orb on their screen, it's theirs
+	g.mode_idx = 2
+	g._changed()
+	_mp2_run(1.0)
+	m.ui.round_button("start")
+	res["orb_round_starts"] = _mp2_run(8.0, func() -> bool: return g.state == "play")
+	res["they_got_an_orb"] = _mp2_run(20.0, func() -> bool: return av.score > 0)
+	_mp2_run(2.0)
+	m.ui.round_button("start")
+	# 4. the pickaxe: they pick it up (it's in their hand here) and dig
+	res["they_hold_pick"] = _mp2_run(25.0, func() -> bool: return m.mining.other_holder == av)
+	res["their_dig_shows"] = _mp2_run(10.0, func() -> bool: return m.mining.hits >= 1)
+	res["they_drop_pick"] = _mp2_run(20.0, func() -> bool: return m.mining.other_holder == null)
+	# 5. the wardrobe: their tag says so
+	res["in_wardrobe_tag"] = _mp2_run(20.0, func() -> bool: return av.name_tag.text.ends_with("(In wardrobe)"))
+	res["back_from_wardrobe"] = _mp2_run(20.0, func() -> bool: return not av.away)
+	# 6. a glowshroom: in their hand, eaten, they turn purple and (while off in
+	# a weird place) still stand where they were
+	var gs: Glowshrooms = m.glowshrooms
+	res["shroom_in_their_hand"] = _mp2_run(20.0, func() -> bool: return not gs.others_hold.is_empty())
+	box["k"] = gs.others_hold.keys()[0] if not gs.others_hold.is_empty() else -1
+	res["shroom_eaten"] = _mp2_run(15.0, func() -> bool: return box["k"] >= 0 and not gs.shrooms[box["k"]]["alive"])
+	res["they_turn_purple"] = _mp2_run(10.0, func() -> bool: return av.tint > 0.5)
+	box["at"] = av.body_pos
+	_mp2_run(9.0)
+	res["still_there_while_tripping_m"] = snappedf(av.body_pos.distance_to(box["at"]), 0.01)
+	res["not_up_in_the_sky"] = av.body_pos.y < 20.0
+	res["stats"] = m.netgame.stats.duplicate()
+	res["log"] = m.netgame.ev_log.duplicate()
+	_mp2_run(3.0)
+	net.leave("")
+	_mp2_run(1.0)
+	res["my_bots_kept"] = m.bots[0].active and not m.bots[0].puppet
+	return res
+
+
+func _mp2_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var g: Game = m.game
+	_mp2_setup("JOINY", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				box["mode"] = e[1]["mode"]
+				return true
+		return false)
+	res["room_says_mode"] = box.get("mode", "")
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		res["status"] = net.status
+		return res
+	res["board_shows_host"] = _mp2_run(10.0, func() -> bool:
+		box["host"] = net.avatars.get(0)
+		return box["host"] != null and g.ents.has(box["host"]))
+	var ha: RemoteAvatar = box["host"]
+	res["host_bots_here"] = _mp2_run(10.0, func() -> bool:
+		var n := 0
+		for b in m.bots:
+			if b.active and b.puppet and b.visible:
+				n += 1
+		return n == 3)
+	var b0: Bot = null
+	for b in m.bots:
+		if b.active:
+			b0 = b
+			break
+	var p0: Vector3 = b0.pos if b0 else Vector3.ZERO
+	_mp2_run(2.0)
+	res["host_bot_moves_m"] = snappedf(b0.pos.distance_to(p0), 0.01) if b0 else -1.0
+	# 1. the host's TAG round
+	res["tag_round_here"] = _mp2_run(40.0, func() -> bool: return g.state == "play" and g.mode()["id"] == "tag")
+	res["i_play"] = g.ents.has(P)
+	res["im_it"] = _mp2_run(15.0, func() -> bool: return P.it)
+	_mp2_run(0.8)
+	# run up to the host: heads touch, so on my screen that's a tag
+	var hh: Vector3 = ha.cur.get("h", Vector3(0, 1.6, 15))
+	_place(hh + Vector3(0, 0, 0.45), 0.0)
+	res["my_tag_counted"] = _mp2_run(10.0, func() -> bool: return not P.it and ha.it)
+	res["host_tagged_me_back"] = _mp2_run(15.0, func() -> bool: return P.it)
+	# 2. LAVA RISE: drop under the island
+	res["lava_round_here"] = _mp2_run(40.0, func() -> bool: return g.state == "play" and g.mode()["id"] == "lava")
+	_mp2_run(1.5)
+	res["lava_here_y"] = snappedf(g.lava_y, 0.01)
+	_place(Vector3(14.0, -7.0, 15.0), 0.0)
+	res["i_melted"] = _mp2_run(10.0, func() -> bool: return not P.alive)
+	res["free_again"] = _mp2_run(20.0, func() -> bool: return g.state == "free")
+	# 3. ORB RUSH: jump onto an orb
+	res["orb_round_here"] = _mp2_run(40.0, func() -> bool: return g.state == "play" and g.mode()["id"] == "orbs")
+	_mp2_run(0.5)
+	var oi := -1
+	for i in range(Game.ORB_COUNT):
+		if g.orb_active[i] == 1:
+			oi = i
+			break
+	res["orbs_here"] = oi >= 0
+	if oi >= 0:
+		_reset(g.orb_pos[oi] + Vector3(0, 0.1, 0))
+		_place(g.orb_pos[oi] + Vector3(0, 0.1, 0), 0.0)
+	res["my_orb_counted"] = _mp2_run(10.0, func() -> bool: return P.score > 0)
+	res["free_again_2"] = _mp2_run(20.0, func() -> bool: return g.state == "free")
+	# 4. pick up the pickaxe, take a swing at the rock, drop it
+	_reset(Vector3(2, 1.5, 9))
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.45, -0.35)
+	_place(Vector3(2, 0.95, 9), 0.0)
+	_mp2_run(0.5)
+	m.mining.pick.global_transform = Transform3D(Basis.IDENTITY, P.hands[1].pos + Vector3(0, 0, 0.15))
+	m.mining.fake["1:grip"] = 1.0
+	res["i_hold_pick"] = _mp2_run(3.0, func() -> bool: return m.mining.held == 1)
+	_mp2_run(1.0)
+	var rock := Vector3(0, -11.26, 18)
+	m.mining.hit(rock, m.level.phys.normal_at(Mining.ISLAND_ROCK, rock.x, rock.y, rock.z))
+	_mp2_run(2.0)
+	m.mining.fake["1:grip"] = 0.0
+	_mp2_run(3.0)
+	# 5. into the wardrobe and back
+	m.wardrobe.enter(false)
+	_mp2_run(5.0)
+	m.wardrobe.exit_room()
+	_mp2_run(6.0)
+	# 6. grab a glowshroom and eat it
+	var gs: Glowshrooms = m.glowshrooms
+	var sk := -1
+	for k in range(gs.shrooms.size()):
+		if gs.shrooms[k]["alive"] and not gs.others_hold.has(k):
+			sk = k
+			break
+	if sk >= 0:
+		var sp: Vector3 = gs.shrooms[sk]["pos"]
+		_reset(sp + Vector3(0, 1.6, 0.3))
+		_place(sp + Vector3(0, 1.0, 0.3), 0.0)
+		P.hands[1].local = (sp + Vector3(0, 0.1, 0)) - P.rig_pos
+		_mp2_run(1.0)
+	res["i_hold_shroom"] = gs.held.has(sk) and sk >= 0
+	P.hands[1].local = P.head_local + Vector3(0, -0.08, -0.07)
+	res["i_ate_it"] = _mp2_run(5.0, func() -> bool: return gs.tripping)
+	_mp2_run(12.0)
+	res["stats"] = m.netgame.stats.duplicate()
+	res["log"] = m.netgame.ev_log.duplicate()
+	net.leave("")
+	_mp2_run(1.5)
+	res["left"] = net.mode == Net.OFFLINE
+	res["my_bots_back"] = not m.bots[0].puppet and m.bots[0].active
 	return res
 
 
@@ -1856,7 +2122,8 @@ func run(main) -> void:
 		if a.begins_with("--only="):
 			var only := a.substr(7)
 			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
-				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true)}
+				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
+				"mp2host": _mp2_host, "mp2join": _mp2_join}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 

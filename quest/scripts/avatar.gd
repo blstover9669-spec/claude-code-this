@@ -78,6 +78,43 @@ var free_after := false
 var dissolve_mat: ShaderMaterial
 var blink_at := 2.0
 var blink_end := 0.0
+## in the wardrobe (shown as "(In wardrobe)" instead of "(away)")
+var in_wardrobe := false
+## how purple a glowshroom made them (0..1), and the rope they hang on
+## [rope, hand, how far down] (rope -1: none), from their latest pose
+var tint := 0.0
+var rope := [-1, 0, 0.0]
+var base_color := Color.WHITE
+
+# --- in a round: the same fields a bot has (the host's headset keeps score) ---
+var is_bot := false
+var slot := -1
+var it := false
+var infected := false
+var alive := true
+var ghost := false
+var score := 0
+var it_time := 0.0
+var tags := 0
+var stun_until := 0.0
+var immune_until := 0.0
+var out_time := 0.0
+var out_how := ""
+var infected_at := 0.0
+var speed_mult := 1.0
+var health := 150.0
+var hurt_until := 0.0
+var color := Color.WHITE
+var pos := Vector3.ZERO
+var body_pos := Vector3.ZERO
+var vel := Vector3.ZERO
+var sph_pos := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+var sph_r := PackedFloat32Array([0.24, 0.26, 0.075, 0.075])
+var sword: Node3D
+var hp_label: Label3D
+var status_kind := ""
+var last_head := Vector3.ZERO
+var last_head_t := -1.0
 
 
 func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> void:
@@ -141,6 +178,20 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	name_tag.top_level = true
 	add_child(name_tag)
+	# SWORD FIGHT: a sword in the right hand and their HP over their head
+	sword = Level.make_sword()
+	sword.visible = false
+	hands[1].add_child(sword)
+	hp_label = Label3D.new()
+	hp_label.font = name_tag.font
+	hp_label.font_size = 44
+	hp_label.pixel_size = 0.0034
+	hp_label.outline_size = 12
+	hp_label.outline_modulate = Color(0.1, 0.06, 0.18, 0.85)
+	hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	hp_label.top_level = true
+	hp_label.visible = false
+	add_child(hp_label)
 	dissolve_mat = ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = DISSOLVE_SHADER
@@ -150,11 +201,10 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 
 func set_profile(n: String, color_idx: int, hat: String, badge: String, black: bool) -> void:
 	pname = n
-	name_tag.text = n + (" (away)" if away else "")
-	var c: Color = BADGE_BLACK if black else VRPlayer.COLORS[posmod(color_idx, VRPlayer.COLORS.size())]
-	for m in [body_mat, hand_mat]:
-		m.albedo_color = Color(c, m.albedo_color.a)
-	arm_mat.albedo_color = Color(c * 0.8, arm_mat.albedo_color.a)
+	_name_text()
+	base_color = BADGE_BLACK if black else VRPlayer.COLORS[posmod(color_idx, VRPlayer.COLORS.size())]
+	color = base_color
+	_apply_colors()
 	hat_mesh.visible = hat != "" and meshes.has("hatonly_" + hat)
 	if hat_mesh.visible:
 		hat_mesh.mesh = meshes["hatonly_" + hat]
@@ -169,12 +219,55 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 			body_mesh.add_child(face_node)
 
 
+func _name_text() -> void:
+	var tag := ""
+	if away:
+		tag = " (In wardrobe)" if in_wardrobe else " (away)"
+	name_tag.text = pname + tag
+
+
+## Their color, greener while spored, purple after a glowshroom.
+func _apply_colors() -> void:
+	var c := base_color
+	if status_kind == "infected":
+		c = c.lerp(Color8(0x7d, 0xff, 0x8a), 0.45)
+	if tint > 0.0:
+		c = c.lerp(Glowshrooms.PURPLE, tint)
+	for m in [body_mat, hand_mat]:
+		m.albedo_color = Color(c, m.albedo_color.a)
+	arm_mat.albedo_color = Color(c * 0.8, arm_mat.albedo_color.a)
+
+
+## How they look in a round: glowing orange while IT, green with spores, see-
+## through once they're out (like the shrmonks and your mirror self).
+func set_status_look(kind: String) -> void:
+	status_kind = kind
+	var glow := kind == "it" or kind == "infected"
+	for m in [body_mat, hand_mat]:
+		m.emission_enabled = glow
+		m.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else Color8(0x2f, 0xd6, 0x5a)
+		m.emission_energy_multiplier = 0.42 if kind == "it" else 0.38
+	_apply_colors()
+	if dissolving < 0.0:
+		_set_ghost(away or kind == "ghost")
+
+
+## Can be in a round: we've seen where they are.
+func ready_to_play() -> bool:
+	return not cur.is_empty() and dissolving < 0.0
+
+
 func push_pose(t: float, pose: Dictionary) -> void:
 	snaps.append([t, pose])
 	while snaps.size() > 12:
 		snaps.pop_front()
 	if cur.is_empty():
 		cur = pose
+	var nt: float = pose.get("tint", 0.0)
+	if absf(nt - tint) > 0.01:
+		tint = nt
+		_apply_colors()
+	rope = pose.get("rope", [-1, 0, 0.0])
 
 
 func update(_dt: float, now: float) -> void:
@@ -231,6 +324,7 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 	body_root.global_transform = Transform3D(bb, body_c)
 	body_mesh.scale = Vector3.ONE
 	name_tag.global_position = body_c + Vector3(0, 0.82, 0)
+	hp_label.global_position = body_c + Vector3(0, 1.0, 0)
 	_blink(now)
 	var side_x := -bb.x.normalized()
 	for i in range(2):
@@ -240,6 +334,22 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 		hands[i].global_transform = Transform3D(Basis(hq), hp)
 		var shoulder := body_c + side_x * ((1.0 if i == 1 else -1.0) * 0.25) + Vector3(0, 0.02, 0)
 		_arm(i, shoulder, hp)
+	# where they are, for rounds (the same spheres your own fuzz uses)
+	_track(head, pose["l"], pose["r"], now)
+
+
+func _track(head: Vector3, l: Vector3, r: Vector3, now: float) -> void:
+	if last_head_t >= 0.0 and now > last_head_t + 1e-3:
+		var v := (head - last_head) / (now - last_head_t)
+		vel = vel.lerp(v, 0.3) if v.length() < 30.0 else vel
+	last_head = head
+	last_head_t = now
+	body_pos = head - Vector3(0, 0.3, 0)
+	pos = body_pos
+	sph_pos[0] = head
+	sph_pos[1] = body_pos
+	sph_pos[2] = l
+	sph_pos[3] = r
 
 
 func _arm(i: int, from: Vector3, to: Vector3) -> void:
@@ -259,11 +369,18 @@ func _blink(now: float) -> void:
 
 # ============================================================ ghost + chair
 
-func set_away(on: bool, now: float) -> void:
-	if on == away or dissolving >= 0.0:
+func set_away(on: bool, now: float, wardrobe := false) -> void:
+	if dissolving >= 0.0:
+		return
+	if on and wardrobe != in_wardrobe:
+		in_wardrobe = wardrobe
+		_name_text()
+	if on == away:
 		return
 	away = on
-	name_tag.text = pname + (" (away)" if on else "")
+	if not on:
+		in_wardrobe = false
+	_name_text()
 	if on:
 		away_t = now
 		_place_chair()
@@ -271,7 +388,7 @@ func set_away(on: bool, now: float) -> void:
 		if fx:
 			fx.burst(seat + Vector3(0, 0.4, 0), Color("#fff7ec"), 14, 2.0, 0.5)
 	else:
-		_set_ghost(false)
+		_set_ghost(status_kind == "ghost")
 		if chair:
 			chair.visible = false
 			if fx:
@@ -405,6 +522,8 @@ func _away_step(now: float) -> void:
 		hands[i].visible = true
 		var sg := 1.0 if i == 1 else -1.0
 		hands[i].global_transform = Transform3D(bb, pos + side_x * (-sg * 0.33) + bb * Vector3(0, -0.12, 0.08))
+	hp_label.global_position = pos + Vector3(0, 1.0, 0)
+	_track(pos + bb * EYE_SPOT, hands[0].global_position, hands[1].global_position, now)
 
 
 static func _yaw_of(b: Basis) -> float:

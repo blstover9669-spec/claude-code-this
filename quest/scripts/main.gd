@@ -43,6 +43,7 @@ var budget: BudgetMenu
 var testing: TestingMenu
 ## online rooms (multiplayer) and the SERVERS board at the spawn
 var net: Net
+var netgame: NetGame
 var server_board: ServerBoard
 const BOARD_POS := Vector3(4.3, 0.0, 16.3)
 ## the quick black blink when you go online, away or back
@@ -353,14 +354,11 @@ func _input(event: InputEvent) -> void:
 				return
 		match kc:
 			KEY_ENTER, KEY_KP_ENTER:
-				if game.online:
-					ui.toast("Online rounds are coming in the next update!", Color("#7bdff2"), true)
-				else:
-					game.toggle_round()
+				ui.round_button("start")
 			KEY_Q:
-				game.next_mode(-1)
+				ui.round_button("prev")
 			KEY_E:
-				game.next_mode(1)
+				ui.round_button("next")
 			KEY_M:
 				_exit_desktop()
 			KEY_ESCAPE:
@@ -634,6 +632,11 @@ func _build() -> void:
 	level.add_child(server_board)
 	_place_board()
 	server_board.setup(net, player, sfx, fonts)
+	_board_colliders()
+	# rounds, bots and the shared world online
+	netgame = NetGame.new()
+	netgame.setup(self)
+	net.netgame = netgame
 	load_profile()
 	_christmas_badge()
 	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else "the web", "on" if xmas else "off"])
@@ -866,18 +869,11 @@ static func night_amount(t: float) -> float:
 	return 1.0 - smoothstep(0.0, 1.0, c / DAY_CYCLE[3])
 
 
-## Online (in a room) or back to playing alone. Part 1 of multiplayer: in a
-## room you hang out, climb and swing together; your own bots and rounds
-## pause until you leave.
+## Online (in a room) or back to playing alone. In a room the host's headset
+## runs the rounds and its bots; everyone else's game mirrors them.
 func set_online(on: bool) -> void:
 	game.online = on
-	if on:
-		game.stop_round(true)
-		for b in bots:
-			b.set_active(false)
-		game._rebuild_ents()
-	else:
-		game.apply_bot_count()
+	netgame.set_online(on)
 	ui.labels_dirty = true
 	ui.dirty = true
 
@@ -900,6 +896,21 @@ func _place_board() -> void:
 		y -= 0.02
 	var to := level.spawn - p
 	server_board.transform = Transform3D(Basis(Vector3.UP, atan2(to.x, to.z)), Vector3(p.x, y, p.z))
+
+
+## The SERVERS board is solid: you can't walk or reach through it (and the
+## bots path around it). The buttons stick out in front, so pokes still land.
+func _board_colliders() -> void:
+	var bt := server_board.global_transform
+	var b := bt.basis.orthonormalized()
+	var cols := PackedInt32Array()
+	cols.append(level.phys.add_box(bt * Vector3(0, ServerBoard.FACE_Y, -0.06),
+		Vector3(ServerBoard.W * 0.5 + 0.05, ServerBoard.H * 0.5 + 0.05, 0.05), b, "wood"))
+	var post_h := (ServerBoard.FACE_Y + ServerBoard.H * 0.5 + 0.15) * 0.5
+	for sx in [-1.0, 1.0]:
+		cols.append(level.phys.add_box(bt * Vector3(sx * (ServerBoard.W * 0.5 + 0.08), post_h, -0.05),
+			Vector3(0.06, post_h, 0.06), b, "wood"))
+	level.nav.block_colliders(level.phys, cols)
 
 
 func _make_blink() -> void:
@@ -1273,6 +1284,46 @@ func _setup_shot() -> void:
 					av.update(0.016, t + 5.7)
 			mode = "freecam"
 			_look(Vector3(0.5, ground_y(0.5, 15.4) + 1.35, 15.4), Vector3(0.5, ground_y(0.5, 12.5) + 0.65, 12.5))
+		"online":
+			# an online TAG round: PIP is IT, MOSS is in the wardrobe, ZUZU ate a
+			# glowshroom and holds the pickaxe, and everyone is on the scoreboard
+			net.brokers.clear()
+			game.set_human(true)
+			game.online = true
+			game.humans = 4
+			game.bot_count_idx = 0
+			game.apply_bot_count()
+			var t := 100.0
+			var specs := [["PIP", 3, "cap", Vector3(-1.2, 0.0, 14.2)], ["MOSS", 2, "leaf", Vector3(0.3, 0.0, 13.6)], ["ZUZU", 4, "horns", Vector3(1.6, 0.0, 14.4)]]
+			var avs := []
+			for i in range(specs.size()):
+				var sp: Array = specs[i]
+				var av := RemoteAvatar.new()
+				net.avatars_root.add_child(av)
+				av.setup(level.meshes, fonts, level.phys, null)
+				av.slot = i + 1
+				av.set_profile(sp[0], sp[1], sp[2], "", false)
+				var base: Vector3 = sp[3]
+				var head := Vector3(base.x, ground_y(base.x, base.z) + 0.85, base.z)
+				var look := Quaternion(Vector3.UP, 0.25 - 0.2 * i)
+				for k in range(6):
+					av.push_pose(t + k * 0.066, {"h": head, "hq": look, "l": head + Basis(look) * Vector3(-0.3, -0.45, -0.25), "lq": look,
+						"r": head + Basis(look) * Vector3(0.32, -0.05, -0.35), "rq": look})
+				av.update(0.016, t + 0.6)
+				avs.append(av)
+			game.remotes = avs
+			game.mode_idx = 0
+			game.start_countdown()
+			game._apply_begin(t, avs[0], null)
+			avs[1].set_away(true, t + 1.0, true)
+			avs[1].update(0.016, t + 4.0)
+			avs[2].tint = 1.0
+			avs[2]._apply_colors()
+			mining.net_grabbed(avs[2], 1)
+			mining.update(0.016, t)
+			ui.dirty = true
+			mode = "freecam"
+			_look(Vector3(0.6, 2.0, 18.6), Vector3(-0.4, 1.6, 10.0))
 		"testing":
 			player.owned.append("owner_badge")
 			testing.set_open(true)

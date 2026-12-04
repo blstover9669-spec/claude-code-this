@@ -77,6 +77,14 @@ var skill := 1.0
 var speed_mult := 1.0
 var personal := 1.0
 var active := true
+## bots are never away (see Game._away)
+var away := false
+## online, in someone else's room: the host's headset plays this bot, and this
+## one just copies it (a tenth of a second late, gliding between updates)
+var puppet := false
+var net_snaps: Array = []
+var net_facing := 0.0
+var net_flags := 0
 
 var it := false
 var infected := false
@@ -598,9 +606,74 @@ func _mind_the_edge(now: float) -> void:
 func update(dt: float, now: float) -> void:
 	if not active or not alive:
 		return
+	if puppet:
+		_puppet_step(now)
+		_animate(dt, now)
+		return
 	think(now)
 	_integrate(dt, now)
 	_animate(dt, now)
+
+
+## Online, hosting: how this bot looks right now, for everyone else's headset
+## (grounded, mid-jump, reaching out, swinging its sword, dizzy).
+func net_flags_now(now: float) -> int:
+	var f := 0
+	if now - ground_time < 0.3 and not jumping:
+		f |= 1
+	if jumping:
+		f |= 2
+	if target != null and intent == "chase" and pos.distance_to(target.body_pos) < 2.2:
+		f |= 4
+	if now < swing_until:
+		f |= 8
+	if now < stun_until:
+		f |= 16
+	return f
+
+
+func puppet_push(t: float, p: Vector3, f: float, v: Vector3, flags: int) -> void:
+	net_snaps.append([t, p, f, v, flags])
+	while net_snaps.size() > 10:
+		net_snaps.pop_front()
+
+
+func _puppet_step(now: float) -> void:
+	if net_snaps.is_empty():
+		return
+	var rt := now - 0.1
+	var a: Array = net_snaps[0]
+	var b: Array = net_snaps[net_snaps.size() - 1]
+	for i in range(net_snaps.size() - 1):
+		if float(net_snaps[i][0]) <= rt and float(net_snaps[i + 1][0]) >= rt:
+			a = net_snaps[i]
+			b = net_snaps[i + 1]
+			break
+	var span := float(b[0]) - float(a[0])
+	var k := clampf((rt - float(a[0])) / span, 0.0, 1.0) if span > 1e-4 else 1.0
+	if rt >= float(b[0]):
+		k = 1.0
+	pos = (a[1] as Vector3).lerp(b[1], k)
+	body_pos = pos
+	vel = (a[3] as Vector3).lerp(b[3], k)
+	net_facing = lerp_angle(float(a[2]), float(b[2]), k)
+	net_flags = int(b[4])
+	jumping = (net_flags & 2) != 0
+	if (net_flags & 1) != 0:
+		ground_time = now
+	if (net_flags & 8) != 0 and now >= swing_until:
+		swing_until = now + 0.3
+	if (net_flags & 16) != 0:
+		stun_until = maxf(stun_until, now + 0.15)
+
+
+## Back to being our own bot (left the room): forget the host's copy.
+func unpuppet() -> void:
+	puppet = false
+	net_snaps.clear()
+	jumping = false
+	has_path = false
+	goal = -1
 
 
 func _integrate(dt: float, now: float) -> void:
@@ -686,8 +759,10 @@ func _animate(dt: float, now: float) -> void:
 	var hs := sqrt(vel.x * vel.x + vel.z * vel.z)
 	var yaw_t := facing
 	var stunned := now < stun_until
-	var chasing_close := target != null and intent == "chase" and pos.distance_to(target.body_pos) < 6.0
-	if chasing_close:
+	var chasing_close := not puppet and target != null and intent == "chase" and pos.distance_to(target.body_pos) < 6.0
+	if puppet:
+		yaw_t = net_facing
+	elif chasing_close:
 		var tp: Vector3 = target.body_pos
 		yaw_t = atan2(tp.x - pos.x, tp.z - pos.z)
 	elif hs > 0.6:
@@ -724,7 +799,7 @@ func _animate(dt: float, now: float) -> void:
 	var grounded := now - ground_time < 0.3 and not jumping
 	if grounded and hs > 0.5:
 		anim_phase += dt * hs / 0.3
-	var reach := target != null and intent == "chase" and pos.distance_to(target.body_pos) < 2.2
+	var reach := ((net_flags & 4) != 0) if puppet else (target != null and intent == "chase" and pos.distance_to(target.body_pos) < 2.2)
 	var k := 1.0 - exp(-26.0 * dt)
 	for i in range(2):
 		var sg := 1.0 if i == 1 else -1.0
@@ -779,11 +854,11 @@ static func separate(bots: Array) -> void:
 	var min_d := BOT_R * 2.0
 	for i in range(bots.size()):
 		var a: Bot = bots[i]
-		if not a.active or not a.alive:
+		if not a.active or not a.alive or a.puppet:
 			continue
 		for j in range(i + 1, bots.size()):
 			var b: Bot = bots[j]
-			if not b.active or not b.alive:
+			if not b.active or not b.alive or b.puppet:
 				continue
 			var d := b.pos - a.pos
 			var d2 := d.length_squared()

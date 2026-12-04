@@ -99,6 +99,14 @@ var red_mat: ShaderMaterial
 var fade_mat: StandardMaterial3D
 var red_ball: MeshInstance3D
 var fade_ball: MeshInstance3D
+## online (set by NetGame): tell the room you grabbed or ate one, or (host)
+## where one grew back: net_hook.call("grab", k, side) / ("eat", k) / ("plant", k)
+var net_hook: Callable
+## online, in someone else's room: shrooms only grow back where the host says
+var regrow_here := true
+## shrooms other players are holding: index -> [their fuzz, which hand]
+var others_hold := {}
+var clock := 0.0
 
 
 func setup(p_player: VRPlayer, p_nav: Nav, p_sfx: Sfx, p_fx: FX, p_phys: Phys, p_meshes: Dictionary) -> void:
@@ -484,15 +492,26 @@ func _make_chomp() -> AudioStreamWAV:
 
 
 func update(dt: float, now: float) -> void:
+	clock = now
 	# grow, bob, and follow the hand that's holding one
 	for k in range(shrooms.size()):
 		var s: Dictionary = shrooms[k]
 		var node: Node3D = s["node"]
 		if not s["alive"]:
-			if now > s["regrow"] and held[0] != k and held[1] != k:
+			if regrow_here and now > s["regrow"] and held[0] != k and held[1] != k:
 				_plant(s, _random_ground())
+				if net_hook.is_valid():
+					net_hook.call("plant", k)
 			continue
 		var hand := held.find(k)
+		if others_hold.has(k):
+			# in someone else's hand
+			var who: Array = others_hold[k]
+			if is_instance_valid(who[0]):
+				var hn: Node3D = who[0].hands[int(who[1])]
+				var hb: Basis = hn.global_transform.basis.orthonormalized()
+				node.global_transform = Transform3D(hb, hn.global_position + hb * Vector3(0, 0.01, -0.07))
+			continue
 		if hand >= 0:
 			var h = player.hands[hand]
 			node.global_transform = Transform3D(h.world_basis.orthonormalized(), h.pos + h.world_basis.orthonormalized() * Vector3(0, 0.01, -0.07))
@@ -502,6 +521,79 @@ func update(dt: float, now: float) -> void:
 	if not player.room_mode or away:
 		_grab_and_eat(now)
 	_trip(dt, now)
+
+
+# ------------------------------------------------------------------ online
+## While a trip has you away: maps the weird place back onto the spot you left
+## from, so everyone else sees your fuzz still standing there (moving its head
+## and hands like you do).
+func home_xform() -> Transform3D:
+	var here := Transform3D(player.rig_basis, player.rig_pos)
+	return Transform3D(Basis(Vector3.UP, saved_yaw), saved_rig) * here.affine_inverse()
+
+
+## Someone else picked one (the host said so). If you'd grabbed it too, they
+## got there first.
+func net_grab(k: int, who: Node3D, side: int) -> void:
+	if k < 0 or k >= shrooms.size():
+		return
+	others_hold[k] = [who, side]
+	for i in range(2):
+		if held[i] == k:
+			held[i] = -1
+
+
+## The host says your grab didn't count (someone got there first).
+func net_reject(k: int) -> void:
+	for i in range(2):
+		if held[i] == k:
+			held[i] = -1
+
+
+## Someone ate one: gone until it grows back (where the host says).
+func net_eat(k: int) -> void:
+	if k < 0 or k >= shrooms.size():
+		return
+	others_hold.erase(k)
+	var s: Dictionary = shrooms[k]
+	s["alive"] = false
+	s["regrow"] = INF if not regrow_here else clock + REGROW
+	s["node"].visible = false
+	for i in range(2):
+		if held[i] == k:
+			held[i] = -1
+
+
+## One grew back (or the holder left): on the ground at p.
+func net_plant(k: int, p: Vector3) -> void:
+	if k < 0 or k >= shrooms.size():
+		return
+	others_hold.erase(k)
+	var s: Dictionary = shrooms[k]
+	s["pos"] = p
+	s["alive"] = true
+	s["node"].visible = true
+	s["node"].global_position = p
+
+
+## Every shroom: [alive, x, y, z] (for someone joining the room).
+func net_state() -> Array:
+	var out := []
+	for s in shrooms:
+		var p: Vector3 = s["pos"]
+		out.append([1 if s["alive"] else 0, snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001)])
+	return out
+
+
+func net_apply(list: Array) -> void:
+	for k in range(mini(list.size(), shrooms.size())):
+		var e: Array = list[k]
+		if e.size() < 4:
+			continue
+		if int(e[0]) == 1:
+			net_plant(k, Vector3(float(e[1]), float(e[2]), float(e[3])))
+		else:
+			net_eat(k)
 
 
 func _random_ground() -> int:
@@ -519,10 +611,12 @@ func _grab_and_eat(now: float) -> void:
 		if held[side] < 0:
 			for k in range(shrooms.size()):
 				var s: Dictionary = shrooms[k]
-				if s["alive"] and held.find(k) < 0 and h.pos.distance_to(s["pos"] + Vector3(0, 0.1, 0)) < PICK_R:
+				if s["alive"] and held.find(k) < 0 and not others_hold.has(k) and h.pos.distance_to(s["pos"] + Vector3(0, 0.1, 0)) < PICK_R:
 					held[side] = k
 					player.haptic(h, 0.35, 0.04)
 					sfx.click(h.pos)
+					if net_hook.is_valid():
+						net_hook.call("grab", k, side)
 					break
 		elif not away:
 			var node: Node3D = shrooms[held[side]]["node"]
@@ -532,6 +626,8 @@ func _grab_and_eat(now: float) -> void:
 
 func _eat(side: int, now: float) -> void:
 	var s: Dictionary = shrooms[held[side]]
+	if net_hook.is_valid():
+		net_hook.call("eat", held[side])
 	held[side] = -1
 	s["alive"] = false
 	s["regrow"] = now + REGROW
