@@ -1,0 +1,389 @@
+class_name Roles
+extends RefCounted
+## Who's who: the OWNER, roles (CO-OWNER, MODERATOR and custom ones) and bans.
+##
+## The owner is whoever has all four: the owner's ID (below, as a puzzle),
+## the owner's name (below, as a fingerprint), the OWNER badge, and the
+## secret stamp that ID is made from.
+##
+## Roles are passes the owner's game stamps: "this ID is a MODERATOR". Nobody
+## can fake one without the owner's stamp. A pass you get is saved and counts
+## from your next start ("restart your game to receive it").
+##
+## Bans are stamped too, by the owner or a CO-OWNER: the banned player's game
+## checks the stamp, saves the ban and closes. Until it runs out (internet
+## time, online or offline) the SERVERS board is a red screen: no multiplayer.
+
+## The owner's ID as puzzle pieces: a letter and its place, mixed up. The
+## game puts each letter in its place to get the ID back.
+const P1 := "A18"
+const P2 := "J16"
+const P3 := "D12"
+const P4 := "Y19"
+const P5 := "U8"
+const P6 := "H7"
+const P7 := "H20"
+const P8 := "Y4"
+const P9 := "815"
+const P10 := "Q1"
+const P11 := "K10"
+const P12 := "N6"
+const P13 := "617"
+const P14 := "G9"
+const P15 := "214"
+const P16 := "T3"
+const P17 := "T2"
+const P18 := "N13"
+const P19 := "45"
+const P20 := "911"
+## the owner's name as a fingerprint (the name itself isn't in here)
+const OWNER_NAME_SHA := "88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3"
+
+const ROLE_INFO := {
+	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
+	"CO-OWNER": {"color": Color("#ff9f43"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
+	"MODERATOR": {"color": Color("#ff4d4d"), "perms": {"test": true, "badge": true, "tag": true, "ban": false}},
+}
+const CUSTOM_COLOR := Color("#4dabf7")
+## y, mo (months), d, h, m, s in seconds
+const UNITS := {"y": 31536000, "mo": 2592000, "d": 86400, "h": 3600, "m": 60, "s": 1}
+const UNIT_ORDER := ["y", "mo", "d", "h", "m", "s"]
+
+## for the self-test only: someone else plays the owner
+static var test_owner_id := ""
+static var test_owner_name_sha := ""
+static var _owner_cache := ""
+
+var main
+var identity: Identity
+var player: VRPlayer
+## your role as of this start: the checked pass body ({} = none)
+var role := {}
+var is_owner := false
+## your ban: {"until": internet time, "by": who} ({} = none)
+var ban := {}
+## the owner's saved custom roles: [{"name", "perms"}]
+var customs: Array = []
+## closes the game when you get banned (the self-test swaps it out)
+var quit_fn: Callable
+var loaded := false
+var offset_saved := false
+var quit_at := -1.0
+
+
+func setup(p_main) -> void:
+	main = p_main
+	identity = main.identity
+	player = main.player
+	quit_fn = func() -> void: main.get_tree().quit()
+
+
+# =============================================================== the owner
+
+## The owner's ID: the puzzle put back together.
+static func owner_id() -> String:
+	if test_owner_id != "":
+		return test_owner_id
+	if _owner_cache == "":
+		var spots := []
+		spots.resize(20)
+		for p in [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19, P20]:
+			spots[int(p.substr(1)) - 1] = p[0]
+		_owner_cache = "".join(spots)
+	return _owner_cache
+
+
+## Is this the owner's name (upper or lower case)?
+static func owner_name(n: String) -> bool:
+	var want := test_owner_name_sha if test_owner_name_sha != "" else OWNER_NAME_SHA
+	return n.strip_edges().to_lower().sha256_text() == want
+
+
+## Every frame: once the internet's time is known, keep it for offline days.
+func poll() -> void:
+	# banned: the game closes a moment after the BANNED message
+	if quit_at > 0.0 and Time.get_ticks_msec() * 0.001 >= quit_at:
+		quit_at = -1.0
+		if quit_fn.is_valid():
+			quit_fn.call()
+	if identity.time_known and not offset_saved:
+		offset_saved = true
+		main.profile.set_value("roles", "time_offset", identity.time_offset)
+		main.profile.save(main.profile_path)
+
+
+## Who you are, checked again (your name or badge may have changed).
+func refresh() -> void:
+	is_owner = identity.ready and identity.key != null and identity.id == owner_id() \
+		and owner_name(player.pname) and player.owned.has("owner_badge")
+
+
+# =============================================================== your role
+
+## At start (once your ID is ready): your saved pass, ban and custom roles.
+## The OWNER badge belongs to the owner's ID only now (it was free in
+## V1.0.2), and the owner's ID always has it.
+func load_saved() -> void:
+	if not identity.ready:
+		return
+	loaded = true
+	var prof: ConfigFile = main.profile
+	role = {}
+	var pk = _json(str(prof.get_value("roles", "pass", "")))
+	if typeof(pk) == TYPE_DICTIONARY:
+		role = check_pass(pk, identity.id)
+	var bk = _json(str(prof.get_value("roles", "ban", "")))
+	ban = bk if typeof(bk) == TYPE_DICTIONARY else {}
+	var cs = _json(str(prof.get_value("roles", "customs", "")))
+	customs = cs if typeof(cs) == TYPE_ARRAY else []
+	if not identity.time_known:
+		# the internet's time from last time, until we hear it again
+		identity.time_offset = float(prof.get_value("roles", "time_offset", 0.0))
+	var changed := false
+	if identity.id == owner_id():
+		if not player.owned.has("owner_badge"):
+			player.owned.append("owner_badge")
+			changed = true
+	elif player.owned.has("owner_badge"):
+		player.owned.remove_at(player.owned.find("owner_badge"))
+		if player.face_badge == "owner_badge":
+			player.set_face_badge("")
+		changed = true
+	refresh()
+	# what your role lets you wear (kept in step with the role each start)
+	var p := perms()
+	for item in ["role_badge", "nametag"]:
+		var allowed: bool = p.get("badge" if item == "role_badge" else "tag", false) and not (item == "role_badge" and is_owner)
+		if allowed and not player.owned.has(item):
+			player.owned.append(item)
+			changed = true
+		elif not allowed and player.owned.has(item):
+			player.owned.remove_at(player.owned.find(item))
+			changed = true
+	if not player.owned.has("nametag"):
+		player.nametag_on = false
+	Badges.role_badge = {"text": role_name(), "color": role_color()} if role_name() != "" else {}
+	# (re)make the badge you wear, now its role is known
+	player.set_face_badge(player.face_badge if player.owned.has(player.face_badge) else "")
+	player.set_tags(role_name(), role_color(), identity.id)
+	if changed:
+		main.save_shop()
+
+
+static func _json(s: String):
+	if s == "":
+		return null
+	return JSON.parse_string(s)
+
+
+## What you're allowed to do: test (the console, Budget and Testing menus),
+## badge, tag (nametag), ban.
+func perms() -> Dictionary:
+	if is_owner:
+		return ROLE_INFO["OWNER"]["perms"]
+	if role.is_empty():
+		return {}
+	return role.get("perms", {})
+
+
+func can(what: String) -> bool:
+	return bool(perms().get(what, false))
+
+
+## The owner menus (console, Budget, Testing): the owner and roles allowed
+## to, nobody else.
+func can_test() -> bool:
+	return can("test")
+
+
+func role_name() -> String:
+	if is_owner:
+		return "OWNER"
+	return display(role)
+
+
+func role_color() -> Color:
+	if is_owner:
+		return ROLE_INFO["OWNER"]["color"]
+	return color_of(role)
+
+
+static func display(body: Dictionary) -> String:
+	if body.is_empty():
+		return ""
+	var r := str(body.get("role", ""))
+	return str(body.get("name", "ROLE")) if r == "CUSTOM" else r
+
+
+static func color_of(body: Dictionary) -> Color:
+	var r := str(body.get("role", ""))
+	return ROLE_INFO[r]["color"] if ROLE_INFO.has(r) else CUSTOM_COLOR
+
+
+# ================================================================== passes
+
+## The owner stamps a pass: this ID gets this role (perms for a custom one).
+func make_pass(target_id: String, r: String, custom_name := "", custom_perms := {}) -> Dictionary:
+	var p: Dictionary = ROLE_INFO[r]["perms"] if ROLE_INFO.has(r) else {"test": bool(custom_perms.get("test", false)),
+		"badge": bool(custom_perms.get("badge", false)), "tag": bool(custom_perms.get("tag", false)), "ban": false}
+	var body := {"v": 1, "id": target_id, "role": r, "name": custom_name.substr(0, 14), "perms": p,
+		"at": int(identity.now_unix()), "by": identity.pub_pem}
+	return {"p": body, "s": identity.sign(Identity.canon(body))}
+
+
+## A pass, checked: stamped by the owner, for this ID. Its body, or {}.
+static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
+	if typeof(pk.get("p")) != TYPE_DICTIONARY:
+		return {}
+	var body: Dictionary = pk["p"]
+	if str(body.get("id", "")) != holder_id or holder_id == "":
+		return {}
+	var by := str(body.get("by", ""))
+	if Identity.id_of(by) != owner_id():
+		return {}
+	if not Identity.verify(by, Identity.canon(body), str(pk.get("s", ""))):
+		return {}
+	var r := str(body.get("role", ""))
+	if not ROLE_INFO.has(r) and r != "CUSTOM":
+		return {}
+	return body
+
+
+## The owner takes a role away again.
+func make_revoke(target_id: String) -> Dictionary:
+	var body := {"v": 1, "id": target_id, "revoke": true, "at": int(identity.now_unix()), "by": identity.pub_pem}
+	return {"r": body, "s": identity.sign(Identity.canon(body))}
+
+
+## Someone gave you a role (or took yours away): saved, counts next start.
+func receive_role(msg: Dictionary) -> String:
+	if msg.has("p"):
+		var body := check_pass(msg, identity.id)
+		if body.is_empty():
+			return ""
+		main.profile.set_value("roles", "pass", JSON.stringify(msg))
+		main.profile.save(main.profile_path)
+		var what := display(body)
+		print("You were given a role: " + what)
+		main.ui.toast("You got %s! Restart your game to receive it." % what, color_of(body), true, 5.0)
+		return what
+	if msg.has("r"):
+		var rb: Dictionary = msg["r"]
+		var by := str(rb.get("by", ""))
+		if str(rb.get("id", "")) != identity.id or Identity.id_of(by) != owner_id() \
+				or not Identity.verify(by, Identity.canon(rb), str(msg.get("s", ""))):
+			return ""
+		main.profile.set_value("roles", "pass", "")
+		main.profile.save(main.profile_path)
+		print("Your role was removed")
+		main.ui.toast("Your role was removed. Restart your game.", Color("#cbb8f0"), true, 5.0)
+		return "NONE"
+	return ""
+
+
+## The owner's custom roles, kept to give again.
+func save_custom(n: String, p: Dictionary) -> void:
+	for c in customs:
+		if str(c.get("name", "")) == n:
+			c["perms"] = p
+			_save_customs()
+			return
+	customs.push_front({"name": n, "perms": p})
+	if customs.size() > 4:
+		customs.resize(4)
+	_save_customs()
+
+
+func _save_customs() -> void:
+	main.profile.set_value("roles", "customs", JSON.stringify(customs))
+	main.profile.save(main.profile_path)
+
+
+# ==================================================================== bans
+
+## The owner or a CO-OWNER bans someone for this many seconds (stamped, with
+## the CO-OWNER's pass so the other game can check they're allowed).
+func make_ban(target_id: String, seconds: int, my_pass := {}) -> Dictionary:
+	var body := {"v": 1, "id": target_id, "until": int(identity.now_unix()) + seconds, "at": int(identity.now_unix()),
+		"by": identity.pub_pem}
+	if not is_owner:
+		var pk = my_pass if not my_pass.is_empty() else _json(str(main.profile.get_value("roles", "pass", "")))
+		body["pass"] = pk if typeof(pk) == TYPE_DICTIONARY else {}
+	return {"b": body, "s": identity.sign(Identity.canon(body))}
+
+
+## A ban, checked: stamped by the owner (or a CO-OWNER whose pass checks
+## out), for this ID ("" when they couldn't see it, like an owner's). Its
+## body, or {}.
+static func check_ban(bk: Dictionary, my_id: String) -> Dictionary:
+	if typeof(bk.get("b")) != TYPE_DICTIONARY:
+		return {}
+	var body: Dictionary = bk["b"]
+	var target := str(body.get("id", ""))
+	if target != "" and target != my_id:
+		return {}
+	var by := str(body.get("by", ""))
+	if not Identity.verify(by, Identity.canon(body), str(bk.get("s", ""))):
+		return {}
+	var banner := Identity.id_of(by)
+	if banner == owner_id():
+		return body
+	var pk = body.get("pass", {})
+	if typeof(pk) != TYPE_DICTIONARY:
+		return {}
+	var pass_body := check_pass(pk, banner)
+	if pass_body.is_empty() or not bool(pass_body.get("perms", {}).get("ban", false)):
+		return {}
+	return body
+
+
+## You got banned: saved, and the game closes.
+func receive_ban(bk: Dictionary) -> bool:
+	var body := check_ban(bk, identity.id)
+	if body.is_empty():
+		return false
+	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0))}
+	main.profile.set_value("roles", "ban", JSON.stringify(ban))
+	main.profile.set_value("roles", "time_offset", identity.time_offset)
+	main.profile.save(main.profile_path)
+	print("You were banned from multiplayer for " + fmt_left(ban_left()))
+	main.ui.toast("BANNED", Color("#ff4d4d"), true, 3.0)
+	quit_at = Time.get_ticks_msec() * 0.001 + 1.2
+	return true
+
+
+## Seconds of ban left (0: none), by the internet's clock.
+func ban_left() -> float:
+	if ban.is_empty():
+		return 0.0
+	return maxf(0.0, float(ban.get("until", 0)) - identity.now_unix())
+
+
+## The owner can always unban themselves.
+func unban() -> void:
+	ban = {}
+	main.profile.set_value("roles", "ban", "")
+	main.profile.save(main.profile_path)
+	print("Unbanned")
+
+
+## "7d", "2h 30m", "1y 2mo"... -> seconds (0 if there's nothing in it).
+static func parse_duration(text: String) -> int:
+	var re := RegEx.new()
+	re.compile("(\\d+)\\s*(mo|y|d|h|m|s)")
+	var total := 0
+	for m in re.search_all(text.to_lower()):
+		total += int(m.get_string(1)) * int(UNITS[m.get_string(2)])
+	return total
+
+
+## Seconds -> "6d 23h 59m 12s": only what's above 0.
+static func fmt_left(sec: float) -> String:
+	var s := int(ceil(sec))
+	var parts := []
+	for u in UNIT_ORDER:
+		var n: int = s / int(UNITS[u])
+		if n > 0:
+			parts.append("%d%s" % [n, u])
+			s -= n * int(UNITS[u])
+	return " ".join(parts) if not parts.is_empty() else "0s"

@@ -22,6 +22,7 @@ var font: Font
 var btn_shader: Shader
 var face: Node3D
 var title: Label3D
+var face_mat: StandardMaterial3D
 var status_label: Label3D
 var info_label: Label3D
 var net_label: Label3D
@@ -50,7 +51,8 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	face.position = Vector3(0, FACE_Y, 0)
 	add_child(face)
 	_box(face, Vector3(W + 0.1, H + 0.1, 0.05), Vector3(0, 0, -0.06), wood)
-	_box(face, Vector3(W, H, 0.04), Vector3(0, 0, -0.02), Level.unshaded(Color("#1c1034")))
+	face_mat = Level.unshaded(Color("#1c1034"))
+	_box(face, Vector3(W, H, 0.04), Vector3(0, 0, -0.02), face_mat)
 	title = _label(face, "SERVERS", 0.0042, Vector3(0, H * 0.5 - 0.1, 0.005), Color("#ffd166"))
 	status_label = _label(face, "", 0.00105, Vector3(0, H * 0.5 - 0.19, 0.005), Color("#e9d9ff"))
 	status_label.width = 1400
@@ -72,6 +74,8 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	_button("code", "CODE", Vector3(0.2, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd166"))
 	_button("back", "BACK", Vector3(0.2, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd166"))
 	_button("leave", "LEAVE", Vector3(0.6, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ff6b6b"))
+	# the owner can always unban themselves
+	_button("unban", "UNBAN", Vector3(0, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd43b"))
 	net.changed.connect(refresh)
 	net.rooms_changed.connect(refresh)
 	refresh()
@@ -132,6 +136,24 @@ func _show(id: String, on: bool) -> void:
 
 ## Redraw everything from the room state.
 func refresh() -> void:
+	# banned: a red screen with the time left (counting down), and nothing else
+	var roles: Roles = net.main.roles
+	var left := roles.ban_left()
+	face_mat.albedo_color = Color("#4a0b10") if left > 0.0 else Color("#1c1034")
+	if left > 0.0:
+		for id in buttons:
+			_show(id, false)
+		_show("unban", roles.is_owner)
+		title.text = "---------Banned---------"
+		title.pixel_size = 0.0021
+		title.modulate = Color("#ff6b6b")
+		status_label.text = ""
+		net_label.text = ""
+		info_label.text = "You cannot play multiplayer until the ban expires.\n\nTime left: " + Roles.fmt_left(left)
+		return
+	title.text = "SERVERS"
+	title.pixel_size = 0.0042
+	title.modulate = Color("#ffd166")
 	var online := net.in_room()
 	var busy := net.mode == Net.JOINING or (net.mode == Net.HOSTING and not online)
 	var coding := view == "code" and not online and not busy
@@ -254,6 +276,10 @@ func press(id: String, hand := 1) -> void:
 			view = "list"
 		"leave":
 			net.leave("")
+		"unban":
+			if net.main.roles.is_owner:
+				net.main.roles.unban()
+				net.main.ui.toast("Unbanned", Color("#ffd43b"), true)
 		"kDEL":
 			typed = typed.substr(0, maxi(0, typed.length() - 1))
 		"kOK":

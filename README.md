@@ -10,6 +10,17 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.1.4 (build 26) — rules, IDs and roles:**
+- **Rules (TOS):** the first time you start this version, the Terms of Service show up with two tabs, GAME and MULTIPLAYER. I AGREE stays grey for 10 seconds so there's time to read. They only show again if the rules change. On a computer, Tab switches tabs and Enter agrees.
+- **Cosmetics tabs:** the Wardrobe shop has three tabs: HATS, BADGES and NAMETAGS.
+- **IDs online:** every real player's ID shows under their name, on their name tag and on the scoreboard. Bots don't have one, and the owner's ID stays hidden.
+- **Stamp check:** when you join a room, the host checks your secret stamp and you check the host's. If a stamp doesn't match its ID, that player can't get in ("Couldn't check your ID").
+- **Roles:** the owner can give roles: OWNER (yellow), CO-OWNER (orange), MODERATOR (red), or a custom role with its own name (blue). A role comes with a badge and a nametag that floats above your name (in the NAMETAGS tab). OWNER, CO-OWNER and MODERATOR can also open the owner menus (Ingame console, Budget, Testing). You get a new role the next time you start the game.
+- **Bans:** owners and co-owners see a red BAN button next to other players' name tags, then type how long the ban lasts (like 7d, or 2h 30m). The banned player's game closes. Until the ban runs out, their SERVERS board turns red and shows the time left, and they can't host or join rooms. Playing alone still works, and the time counts down even while the game is off.
+- **OWNER badge:** only the game's owner can wear it now.
+- **Logs:** "Player joined/left" lines show the player's name, color and ID.
+- V1.1.3 and older can't join V1.1.4 rooms, so everyone needs to update.
+
 **V1.1.3 (build 25) — your player ID:** the first time you start this version, your headset makes a secret stamp (a key that never leaves it), and your player ID is made from it: 20 letters and numbers, with no look-alikes like O and 0. Press **WARDROBE** to see "Your Id" in big letters; it's also under your name on the scoreboard. It stays the same every time you play, even after updates. It isn't sent online yet; roles and bans that use it come next.
 
 **V1.1.2 (build 24) — playing together online (multiplayer part 2):**

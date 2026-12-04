@@ -41,6 +41,8 @@ var dirty := true
 var both_was := false
 ## the Budget and Testing menus (they share the spot on your hand)
 var others: Array = []
+## who may open it (main: the owner and roles allowed the test menus)
+var allowed: Callable
 ## for the self-test: {"0": X held, "1": A held} instead of the controllers
 var fake := {}
 
@@ -106,7 +108,7 @@ func _pressed(side: int) -> bool:
 func update(_dt: float, now: float) -> void:
 	# X (left) and A (right) together: open / close
 	var both := _pressed(0) and _pressed(1)
-	if both and not both_was and player.owned.has("owner_badge"):
+	if both and not both_was and _allowed():
 		set_open(not open)
 	both_was = both
 	if open and now >= poll_at:
@@ -194,3 +196,7 @@ func _show() -> void:
 			rows[r].modulate = COLORS[lines[r][1]]
 		else:
 			rows[r].text = ""
+
+
+func _allowed() -> bool:
+	return allowed.call() if allowed.is_valid() else player.owned.has("owner_badge")

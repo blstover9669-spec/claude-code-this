@@ -21,9 +21,19 @@ const CARD_H := 0.095
 const PILL_W := 0.125
 const PILL_H := 0.04
 ## everything in the shop, in order (cards that aren't available are hidden)
-const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "badge", "xmas_badge", "owner_badge"]
-const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE"}
-const FACE_BADGES := ["xmas_badge", "owner_badge"]
+const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "badge", "xmas_badge", "owner_badge",
+	"role_badge", "nametag"]
+const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE",
+	"role_badge": "ROLE BADGE", "nametag": "NAMETAG"}
+const FACE_BADGES := ["xmas_badge", "owner_badge", "role_badge"]
+## COSMETICS has three tabs
+const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane"],
+	"BADGES": ["badge", "xmas_badge", "owner_badge", "role_badge"], "NAMETAGS": ["nametag"]}
+## the Terms of Service, shown once (and again whenever they change: bump this)
+const TOS_VERSION := 1
+const TOS_WAIT := 10.0
+const TOS_GAME := "-Shroom Scramble-TOS-\n\nThis game is made by AI to test if this AI called \"Claude\" can make APKs (Android Package Kits), which... turned out to become a game for the original prompter, who can be called \"he/him/person\".\n\nAny other APKs of this game from a different link can be a virus."
+const TOS_MULTI := "-Shroom Scramble-Multiplayer TOS-\n\nAny mods that are used/abused in a server will result in a ban from that server. Doing it again can result in a 7-day tempBan.\n\nAllowed menus: mod checkers and TexturePacks.\n\nMod checkers must be named ModChecker or TexturePack."
 ## the OWNER badge was free to grab in V1.0.2 only; it's out of the shop now
 ## (whoever got it keeps it: saves survive updates)
 const OWNER_IN_SHOP := false
@@ -76,6 +86,18 @@ var saved_yaw := 0.0
 var mirror: Mirror
 ## your player ID (shown on the WARDROBE menu)
 var player_id := ""
+## the cosmetics tab you're on
+var tab := "HATS"
+## the Terms of Service: which tab, when it came up, what agreeing does
+var tos_tab := "GAME"
+var tos_t0 := -1.0
+var tos_real0 := 0
+var tos_label: Label3D
+var on_tos_agreed: Callable
+## the role badge's card (remade when your role is known)
+var role_badge_stand: Node3D
+var role_badge_text := ""
+var nametag_label: Label3D
 
 
 func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_on_save: Callable) -> void:
@@ -103,10 +125,16 @@ func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_
 	panel.position = Vector3(0, -0.3, -0.5)
 	panel.rotation.x = -0.55
 	add_child(panel)
+	tos_label = _label("", 56, Vector3(0, 0.27, -0.82), Color("#fff7ec"), fonts["semibold"], 0.00042)
+	tos_label.width = 2100
+	tos_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tos_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	tos_label.visible = false
 	_build_name_view()
 	_build_menu_view()
 	_build_color_view()
 	_build_cosmetics_view()
+	_build_tos_view()
 	mirror = Mirror.new()
 	add_child(mirror)
 	mirror.position = Vector3(0, -0.05, -1.9)
@@ -199,6 +227,15 @@ func _build_menu_view() -> void:
 	_key(root, "menu", "EXIT", "EXIT", 0.33, 0.02, 0.2, 0.12, Color("#ff4d4d"))
 
 
+## The Terms of Service: GAME and MULTIPLAYER tabs, and I AGREE (grey with a
+## countdown for the first 10 seconds, so there's time to read).
+func _build_tos_view() -> void:
+	var root := _view_root("tos")
+	_key(root, "tos", "TOS:GAME", "GAME", -0.12, 0.13, 0.22, 0.07, Color("#ffd166"))
+	_key(root, "tos", "TOS:MULTI", "MULTIPLAYER", 0.12, 0.13, 0.22, 0.07, Color("#74c0fc"))
+	_key(root, "tos", "AGREE", "I AGREE (10)", 0.0, -0.03, 0.4, 0.09, Color("#6c6680"))
+
+
 func _build_color_view() -> void:
 	var root := _view_root("color")
 	for i in range(VRPlayer.COLORS.size()):
@@ -225,7 +262,19 @@ func _build_cosmetics_view() -> void:
 		stand.rotation.x = 0.55 # undo the panel's tilt so hats stand upright
 		card["mesh"].add_child(stand)
 		stand.add_child(spin)
-		if id in FACE_BADGES:
+		if id == "role_badge":
+			# made once your role is known (in its own holder, so the spinner stays)
+			role_badge_stand = Node3D.new()
+			stand.add_child(role_badge_stand)
+		elif id == "nametag":
+			nametag_label = Label3D.new()
+			nametag_label.font = fonts["bold"]
+			nametag_label.font_size = 64
+			nametag_label.pixel_size = 0.00045
+			nametag_label.outline_size = 10
+			nametag_label.outline_modulate = Color(0.1, 0.06, 0.18, 0.9)
+			stand.add_child(nametag_label)
+		elif id in FACE_BADGES:
 			var mini := Badges.make(id, fonts["bold"], false)
 			var bw: float = ((mini.get_child(0) as MeshInstance3D).mesh as BoxMesh).size.x
 			mini.scale = Vector3.ONE * minf(1.0, 0.11 / bw)
@@ -276,6 +325,11 @@ func _build_cosmetics_view() -> void:
 		pill["mesh"].add_child(coin)
 		cards[id] = {"spin": spin, "fill": fill, "text": text, "coin": coin, "card": card, "pill": pill}
 	_key(root, "cosmetics", "BACK", "BACK", 0.47, -0.05, 0.1, 0.08, Color("#b197fc"))
+	# the tabs along the top
+	var tx := -0.2
+	for t in ["HATS", "BADGES", "NAMETAGS"]:
+		_key(root, "cosmetics", "T:" + t, t, tx, 0.3, 0.18, 0.06, Color("#ffd43b") if t == tab else Color("#9e8cc8"))
+		tx += 0.2
 
 
 func money_name() -> String:
@@ -302,6 +356,8 @@ func _available(id: String) -> bool:
 			return false
 		"owner_badge":
 			return OWNER_IN_SHOP
+		"role_badge", "nametag":
+			return false # only with a role that has them
 	return true
 
 
@@ -310,10 +366,17 @@ func _owns(id: String) -> bool:
 
 
 func _refresh_cosmetics() -> void:
+	_refresh_role_cards()
+	for k in keys:
+		if str(k["id"]).begins_with("T:"):
+			var on: bool = str(k["id"]).substr(2) == tab
+			k["mat"].albedo_color = Color("#ffd43b") if on else Color("#9e8cc8")
+			k["mat"].emission = k["mat"].albedo_color * 0.45
 	var slot := 0
+	var in_tab: Array = TABS[tab]
 	for id in ITEMS:
 		var c: Dictionary = cards[id]
-		var show := _available(id)
+		var show: bool = _available(id) and in_tab.has(id)
 		for k in [c["card"], c["pill"]]:
 			k["mesh"].visible = show
 			k["hidden"] = not show
@@ -337,6 +400,9 @@ func _refresh_cosmetics() -> void:
 			label.text = BADGE_NAME if player.badge else "???"
 			label.modulate = Color("#0b0b0f") if player.badge else INK
 			text.text = ("EQUIPPED" if player.badge_on else "EQUIP") if player.badge else "LOCKED"
+		elif id == "nametag":
+			coin.visible = false
+			text.text = "EQUIPPED" if player.nametag_on else "EQUIP"
 		elif _owns(id):
 			coin.visible = false
 			var on: bool = (player.face_badge == id) if id in FACE_BADGES else (player.hat == id)
@@ -348,7 +414,27 @@ func _refresh_cosmetics() -> void:
 			coin.visible = true
 			text.text = "Buy %d" % _price(id)
 	if view == "cosmetics":
-		hint.text = "You have %d %s" % [player.shrooms, money_name()]
+		hint.text = "Nothing here yet" if slot == 0 else "You have %d %s" % [player.shrooms, money_name()]
+
+
+## Your role's badge and nametag cards: its name, in its color.
+func _refresh_role_cards() -> void:
+	var rb: Dictionary = Badges.role_badge
+	var want := str(rb.get("text", ""))
+	if role_badge_stand and want != role_badge_text:
+		role_badge_text = want
+		for ch in role_badge_stand.get_children():
+			ch.queue_free()
+		if want != "":
+			var mini := Badges.make("role_badge", fonts["bold"], false)
+			var bw: float = ((mini.get_child(0) as MeshInstance3D).mesh as BoxMesh).size.x
+			mini.scale = Vector3.ONE * minf(1.0, 0.11 / bw)
+			role_badge_stand.add_child(mini)
+	if nametag_label:
+		nametag_label.text = want
+		nametag_label.modulate = rb.get("color", Color.WHITE)
+		var tw := (fonts["bold"] as Font).get_string_size(want, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+		nametag_label.pixel_size = minf(0.00045, 0.11 / maxf(tw, 1.0))
 
 
 var _coin_std: Material
@@ -376,6 +462,13 @@ func _save_shop() -> void:
 
 
 func _tap_item(id: String) -> void:
+	if id == "nametag":
+		if player.owned.has("nametag"):
+			player.nametag_on = not player.nametag_on
+			_save_shop()
+			ui.toast("NAMETAG ON" if player.nametag_on else "NAMETAG OFF", Color("#ffd43b"))
+		_refresh_cosmetics()
+		return
 	if id == "badge":
 		if player.badge:
 			player.set_badge_on(not player.badge_on)
@@ -455,18 +548,25 @@ func _show_view(v: String) -> void:
 		hint.text = ("Your Id: " + player_id) if player_id != "" else ""
 	elif v == "cosmetics":
 		title.text = "COSMETICS"
+	elif v == "tos":
+		title.text = "TERMS OF SERVICE"
+		hint.text = ""
+		tos_t0 = -1.0
+		tos_label.text = TOS_GAME if tos_tab == "GAME" else TOS_MULTI
 	else:
 		title.text = "PICK A COLOR"
 		hint.text = "Take off the badge to change color" if player.badge_on else ""
+	tos_label.visible = v == "tos"
 	if v != "cosmetics":
 		_stop_trying()
 	hint.position.y = 0.28 if v == "cosmetics" else -0.045
 	hold_id = ""
 	name_label.visible = v == "name"
-	# the name screen stays pitch black; the menu and colors show you in the mirror,
-	# with the title lifted above where your reflection's name tag floats
-	mirror.visible = v != "name"
-	mirror.enabled = v != "name"
+	# the name screen (and the TOS) stay pitch black; the menu and colors show
+	# you in the mirror, with the title lifted above where your reflection's
+	# name tag floats
+	mirror.visible = v != "name" and v != "tos"
+	mirror.enabled = v != "name" and v != "tos"
 	title.position.y = 0.19 if v == "name" else 0.36
 	_refresh_swatches()
 	_refresh_cosmetics()
@@ -489,8 +589,9 @@ func _refresh_swatches() -> void:
 			k["mat"].emission = k["mat"].albedo_color * 0.45
 
 
-## Teleport into the dark room. first = the one-time name entry at launch.
-func enter(first: bool) -> void:
+## Teleport into the dark room. first = the one-time name entry at launch;
+## tos = the Terms of Service first (once, or after they change).
+func enter(first: bool, tos := false) -> void:
 	first_time = first
 	active = true
 	saved_rig_pos = player.rig_pos
@@ -504,7 +605,8 @@ func enter(first: bool) -> void:
 	player.reset_hands()
 	typed = "" if first or player.pname == "YOU" else player.pname
 	visible = true
-	_show_view("name" if first else "menu")
+	tos_tab = "GAME"
+	_show_view("tos" if tos else ("name" if first else "menu"))
 
 
 func exit_room() -> void:
@@ -569,8 +671,26 @@ func _press(k: Dictionary, t: float, hand) -> void:
 			_show_view("menu")
 		"EXIT":
 			exit_room()
+		"TOS:GAME", "TOS:MULTI":
+			tos_tab = "GAME" if id == "TOS:GAME" else "MULTIPLAYER"
+			tos_label.text = TOS_GAME if tos_tab == "GAME" else TOS_MULTI
+		"AGREE":
+			var wait := TOS_WAIT - _tos_waited()
+			if wait > 0.0:
+				ui.toast("Read it first! (%d)" % ceili(wait), Color("#ffa94d"))
+				return
+			if on_tos_agreed.is_valid():
+				on_tos_agreed.call()
+			if first_time:
+				_show_view("name")
+			else:
+				exit_room()
 		_:
-			if id.begins_with("H:"):
+			if id.begins_with("T:"):
+				tab = id.substr(2)
+				_stop_trying()
+				_refresh_cosmetics()
+			elif id.begins_with("H:"):
 				_tap_item(id.substr(2))
 			elif id.begins_with("B:"):
 				_start_hold(id.substr(2), hand)
@@ -583,6 +703,14 @@ func _press(k: Dictionary, t: float, hand) -> void:
 				_refresh_swatches()
 			elif id.length() == 1 and typed.length() < MAX_LEN:
 				typed += id
+
+
+## Seconds the rules have been up: game time, or real time when the game runs
+## slow (a slow computer), so the 10 seconds are never longer than 10 seconds.
+func _tos_waited() -> float:
+	if tos_t0 < 0.0:
+		return 0.0
+	return maxf(clock - tos_t0, (Time.get_ticks_msec() - tos_real0) / 1000.0)
 
 
 func update(dt: float, t: float) -> void:
@@ -607,6 +735,20 @@ func update(dt: float, t: float) -> void:
 		var mesh: MeshInstance3D = k["mesh"]
 		var target := KEY_D / 2.0 - (0.012 if t < k["down_until"] else 0.0)
 		mesh.position.z += (target - mesh.position.z) * (1.0 - exp(-30.0 * dt))
+	if view == "tos":
+		# I AGREE: grey with a countdown for 10 s, then green
+		if tos_t0 < 0.0:
+			tos_t0 = t
+			tos_real0 = Time.get_ticks_msec()
+		var left := TOS_WAIT - _tos_waited()
+		var k: Variant = find_key("AGREE")
+		if k != null:
+			var ready := left <= 0.0
+			var txt := "I AGREE" if ready else "I AGREE (%d)" % ceili(left)
+			if k["label"].text != txt:
+				k["label"].text = txt
+				k["mat"].albedo_color = Color("#51cf66") if ready else Color("#6c6680")
+				k["mat"].emission = k["mat"].albedo_color * 0.45
 	if view == "name":
 		var cursor := "_" if fmod(t, 1.0) < 0.55 else " "
 		name_label.text = typed + cursor

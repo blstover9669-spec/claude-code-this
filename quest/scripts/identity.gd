@@ -148,9 +148,28 @@ static func verify(pem: String, text: String, sig_hex: String) -> bool:
 	return Crypto.new().verify(HashingContext.HASH_SHA256, text.sha256_buffer(), sig, k)
 
 
-## The exact text that gets stamped for a dictionary (keys in order).
+## The exact text that gets stamped for a dictionary (keys in order). Whole
+## numbers are written the same whether they're 7 or 7.0 (a message that
+## went over the network comes back with 7.0).
 static func canon(d: Dictionary) -> String:
-	return JSON.stringify(d, "", true)
+	return JSON.stringify(_norm(d), "", true)
+
+
+static func _norm(v):
+	match typeof(v):
+		TYPE_FLOAT:
+			return int(v) if v == floor(v) and absf(v) < 9.0e15 else v
+		TYPE_DICTIONARY:
+			var out := {}
+			for k in v:
+				out[str(k)] = _norm(v[k])
+			return out
+		TYPE_ARRAY:
+			var out := []
+			for x in v:
+				out.append(_norm(x))
+			return out
+	return v
 
 
 static func nonce() -> String:

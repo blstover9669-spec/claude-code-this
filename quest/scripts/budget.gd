@@ -30,6 +30,8 @@ var sfx: Sfx
 var ui: GameUI
 ## the Ingame console and the Testing menu (they share the spot on your hand)
 var others: Array = []
+## who may open it (main: the owner and roles allowed the test menus)
+var allowed: Callable
 var open := false
 var panel: Node3D
 var title: Label3D
@@ -117,7 +119,7 @@ func _pressed(side: int, action: StringName) -> bool:
 func update(_dt: float, now: float) -> void:
 	# A (right) and Y (left) together: open / close
 	var both := _pressed(1, &"ax_button") and _pressed(0, &"by_button")
-	if both and not both_was and player.owned.has("owner_badge"):
+	if both and not both_was and _allowed():
 		set_open(not open)
 	both_was = both
 	if open and now >= refresh_at:
@@ -197,3 +199,7 @@ func _target_fps() -> float:
 		if r != null and float(r) > 1.0:
 			return float(r)
 	return 72.0
+
+
+func _allowed() -> bool:
+	return allowed.call() if allowed.is_valid() else player.owned.has("owner_badge")

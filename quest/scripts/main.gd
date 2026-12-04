@@ -47,6 +47,10 @@ var netgame: NetGame
 var server_board: ServerBoard
 ## your player ID and secret stamp (made the first time the game starts)
 var identity := Identity.new()
+## the owner, roles and bans
+var roles := Roles.new()
+## the owner's role giver (X+B five times) and everyone's BAN buttons
+var rolegiver: RoleGiver
 const BOARD_POS := Vector3(4.3, 0.0, 16.3)
 ## the quick black blink when you go online, away or back
 var blink_mesh: MeshInstance3D
@@ -88,6 +92,9 @@ var desk_press_mark := 0
 var desk_capture_t := -10.0
 var desk_hud: CanvasLayer
 var desk_look_hint: Label
+var desk_keys: Label
+var desk_view_was := ""
+const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)"
 
 
 func _ready() -> void:
@@ -127,7 +134,7 @@ func _ready() -> void:
 		player.visible = true
 		game.set_human(true)
 		# first launch: make a name in the dark room before playing
-		pending_first_room = not has_saved_name
+		pending_first_room = not has_saved_name or tos_needed()
 		if not pending_first_room:
 			get_tree().create_timer(2.5).timeout.connect(_hello)
 	else:
@@ -251,7 +258,7 @@ func _on_web_started() -> void:
 	player.visible = true
 	player.needs_spawn = true
 	game.set_human(true)
-	pending_first_room = not has_saved_name
+	pending_first_room = not has_saved_name or tos_needed()
 	if not pending_first_room:
 		get_tree().create_timer(2.5).timeout.connect(_hello)
 
@@ -282,8 +289,9 @@ func _start_desktop() -> void:
 	game.set_human(true)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	desk_capture_t = clock
-	if not has_saved_name:
-		wardrobe.enter(true) # first time: make your name in the dark room
+	if not has_saved_name or tos_needed():
+		# first time: the TOS, then make your name in the dark room
+		wardrobe.enter(not has_saved_name, tos_needed())
 	else:
 		get_tree().create_timer(1.2).timeout.connect(func() -> void: ui.toast("Click START on the console!", Color("#ffd166"), true))
 
@@ -341,6 +349,15 @@ func _input(event: InputEvent) -> void:
 		desk_capture_t = clock
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var kc := (event as InputEventKey).keycode
+		if wardrobe.active and wardrobe.view == "tos":
+			# the Terms of Service: Tab switches GAME / MULTIPLAYER, Enter agrees
+			var tid := "AGREE" if kc == KEY_ENTER or kc == KEY_KP_ENTER else ""
+			if kc == KEY_TAB:
+				tid = "TOS:MULTI" if wardrobe.tos_tab == "GAME" else "TOS:GAME"
+			var tk = wardrobe.find_key(tid) if tid != "" else null
+			if tk != null:
+				wardrobe._press(tk, clock, 1)
+			return
 		if wardrobe.active and wardrobe.view == "name":
 			# type your name on the real keyboard
 			var id := ""
@@ -377,7 +394,8 @@ func _show_desk_hud(on: bool) -> void:
 		dot.set_anchors_preset(Control.PRESET_CENTER)
 		dot.position -= Vector2(3, 3)
 		desk_hud.add_child(dot)
-		var keys := _web_label("WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)", 15, Color(1, 1, 1, 0.9))
+		var keys := _web_label(DESK_KEYS, 15, Color(1, 1, 1, 0.9))
+		desk_keys = keys
 		keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		keys.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 		keys.offset_top = -64
@@ -391,6 +409,19 @@ func _show_desk_hud(on: bool) -> void:
 		desk_look_hint.add_theme_constant_override("outline_size", 8)
 		desk_hud.add_child(desk_look_hint)
 	desk_hud.visible = on
+
+
+## The keys line at the bottom of a computer's screen, for what's showing.
+func _desk_hint(v: String) -> void:
+	if desk_keys == null:
+		return
+	match v:
+		"tos":
+			desk_keys.text = "Tab switches GAME / MULTIPLAYER · Enter = I AGREE (after 10 seconds) · mouse look"
+		"name":
+			desk_keys.text = "Type your name on the keyboard · Backspace deletes · Enter saves · mouse look"
+		_:
+			desk_keys.text = DESK_KEYS
 
 
 func _hello() -> void:
@@ -505,7 +536,12 @@ func _make_rig() -> void:
 ## Everything else, a step at a time so the loading circle keeps turning.
 func _build() -> void:
 	# your ID: the stamp it comes from is made in the background the first time
-	identity.setup(OS.has_feature("web"))
+	# (-- --idkey=PATH: another stamp, so two test copies are two players)
+	var idkey := ""
+	for a in args:
+		if a.begins_with("--idkey="):
+			idkey = a.substr(8)
+	identity.setup(OS.has_feature("web"), idkey)
 	level = Level.new()
 	add_child(level)
 	level.xmas = xmas
@@ -591,6 +627,7 @@ func _build() -> void:
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
 	wardrobe.on_exit = _on_room_exit
 	wardrobe.on_shop_save = save_shop
+	wardrobe.on_tos_agreed = _tos_agreed
 	wardrobe.xmas = xmas
 	game.on_shrooms = _on_shrooms
 	ui.on_wardrobe = _open_wardrobe
@@ -641,7 +678,16 @@ func _build() -> void:
 	netgame = NetGame.new()
 	netgame.setup(self)
 	net.netgame = netgame
+	roles.setup(self)
+	# the owner menus: the owner, and roles allowed the test menus
+	for menu in [console, budget, testing]:
+		menu.allowed = roles.can_test
+	rolegiver = RoleGiver.new()
+	add_child(rolegiver)
+	rolegiver.setup(self)
 	load_profile()
+	# the internet's time, for bans (they count down in real time)
+	identity.fetch_time(self)
 	_christmas_badge()
 	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else "the web", "on" if xmas else "off"])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
@@ -669,6 +715,7 @@ func _load_shop() -> void:
 	player.spore_progress = int(profile.get_value("shop", "spore_progress", 0))
 	player.set_hat(str(profile.get_value("shop", "hat", "")))
 	player.set_face_badge(str(profile.get_value("shop", "face_badge", "")))
+	player.nametag_on = bool(profile.get_value("shop", "nametag_on", false))
 
 
 ## Shrooms, hats and the badge (kept apart from the name, so earning Shrooms
@@ -684,8 +731,12 @@ func save_shop() -> void:
 	profile.set_value("shop", "face_badge", player.face_badge)
 	profile.set_value("shop", "tag_progress", player.tag_progress)
 	profile.set_value("shop", "spore_progress", player.spore_progress)
+	profile.set_value("shop", "nametag_on", player.nametag_on)
 	profile.save(profile_path)
 	ui.dirty = true
+	if roles and roles.loaded:
+		roles.refresh()
+		player.set_tags(roles.role_name(), roles.role_color(), identity.id)
 
 
 ## A reward from a round: add it, save it, and pop it up once the round's own
@@ -726,6 +777,17 @@ func _open_wardrobe() -> void:
 		wardrobe.enter(false)
 
 
+## The Terms of Service haven't been agreed to yet (or they changed since).
+func tos_needed() -> bool:
+	return int(profile.get_value("roles", "tos", 0)) < Wardrobe.TOS_VERSION
+
+
+func _tos_agreed() -> void:
+	profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	profile.save(profile_path)
+	print("Agreed to the Terms of Service")
+
+
 func _on_room_exit(first: bool) -> void:
 	if first:
 		get_tree().create_timer(1.2).timeout.connect(_name_reminder)
@@ -764,11 +826,14 @@ func step(dt: float, now: float) -> void:
 			ui.my_id = identity.id
 			wardrobe.set_player_id(identity.id)
 			ui.dirty = true
+			roles.load_saved()
+			print("You are " + Net.who(player.pname, player.color_idx, identity.id, roles.is_owner))
+	roles.poll()
 	if mode == "vr":
 		player.read_xr()
 		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5):
 			pending_first_room = false
-			wardrobe.enter(true)
+			wardrobe.enter(not has_saved_name, tos_needed())
 		if keep_head and not player.needs_spawn and not player.room_mode:
 			keep_head = false
 			player.rig_pos = last_head - player.rig_basis * player.head_local
@@ -816,11 +881,15 @@ func step(dt: float, now: float) -> void:
 		budget.update(dt, now)
 		testing.update(dt, now)
 		player.desk_panel = console.open or budget.open or testing.open
-		if player.room_mode and not desk_room_was:
-			# the dark room's keys are straight ahead
+		var wview: String = wardrobe.view if player.room_mode else ""
+		if player.room_mode and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
+			# the dark room's keys are straight ahead (look a bit lower at the rules)
 			desk["yaw"] = 0.0
-			desk["pitch"] = -0.05
+			desk["pitch"] = -0.17 if wview == "tos" else -0.05
 		desk_room_was = player.room_mode
+		if wview != desk_view_was:
+			desk_view_was = wview
+			_desk_hint(wview)
 		var pressed_now := ui.presses + wardrobe.presses + testing.presses + server_board.presses
 		if not bool(desk["reach"]):
 			desk_press_mark = pressed_now
@@ -844,6 +913,7 @@ func step(dt: float, now: float) -> void:
 	net.update(dt, now)
 	if mode == "vr" or mode == "vrsim" or mode == "desktop":
 		server_board.update(dt, now)
+		rolegiver.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
 	for b in bots:
@@ -1022,6 +1092,37 @@ func _look(from: Vector3, at: Vector3) -> void:
 	camera.transform = Transform3D(Basis.looking_at(at - from, Vector3.UP), from)
 
 
+## For screenshots: a room with two other players (one a MODERATOR wearing
+## the nametag), standing in front of the spawn.
+func _fake_room() -> void:
+	net.mode = Net.HOSTING
+	net.my_slot = 0
+	net.players = {0: net._me_entry()}
+	var t := 100.0
+	var specs := [[1, "PIP", 3, "cap", Vector3(-0.6, 0.0, 12.6), "K7M2X9QP4RT8ZB3WN6HD", "MODERATOR", true],
+		[2, "MOSS", 2, "leaf", Vector3(1.2, 0.0, 12.4), "Q5HW2N8YD3RJ6KP4TZ9C", "", false]]
+	for sp in specs:
+		net.players[sp[0]] = {"name": sp[1], "color": sp[2], "hat": sp[3], "badge": "", "black": false, "last_rx": 1e9,
+			"afk": false, "away": false, "wardrobe": false, "pose": {}, "pid": sp[5], "owner": false, "role": sp[6],
+			"rc": Roles.ROLE_INFO["MODERATOR"]["color"].to_html(false) if sp[6] != "" else "ffffff", "tag": sp[7],
+			"owned": ["cap", "horns", "xmas_badge"], "peer": 0}
+		var av := RemoteAvatar.new()
+		net.avatars_root.add_child(av)
+		av.setup(level.meshes, fonts, level.phys, null)
+		av.slot = sp[0]
+		net.avatars[sp[0]] = av
+		var p: Dictionary = net.players[sp[0]]
+		av.set_role(sp[5], false, sp[6], Color(p["rc"]), sp[7])
+		av.set_profile(sp[1], sp[2], sp[3], "", false)
+		var base: Vector3 = sp[4]
+		var head := Vector3(base.x, ground_y(base.x, base.z) + 0.85, base.z)
+		var look := Quaternion(Vector3.UP, PI)
+		for k in range(6):
+			av.push_pose(t + k * 0.066, {"h": head, "hq": look, "l": head + Basis(look) * Vector3(-0.3, -0.45, -0.25), "lq": look,
+				"r": head + Basis(look) * Vector3(0.32, -0.3, -0.3), "rq": look})
+		av.update(0.016, t + 0.6)
+
+
 func _setup_shot() -> void:
 	sfx.enabled = false
 	profile_path = "user://shot_profile.cfg" # never touch the real profile from test renders
@@ -1181,25 +1282,37 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.12, 1.15, -0.55)
 				player.hands[0].basis_local = look
 				player.hands[1].basis_local = look
-		"room", "wardrobe", "colors", "cosmetics":
+		"room", "wardrobe", "colors", "cosmetics", "tos", "tos_multi", "badges_tab", "nametags_tab":
 			mode = "vrsim"
 			player.visible = true
 			game.set_human(true)
 			player.head_local = Vector3(0, 1.6, 0)
 			player.head_basis_local = Basis.IDENTITY
 			player.needs_spawn = false
-			wardrobe.enter(shot_view == "room")
+			wardrobe.enter(shot_view == "room" or shot_view.begins_with("tos"), shot_view.begins_with("tos"))
 			if shot_view == "room":
 				wardrobe.typed = "SHRMONK"
 			elif shot_view == "colors":
 				wardrobe._show_view("color")
-			elif shot_view == "cosmetics":
+			elif shot_view == "tos_multi":
+				wardrobe._press(wardrobe.find_key("TOS:MULTI"), 0.0, null)
+			elif shot_view == "cosmetics" or shot_view.ends_with("_tab"):
 				player.shrooms = 9
 				player.owned = PackedStringArray(["horns"])
 				player.set_hat("horns")
+				if shot_view.ends_with("_tab"):
+					# a MODERATOR: their badge and nametag
+					player.owned = PackedStringArray(["horns", "xmas_badge", "role_badge", "nametag"])
+					Badges.role_badge = {"text": "MODERATOR", "color": Roles.ROLE_INFO["MODERATOR"]["color"]}
+					player.nametag_on = true
+					player.set_face_badge("role_badge")
+					identity.finish()
+					player.set_tags("MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"], identity.id)
+					ui.my_id = identity.id # (so the start-up check doesn't reset the shot)
+					wardrobe.tab = "BADGES" if shot_view == "badges_tab" else "NAMETAGS"
 				wardrobe._show_view("cosmetics")
-			var look2 := Basis.from_euler(Vector3(-0.42 if shot_view != "cosmetics" else -0.3, 0, 0))
-			var away := shot_view == "cosmetics" # hands off the cards (touching one tries it on)
+			var look2 := Basis.from_euler(Vector3(-0.42 if not (shot_view == "cosmetics" or shot_view.ends_with("_tab") or shot_view.begins_with("tos")) else (-0.12 if shot_view.begins_with("tos") else -0.3), 0, 0))
+			var away := shot_view != "room" # hands off the cards (touching one tries it on)
 			sim_step = func(_t: float, _dt: float) -> void:
 				player.head_basis_local = look2
 				player.hands[0].local = Vector3(-0.42, 1.0, -0.15) if away else Vector3(-0.2, 1.22, -0.42)
@@ -1266,6 +1379,56 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			var fc := server_board.face.global_position
 			_look(fc + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fc)
+		"banned":
+			# the SERVERS board while you're banned (6 days and a bit left)
+			net.brokers.clear()
+			# (saved, as a real ban is: the start-up load picks it up)
+			profile.set_value("roles", "ban", JSON.stringify({"until": int(identity.now_unix()) + 6 * 86400 + 23 * 3600 + 59 * 60 + 12,
+				"at": int(identity.now_unix())}))
+			identity.finish()
+			roles.load_saved()
+			server_board.refresh()
+			mode = "freecam"
+			var fb := server_board.face.global_position
+			_look(fb + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fb)
+		"rolegiver", "roles_screen", "ban_screen":
+			# the owner's role giver with two players in the room
+			net.brokers.clear()
+			_fake_room()
+			roles.is_owner = true
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			player.spawn_point = Vector3(0, 1.5, 9.0)
+			sim_step = func(t: float, _dt: float) -> void:
+				player.hands[0].local = Vector3(-0.35, 1.0, -0.1)
+				player.hands[1].local = Vector3(0.35, 1.0, -0.1)
+				if not rolegiver.open and not player.needs_spawn and t > 1.5:
+					roles.is_owner = true
+					if shot_view == "ban_screen":
+						rolegiver.open_ban(1)
+						rolegiver.typed = "7d "
+						rolegiver._show("ban")
+					else:
+						rolegiver.open_giver()
+						if shot_view == "roles_screen":
+							rolegiver.target = 1
+							rolegiver._show("roles")
+		"banbuttons":
+			# other players' name tags with the red BAN button (owner's view)
+			net.brokers.clear()
+			_fake_room()
+			roles.is_owner = true
+			for s in net.avatars:
+				net.avatars[s].update(0.016, 100.6)
+			mode = "freecam"
+			var eye := Vector3(0.5, ground_y(0.5, 15.4) + 1.6, 15.4)
+			_look(eye, Vector3(0.5, ground_y(0.5, 12.5) + 1.2, 12.5))
+			player.head = eye
+			rolegiver._ban_buttons(0.0)
 		"players":
 			# other players: one live, one sitting on its chair as a ghost, one dissolving
 			net.brokers.clear()

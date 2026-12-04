@@ -80,6 +80,14 @@ var blink_at := 2.0
 var blink_end := 0.0
 ## in the wardrobe (shown as "(In wardrobe)" instead of "(away)")
 var in_wardrobe := false
+## their player ID ("" for the owner: hidden), and their role
+var pid := ""
+var is_owner := false
+var role := ""
+var role_color := Color.WHITE
+var tag_on := false
+var role_tag: Label3D
+var id_tag: Label3D
 ## how purple a glowshroom made them (0..1), and the rope they hang on
 ## [rope, hand, how far down] (rope -1: none), from their latest pose
 var tint := 0.0
@@ -178,6 +186,16 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	name_tag.top_level = true
 	add_child(name_tag)
+	# their role's nametag above the name (when they wear it), their ID under it
+	role_tag = name_tag.duplicate()
+	role_tag.pixel_size = 0.003
+	role_tag.visible = false
+	add_child(role_tag)
+	id_tag = name_tag.duplicate()
+	id_tag.pixel_size = 0.0019
+	id_tag.modulate = Color("#cbb8f0")
+	id_tag.text = ""
+	add_child(id_tag)
 	# SWORD FIGHT: a sword in the right hand and their HP over their head
 	sword = Level.make_sword()
 	sword.visible = false
@@ -208,15 +226,33 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 	hat_mesh.visible = hat != "" and meshes.has("hatonly_" + hat)
 	if hat_mesh.visible:
 		hat_mesh.mesh = meshes["hatonly_" + hat]
-	if badge != badge_id:
-		badge_id = badge
+	var badge_key := badge + ("|" + role if badge == "role_badge" else "")
+	if badge_key != badge_id:
+		badge_id = badge_key
 		if face_node:
 			face_node.queue_free()
 			face_node = null
-		if badge != "" and Badges.INFO.has(badge):
+		if badge == "role_badge" and role != "":
+			face_node = Badges.make_info(Badges.role_info(role, role_color), badge_font, false)
+		elif badge != "" and Badges.INFO.has(badge):
 			face_node = Badges.make(badge, badge_font, false)
+		if face_node:
 			face_node.position = Vector3(0, -0.17, 0.33)
 			body_mesh.add_child(face_node)
+
+
+## Their ID (hidden for the owner) and their role (from the host, who checked
+## their pass): the nametag shows above their name while they wear it.
+func set_role(p_pid: String, p_owner: bool, p_role: String, p_color: Color, p_tag: bool) -> void:
+	pid = "" if p_owner else p_pid
+	is_owner = p_owner
+	role = p_role
+	role_color = p_color
+	tag_on = p_tag
+	id_tag.text = ("Id: " + pid) if pid != "" else ""
+	role_tag.text = role
+	role_tag.modulate = p_color
+	role_tag.visible = tag_on and role != "" and dissolving < 0.0
 
 
 func _name_text() -> void:
@@ -323,7 +359,7 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 	var body_c := head - bb * EYE_SPOT
 	body_root.global_transform = Transform3D(bb, body_c)
 	body_mesh.scale = Vector3.ONE
-	name_tag.global_position = body_c + Vector3(0, 0.82, 0)
+	_place_tags(body_c + Vector3(0, 0.82, 0))
 	hp_label.global_position = body_c + Vector3(0, 1.0, 0)
 	_blink(now)
 	var side_x := -bb.x.normalized()
@@ -336,6 +372,12 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 		_arm(i, shoulder, hp)
 	# where they are, for rounds (the same spheres your own fuzz uses)
 	_track(head, pose["l"], pose["r"], now)
+
+
+func _place_tags(at: Vector3) -> void:
+	name_tag.global_position = at
+	role_tag.global_position = at + Vector3(0, 0.15, 0)
+	id_tag.global_position = at - Vector3(0, 0.12, 0)
 
 
 func _track(head: Vector3, l: Vector3, r: Vector3, now: float) -> void:
@@ -515,7 +557,7 @@ func _away_step(now: float) -> void:
 	var bb := Basis(Vector3.UP, yaw)
 	body_root.global_transform = Transform3D(bb, pos)
 	body_mesh.scale = Vector3(1.0, squash, 1.0)
-	name_tag.global_position = pos + Vector3(0, 0.82, 0)
+	_place_tags(pos + Vector3(0, 0.82, 0))
 	_blink(now)
 	var side_x := bb.x.normalized()
 	for i in range(2):

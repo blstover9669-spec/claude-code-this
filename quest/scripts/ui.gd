@@ -515,7 +515,9 @@ func _paint_board(c: Control) -> void:
 				badge = "SPORED"
 			elif not e.alive and game.state == "play":
 				badge = "OUT"
-			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": e == player, "badge": badge})
+			# real players' IDs (the owner's stays hidden from everyone else)
+			var rid: String = my_id if e == player else (e.pid if e is RemoteAvatar else "")
+			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": e == player, "badge": badge, "pid": rid})
 	var col_w := (W - 100.0) / 2.0
 	var row_h := 46.0
 	for i in range(mini(rows.size(), 10)):
@@ -530,10 +532,11 @@ func _paint_board(c: Control) -> void:
 			x += 38.0
 		c.draw_circle(Vector2(x + 12, cy + 20), 12, r["color"])
 		var name_col := Color("#ffd166") if r["me"] else Color("#fff7ec")
-		if r["me"] and my_id != "":
-			# your ID, small under your name
+		var row_id: String = r.get("pid", "")
+		if row_id != "":
+			# a real player's ID, small under their name
 			c.draw_string(font_semi, Vector2(x + 34, cy + 22), r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, name_col)
-			c.draw_string(font_semi, Vector2(x + 34, cy + 39), "Id: " + my_id, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#cbb8f0"))
+			c.draw_string(font_semi, Vector2(x + 34, cy + 39), "Id: " + row_id, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#cbb8f0"))
 		else:
 			c.draw_string(font_semi, Vector2(x + 34, cy + 30), r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 28, name_col)
 		var badge: String = r.get("badge", "")

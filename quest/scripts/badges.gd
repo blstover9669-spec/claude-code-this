@@ -11,10 +11,27 @@ const INFO := {
 	"owner_badge": {"text": "OWNER", "bg": Color("#0b0b0f"), "rim": Color("#ffd43b"), "ink": [Color("#ffd43b"), Color("#ffd43b")]},
 }
 const LETTER_H := 0.042
+## your role's badge ("role_badge"): its name in the role's color
+## ({"text", "color"}, set when your role is loaded)
+static var role_badge := {}
+
+
+## A role's badge: its name in its color, on black (like the OWNER badge).
+static func role_info(text: String, color: Color) -> Dictionary:
+	return {"text": text, "bg": Color("#0b0b0f"), "rim": color, "ink": [color, color]}
+
+
+static func has(id: String) -> bool:
+	return INFO.has(id) or (id == "role_badge" and not role_badge.is_empty())
 
 
 static func make(id: String, font: Font, mirrored: bool, layers := 1) -> Node3D:
-	var info: Dictionary = INFO[id]
+	if id == "role_badge":
+		return make_info(role_info(str(role_badge.get("text", "ROLE")), role_badge.get("color", Color.WHITE)), font, mirrored, layers)
+	return make_info(INFO[id], font, mirrored, layers)
+
+
+static func make_info(info: Dictionary, font: Font, mirrored: bool, layers := 1) -> Node3D:
 	var lines: PackedStringArray = String(info["text"]).split("\n")
 	var root := Node3D.new()
 	var px := LETTER_H / 64.0

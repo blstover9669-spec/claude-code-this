@@ -140,9 +140,11 @@ func _shop_check() -> Dictionary:
 	res["badge_locks_color"] = P.color_idx == idx_before and P.color == VRPlayer.BADGE_BLACK
 	_tap_key(w, "BACK")
 	_tap_key(w, "COSMETICS")
+	_tap_key(w, "T:BADGES")
 	res["badge_card"] = (w.cards["badge"]["card"]["label"] as Label3D).text
 	_tap_key(w, "B:badge")
 	res["badge_unequips"] = not P.badge_on and P.color == VRPlayer.COLORS[P.color_idx]
+	_tap_key(w, "T:HATS")
 	_tap_key(w, "BACK")
 	_tap_key(w, "EXIT")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
@@ -442,11 +444,18 @@ func _xmas_check() -> Dictionary:
 	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
 	var txt := func(id: String) -> String: return (w.cards[id]["text"] as Label3D).text
 	var hidden := func(id: String) -> bool: return w.cards[id]["card"]["hidden"]
+	var on_tab := func(t: String) -> void:
+		w.tab = t
+		w._refresh_cosmetics()
 	w.xmas = false
 	w.enter(false)
 	_tap_key(w, "COSMETICS")
-	res["off_season_no_christmas_items"] = hidden.call("santa") and hidden.call("candycane") and hidden.call("xmas_badge")
+	on_tab.call("HATS")
+	var hats_hidden: bool = hidden.call("santa") and hidden.call("candycane")
+	on_tab.call("BADGES")
+	res["off_season_no_christmas_items"] = hats_hidden and hidden.call("xmas_badge")
 	res["owner_badge_gone_from_shop"] = hidden.call("owner_badge")
+	on_tab.call("HATS")
 	_tap_key(w, "BACK")
 	w.xmas = true
 	P.owned.append("xmas_badge") # what loading in December does
@@ -455,6 +464,7 @@ func _xmas_check() -> Dictionary:
 	res["money_is_candy_canes"] = w.hint.text.contains("Candy Canes")
 	_hold_key(w, "B:santa", 3.3)
 	res["got_christmas_hat"] = P.owned.has("santa") and P.hat == "santa" and P.shrooms == 0
+	on_tab.call("BADGES")
 	_hold_key(w, "B:owner_badge", 3.3)
 	res["owner_badge_cant_be_got"] = not P.owned.has("owner_badge")
 	# someone who got it in V1.0.2 still has it, with EQUIP
@@ -465,14 +475,18 @@ func _xmas_check() -> Dictionary:
 	_tap_key(w, "B:xmas_badge")
 	res["one_face_badge_at_a_time"] = P.face_badge == "xmas_badge" and txt.call("owner_badge") == "EQUIP" and txt.call("xmas_badge") == "EQUIPPED"
 	res["badge_on_your_face"] = P.face_node != null and P.face_node.get_parent() == P.body_mesh
+	on_tab.call("HATS")
 	_tap_key(w, "BACK")
 	_tap_key(w, "EXIT")
 	var cfg := ConfigFile.new()
 	res["saved"] = cfg.load(m.profile_path) == OK and cfg.get_value("shop", "face_badge", "") == "xmas_badge" and cfg.get_value("shop", "hat", "") == "santa"
 	# after the 24th: what you got stays (EQUIP), the rest leaves the shop
 	w.xmas = false
-	w._refresh_cosmetics()
-	res["after_season_kept"] = not hidden.call("santa") and txt.call("santa") == "EQUIPPED" and hidden.call("candycane") and not hidden.call("xmas_badge")
+	on_tab.call("HATS")
+	var hats_kept: bool = not hidden.call("santa") and txt.call("santa") == "EQUIPPED" and hidden.call("candycane")
+	on_tab.call("BADGES")
+	res["after_season_kept"] = hats_kept and not hidden.call("xmas_badge")
+	on_tab.call("HATS")
 	if m.xmas:
 		var mat = (m.level.get_node("world_solid") as MeshInstance3D).material_override
 		res["snowy_map"] = mat is ShaderMaterial and (mat as ShaderMaterial).shader.code.contains("snowy")
@@ -608,6 +622,7 @@ func _console_check() -> Dictionary:
 	res["needs_owner_badge"] = not c.open
 	press.call(false, false)
 	P.owned.append("owner_badge")
+	m.roles.is_owner = true # (the test plays the owner)
 	press.call(true, false)
 	res["x_alone_does_nothing"] = not c.open
 	press.call(true, true)
@@ -649,6 +664,7 @@ func _console_check() -> Dictionary:
 	press.call(false, false)
 	c.fake = {}
 	P.owned = had
+	m.roles.is_owner = false
 	return res
 
 
@@ -669,6 +685,7 @@ func _budget_check() -> Dictionary:
 	res["needs_owner_badge"] = not b.open
 	press.call(false, false)
 	P.owned.append("owner_badge")
+	m.roles.is_owner = true # (the test plays the owner)
 	press.call(true, false)
 	res["a_alone_does_nothing"] = not b.open
 	press.call(false, false)
@@ -705,6 +722,7 @@ func _budget_check() -> Dictionary:
 	press.call(false, false)
 	b.fake = {}
 	P.owned = had
+	m.roles.is_owner = false
 	return res
 
 
@@ -793,6 +811,7 @@ func _desktop_check() -> Dictionary:
 	# owner panels show up in front of you, facing you
 	var had := P.owned.duplicate()
 	P.owned.append("owner_badge")
+	m.roles.is_owner = true # (the test plays the owner)
 	m.console.fake = {"0": true, "1": true}
 	run.call(0.1)
 	m.console.fake = {"0": false, "1": false}
@@ -803,6 +822,7 @@ func _desktop_check() -> Dictionary:
 	m.console.set_open(false)
 	m.console.fake = {}
 	P.owned = had
+	m.roles.is_owner = false
 	m.game.set_human(false)
 	m.desk_test = false
 	m.mode = was_mode
@@ -833,6 +853,7 @@ func _testing_check() -> Dictionary:
 	res["needs_owner_badge"] = not tm.open
 	press.call(false, false)
 	P.owned.append("owner_badge")
+	m.roles.is_owner = true # (the test plays the owner)
 	press.call(true, false)
 	res["y_alone_does_nothing"] = not tm.open
 	press.call(false, false)
@@ -887,6 +908,7 @@ func _testing_check() -> Dictionary:
 	tm.fake = {}
 	tm.fake_poke = null
 	P.owned = had
+	m.roles.is_owner = false
 	return res
 
 
@@ -1216,6 +1238,102 @@ func _id_check() -> Dictionary:
 	return res
 
 
+## The owner (the ID puzzle, the name's fingerprint), role passes, custom
+## roles and bans, with stand-in stamps (the real owner's is on their headset).
+func _roles_check() -> Dictionary:
+	var res := {}
+	# the real owner's ID and name are only checked by their fingerprints here
+	res["owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "845783c43d4a215cb3a72a8827080d4d3b2a4c682cd43e0f0d6e05a6c8e78b47"
+	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHA.length() == 64 and not Roles.owner_name("FUZZY")
+	Roles.test_owner_name_sha = "fuzzy".sha256_text()
+	res["owner_name_checks"] = Roles.owner_name("FUZZY") and Roles.owner_name(" fuzzy ") and not Roles.owner_name("FUZZYS")
+	Roles.test_owner_name_sha = ""
+	var paths := ["user://selftest_owner.pem", "user://selftest_mod.pem", "user://selftest_co.pem"]
+	var ids := []
+	for p in paths:
+		var i := Identity.new()
+		i.setup(false, p)
+		i.finish()
+		ids.append(i)
+	var own: Identity = ids[0]
+	var mod: Identity = ids[1]
+	var co: Identity = ids[2]
+	Roles.test_owner_id = own.id
+	var mk := func(who: Identity, owner: bool) -> Roles:
+		var r := Roles.new()
+		r.main = m
+		r.identity = who
+		r.player = P
+		r.is_owner = owner
+		return r
+	var r_own: Roles = mk.call(own, true)
+	var pk := r_own.make_pass(mod.id, "MODERATOR")
+	res["pass_checks_out"] = Roles.check_pass(pk, mod.id).get("role", "") == "MODERATOR"
+	res["pass_only_for_them"] = Roles.check_pass(pk, co.id).is_empty()
+	var forged: Dictionary = pk.duplicate(true)
+	forged["p"]["role"] = "OWNER"
+	res["changed_pass_fails"] = Roles.check_pass(forged, mod.id).is_empty()
+	var r_fake: Roles = mk.call(mod, true)
+	res["non_owner_pass_fails"] = Roles.check_pass(r_fake.make_pass(co.id, "OWNER"), co.id).is_empty()
+	var cb := Roles.check_pass(r_own.make_pass(mod.id, "CUSTOM", "BUILDER", {"test": false, "badge": true, "tag": true}), mod.id)
+	res["custom_role"] = Roles.display(cb) == "BUILDER" and not cb["perms"]["test"] and cb["perms"]["badge"] and not cb["perms"]["ban"] \
+		and Roles.color_of(cb) == Roles.CUSTOM_COLOR
+	# bans: the owner's and a CO-OWNER's count, a MODERATOR's don't
+	var bk := r_own.make_ban(mod.id, 7 * 86400)
+	res["owner_ban_counts"] = not Roles.check_ban(bk, mod.id).is_empty()
+	res["ban_only_for_them"] = Roles.check_ban(bk, co.id).is_empty()
+	var co_pass := r_own.make_pass(co.id, "CO-OWNER")
+	var r_co: Roles = mk.call(co, false)
+	res["coowner_ban_counts"] = not Roles.check_ban(r_co.make_ban(mod.id, 3600, co_pass), mod.id).is_empty()
+	res["coowner_can_ban_owner"] = not Roles.check_ban(r_co.make_ban("", 60, co_pass), own.id).is_empty()
+	var r_mod: Roles = mk.call(mod, false)
+	res["moderator_cant_ban"] = Roles.check_ban(r_mod.make_ban(co.id, 3600, pk), co.id).is_empty()
+	var tampered: Dictionary = bk.duplicate(true)
+	tampered["b"]["until"] = int(tampered["b"]["until"]) + 999999
+	res["changed_ban_fails"] = Roles.check_ban(tampered, mod.id).is_empty()
+	res["durations"] = Roles.parse_duration("7d") == 604800 and Roles.parse_duration("2h 30m") == 9000 \
+		and Roles.parse_duration("1y 2mo") == 31536000 + 5184000 and Roles.parse_duration("") == 0
+	res["time_left_text"] = [Roles.fmt_left(6 * 86400 + 23 * 3600 + 59 * 60 + 12), Roles.fmt_left(3605), Roles.fmt_left(2 * 2592000 + 86400)]
+	res["time_left_right"] = res["time_left_text"] == ["6d 23h 59m 12s", "1h 5s", "2mo 1d"]
+	Roles.test_owner_id = ""
+	for p in paths:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	# in the game: the OWNER badge from V1.0.2 isn't yours unless you're the owner
+	var had := P.owned.duplicate()
+	var face := P.face_badge
+	P.owned.append("owner_badge")
+	P.set_face_badge("owner_badge")
+	m.roles.load_saved()
+	res["v102_owner_badge_taken_back"] = not P.owned.has("owner_badge") and P.face_badge == "" and not m.roles.is_owner
+	P.owned = had
+	P.set_face_badge(face)
+	m.roles.load_saved()
+	# the role giver: X + B five times opens it (the owner only), twice closes it
+	var rg: RoleGiver = m.rolegiver
+	var combo := func(times: int) -> void:
+		for i in range(times):
+			rg.fake = {"x": true, "b": true}
+			rg.update(DT, now)
+			now += 0.1
+			rg.fake = {"x": false, "b": false}
+			rg.update(DT, now)
+			now += 0.1
+	combo.call(5)
+	res["giver_not_for_others"] = not rg.open
+	now += 5.0 # (old presses run out)
+	rg.update(DT, now)
+	m.roles.is_owner = true
+	combo.call(4)
+	res["giver_needs_five"] = not rg.open
+	combo.call(1)
+	res["giver_opens_on_five"] = rg.open and rg.screen == "list"
+	combo.call(2)
+	res["giver_closes_on_two"] = not rg.open
+	rg.fake = {}
+	m.roles.is_owner = false
+	return res
+
+
 ## Multiplayer part 2, live between two real copies of the game over a local
 ## message board: the whole game runs (bots, rounds, the pickaxe...).
 ##   -- --selftest --only=mp2host --brokers=ws://127.0.0.1:8883/mqtt
@@ -1449,6 +1567,121 @@ func _mp2_join() -> Dictionary:
 	return res
 
 
+## V1.1.4 live, two copies (each with its own stamp, --idkey=...): the host
+## plays the owner (a stand-in owner ID, shared through --ownerfile=PATH).
+## The joiner first tries with a wrong stamp mark (kicked), then joins for
+## real; the owner's ID stays hidden, the owner gives them MODERATOR, then
+## bans them for a minute: their game "closes" and the board turns red.
+func _mp3_owner_setup(owner_id: String) -> void:
+	Roles.test_owner_id = owner_id
+	Roles.test_owner_name_sha = "hosty".sha256_text()
+
+
+func _mp3_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	_mp3_owner_setup(m.identity.id)
+	P.owned.append("owner_badge")
+	m.roles.load_saved()
+	res["i_am_owner"] = m.roles.is_owner
+	var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.WRITE)
+	f.store_string(m.identity.id)
+	f.close()
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	# the joiner's first try has a wrong stamp mark: kicked, never in the room
+	res["bad_stamp_kicked"] = _mp2_run(40.0, func() -> bool: return net.kicks > 0)
+	res["bad_stamp_never_in"] = net.players.size() == 1
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	res["their_id_checked"] = Identity.is_id(str(net.players[s].get("pid", "")))
+	res["their_id"] = str(net.players[s].get("pid", ""))
+	_mp2_run(2.0)
+	var av: RemoteAvatar = net.avatars.get(s)
+	res["their_id_on_tag"] = av != null and av.id_tag.text == "Id: " + res["their_id"]
+	# give them MODERATOR, then ban them for a minute
+	m.rolegiver.target = s
+	m.rolegiver._give("MODERATOR", "", {})
+	_mp2_run(4.0)
+	m.rolegiver.target = s
+	m.rolegiver.typed = "1m"
+	m.rolegiver._ban()
+	res["banned_one_left"] = _mp2_run(15.0, func() -> bool: return net.players.size() == 1)
+	net.leave("")
+	_mp2_run(1.0)
+	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp3_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	_mp2_setup("JOINY", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.READ)
+		if f:
+			box["owner"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box.get("owner", ""))))
+	_mp3_owner_setup(str(box.get("owner", "")))
+	m.roles.load_saved()
+	m.profile.set_value("roles", "pass", "")
+	m.roles.ban = {}
+	var quits := [0]
+	m.roles.quit_fn = func() -> void: quits[0] += 1
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	# 1. a wrong stamp mark: the host kicks us
+	net.test_bad_stamp = true
+	net.join_room(box["id"])
+	res["bad_stamp_kicked"] = _mp2_run(20.0, func() -> bool: return net.mode == Net.OFFLINE)
+	net.test_bad_stamp = false
+	_mp2_run(2.0)
+	# 2. for real
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		res["status"] = net.status
+		return res
+	_mp2_run(2.0)
+	var ha: RemoteAvatar = net.avatars.get(0)
+	res["host_is_owner"] = bool(net.players[0].get("owner", false)) and ha != null and ha.is_owner
+	res["owner_id_hidden"] = str(net.players[0].get("pid", "x")) == "" and ha != null and ha.id_tag.text == ""
+	# the owner gives us MODERATOR (counts from our next start)
+	res["got_moderator_pass"] = _mp2_run(20.0, func() -> bool:
+		var pk = JSON.parse_string(str(m.profile.get_value("roles", "pass", "")))
+		return typeof(pk) == TYPE_DICTIONARY and Roles.check_pass(pk, m.identity.id).get("role", "") == "MODERATOR")
+	res["role_counts_next_start"] = m.roles.role.is_empty()
+	m.roles.load_saved()
+	res["next_start_moderator"] = m.roles.role_name() == "MODERATOR" and m.roles.can_test() and not m.roles.can("ban")
+	# then bans us for a minute: saved, the game "closes", the board turns red
+	res["got_banned"] = _mp2_run(20.0, func() -> bool: return m.roles.ban_left() > 0.0)
+	res["ban_left_s"] = snappedf(m.roles.ban_left(), 1.0)
+	_mp2_run(2.0)
+	res["game_closed"] = quits[0] > 0
+	m.server_board.refresh()
+	res["board_red"] = m.server_board.title.text == "---------Banned---------" and m.server_board.info_label.text.contains("Time left:")
+	res["board_text"] = m.server_board.info_label.text
+	net.leave("")
+	_mp2_run(1.0)
+	net.host_room(false)
+	res["cant_host_while_banned"] = net.mode == Net.OFFLINE
+	# tidy up the test profile
+	m.roles.unban()
+	m.profile.set_value("roles", "pass", "")
+	m.profile.save(m.profile_path)
+	Roles.test_owner_id = ""
+	return res
+
+
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
@@ -1486,6 +1719,26 @@ func _wardrobe_check() -> Dictionary:
 	res["back_where_we_were"] = P.head.distance_to(before) < 0.05
 	var cfg := ConfigFile.new()
 	res["saved_to_disk"] = cfg.load(m.profile_path) == OK and cfg.get_value("player", "name", "") == "SHRMONK" and int(cfg.get_value("player", "color", -1)) == 3
+	# the TOS: I AGREE is grey for 10 s, then agrees and goes on to the name
+	var agreed := {"n": 0}
+	var was_agreed: Callable = w.on_tos_agreed
+	w.on_tos_agreed = func() -> void: agreed["n"] += 1
+	w.enter(true, true)
+	res["tos_first"] = w.view == "tos" and w.tos_label.text == Wardrobe.TOS_GAME
+	_tap_key(w, "TOS:MULTI")
+	res["tos_multi_tab"] = w.tos_tab == "MULTIPLAYER" and w.tos_label.text == Wardrobe.TOS_MULTI
+	_tap_key(w, "AGREE")
+	res["tos_agree_waits"] = agreed["n"] == 0 and w.view == "tos" and w.find_key("AGREE")["label"].text.begins_with("I AGREE (")
+	for i in range(int(10.2 / DT)):
+		w.update(DT, now)
+		now += DT
+	res["tos_agree_turns_green"] = w.find_key("AGREE")["label"].text == "I AGREE"
+	_tap_key(w, "AGREE")
+	res["tos_agreed_then_name"] = agreed["n"] == 1 and w.view == "name"
+	w.on_tos_agreed = was_agreed
+	_tap_key(w, "Z")
+	_tap_key(w, "ENTER")
+	res["tos_then_left_room"] = not w.active
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	return res
 
@@ -2146,6 +2399,11 @@ func _xr_check() -> Dictionary:
 func run(main) -> void:
 	m = main
 	P = m.player
+	# your ID and role first (as at a real start), so the checks below can
+	# play the owner without the start-up check undoing it
+	m.identity.finish()
+	m.roles.load_saved()
+	m.ui.my_id = m.identity.id
 	var out := {}
 	out["load_ms"] = m.level.load_ms
 	out["colliders"] = m.level.phys.count
@@ -2157,7 +2415,8 @@ func run(main) -> void:
 			var only := a.substr(7)
 			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
-				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check}
+				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
+				"mp3host": _mp3_host, "mp3join": _mp3_join}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -2259,6 +2518,7 @@ func run(main) -> void:
 	print("SELFTEST_DESKTOP ", JSON.stringify(_desktop_check()))
 	print("SELFTEST_NET ", JSON.stringify(_net_check()))
 	print("SELFTEST_ID ", JSON.stringify(_id_check()))
+	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

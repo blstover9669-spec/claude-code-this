@@ -169,6 +169,11 @@ var body_eyes: MeshInstance3D
 var body_mat: StandardMaterial3D
 var mirror_arms: Array[MeshInstance3D] = []
 var name_tag: Label3D
+## your role's nametag (above your name) and your ID (under it), in the mirror
+var role_tag: Label3D
+var id_tag: Label3D
+## wearing your role's nametag (from the NAMETAGS tab)
+var nametag_on := false
 ## the tag faces out of whichever mirror is showing you, so it reads correctly there
 var tag_basis := Basis.IDENTITY
 var blink_at := 2.0
@@ -239,6 +244,20 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 	name_tag.top_level = true
 	name_tag.layers = BODY_LAYER
 	body_root.add_child(name_tag)
+	# above your name: your role's nametag when you wear it; under it: your ID
+	role_tag = name_tag.duplicate()
+	role_tag.top_level = false
+	role_tag.position = Vector3(0, 0.15, 0)
+	role_tag.pixel_size = 0.003
+	role_tag.visible = false
+	name_tag.add_child(role_tag)
+	id_tag = name_tag.duplicate()
+	id_tag.top_level = false
+	id_tag.position = Vector3(0, -0.12, 0)
+	id_tag.pixel_size = 0.0019
+	id_tag.modulate = Color("#cbb8f0")
+	id_tag.text = ""
+	name_tag.add_child(id_tag)
 	hat_models = meshes
 	sword = Level.make_sword()
 	sword.visible = false
@@ -259,6 +278,16 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 
 func set_name_font(f: Font) -> void:
 	name_tag.font = f
+	role_tag.font = f
+	id_tag.font = f
+
+
+## Your tags in the mirror: your role's nametag (if you wear it) and your ID.
+func set_tags(role_text: String, role_color: Color, id_text: String) -> void:
+	role_tag.text = role_text
+	role_tag.modulate = role_color
+	role_tag.visible = role_text != "" and nametag_on
+	id_tag.text = ("Id: " + id_text) if id_text != "" else ""
 
 
 func set_color(i: int) -> void:

@@ -18,8 +18,10 @@ extends Node
 signal rooms_changed
 signal changed
 
-## 2: rounds, bots and the shared world online (part 2); 1 can't join 2
-const PROTO := 2
+## 2: rounds, bots and the shared world online (part 2)
+## 3: player IDs checked with secret stamps, roles, bans (older can't join)
+const PROTO := 3
+const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
 const BROKERS := ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"]
@@ -69,6 +71,14 @@ var unavailable := ""
 var fake_online := false
 ## for the self-test: stop sending poses (as if your Wi-Fi died)
 var test_mute := false
+## for the self-test: a wrong secret-stamp mark when joining (gets you kicked)
+var test_bad_stamp := false
+## hosting: how many joiners were turned away (their stamp didn't check out)
+var kicks := 0
+## hosting: peers to hang up on a moment from now (after their last message),
+## and who's connected right now
+var drop_at := {}
+var live_peers := {}
 
 # --- connection ---
 var enet: ENetMultiplayerPeer
@@ -90,8 +100,13 @@ var join_sent_at := 0.0
 var code_wait_until := 0.0
 var closing_at := -1.0
 var closing_msg := ""
-## host: net id -> {eps, until} of players we're punching toward
+## host: net id -> {eps, until, nh} of players we're punching toward (nh: the
+## number their secret stamp has to mark)
 var punching := {}
+## joining: the number the host's stamp marked, and who the host really is
+var join_nonce := ""
+var host_nh := ""
+var host_pid := ""
 
 # --- the room ---
 ## slot -> {id (net id), peer (ENet id, host only), name, color, hat, badge,
@@ -222,11 +237,23 @@ func room_list() -> Array:
 
 # ============================================================ host / join
 
+## Allowed online right now? Not while banned, and only once your secret
+## stamp is ready (it proves your ID to the room).
+func _can_go_online() -> bool:
+	if main.roles.ban_left() > 0.0:
+		_say("You're banned from multiplayer")
+		return false
+	if not main.identity.ready or main.identity.key == null:
+		_say("Getting your ID ready... try again in a moment")
+		return false
+	return true
+
+
 func host_room(priv: bool) -> void:
 	if unavailable != "":
 		_say(unavailable)
 		return
-	if mode != OFFLINE:
+	if mode != OFFLINE or not _can_go_online():
 		return
 	private_room = priv
 	code = "%04d" % (randi() % 10000) if priv else ""
@@ -238,7 +265,7 @@ func host_room(priv: bool) -> void:
 
 
 func join_room(id: String) -> void:
-	if mode != OFFLINE or not rooms.has(id):
+	if mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
 	if int(rooms[id]["v"]) != PROTO:
 		_say("That room has a different version of the game")
@@ -256,7 +283,7 @@ func join_code(c: String) -> void:
 	if unavailable != "":
 		_say(unavailable)
 		return
-	if mode != OFFLINE:
+	if mode != OFFLINE or not _can_go_online():
 		return
 	mode = JOINING
 	host_id = ""
@@ -317,6 +344,8 @@ func _finish_leaving() -> void:
 	avatars.clear()
 	players.clear()
 	punching.clear()
+	drop_at.clear()
+	live_peers.clear()
 	my_slot = -1
 	host_id = ""
 	code = ""
@@ -512,9 +541,35 @@ func _host_ready() -> void:
 
 
 func _me_entry() -> Dictionary:
+	var roles: Roles = main.roles
 	return {"id": my_id, "peer": 0, "name": clean_name(player.pname), "color": player.color_idx,
 		"hat": player.hat, "badge": player.face_badge, "black": player.badge_on, "last_rx": _now(),
-		"afk": false, "away": false, "wardrobe": false, "pose": {}}
+		"afk": false, "away": false, "wardrobe": false, "pose": {},
+		"pid": main.identity.id, "owner": roles.is_owner, "role": roles.role_name(), "rc": roles.role_color().to_html(false),
+		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned)}
+
+
+## Hosting: what someone's hello or profile says, checked. Their role comes
+## from their pass (stamped by the owner); the owner is the owner's ID with
+## the owner's name and badge. Badges and nametags they aren't allowed fall off.
+func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
+	p["name"] = clean_name(str(ev.get("name", p.get("name", "?"))))
+	p["color"] = int(ev.get("color", p.get("color", 0)))
+	p["hat"] = str(ev.get("hat", p.get("hat", "")))
+	p["black"] = bool(ev.get("black", p.get("black", false)))
+	var owned = ev.get("owned", p.get("owned", []))
+	p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
+	var pid := str(p.get("pid", ""))
+	p["owner"] = pid != "" and pid == Roles.owner_id() and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
+	var perms: Dictionary = Roles.ROLE_INFO["OWNER"]["perms"] if p["owner"] else p.get("pass_perms", {})
+	p["perms"] = perms
+	p["role"] = "OWNER" if p["owner"] else str(p.get("pass_role", ""))
+	p["rc"] = (Roles.ROLE_INFO["OWNER"]["color"] as Color).to_html(false) if p["owner"] else str(p.get("pass_rc", "ffffff"))
+	p["tag"] = bool(ev.get("tag", p.get("tag", false))) and bool(perms.get("tag", false))
+	var badge := str(ev.get("badge", p.get("badge", "")))
+	if (badge == "owner_badge" and not p["owner"]) or (badge == "role_badge" and not bool(perms.get("badge", false))):
+		badge = ""
+	p["badge"] = badge
 
 
 func _on_join_request(msg: Dictionary) -> void:
@@ -529,8 +584,11 @@ func _on_join_request(msg: Dictionary) -> void:
 		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room is full"})
 		return
 	var eps: Array = msg.get("eps", [])
-	punching[from] = {"eps": eps, "until": _now() + PUNCH_TIME}
-	_publish(PREFIX + "p/" + from, {"k": "ok", "from": my_id, "eps": _my_eps(), "name": room_name})
+	# their stamp will have to mark nh; ours marks their number (who we are)
+	var nh := Identity.nonce()
+	punching[from] = {"eps": eps, "until": _now() + PUNCH_TIME, "nh": nh}
+	_publish(PREFIX + "p/" + from, {"k": "ok", "from": my_id, "eps": _my_eps(), "name": room_name, "nh": nh,
+		"hpub": main.identity.pub_pem, "hsig": main.identity.sign("host:" + str(msg.get("nc", "")) + ":" + my_id)})
 
 
 func _punch_from_host(now: float) -> void:
@@ -549,6 +607,7 @@ func _punch_from_host(now: float) -> void:
 
 
 func _on_peer_connected(peer: int) -> void:
+	live_peers[peer] = true
 	if mode == HOSTING:
 		var pp := enet.get_peer(peer)
 		if pp:
@@ -556,6 +615,8 @@ func _on_peer_connected(peer: int) -> void:
 
 
 func _on_peer_disconnected(peer: int) -> void:
+	live_peers.erase(peer)
+	drop_at.erase(peer)
 	if mode == HOSTING:
 		var s := _slot_of_peer(peer)
 		if s > 0:
@@ -590,6 +651,8 @@ func _remove_player(s: int, how: String) -> void:
 		return
 	if netgame:
 		netgame.on_player_left(s)
+	var p: Dictionary = players[s]
+	print(Net.who_line("Player left", str(p.get("name", "?")), int(p.get("color", 0)), str(p.get("pid", "")), bool(p.get("owner", false))))
 	players.erase(s)
 	_drop_avatar(s, how)
 	_send_event_all({"t": "left", "slot": s, "how": how})
@@ -601,7 +664,11 @@ func _send_roster() -> void:
 	var list := []
 	for s in players:
 		var p: Dictionary = players[s]
-		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"]})
+		var owner: bool = p.get("owner", false)
+		# the owner's ID stays out: everyone sees "owner" instead
+		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"],
+			"pid": "" if owner else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
+			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", [])})
 	for s in players:
 		if s != 0:
 			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
@@ -612,11 +679,19 @@ func _send_roster() -> void:
 
 func _join_ready() -> void:
 	# keep the socket open: we punch through our router with it
-	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": PROTO})
+	join_nonce = Identity.nonce()
+	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": PROTO, "nc": join_nonce})
 	join_sent_at = _now()
 
 
 func _on_join_ok(msg: Dictionary) -> void:
+	# the host's stamp has to mark our number: then we know who they are
+	var hpub := str(msg.get("hpub", ""))
+	if not Identity.verify(hpub, "host:" + join_nonce + ":" + host_id, str(msg.get("hsig", ""))):
+		_fail("Couldn't check who's hosting that room")
+		return
+	host_pid = Identity.id_of(hpub)
+	host_nh = str(msg.get("nh", ""))
 	host_eps = msg.get("eps", [])
 	punch_until = _now() + PUNCH_TIME
 	punch_at = 0.0
@@ -665,8 +740,35 @@ func _on_peer_connected_client(peer: int) -> void:
 	var pp := enet.get_peer(1)
 	if pp:
 		pp.set_timeout(32, int(HOST_GONE_AFTER * 1000.0) - 1000, int(HOST_GONE_AFTER * 1000.0) + 5000)
-	_send_event(1, {"t": "hello", "id": my_id, "name": player.pname, "color": player.color_idx,
-		"hat": player.hat, "badge": player.face_badge, "black": player.badge_on})
+	# who we are, proved with our secret stamp, plus our role pass (if any)
+	var hello := _profile_fields()
+	hello["t"] = "hello"
+	hello["id"] = my_id
+	hello["pid"] = main.identity.id
+	hello["pub"] = main.identity.pub_pem
+	hello["sig"] = main.identity.sign("join:" + host_nh + ":" + my_id) if not test_bad_stamp else "00ff"
+	var pk = JSON.parse_string(str(main.profile.get_value("roles", "pass", "")))
+	hello["pass"] = pk if typeof(pk) == TYPE_DICTIONARY else {}
+	_send_event(1, hello)
+
+
+## What everyone sees of you (and the owner's role giver: what you own).
+func _profile_fields() -> Dictionary:
+	return {"name": player.pname, "color": player.color_idx, "hat": player.hat, "badge": player.face_badge,
+		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned)}
+
+
+## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the
+## owner (their name and ID stay out of everyone's log, their own too).
+static func who(n: String, color_idx: int, pid: String, owner: bool) -> String:
+	var c: String = "color: " + str(COLOR_NAMES[posmod(color_idx, COLOR_NAMES.size())])
+	if owner:
+		return "· " + c
+	return "%s · %s · Id: %s" % [n, c, pid if pid != "" else "?"]
+
+
+static func who_line(what: String, n: String, color_idx: int, pid: String, owner: bool) -> String:
+	return what + (" " if owner else ": ") + who(n, color_idx, pid, owner)
 
 
 func _host_gone() -> void:
@@ -682,7 +784,7 @@ func _host_gone() -> void:
 # First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON).
 
 func _send_event(peer: int, ev: Dictionary) -> void:
-	if enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+	if enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED or test_mute:
 		return
 	var b := PackedByteArray([3])
 	b.append_array(JSON.stringify(ev).to_utf8_buffer())
@@ -715,7 +817,7 @@ func send_event_host(ev: Dictionary) -> void:
 
 ## A raw packet to everyone in your room (hosting), reliable or not.
 func send_all(pkt: PackedByteArray, reliable: bool) -> void:
-	if enet == null or mode != HOSTING:
+	if enet == null or mode != HOSTING or test_mute:
 		return
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	for s in players:
@@ -748,6 +850,18 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		match str(ev.get("t", "")):
 			"hello":
 				var id := str(ev.get("id", ""))
+				# their secret stamp must mark the number we gave them, and their
+				# ID must be the one that stamp makes: otherwise they're out
+				var nh := str(punching.get(id, {}).get("nh", ""))
+				var pub := str(ev.get("pub", ""))
+				var pid := Identity.id_of(pub) if pub != "" else ""
+				if nh == "" or pid != str(ev.get("pid", "")) or not Identity.verify(pub, "join:" + nh + ":" + id, str(ev.get("sig", ""))):
+					print("Player kicked: couldn't check their ID")
+					kicks += 1
+					_send_event(peer, {"t": "kick", "why": "Couldn't check your ID"})
+					enet.poll()
+					drop_at[peer] = now + 0.5
+					return
 				var old := _slot_of_id(id)
 				if old > 0:
 					s = old # back after a drop-out
@@ -757,25 +871,29 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 					enet.disconnect_peer(peer)
 					return
 				var was: bool = players.has(s)
-				players[s] = {"id": id, "peer": peer, "name": clean_name(str(ev.get("name", "?"))),
-					"color": int(ev.get("color", 0)), "hat": str(ev.get("hat", "")), "badge": str(ev.get("badge", "")),
-					"black": bool(ev.get("black", false)), "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {}}
+				var pk = ev.get("pass", {})
+				var role_body := Roles.check_pass(pk, pid) if typeof(pk) == TYPE_DICTIONARY else {}
+				var p := {"id": id, "peer": peer, "pid": pid, "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {},
+					"pass_role": Roles.display(role_body), "pass_rc": Roles.color_of(role_body).to_html(false),
+					"pass_perms": role_body.get("perms", {})}
+				_apply_profile(p, ev)
+				players[s] = p
 				punching.erase(id)
 				_send_roster()
 				if netgame:
 					netgame.on_player_joined(s)
 				if not was:
-					main.ui.toast(players[s]["name"] + " joined", Color("#7bed9f"))
+					print(Net.who_line("Player joined", p["name"], p["color"], pid, p["owner"]))
+					main.ui.toast(p["name"] + " joined", Color("#7bed9f"))
 				changed.emit()
 			"profile":
 				if s > 0:
-					var p: Dictionary = players[s]
-					p["name"] = clean_name(str(ev.get("name", p["name"])))
-					p["color"] = int(ev.get("color", p["color"]))
-					p["hat"] = str(ev.get("hat", p["hat"]))
-					p["badge"] = str(ev.get("badge", p["badge"]))
-					p["black"] = bool(ev.get("black", p["black"]))
+					_apply_profile(players[s], ev)
 					_send_roster()
+			"relay":
+				# a role or a ban for someone in the room (from the owner or a CO-OWNER)
+				if s > 0:
+					_relay(s, int(ev.get("to", -1)), ev.get("m", {}))
 			"bye":
 				if s > 0:
 					var how := "dissolve" if str(ev.get("why", "")) == "afk" else "poof"
@@ -813,13 +931,26 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					var s := int(e.get("slot", -1))
 					if s < 0:
 						continue
+					var seen_before := players.has(s)
 					var p: Dictionary = players.get(s, {"last_rx": now, "afk": false, "away": false, "pose": {}})
 					p["name"] = str(e.get("name", "?"))
 					p["color"] = int(e.get("color", 0))
 					p["hat"] = str(e.get("hat", ""))
 					p["badge"] = str(e.get("badge", ""))
 					p["black"] = bool(e.get("black", false))
+					p["pid"] = str(e.get("pid", ""))
+					# the host's own claims: only as good as its stamp (checked when we joined)
+					p["owner"] = bool(e.get("owner", false)) and (s != 0 or host_pid == Roles.owner_id())
+					if s == 0 and not p["owner"]:
+						p["pid"] = host_pid
+					p["role"] = str(e.get("role", ""))
+					p["rc"] = str(e.get("rc", "ffffff"))
+					p["tag"] = bool(e.get("tag", false))
+					var owned = e.get("owned", [])
+					p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 					keep[s] = p
+					if not seen_before and s != int(ev.get("you", -1)):
+						print(Net.who_line("Player joined", p["name"], p["color"], p["pid"], p["owner"]))
 				players = keep
 				_sync_avatars()
 				if first:
@@ -834,9 +965,20 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			"left":
 				var s := int(ev.get("slot", -1))
 				if players.has(s):
+					var p: Dictionary = players[s]
+					print(Net.who_line("Player left", str(p.get("name", "?")), int(p.get("color", 0)), str(p.get("pid", "")), bool(p.get("owner", false))))
 					players.erase(s)
 					_drop_avatar(s, str(ev.get("how", "poof")))
 					changed.emit()
+			"kick":
+				var why := str(ev.get("why", "You were removed from the room"))
+				if mode == JOINING:
+					_fail(why)
+				else:
+					_go_offline_soon(why)
+					closing_at = now + 0.2
+			"role", "ban":
+				_direct(ev)
 			"close":
 				if avatars.has(0):
 					avatars[0].poof()
@@ -1005,6 +1147,7 @@ func _sync_avatars() -> void:
 			a.setup(main.level.meshes, main.fonts, main.level.phys, main.fx)
 			avatars[s] = a
 		a.slot = s
+		a.set_role(str(p.get("pid", "")), bool(p.get("owner", false)), str(p.get("role", "")), Color(str(p.get("rc", "ffffff"))), bool(p.get("tag", false)))
 		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
 	for s in avatars.keys():
 		if not players.has(s):
@@ -1051,6 +1194,11 @@ func update(dt: float, now: float) -> void:
 				_fail("Couldn't connect to that room" if host_id != "" else "No room with that code")
 		HOSTING:
 			if enet:
+				for peer in drop_at.keys():
+					if now >= float(drop_at[peer]):
+						drop_at.erase(peer)
+						if live_peers.has(peer):
+							enet.disconnect_peer(peer)
 				_punch_from_host(now)
 				_read_packets(now)
 				if now >= announce_at:
@@ -1145,11 +1293,66 @@ func _reset_afk() -> void:
 ## Your name/color/hat changed: tell the room.
 func profile_changed() -> void:
 	if mode == JOINED:
-		_send_event(1, {"t": "profile", "name": player.pname, "color": player.color_idx,
-			"hat": player.hat, "badge": player.face_badge, "black": player.badge_on})
+		var ev := _profile_fields()
+		ev["t"] = "profile"
+		_send_event(1, ev)
 	elif mode == HOSTING:
 		players[0] = _me_entry().merged({"pose": players[0].get("pose", {})}, true)
 		_send_roster()
+
+
+# ============================================================= roles + bans
+
+## Send a role pass or a ban (stamped) to whoever's in slot `to`: straight
+## there when hosting, through the host when joined.
+func send_direct(to: int, msg: Dictionary) -> void:
+	if mode == HOSTING:
+		if to == 0:
+			_direct(msg)
+		elif players.has(to):
+			_send_event(int(players[to]["peer"]), msg)
+			_after_ban(to, msg)
+	elif mode == JOINED:
+		if to == my_slot:
+			_direct(msg)
+		else:
+			_send_event(1, {"t": "relay", "to": to, "m": msg})
+
+
+## Hosting: pass it on (or it's for us).
+func _relay(from: int, to: int, msg) -> void:
+	if typeof(msg) != TYPE_DICTIONARY or not players.has(to):
+		return
+	if to == 0:
+		_direct(msg)
+	else:
+		_send_event(int(players[to]["peer"]), msg)
+		_after_ban(to, msg)
+
+
+## Hosting: a real ban (stamped by someone allowed to) also takes them out
+## of the room, in case their game doesn't close by itself.
+func _after_ban(to: int, msg: Dictionary) -> void:
+	if str(msg.get("t", "")) != "ban" or not players.has(to):
+		return
+	var p: Dictionary = players[to]
+	var bk = msg.get("k", {})
+	if typeof(bk) != TYPE_DICTIONARY or Roles.check_ban(bk, str(p.get("pid", ""))).is_empty():
+		return
+	print(Net.who_line("Player banned", str(p.get("name", "?")), int(p.get("color", 0)), str(p.get("pid", "")), bool(p.get("owner", false))))
+	drop_at[int(p["peer"])] = clock + 2.0
+
+
+## A role or a ban for you: your game checks the stamp itself.
+func _direct(msg: Dictionary) -> void:
+	var k = msg.get("k", {})
+	if typeof(k) != TYPE_DICTIONARY:
+		return
+	match str(msg.get("t", "")):
+		"role":
+			main.roles.receive_role(k)
+		"ban":
+			main.roles.receive_ban(k)
 
 
 func ping_ms() -> int:
