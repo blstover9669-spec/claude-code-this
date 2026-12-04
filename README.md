@@ -10,6 +10,13 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.1.6 (build 28) — voice chat:**
+- **Talk to each other:** in a room, your voice comes out of your fuzz, so everyone hears where you are. It only sends while you're talking. The first time, the headset asks if the game can use the microphone. To talk and hear each other, everyone needs V1.1.6.
+- **VOICE ON/OFF:** the button at the top right of the SERVERS board turns voice chat off (no microphone, no voices).
+- **MUTE:** a grey MUTE button left of each player's name tag stops you hearing just them. Poke it again to hear them.
+- **Private rooms:** don't stay alone in one for too long...
+- **Testing menu:** one new effect (owners only).
+
 **V1.1.5 (build 27) — OWNERs can give roles:**
 - **OWNERs give roles too:** someone the owner makes an OWNER (like the owner's own computer, which has its own ID) can give roles and take them away. Their passes carry their OWNER pass as proof, so nobody can fake one. Only OWNERs made with the owner's own stamp can do this, not OWNERs they make. To get a role given this way, you need V1.1.5.
 - **Hidden IDs:** an OWNER's ID stays hidden online, like the owner's.

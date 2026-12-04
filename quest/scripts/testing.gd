@@ -11,12 +11,13 @@ const ITEMS := [
 	["boing", "BOING"], ["tag", "TAG HIT"], ["spores", "SPORES"],
 	["sword", "SWORD HIT"], ["fanfare", "FANFARE"], ["snow", "SNOW"],
 	["hollow", "HOLLOW ONE"], ["ritual", "RITUAL"], ["candy", "CANDY CANE"],
+	["notalone", "NOT ALONE"],
 ]
 const COLORS := {"ghost": "#c59bff", "dissolve": "#74c0fc", "poof": "#f1e8ff", "boing": "#ff7ab8", "tag": "#ff9f43",
 	"spores": "#6dff7a", "sword": "#fff176", "fanfare": "#ffd166", "snow": "#e3f2ff", "hollow": "#8a8a96",
-	"ritual": "#ff6b6b", "candy": "#ff8fa3"}
+	"ritual": "#ff6b6b", "candy": "#ff8fa3", "notalone": "#e8b48f"}
 const BTN_W := 0.092
-const BTN_H := 0.036
+const BTN_H := 0.032
 const BTN_D := 0.012
 const PICKED := Color("#ffd43b")
 const REACH := 1.4
@@ -75,7 +76,7 @@ func setup(p_main) -> void:
 	for i in range(ITEMS.size()):
 		var col := i % 3
 		var row := i / 3
-		var pos := Vector3((col - 1) * 0.1, 0.064 - row * 0.046, 0.0)
+		var pos := Vector3((col - 1) * 0.1, 0.068 - row * 0.036, 0.0)
 		var mesh := MeshInstance3D.new()
 		var bx := BoxMesh.new()
 		bx.size = Vector3(BTN_W, BTN_H, BTN_D)
@@ -260,6 +261,11 @@ func spawn(id: String, at: Vector3) -> void:
 			spawned.append({"kind": "ritual", "node": _ritual(_ground_below(at)), "t0": now})
 		"candy":
 			spawned.append({"kind": "candy", "node": _peppermint(at), "t0": now, "base": at})
+		"notalone":
+			# the "You're not alone" scare, right now (no 5 minutes alone needed)
+			if main.notalone.phase == "":
+				main.notalone.done = false
+				main.notalone.start(now, true)
 
 
 ## A test fuzz standing at a spot, facing you.

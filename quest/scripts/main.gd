@@ -99,6 +99,12 @@ var pc := false
 ## the owner's private .exe: Shift+F1 opens the role giver as a flat window
 var owner_exe := false
 var flat_giver: FlatRoleGiver
+## voice chat in rooms, and the "You're not alone" scare (private rooms)
+var voice: VoiceChat
+var notalone: NotAlone
+## everything black for a while (the scare), on top of the quick blink
+var dark_t := -1.0
+var dark_len := 0.0
 const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)"
 
 
@@ -745,6 +751,12 @@ func _build() -> void:
 	flat_giver = FlatRoleGiver.new()
 	add_child(flat_giver)
 	flat_giver.setup(self, rolegiver)
+	voice = VoiceChat.new()
+	add_child(voice)
+	voice.setup(self)
+	notalone = NotAlone.new()
+	add_child(notalone)
+	notalone.setup(self)
 	load_profile()
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
@@ -762,6 +774,8 @@ func load_profile() -> void:
 			has_saved_name = player.pname != ""
 		_load_shop()
 		player.set_color(int(profile.get_value("player", "color", 0)))
+		if voice:
+			voice.on = bool(profile.get_value("settings", "voice", true))
 	ui.labels_dirty = true
 	ui.dirty = true
 
@@ -776,6 +790,14 @@ func _load_shop() -> void:
 	player.set_hat(str(profile.get_value("shop", "hat", "")))
 	player.set_face_badge(str(profile.get_value("shop", "face_badge", "")))
 	player.nametag_on = bool(profile.get_value("shop", "nametag_on", false))
+
+
+## VOICE on the SERVERS board: voice chat on or off (saved).
+func set_voice(v: bool) -> void:
+	voice.on = v
+	profile.set_value("settings", "voice", v)
+	profile.save(profile_path)
+	ui.toast("Voice chat ON" if v else "Voice chat OFF", Color("#7bed9f") if v else Color("#cbb8f0"))
 
 
 ## Shrooms, hats and the badge (kept apart from the name, so earning Shrooms
@@ -974,6 +996,8 @@ func step(dt: float, now: float) -> void:
 	if mode == "vr" or mode == "vrsim" or mode == "desktop":
 		server_board.update(dt, now)
 		rolegiver.update(dt, now)
+		voice.update(dt, now)
+		notalone.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
 	for b in bots:
@@ -1074,19 +1098,34 @@ func blink() -> void:
 	blink_t = 0.0
 
 
+## Everything goes black for this long, then fades back (the scare).
+func dark(seconds: float) -> void:
+	dark_t = 0.0
+	dark_len = seconds
+
+
 func _blink_step(dt: float) -> void:
-	if blink_t < 0.0:
+	if blink_t < 0.0 and dark_t < 0.0:
 		return
-	blink_t += dt
 	var a := 0.0
-	if blink_t < 0.08:
-		a = blink_t / 0.08
-	elif blink_t < 0.14:
-		a = 1.0
-	elif blink_t < 0.32:
-		a = 1.0 - (blink_t - 0.14) / 0.18
-	else:
-		blink_t = -1.0
+	if blink_t >= 0.0:
+		blink_t += dt
+		if blink_t < 0.08:
+			a = blink_t / 0.08
+		elif blink_t < 0.14:
+			a = 1.0
+		elif blink_t < 0.32:
+			a = 1.0 - (blink_t - 0.14) / 0.18
+		else:
+			blink_t = -1.0
+	if dark_t >= 0.0:
+		dark_t += dt
+		if dark_t < dark_len:
+			a = 1.0
+		elif dark_t < dark_len + 0.4:
+			a = maxf(a, 1.0 - (dark_t - dark_len) / 0.4)
+		else:
+			dark_t = -1.0
 	blink_mat.albedo_color.a = a
 	blink_mesh.visible = a > 0.0
 
@@ -1517,6 +1556,18 @@ func _setup_shot() -> void:
 			_look(eye, Vector3(0.5, ground_y(0.5, 12.5) + 1.2, 12.5))
 			player.head = eye
 			rolegiver._ban_buttons(0.0)
+			voice._mute_buttons(0.0)
+		"notalone", "notalone_side":
+			# the scare: the skin-colored fuzz on its hands, arms stretched as far as they go
+			mode = "freecam"
+			var eye2 := Vector3(0.5, ground_y(0.5, 15.4) + 1.6, 15.4)
+			player.head = eye2
+			player.head_basis = Basis.IDENTITY
+			notalone._appear(0.0)
+			if shot_view == "notalone":
+				_look(eye2, notalone.spot + Vector3(0, 0.75, 0))
+			else:
+				_look(eye2 + Vector3(2.2, -0.3, -0.7), notalone.spot + Vector3(0, 0.8, 0))
 		"players":
 			# other players: one live, one sitting on its chair as a ghost, one dissolving
 			net.brokers.clear()

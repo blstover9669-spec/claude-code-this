@@ -784,7 +784,8 @@ func _host_gone() -> void:
 
 
 # ================================================================= messages
-# First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON).
+# First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON),
+# 4 bots (host -> everyone), 5 voice (VoiceChat: you -> host -> everyone else).
 
 func _send_event(peer: int, ev: Dictionary) -> void:
 	if enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED or test_mute:
@@ -816,6 +817,22 @@ func send_event_to(s: int, ev: Dictionary) -> void:
 func send_event_host(ev: Dictionary) -> void:
 	if mode == JOINED:
 		_send_event(1, ev)
+
+
+## A voice packet (VoiceChat): to the host, who passes it on; or, hosting, to
+## everyone. Never waits for a lost one.
+func send_voice(b: PackedByteArray) -> void:
+	if enet == null or enet.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or test_mute:
+		return
+	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	if mode == JOINED:
+		enet.set_target_peer(1)
+		enet.put_packet(b)
+	elif mode == HOSTING:
+		for s in players:
+			if s != 0:
+				enet.set_target_peer(int(players[s]["peer"]))
+				enet.put_packet(b)
 
 
 ## A raw packet to everyone in your room (hosting), reliable or not.
@@ -908,6 +925,18 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		return
 	if s < 0 or not players.has(s):
 		return
+	if pkt[0] == VoiceChat.PKT and pkt.size() > 3:
+		# someone talking: on to everyone else, and out of their fuzz here
+		pkt[1] = s
+		if not test_mute:
+			enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+			for o in players:
+				if o != 0 and o != s:
+					enet.set_target_peer(int(players[o]["peer"]))
+					enet.put_packet(pkt)
+		if main.voice:
+			main.voice.hear(s, pkt)
+		return
 	if pkt[0] == 1 and pkt.size() >= 2 + POSE_BYTES:
 		var p: Dictionary = players[s]
 		p["last_rx"] = now
@@ -994,6 +1023,10 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 	if pkt[0] == 4:
 		if mode == JOINED and netgame:
 			netgame.on_bots(pkt, now)
+		return
+	if pkt[0] == VoiceChat.PKT and pkt.size() > 3:
+		if main.voice:
+			main.voice.hear(pkt[1], pkt)
 		return
 	if pkt[0] == 2 and pkt.size() >= 2:
 		var count := pkt[1]

@@ -3,7 +3,7 @@ extends Node3D
 ## The SERVERS board next to the spawn: every open room (poke one to join),
 ## HOST (a public room), PRIVATE (a room only friends with its 4-digit code can
 ## find), CODE (a keypad to type a friend's code) and LEAVE. The buttons look and
-## press like the spawn buttons.
+## press like the spawn buttons. VOICE (top right) turns voice chat on and off.
 
 const W := 1.7
 const H := 1.3
@@ -76,6 +76,7 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	_button("leave", "LEAVE", Vector3(0.6, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ff6b6b"))
 	# the owner can always unban themselves
 	_button("unban", "UNBAN", Vector3(0, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd43b"))
+	_button("voice", "VOICE ON", Vector3(0.72, H * 0.5 - 0.075, 0), Vector2(0.24, 0.09), Color("#51cf66"))
 	net.changed.connect(refresh)
 	net.rooms_changed.connect(refresh)
 	refresh()
@@ -161,6 +162,11 @@ func refresh() -> void:
 		_show(id, false)
 	for k in ["host", "private", "code"]:
 		_show(k, not online and not busy and not coding)
+	var vc = net.main.voice
+	if vc:
+		_show("voice", true)
+		buttons["voice"]["label"].text = "VOICE ON" if vc.on else "VOICE OFF"
+		buttons["voice"]["mat"].set_shader_parameter("color", Color("#51cf66") if vc.on else Color("#9e9aa8"))
 	_show("back", coding)
 	_show("leave", online)
 	info_label.text = ""
@@ -276,6 +282,8 @@ func press(id: String, hand := 1) -> void:
 			view = "list"
 		"leave":
 			net.leave("")
+		"voice":
+			net.main.set_voice(not net.main.voice.on)
 		"unban":
 			if net.main.roles.can_give():
 				net.main.roles.unban()

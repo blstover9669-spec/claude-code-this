@@ -885,6 +885,8 @@ func _testing_check() -> Dictionary:
 	for it in TestingMenu.ITEMS:
 		tm.spawn(it[0], P.head + Vector3(0, 0, -1.5))
 	var count := tm.spawned.size()
+	res["not_alone_starts"] = m.notalone.phase == "voice" and m.notalone.forced
+	m.notalone.stop()
 	tick.call(int(9.0 / DT))
 	res["all_effects_clean_up"] = count >= 6 and tm.spawned.is_empty()
 	# the ghost chair: after 3 s the ghost fuzz sits on its chair
@@ -1426,6 +1428,261 @@ func _roles_check() -> Dictionary:
 	rg.flat = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	m.roles.is_owner = false
+	return res
+
+
+## Voice chat: the one-byte sound code, hearing when you talk (and not the
+## room's hum), a voice coming out of someone's fuzz, MUTE and VOICE off.
+func _voice_check() -> Dictionary:
+	var res := {}
+	var vc: VoiceChat = m.voice
+	var net: Net = m.net
+	var worst := 0.0
+	for x in [0.001, -0.01, 0.05, -0.2, 0.5, -0.9, 1.0]:
+		var y := VoiceChat.unsqueeze(VoiceChat.squeeze(x))
+		worst = maxf(worst, absf(y - x) / maxf(absf(x), 0.01))
+	res["code_close"] = worst < 0.06
+	res["code_keeps_sign"] = VoiceChat.unsqueeze(VoiceChat.squeeze(-0.3)) < 0.0 and VoiceChat.unsqueeze(VoiceChat.squeeze(0.3)) > 0.0 \
+		and absf(VoiceChat.unsqueeze(VoiceChat.squeeze(0.0))) < 0.001
+	# hearing you: a voice-loud sound counts, a quiet hum doesn't
+	vc.test_mode = true
+	vc.listen = true
+	var rate := AudioServer.get_mix_rate()
+	var feed := func(amp: float, secs: float, hz: float) -> void:
+		var n := int(rate * 0.05)
+		var t := 0
+		while t < int(rate * secs):
+			var buf := PackedFloat32Array()
+			buf.resize(n)
+			for i in range(n):
+				buf[i] = amp * sin(TAU * hz * float(t + i) / rate)
+			vc.fake_mic = buf
+			vc.update(0.05, now)
+			now += 0.05
+			t += n
+	var out_before := vc.out.size()
+	feed.call(0.02, 2.0, 120.0)
+	res["hum_isnt_talking"] = not vc.speaking
+	feed.call(0.3, 0.6, 300.0)
+	res["talking_heard"] = vc.speaking and vc.mic_ok
+	res["level"] = snappedf(vc.level, 0.01)
+	feed.call(0.0, 1.0, 300.0)
+	res["quiet_again"] = not vc.speaking
+	vc.listen = false
+	vc.update(0.05, now)
+	# a voice packet from someone in the room comes out of their fuzz
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	net.avatars[7] = av
+	net.players[7] = {"name": "PIP", "pid": "K7M2X9QP4RT8ZB3WN6HD"}
+	var pkt := PackedByteArray([VoiceChat.PKT, 7, 0])
+	for i in range(VoiceChat.CHUNK):
+		pkt.append(VoiceChat.squeeze(0.3 * sin(TAU * 300.0 * i / VoiceChat.RATE)))
+	vc.hear(7, pkt)
+	var v: Dictionary = vc.voices.get(7, {})
+	res["voice_from_their_fuzz"] = not v.is_empty() and (v["player"] as Node).get_parent() == av.body_root
+	var pb: AudioStreamGeneratorPlayback = v["pb"] if not v.is_empty() else null
+	var room := func() -> int: return pb.get_frames_available() if pb else 0
+	var r0: int = room.call()
+	vc.hear(7, pkt)
+	res["voice_plays"] = pb != null and r0 - int(room.call()) > VoiceChat.CHUNK / 2
+	# MUTE (by their ID): nothing more from them
+	vc.toggle_mute(7)
+	var r1: int = room.call()
+	vc.hear(7, pkt)
+	res["mute_stops_them"] = vc.is_muted(7) and int(room.call()) >= r1
+	vc.toggle_mute(7)
+	# VOICE off: nobody
+	vc.on = false
+	var r2: int = room.call()
+	vc.hear(7, pkt)
+	res["voice_off_hears_nobody"] = int(room.call()) >= r2
+	vc.on = true
+	# MUTE, left of their name tag: poke it
+	net.mode = Net.HOSTING
+	vc.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	vc.update(0.05, now)
+	var mb: Dictionary = vc.mute_btns.get(7, {})
+	res["mute_button_shows"] = not mb.is_empty()
+	if not mb.is_empty():
+		now += 1.0
+		vc.fake_hands = [Vector3(0, -100, 0), (mb["mesh"] as MeshInstance3D).global_position]
+		vc.update(0.05, now)
+		vc.update(0.05, now + 0.05)
+		res["mute_button_mutes"] = vc.is_muted(7) and (mb["label"] as Label3D).text == "MUTED"
+		vc.toggle_mute(7)
+	net.mode = Net.OFFLINE
+	net.players.erase(7)
+	net.avatars.erase(7)
+	av.queue_free()
+	vc.fake_hands = []
+	vc.update(0.05, now)
+	res["buttons_gone_offline"] = vc.mute_btns.is_empty()
+	vc.test_mode = false
+	return res
+
+
+## "You're not alone": 5 minutes alone in your own private room, the voice, a
+## word from you, the scream, the fuzz on its hands, the lunge and the dark.
+func _notalone_check() -> Dictionary:
+	var res := {}
+	var na: NotAlone = m.notalone
+	var vc: VoiceChat = m.voice
+	var net: Net = m.net
+	na.stop()
+	na.done = false
+	vc.test_mode = true
+	var run := func(secs: float) -> void:
+		for i in range(int(round(secs / 0.1))):
+			na.update(0.1, now)
+			m._blink_step(0.1)
+			now += 0.1
+	run.call(320.0)
+	res["not_when_offline"] = na.phase == ""
+	net.mode = Net.HOSTING
+	net.private_room = true
+	var was_players: Dictionary = net.players
+	net.players = {0: {"name": "YOU"}}
+	run.call(290.0)
+	res["not_before_5_min"] = na.phase == ""
+	run.call(15.0)
+	res["voice_after_5_min"] = na.phase == "voice" and vc.listen
+	run.call(10.0)
+	res["voice_repeats"] = na.says >= 2
+	# a friend joins: it goes quiet (and can come back later)
+	net.players[1] = {"name": "PIP"}
+	run.call(1.0)
+	res["called_off_when_someone_joins"] = na.phase == "" and not vc.listen
+	net.players.erase(1)
+	run.call(301.0)
+	res["comes_back"] = na.phase == "voice"
+	# you say something: it screams
+	vc.mic_ok = true
+	vc.speaking = true
+	run.call(0.2)
+	res["screams_when_you_talk"] = na.phase == "scream" and na.scream.playing
+	vc.speaking = false
+	run.call(4.5)
+	res["waits_5_s"] = na.phase == "scream"
+	run.call(0.7)
+	res["fuzz_appears"] = na.phase == "fuzz" and na.fuzz != null and na.fuzz.visible
+	if na.fuzz:
+		var f: RemoteAvatar = na.fuzz
+		res["upside_down"] = f.body_root.global_transform.basis.y.y < -0.9
+		var bp := f.body_root.global_position
+		var flat := Vector2(bp.x - P.head.x, bp.z - P.head.z).length()
+		res["in_front_of_you"] = flat > 1.1 and flat < 1.7
+		var h0: Vector3 = f.hands[0].global_position
+		res["on_its_hands"] = absf(h0.y - (na.spot.y + 0.06)) < 0.02
+		res["arms_stretched_to_the_limit"] = absf((bp.y - 0.02) - h0.y - VRPlayer.MAX_ARM) < 0.02
+		res["skin_colored"] = f.body_mat.albedo_color.is_equal_approx(NotAlone.SKIN)
+		res["no_name"] = not f.name_tag.visible
+	run.call(2.3)
+	res["lunges"] = na.phase == "lunge" or na.phase == "dark"
+	run.call(0.3)
+	res["goes_black"] = na.phase == "dark" and m.blink_mesh.visible and is_equal_approx(m.blink_mat.albedo_color.a, 1.0) \
+		and na.fuzz == null and not na.scream.playing
+	run.call(2.0)
+	res["then_gone"] = na.phase == "" and na.done and not m.blink_mesh.visible and not vc.listen
+	run.call(400.0)
+	res["once_per_start"] = na.phase == ""
+	# the microphone can't hear you: it screams anyway after 30 s
+	na.done = false
+	vc.mic_ok = false
+	na.start(now, true)
+	run.call(29.0)
+	res["no_mic_waits"] = na.phase == "voice"
+	run.call(2.0)
+	res["no_mic_screams_anyway"] = na.phase == "scream"
+	na.stop()
+	na.done = false
+	net.players = was_players
+	net.private_room = false
+	net.mode = Net.OFFLINE
+	vc.test_mode = false
+	return res
+
+
+## Voice chat live, between two copies (each "talks" a made-up sound instead
+## of using a microphone) and checks it hears the other:
+##   -- --selftest --only=mp4host --brokers=ws://127.0.0.1:8883/mqtt
+##   -- --selftest --only=mp4join --brokers=ws://127.0.0.1:8883/mqtt
+func _mp4_talk(secs: float) -> void:
+	var vc: VoiceChat = m.voice
+	var rate := AudioServer.get_mix_rate()
+	var end := Time.get_ticks_msec() * 0.001 + secs
+	var t := 0
+	while Time.get_ticks_msec() * 0.001 < end:
+		var n := int(rate / 60.0)
+		var buf := PackedFloat32Array()
+		buf.resize(n)
+		for i in range(n):
+			buf[i] = 0.3 * sin(TAU * 220.0 * float(t + i) / rate)
+		t += n
+		vc.fake_mic = buf
+		var ts := Time.get_ticks_msec() * 0.001
+		m.clock = ts
+		m.net._reset_afk()
+		m.step(1.0 / 60.0, ts)
+		OS.delay_msec(16)
+
+
+func _mp4_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var vc: VoiceChat = m.voice
+	vc.test_mode = true
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	# they talk first: we hear them, out of their fuzz
+	res["heard_them"] = _mp2_run(30.0, func() -> bool: return vc.heard >= 20)
+	res["their_voice_on_their_fuzz"] = vc.voices.has(s)
+	res["heard_count"] = vc.heard
+	# then we talk
+	_mp4_talk(3.0)
+	res["we_sent"] = vc.sent >= 20
+	_mp2_run(8.0)
+	net.leave("")
+	_mp2_run(1.0)
+	vc.test_mode = false
+	return res
+
+
+func _mp4_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var vc: VoiceChat = m.voice
+	vc.test_mode = true
+	_mp2_setup("JOINY", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(2.0)
+	# we talk: a made-up voice for 3 s
+	_mp4_talk(3.0)
+	res["we_sent"] = vc.sent >= 20
+	# then the host talks: we hear it, out of the host's fuzz
+	res["heard_host"] = _mp2_run(30.0, func() -> bool: return vc.heard >= 20)
+	res["host_voice_on_host_fuzz"] = vc.voices.has(0)
+	res["heard_count"] = vc.heard
+	_mp2_run(3.0)
+	net.leave("")
+	_mp2_run(1.0)
+	vc.test_mode = false
 	return res
 
 
@@ -2511,7 +2768,8 @@ func run(main) -> void:
 			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
-				"mp3host": _mp3_host, "mp3join": _mp3_join}
+				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
+				"mp4host": _mp4_host, "mp4join": _mp4_join}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -2613,6 +2871,8 @@ func run(main) -> void:
 	print("SELFTEST_DESKTOP ", JSON.stringify(_desktop_check()))
 	print("SELFTEST_NET ", JSON.stringify(_net_check()))
 	print("SELFTEST_ID ", JSON.stringify(_id_check()))
+	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
+	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 
 	# 8. bot-only rounds of every mode
