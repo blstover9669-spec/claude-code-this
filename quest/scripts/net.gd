@@ -546,6 +546,7 @@ func _me_entry() -> Dictionary:
 		"hat": player.hat, "badge": player.face_badge, "black": player.badge_on, "last_rx": _now(),
 		"afk": false, "away": false, "wardrobe": false, "pose": {},
 		"pid": main.identity.id, "owner": roles.is_owner, "role": roles.role_name(), "rc": roles.role_color().to_html(false),
+		"pass_owner": str(roles.role.get("role", "")) == "OWNER",
 		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned)}
 
 
@@ -665,9 +666,11 @@ func _send_roster() -> void:
 	for s in players:
 		var p: Dictionary = players[s]
 		var owner: bool = p.get("owner", false)
-		# the owner's ID stays out: everyone sees "owner" instead
+		# the owner's ID stays out (and an OWNER's the owner made, like the
+		# owner's computer): everyone sees "owner" instead
+		var hide: bool = owner or bool(p.get("pass_owner", false))
 		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"],
-			"pid": "" if owner else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
+			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
 			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", [])})
 	for s in players:
 		if s != 0:
@@ -875,7 +878,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				var role_body := Roles.check_pass(pk, pid) if typeof(pk) == TYPE_DICTIONARY else {}
 				var p := {"id": id, "peer": peer, "pid": pid, "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {},
 					"pass_role": Roles.display(role_body), "pass_rc": Roles.color_of(role_body).to_html(false),
-					"pass_perms": role_body.get("perms", {})}
+					"pass_perms": role_body.get("perms", {}), "pass_owner": str(role_body.get("role", "")) == "OWNER"}
 				_apply_profile(p, ev)
 				players[s] = p
 				punching.erase(id)
@@ -883,7 +886,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				if netgame:
 					netgame.on_player_joined(s)
 				if not was:
-					print(Net.who_line("Player joined", p["name"], p["color"], pid, p["owner"]))
+					print(Net.who_line("Player joined", p["name"], p["color"], pid, p["owner"] or p["pass_owner"]))
 					main.ui.toast(p["name"] + " joined", Color("#7bed9f"))
 				changed.emit()
 			"profile":
@@ -941,7 +944,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					p["pid"] = str(e.get("pid", ""))
 					# the host's own claims: only as good as its stamp (checked when we joined)
 					p["owner"] = bool(e.get("owner", false)) and (s != 0 or host_pid == Roles.owner_id())
-					if s == 0 and not p["owner"]:
+					if s == 0 and not p["owner"] and str(e.get("role", "")) != "OWNER":
 						p["pid"] = host_pid
 					p["role"] = str(e.get("role", ""))
 					p["rc"] = str(e.get("rc", "ffffff"))

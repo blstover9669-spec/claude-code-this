@@ -1295,6 +1295,39 @@ func _roles_check() -> Dictionary:
 		and Roles.parse_duration("1y 2mo") == 31536000 + 5184000 and Roles.parse_duration("") == 0
 	res["time_left_text"] = [Roles.fmt_left(6 * 86400 + 23 * 3600 + 59 * 60 + 12), Roles.fmt_left(3605), Roles.fmt_left(2 * 2592000 + 86400)]
 	res["time_left_right"] = res["time_left_text"] == ["6d 23h 59m 12s", "1h 5s", "2mo 1d"]
+	# an OWNER the owner made (like the owner's computer, "co" here) gives roles
+	# too: its passes carry its OWNER pass as proof; that can't be passed on
+	var saved_pass = m.profile.get_value("roles", "pass", "")
+	var lap_pass := r_own.make_pass(co.id, "OWNER")
+	m.profile.set_value("roles", "pass", JSON.stringify(lap_pass))
+	var r_lap: Roles = mk.call(co, false)
+	r_lap.role = Roles.check_pass(lap_pass, co.id)
+	res["owner_made_owner_can_give"] = r_lap.can_give() and r_own.can_give() and not r_mod.can_give()
+	var via := r_lap.make_pass(mod.id, "MODERATOR")
+	res["pass_from_owner_made_owner"] = Roles.check_pass(via, mod.id).get("role", "") == "MODERATOR"
+	res["chained_pass_survives_json"] = Roles.check_pass(JSON.parse_string(JSON.stringify(via)), mod.id).get("role", "") == "MODERATOR"
+	var via_bad: Dictionary = via.duplicate(true)
+	via_bad["p"]["role"] = "OWNER"
+	res["changed_chained_pass_fails"] = Roles.check_pass(via_bad, mod.id).is_empty()
+	var rv := r_lap.make_revoke(mod.id)
+	res["owner_made_owner_can_take_back"] = Roles.giver_ok(rv["r"].get("proof"), str(rv["r"]["by"])) \
+		and Identity.verify(str(rv["r"]["by"]), Identity.canon(rv["r"]), str(rv["s"]))
+	res["owner_made_owner_can_ban"] = not Roles.check_ban(r_lap.make_ban(mod.id, 60), mod.id).is_empty()
+	# someone else's OWNER pass isn't proof for you
+	var r_thief: Roles = mk.call(mod, false)
+	res["someone_elses_proof_fails"] = Roles.check_pass(r_thief.make_pass(own.id, "OWNER"), own.id).is_empty()
+	# a CO-OWNER's pass isn't proof enough
+	m.profile.set_value("roles", "pass", JSON.stringify(co_pass))
+	res["coowner_cant_give"] = Roles.check_pass(mk.call(co, false).make_pass(mod.id, "MODERATOR"), mod.id).is_empty()
+	# the OWNER it makes can't make more
+	m.profile.set_value("roles", "pass", JSON.stringify(lap_pass))
+	var second := r_lap.make_pass(mod.id, "OWNER")
+	var r_l2: Roles = mk.call(mod, false)
+	r_l2.role = Roles.check_pass(second, mod.id)
+	m.profile.set_value("roles", "pass", JSON.stringify(second))
+	res["second_hand_owner_cant_give"] = str(r_l2.role.get("role", "")) == "OWNER" and not r_l2.can_give() \
+		and Roles.check_pass(r_l2.make_pass(co.id, "MODERATOR"), co.id).is_empty()
+	m.profile.set_value("roles", "pass", saved_pass)
 	Roles.test_owner_id = ""
 	for p in paths:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
@@ -1330,6 +1363,68 @@ func _roles_check() -> Dictionary:
 	combo.call(2)
 	res["giver_closes_on_two"] = not rg.open
 	rg.fake = {}
+	# on a computer: the same role giver as a flat window
+	var fg: FlatRoleGiver = m.flat_giver
+	rg.flat = true
+	rg.open_giver()
+	fg._process(0.0)
+	var buttons_now := func() -> Array:
+		var out := []
+		for c in fg.box.get_children():
+			if c is Button:
+				out.append(c.text)
+		return out
+	res["flat_window_opens"] = fg.visible and not rg.panel.visible
+	res["flat_has_the_buttons"] = buttons_now.call().size() == rg.buttons.size() and rg.buttons.size() > 0
+	rg.target = -1
+	rg._show("roles")
+	fg._process(0.0)
+	var names: Array = buttons_now.call()
+	res["flat_roles_screen"] = names.has("OWNER") and names.has("CO-OWNER") and names.has("MODERATOR") and names.has("CUSTOM ROLE") and names.has("NONE")
+	fg.click("CUSTOM")
+	for k in [KEY_B, KEY_O, KEY_S, KEY_S]:
+		fg.key(k)
+	fg.key(KEY_BACKSPACE)
+	res["flat_typing"] = rg.screen == "cname" and rg.typed == "BOS"
+	fg.key(KEY_ENTER)
+	res["flat_enter_submits"] = rg.screen == "cperms"
+	rg.typed = ""
+	rg._show("ban")
+	for k in [KEY_2, KEY_H, KEY_3, KEY_0, KEY_M]:
+		fg.key(k)
+	res["flat_ban_typing"] = Roles.parse_duration(rg.typed) == 2 * 3600 + 30 * 60
+	fg.key(KEY_O)
+	res["flat_m_then_o_is_months"] = rg.typed.ends_with("mo ")
+	fg.key(KEY_ESCAPE)
+	fg._process(0.0)
+	res["flat_esc_closes"] = not rg.open and not fg.visible
+	# Shift+F1: only on the owner's .exe, only for the owner
+	var was_mode: String = m.mode
+	var was_test: bool = m.desk_test
+	m.mode = "desktop"
+	m.desk_test = false
+	var f1 := InputEventKey.new()
+	f1.keycode = KEY_F1
+	f1.pressed = true
+	f1.shift_pressed = true
+	m.owner_exe = false
+	m._input(f1)
+	res["shift_f1_not_on_normal_exe"] = not rg.open
+	m.owner_exe = true
+	m.roles.is_owner = false
+	m._input(f1)
+	res["shift_f1_not_for_others"] = not rg.open
+	m.roles.is_owner = true
+	m._input(f1)
+	res["shift_f1_opens"] = rg.open and rg.screen == "list"
+	m._input(f1)
+	res["shift_f1_closes"] = not rg.open
+	fg._process(0.0)
+	m.owner_exe = false
+	m.mode = was_mode
+	m.desk_test = was_test
+	rg.flat = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	m.roles.is_owner = false
 	return res
 

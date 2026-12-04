@@ -10,6 +10,11 @@ extends RefCounted
 ## can fake one without the owner's stamp. A pass you get is saved and counts
 ## from your next start ("restart your game to receive it").
 ##
+## Someone the owner makes an OWNER (like the owner's own computer, which has
+## its own ID) can give roles too: their passes carry their OWNER pass along
+## as proof. That proof has to be stamped by the owner's own stamp, so an
+## OWNER made that way can't hand the power on again.
+##
 ## Bans are stamped too, by the owner or a CO-OWNER: the banned player's game
 ## checks the stamp, saves the ban and closes. Until it runs out (internet
 ## time, online or offline) the SERVERS board is a red screen: no multiplayer.
@@ -196,6 +201,18 @@ func can_test() -> bool:
 	return can("test")
 
 
+## Can you give roles (the role giver)? The owner, and anyone the owner's own
+## stamp made an OWNER.
+func can_give() -> bool:
+	return is_owner or (str(role.get("role", "")) == "OWNER" and not role.has("proof"))
+
+
+## Your own saved pass (what you send as proof), or {}.
+func my_pass() -> Dictionary:
+	var pk = _json(str(main.profile.get_value("roles", "pass", "")))
+	return pk if typeof(pk) == TYPE_DICTIONARY else {}
+
+
 func role_name() -> String:
 	if is_owner:
 		return "OWNER"
@@ -228,10 +245,13 @@ func make_pass(target_id: String, r: String, custom_name := "", custom_perms := 
 		"badge": bool(custom_perms.get("badge", false)), "tag": bool(custom_perms.get("tag", false)), "ban": false}
 	var body := {"v": 1, "id": target_id, "role": r, "name": custom_name.substr(0, 14), "perms": p,
 		"at": int(identity.now_unix()), "by": identity.pub_pem}
+	if not is_owner:
+		body["proof"] = my_pass()
 	return {"p": body, "s": identity.sign(Identity.canon(body))}
 
 
-## A pass, checked: stamped by the owner, for this ID. Its body, or {}.
+## A pass, checked: stamped by the owner (or by an OWNER the owner made, with
+## their OWNER pass as proof), for this ID. Its body, or {}.
 static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 	if typeof(pk.get("p")) != TYPE_DICTIONARY:
 		return {}
@@ -239,7 +259,7 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 	if str(body.get("id", "")) != holder_id or holder_id == "":
 		return {}
 	var by := str(body.get("by", ""))
-	if Identity.id_of(by) != owner_id():
+	if Identity.id_of(by) != owner_id() and not giver_ok(body.get("proof"), by):
 		return {}
 	if not Identity.verify(by, Identity.canon(body), str(pk.get("s", ""))):
 		return {}
@@ -249,9 +269,22 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 	return body
 
 
+## Is this the OWNER pass of whoever stamped with "by", stamped by the owner's
+## own stamp (not passed on again)?
+static func giver_ok(proof, by: String) -> bool:
+	if typeof(proof) != TYPE_DICTIONARY or typeof(proof.get("p")) != TYPE_DICTIONARY:
+		return false
+	var pb: Dictionary = proof["p"]
+	if pb.has("proof") or str(pb.get("role", "")) != "OWNER":
+		return false
+	return not check_pass(proof, Identity.id_of(by)).is_empty()
+
+
 ## The owner takes a role away again.
 func make_revoke(target_id: String) -> Dictionary:
 	var body := {"v": 1, "id": target_id, "revoke": true, "at": int(identity.now_unix()), "by": identity.pub_pem}
+	if not is_owner:
+		body["proof"] = my_pass()
 	return {"r": body, "s": identity.sign(Identity.canon(body))}
 
 
@@ -270,7 +303,7 @@ func receive_role(msg: Dictionary) -> String:
 	if msg.has("r"):
 		var rb: Dictionary = msg["r"]
 		var by := str(rb.get("by", ""))
-		if str(rb.get("id", "")) != identity.id or Identity.id_of(by) != owner_id() \
+		if str(rb.get("id", "")) != identity.id or (Identity.id_of(by) != owner_id() and not giver_ok(rb.get("proof"), by)) \
 				or not Identity.verify(by, Identity.canon(rb), str(msg.get("s", ""))):
 			return ""
 		main.profile.set_value("roles", "pass", "")
@@ -303,12 +336,11 @@ func _save_customs() -> void:
 
 ## The owner or a CO-OWNER bans someone for this many seconds (stamped, with
 ## the CO-OWNER's pass so the other game can check they're allowed).
-func make_ban(target_id: String, seconds: int, my_pass := {}) -> Dictionary:
+func make_ban(target_id: String, seconds: int, p_pass := {}) -> Dictionary:
 	var body := {"v": 1, "id": target_id, "until": int(identity.now_unix()) + seconds, "at": int(identity.now_unix()),
 		"by": identity.pub_pem}
 	if not is_owner:
-		var pk = my_pass if not my_pass.is_empty() else _json(str(main.profile.get_value("roles", "pass", "")))
-		body["pass"] = pk if typeof(pk) == TYPE_DICTIONARY else {}
+		body["pass"] = p_pass if not p_pass.is_empty() else my_pass()
 	return {"b": body, "s": identity.sign(Identity.canon(body))}
 
 
@@ -359,7 +391,7 @@ func ban_left() -> float:
 	return maxf(0.0, float(ban.get("until", 0)) - identity.now_unix())
 
 
-## The owner can always unban themselves.
+## The owner (and an OWNER the owner made) can always unban themselves.
 func unban() -> void:
 	ban = {}
 	main.profile.set_value("roles", "ban", "")

@@ -9,6 +9,9 @@ extends Node3D
 ## Their game gets a pass stamped with your secret stamp: "You got MODERATOR!
 ## Restart your game to receive it."
 ##
+## On a computer the same screens show as a flat window instead (flat: see
+## FlatRoleGiver); the owner's private .exe opens it with Shift+F1.
+##
 ## Also here: the red BAN button at the right of other players' name tags,
 ## for the owner and CO-OWNERs. BAN asks how long (typed like 7d or 2h 30m);
 ## SUBMIT and their game closes, and they can't play multiplayer until it
@@ -45,6 +48,10 @@ var target := -1
 var typed := ""
 var perms := {"test": true, "badge": true, "tag": true}
 var combo_times: Array = []
+## on a computer: no floating panel, the flat window shows it (FlatRoleGiver)
+var flat := false
+## counts every change of screen (the flat window redraws when it moves)
+var version := 0
 var both_was := false
 var clock := 0.0
 var cool_all := 0.0
@@ -117,7 +124,8 @@ func _xb() -> bool:
 
 func set_open(v: bool) -> void:
 	open = v
-	panel.visible = v
+	version += 1
+	panel.visible = v and not flat
 	if v:
 		# a little in front of you, at chest height, facing you
 		var f := player.head_basis * Vector3(0, 0, -1)
@@ -183,7 +191,12 @@ func _btn(id: String, text: String, x: float, y: float, w: float, h: float, colo
 	return b
 
 
-func _text(text: String, x: float, y: float, pix: float, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label3D:
+## A line of text; with max_w it shrinks to fit that wide (meters).
+func _text(text: String, x: float, y: float, pix: float, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, max_w := 0.0) -> Label3D:
+	if max_w > 0.0:
+		var w64 := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+		if w64 * pix > max_w:
+			pix = max_w / maxf(w64, 1.0)
 	var l := _label(holder, text, pix, Vector3(x, y, 0.002), color)
 	l.horizontal_alignment = align
 	return l
@@ -195,6 +208,7 @@ func _target_name() -> String:
 
 func _show(s: String) -> void:
 	screen = s
+	version += 1
 	_clear()
 	info.text = ""
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -218,10 +232,13 @@ func _show(s: String) -> void:
 				holder.add_child(sw)
 				_btn("M:%d" % slot, "MORE", -W / 2.0 + 0.12, y, 0.1, 0.042, Color("#74c0fc"))
 				var pid := str(p.get("pid", ""))
-				_text(pid if pid != "" else ("(owner)" if p.get("owner", false) else "?"), -W / 2.0 + 0.18, y, 0.0003, Color("#cbb8f0"))
+				var hidden: bool = p.get("owner", false) or str(p.get("role", "")) == "OWNER"
+				# the ID, then the name (each shrinks to fit its space)
+				_text(pid if pid != "" else ("(owner)" if hidden else "?"), -W / 2.0 + 0.18, y, 0.0003, Color("#cbb8f0"),
+					HORIZONTAL_ALIGNMENT_LEFT, 0.1 - 0.02 - (-W / 2.0 + 0.18))
 				var nm := str(p.get("name", "?"))
 				var rl := str(p.get("role", ""))
-				_text(nm + ("  · " + rl if rl != "" else ""), 0.1, y, 0.00042, Color("#fff7ec"))
+				_text(nm + ("  · " + rl if rl != "" else ""), 0.1, y, 0.00042, Color("#fff7ec"), HORIZONTAL_ALIGNMENT_LEFT, W / 2.0 - 0.02 - 0.1)
 				rows += 1
 			if rows == 0:
 				info.text = "Host or join a room to give roles." if not net.in_room() else "Nobody else is in your room yet."
@@ -359,7 +376,7 @@ static func _del_ban(t: String) -> String:
 
 
 func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
-	if not roles.is_owner or not net.players.has(target):
+	if not roles.can_give() or not net.players.has(target):
 		return
 	var p: Dictionary = net.players[target]
 	var pid := str(p.get("pid", ""))
@@ -404,7 +421,7 @@ func update(dt: float, now: float) -> void:
 	both_was = both
 	while not combo_times.is_empty() and now - float(combo_times[0]) > COMBO_WINDOW:
 		combo_times.pop_front()
-	if not open and combo_times.size() >= COMBO_OPEN and roles.is_owner:
+	if not open and combo_times.size() >= COMBO_OPEN and roles.can_give():
 		combo_times.clear()
 		open_giver()
 	elif open and combo_times.size() >= COMBO_CLOSE:
@@ -420,7 +437,8 @@ func update(dt: float, now: float) -> void:
 			if sig != list_sig:
 				list_sig = sig
 				_show("list")
-		_pokes(now)
+		if not flat:
+			_pokes(now)
 	_ban_buttons(now)
 
 

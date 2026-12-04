@@ -94,12 +94,19 @@ var desk_hud: CanvasLayer
 var desk_look_hint: Label
 var desk_keys: Label
 var desk_view_was := ""
+## the computer version (the Windows .exe): a start screen, then keyboard and mouse
+var pc := false
+## the owner's private .exe: Shift+F1 opens the role giver as a flat window
+var owner_exe := false
+var flat_giver: FlatRoleGiver
 const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)"
 
 
 func _ready() -> void:
 	args = OS.get_cmdline_user_args()
 	web = OS.has_feature("web")
+	pc = not web and (OS.has_feature("pc") or "--pc" in args)
+	owner_exe = OS.has_feature("owner_exe") or "--owner-exe" in args
 	xr_interface = XRServer.find_interface("WebXR" if web else "OpenXR")
 	if not web and xr_interface and xr_interface.is_initialized():
 		get_viewport().use_xr = true
@@ -109,7 +116,7 @@ func _ready() -> void:
 	_make_fonts()
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
-	headset = "" if web else OS.get_model_name()
+	headset = "" if web or pc else OS.get_model_name()
 	xmas = is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args
 	if xr_on or "--view=loading" in args:
 		_show_loading()
@@ -142,6 +149,8 @@ func _ready() -> void:
 		player.visible = false
 	if web and shot_path == "":
 		_web_setup()
+	elif pc and not xr_on and shot_path == "":
+		_make_web_ui(true)
 	if shot_path != "":
 		_setup_shot()
 
@@ -162,7 +171,9 @@ func _web_setup() -> void:
 	xr_interface.call("is_session_supported", "immersive-vr")
 
 
-func _make_web_ui() -> void:
+## The start card: on the web (ENTER VR, PLAY ON COMPUTER, back to Mode 1),
+## or the computer version's (PLAY, QUIT).
+func _make_web_ui(pc_card := false) -> void:
 	web_ui = CanvasLayer.new()
 	add_child(web_ui)
 	var center := CenterContainer.new()
@@ -180,21 +191,27 @@ func _make_web_ui() -> void:
 	card.add_child(box)
 	var title := _web_label("SHROOM SCRAMBLE", 46, Color("#ffd166"))
 	box.add_child(title)
-	box.add_child(_web_label("Mode 2: New  ·  the Quest app in your browser", 20, Color("#e9d9ff")))
-	web_vr_btn = _web_button("Checking for VR...", Color("#51cf66"))
-	web_vr_btn.disabled = true
-	web_vr_btn.pressed.connect(_web_enter_vr)
-	box.add_child(web_vr_btn)
-	var pc := _web_button("PLAY ON COMPUTER", Color("#ffd166"))
-	pc.pressed.connect(_start_desktop)
-	box.add_child(pc)
-	web_note = _web_label("", 16, Color("#cbb8f0"))
+	box.add_child(_web_label("On your computer: keyboard and mouse" if pc_card else "Mode 2: New  ·  the Quest app in your browser", 20, Color("#e9d9ff")))
+	if not pc_card:
+		web_vr_btn = _web_button("Checking for VR...", Color("#51cf66"))
+		web_vr_btn.disabled = true
+		web_vr_btn.pressed.connect(_web_enter_vr)
+		box.add_child(web_vr_btn)
+	var play := _web_button("PLAY" if pc_card else "PLAY ON COMPUTER", Color("#ffd166"))
+	play.pressed.connect(_start_desktop)
+	box.add_child(play)
+	web_note = _web_label("WASD moves, the mouse looks, click to poke. F11: full screen." if pc_card else "", 16, Color("#cbb8f0"))
 	web_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	web_note.custom_minimum_size = Vector2(460, 0)
 	box.add_child(web_note)
-	var back := _web_button("Back to Mode 1: Old", Color("#74c0fc"))
-	back.pressed.connect(func() -> void: JavaScriptBridge.eval("window.location.href = '../index.html';"))
-	box.add_child(back)
+	if pc_card:
+		var quit := _web_button("QUIT", Color("#ff8787"))
+		quit.pressed.connect(func() -> void: get_tree().quit())
+		box.add_child(quit)
+	else:
+		var back := _web_button("Back to Mode 1: Old", Color("#74c0fc"))
+		back.pressed.connect(func() -> void: JavaScriptBridge.eval("window.location.href = '../index.html';"))
+		box.add_child(back)
 
 
 func _web_label(text: String, size: int, color: Color) -> Label:
@@ -280,7 +297,10 @@ func _on_web_failed(message: String) -> void:
 
 func _start_desktop() -> void:
 	mode = "desktop"
-	web_ui.visible = false
+	if web_ui:
+		web_ui.visible = false
+	# the role giver (a BAN from a name tag, or the owner's Shift+F1) shows flat
+	rolegiver.flat = true
 	_show_desk_hud(true)
 	player.visible = true
 	desk["yaw"] = 0.0
@@ -303,6 +323,9 @@ func _exit_desktop() -> void:
 			p.set_open(false)
 		p.fake = {}
 	mining.fake = {}
+	if rolegiver.open:
+		rolegiver.set_open(false)
+	rolegiver.flat = false
 	mode = "attract"
 	player.visible = false
 	game.set_human(false)
@@ -316,6 +339,17 @@ static func _key2(a: Key, b: Key) -> bool:
 
 func _desk_input() -> void:
 	if desk_test:
+		return
+	if flat_giver and flat_giver.visible:
+		# the role giver's window is open: you stand still, keys type in it
+		for k in ["fwd", "strafe"]:
+			desk[k] = 0.0
+		for k in ["jump", "sprint", "reach"]:
+			desk[k] = false
+		console.fake = {"0": false, "1": false}
+		budget.fake = {"1:ax_button": false, "0:by_button": false}
+		testing.fake = {"0:by_button": false, "1:by_button": false, "trigger": 0.0}
+		mining.fake = {"0:grip": 0.0, "1:grip": 0.0}
 		return
 	desk["fwd"] = (1.0 if _key2(KEY_W, KEY_UP) else 0.0) - (1.0 if _key2(KEY_S, KEY_DOWN) else 0.0)
 	desk["strafe"] = (1.0 if _key2(KEY_D, KEY_RIGHT) else 0.0) - (1.0 if _key2(KEY_A, KEY_LEFT) else 0.0)
@@ -336,7 +370,26 @@ func _desk_input() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	var ke := event as InputEventKey
+	var key_down := ke != null and ke.pressed and not ke.echo
+	if pc and key_down and ke.keycode == KEY_F11:
+		# full screen and back
+		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		return
 	if mode != "desktop" or desk_test:
+		return
+	if key_down and ke.keycode == KEY_F1 and ke.shift_pressed and owner_exe:
+		# the owner's private .exe: Shift+F1 opens the role giver (and closes it)
+		if rolegiver.open:
+			rolegiver.set_open(false)
+		elif roles.can_give():
+			rolegiver.open_giver()
+		return
+	if flat_giver and flat_giver.visible:
+		# the role giver's window has the mouse and the keys
+		if key_down:
+			flat_giver.key(ke.keycode)
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
@@ -394,7 +447,7 @@ func _show_desk_hud(on: bool) -> void:
 		dot.set_anchors_preset(Control.PRESET_CENTER)
 		dot.position -= Vector2(3, 3)
 		desk_hud.add_child(dot)
-		var keys := _web_label(DESK_KEYS, 15, Color(1, 1, 1, 0.9))
+		var keys := _web_label(_desk_keys_text(), 15, Color(1, 1, 1, 0.9))
 		desk_keys = keys
 		keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		keys.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -421,7 +474,11 @@ func _desk_hint(v: String) -> void:
 		"name":
 			desk_keys.text = "Type your name on the keyboard · Backspace deletes · Enter saves · mouse look"
 		_:
-			desk_keys.text = DESK_KEYS
+			desk_keys.text = _desk_keys_text()
+
+
+func _desk_keys_text() -> String:
+	return DESK_KEYS + (" · F11 full screen" if pc else "")
 
 
 func _hello() -> void:
@@ -685,11 +742,14 @@ func _build() -> void:
 	rolegiver = RoleGiver.new()
 	add_child(rolegiver)
 	rolegiver.setup(self)
+	flat_giver = FlatRoleGiver.new()
+	add_child(flat_giver)
+	flat_giver.setup(self, rolegiver)
 	load_profile()
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
 	_christmas_badge()
-	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else "the web", "on" if xmas else "off"])
+	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else ("a computer" if pc else "the web"), "on" if xmas else "off"])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 
@@ -1391,6 +1451,34 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			var fb := server_board.face.global_position
 			_look(fb + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fb)
+		"pc_card":
+			# the computer version's start screen, over the spinning island
+			pc = true
+			mode = "attract"
+			_make_web_ui(true)
+		"flat_giver", "flat_roles", "flat_ban":
+			# the owner's .exe: the role giver as a flat window (Shift+F1)
+			net.brokers.clear()
+			_fake_room()
+			roles.is_owner = true
+			pc = true
+			owner_exe = true
+			desk_test = true
+			mode = "desktop"
+			player.visible = true
+			player.start_desktop()
+			game.set_human(true)
+			_show_desk_hud(true)
+			rolegiver.flat = true
+			if shot_view == "flat_ban":
+				rolegiver.open_ban(1)
+				rolegiver.typed = "7d "
+				rolegiver._show("ban")
+			else:
+				rolegiver.open_giver()
+				if shot_view == "flat_roles":
+					rolegiver.target = 1
+					rolegiver._show("roles")
 		"rolegiver", "roles_screen", "ban_screen":
 			# the owner's role giver with two players in the room
 			net.brokers.clear()

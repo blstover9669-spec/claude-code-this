@@ -10,6 +10,12 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.1.5 (build 27) — OWNERs can give roles:**
+- **OWNERs give roles too:** someone the owner makes an OWNER (like the owner's own computer, which has its own ID) can give roles and take them away. Their passes carry their OWNER pass as proof, so nobody can fake one. Only OWNERs made with the owner's own stamp can do this, not OWNERs they make. To get a role given this way, you need V1.1.5.
+- **Hidden IDs:** an OWNER's ID stays hidden online, like the owner's.
+- **UNBAN:** an OWNER can unban themselves too.
+- **Role giver:** long IDs and names shrink to fit their row instead of running into each other.
+
 **V1.1.4 (build 26) — rules, IDs and roles:**
 - **Rules (TOS):** the first time you start this version, the Terms of Service show up with two tabs, GAME and MULTIPLAYER. I AGREE stays grey for 10 seconds so there's time to read. They only show again if the rules change. On a computer, Tab switches tabs and Enter agrees.
 - **Cosmetics tabs:** the Wardrobe shop has three tabs: HATS, BADGES and NAMETAGS.

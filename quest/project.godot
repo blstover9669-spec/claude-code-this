@@ -39,6 +39,7 @@ environment/defaults/default_clear_color=Color(0.969, 0.788, 0.678, 1)
 [xr]
 
 openxr/enabled=true
+openxr/enabled.pc=false
 openxr/reference_space=2
 openxr/foveation_level=3
 openxr/foveation_dynamic=true
