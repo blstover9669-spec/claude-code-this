@@ -13,10 +13,13 @@ extends Node3D
 ##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
 ##     and their whole screen goes white with "Boo bro you got jumpscared" in
 ##     the middle and a vine boom, then fades away).
+##   - MODS, on the board under ENTITIES: MODMENU. Poke it to equip it (then
+##     X opens the Modmenu on your left hand, wherever you go: PLATFORMS,
+##     FLY, GHOSTFUZZ, NOCLIP) and poke it again to take it off (the Modmenu
+##     closes and all of it turns off). GHOSTFUZZ: with it on, press A (G on
+##     a computer): nobody can see you, your hands and arms go and you see
+##     blue balls instead; press A again and you're back.
 ##   - The TV, right of the board: the spawn, live (a camera there).
-##   - GHOSTFUZZ is in the Modmenu (X): with it on, press A (G on a computer):
-##     nobody can see you, your hands and arms go and you see blue balls
-##     instead; press A again and you're back.
 ##   - EXIT, at one end: back out in front of the VENTS button.
 ##   - The vent at the other end: you go under the grass and snow. Move around
 ##     down there (nobody sees you), then jump: you pop up on top, right where
@@ -70,6 +73,7 @@ const SCARE_HOLD := 0.35
 const SCARE_FADE := 1.4
 const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "scare": "JUMPSCARE"}
 const METAL := Color("#8d939b")
+const MOD_PURPLE := Color("#c59bff")
 const DARK_METAL := Color("#565b63")
 const INK := Color("#2a1640")
 ## the climbing cube by the spawn, and which way its free side faces
@@ -116,7 +120,9 @@ var under_root: Node3D
 var under_floor: MeshInstance3D
 var tint: MeshInstance3D
 var last_good := Vector3.ZERO
-## GHOSTFUZZ: on from the MODS board (ghost_on), then A hides you (ghost)
+## the MODMENU from the MOD BOARD: equipped (X opens the Modmenu) or not
+var modmenu_on := false
+## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
 var ghost_on := false
 var ghost := false
 ## your hand meshes (mitt, thumb) and the blue balls you see instead while a ghost
@@ -370,6 +376,9 @@ func _load_hall() -> void:
 	div.position = Vector3(0, -0.1, 0.02)
 	board.add_child(div)
 	_btn(board, "death", "Entity 1 - DEATH", Vector2(-0.39, 0.1), Vector2(0.66, 0.14), Color("#ff8a1f"))
+	# MODS (under ENTITIES): the MODMENU, to equip and take off
+	_label(board, "MODS", 0.0011, Vector3(-0.39, -0.06, 0.02), MOD_PURPLE)
+	_btn(board, "modmenu", "MODMENU", Vector2(-0.39, -0.2), Vector2(0.66, 0.12), MOD_PURPLE)
 	var y := 0.1
 	for id in ITEMS:
 		_btn(board, id, ITEMS[id], Vector2(0.39, y), Vector2(0.66, 0.12), Color("#f1e8ff"))
@@ -451,11 +460,11 @@ func _unload_hall() -> void:
 		ph.set_box(i, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
 
 
-## The boards show what you've got on (DEATH, a scythe, the JUMPSCARE, GHOSTFUZZ).
+## The board shows what you've got on (DEATH, a scythe, the JUMPSCARE, the MODMENU).
 func _paint_buttons() -> void:
-	if buttons.has("ghost"):
-		(buttons["ghost"]["label"] as Label3D).text = "GHOSTFUZZ (ON)" if ghost_on else "GHOSTFUZZ"
-		(buttons["ghost"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if ghost_on else Color("#c59bff"))
+	if buttons.has("modmenu"):
+		(buttons["modmenu"]["label"] as Label3D).text = "MODMENU (ON)" if modmenu_on else "MODMENU"
+		(buttons["modmenu"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if modmenu_on else MOD_PURPLE)
 	if buttons.has("death"):
 		(buttons["death"]["label"] as Label3D).text = "DEATH: ON (poke to stop)" if death else "Entity 1 - DEATH"
 		(buttons["death"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if death else Color("#ff8a1f"))
@@ -722,7 +731,22 @@ func pop_up() -> void:
 	_burst()
 
 
-## GHOSTFUZZ from the MODS board: then A makes you a ghost (and back).
+## The MODMENU equipped (X opens the Modmenu) or taken off (it closes, and
+## everything in it turns off: GHOSTFUZZ too).
+func set_modmenu(on: bool) -> void:
+	if on == modmenu_on:
+		return
+	modmenu_on = on
+	if not on:
+		set_ghost_on(false)
+		if main.modmenu:
+			main.modmenu._all_off()
+	_paint_buttons()
+	var key := "press X" if main.mode == "desktop" else "tap X"
+	main.ui.toast(("MODMENU on: %s to open it" % key) if on else "MODMENU off", MOD_PURPLE, true)
+
+
+## GHOSTFUZZ from the Modmenu: then A makes you a ghost (and back).
 func set_ghost_on(on: bool) -> void:
 	if on == ghost_on:
 		return
@@ -857,8 +881,8 @@ func press(id: String) -> void:
 			leave()
 		"under":
 			go_under()
-		"ghost":
-			set_ghost_on(not ghost_on)
+		"modmenu":
+			set_modmenu(not modmenu_on)
 		_:
 			if ITEMS.has(id):
 				set_item("" if item == id else id)
@@ -880,6 +904,8 @@ func update(dt: float, now: float) -> void:
 			set_item("")
 		if ghost_on:
 			set_ghost_on(false)
+		if modmenu_on:
+			set_modmenu(false)
 	door.visible = may and not inside and not under and not rising
 	if under:
 		_under_step()

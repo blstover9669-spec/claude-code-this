@@ -492,7 +492,9 @@ func _xmas_check() -> Dictionary:
 		res["snowy_map"] = mat is ShaderMaterial and (mat as ShaderMaterial).shader.code.contains("snowy")
 		res["snow_falling"] = m.level.snowfall != null and m.level.snowfall.visible
 		res["icy_lava"] = ((m.level.lava.material_override as ShaderMaterial).get_shader_parameter("col_a") as Color).b > 0.9
-		res["jingle_bells_s"] = snappedf((m.sfx.wind.stream as AudioStreamWAV).get_length(), 0.1)
+		var jb: AudioStream = m.sfx.wind.stream
+		res["jingle_bells_s"] = snappedf(jb.get_length(), 0.1) if jb else 0.0
+		res["jingle_bells_loops"] = jb is AudioStreamOggVorbis and (jb as AudioStreamOggVorbis).loop
 		res["bots_in_christmas_gear"] = m.bots[0].hat_node.mesh == m.level.meshes["hatonly_santa"] and m.bots[1].hat_node.mesh == m.level.meshes["hatonly_candycane"]
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	P.owned = PackedStringArray()
@@ -1699,7 +1701,7 @@ func _vents_check() -> Dictionary:
 	v._tv_step(now + 1.0)
 	res["tv_keeps_updating"] = v.tv_view.render_target_update_mode == SubViewport.UPDATE_ONCE
 	res["no_snow_inside"] = m.level.snowfall == null or not m.level.snowfall.visible
-	res["one_mod_board"] = ["death", "scythe_s", "scythe_m", "scare"].all(func(id): return v.buttons.has(id) \
+	res["one_mod_board"] = ["death", "modmenu", "scythe_s", "scythe_m", "scare"].all(func(id): return v.buttons.has(id) \
 		and v.buttons[id]["frame"] == v.buttons["death"]["frame"]) and not v.buttons.has("ghost")
 	var at_btn := func(id: String) -> Vector3:
 		var b: Dictionary = v.buttons[id]
@@ -1726,6 +1728,11 @@ func _vents_check() -> Dictionary:
 	res["jumpscare_in_hand"] = v.item == "scare" and v.held != null and not v.held.has_meta("blade")
 	poke.call(at_btn.call("scare"))
 	res["poke_again_takes_it_off"] = v.item == "" and v.held == null
+	# MODS: the MODMENU, equipped and taken off on the board
+	poke.call(at_btn.call("modmenu"))
+	res["modmenu_equips"] = v.modmenu_on and m.modmenu.allowed() and (v.buttons["modmenu"]["label"] as Label3D).text == "MODMENU (ON)"
+	poke.call(at_btn.call("modmenu"))
+	res["modmenu_takes_off"] = not v.modmenu_on and not m.modmenu.allowed()
 	# kicks and jumpscares: a stand-in owner's game, two players nearby
 	Roles.test_owner_id = m.identity.id
 	r.is_owner = true
@@ -1903,6 +1910,7 @@ func _vents_check() -> Dictionary:
 	res["hallway_walls_gone"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, hl) > 1.0
 	# GHOSTFUZZ (from the Modmenu), then A hides you (blue balls for hands, no arms); A again shows you
 	v.enter()
+	v.set_modmenu(true)
 	m.modmenu.toggle("ghost")
 	res["ghostfuzz_on_not_hidden_yet"] = v.ghost_on and not v.ghost
 	var press_a := func(with_x: bool) -> void:
@@ -1923,6 +1931,10 @@ func _vents_check() -> Dictionary:
 	m.modmenu.toggle("ghost")
 	press_a.call(false)
 	res["without_ghostfuzz_a_does_nothing"] = not v.ghost_on and not v.ghost
+	# taking the MODMENU off turns GHOSTFUZZ off too
+	m.modmenu.toggle("ghost")
+	v.set_modmenu(false)
+	res["modmenu_off_ghostfuzz_off"] = not v.ghost_on and not v.ghost
 	# the other end: under the grass and snow (below the VENTS button)
 	poke.call(at_btn.call("under"))
 	var uh := P.rig_pos + P.rig_basis * P.head_local
@@ -2796,6 +2808,10 @@ func _mod_check() -> Dictionary:
 	tap.call({"0:ax_button": true})
 	res["no_modmenu_for_players"] = not mm.open and not mm.panel.visible
 	r.role = {"role": "MODERATOR"}
+	tap.call({"0:ax_button": true})
+	res["not_until_equipped"] = not mm.open
+	# equipped on the MOD BOARD
+	m.vents.set_modmenu(true)
 	tap.call({"0:ax_button": true, "1:ax_button": true})
 	res["x_and_a_is_not_the_modmenu"] = not mm.open
 	tap.call({"0:ax_button": true, "1:by_button": true})
@@ -2854,11 +2870,24 @@ func _mod_check() -> Dictionary:
 	res["noclip_through_things"] = deepest[0] < -0.2 and P.head.z < Vents.CUBE.z - 2.0
 	poke.call("noclip")
 	res["noclip_off"] = not mm.noclip and not P.noclip
-	# no role any more: all off, menu closed
+	# taken off on the MOD BOARD: the menu closes and everything turns off (GHOSTFUZZ too), X does nothing
+	poke.call("fly")
+	poke.call("ghost")
+	var was_on: bool = mm.fly and m.vents.ghost_on
+	m.vents.set_modmenu(false)
+	run.call(2)
+	res["taking_it_off_turns_all_off"] = was_on and not mm.open and not mm.fly and not m.vents.ghost_on and P.fly_dir == Vector3.ZERO
+	tap.call({"0:ax_button": true})
+	res["x_does_nothing_once_off"] = not mm.open
+	# equipped again, then no role any more: all off, menu closed, taken off
+	m.vents.set_modmenu(true)
+	tap.call({"0:ax_button": true})
 	poke.call("fly")
 	r.role = {}
 	run.call(2)
-	res["role_gone_all_off"] = not mm.open and not mm.fly and not mm.platforms and not mm.noclip and P.fly_dir == Vector3.ZERO
+	m.vents.update(DT, now)
+	res["role_gone_all_off"] = not mm.open and not mm.fly and not mm.platforms and not mm.noclip and P.fly_dir == Vector3.ZERO \
+		and not m.vents.modmenu_on
 	mm.fake.clear()
 	_place(Vector3(2, 0.9, 9), 0.0)
 	run.call(2)

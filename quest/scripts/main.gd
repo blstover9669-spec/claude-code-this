@@ -1475,6 +1475,7 @@ func _setup_shot() -> void:
 			sim_step = func(t: float, dt: float) -> void:
 				# (a MODERATOR the whole time, even once the profile loads)
 				roles.role = {"role": "MODERATOR"}
+				vents.modmenu_on = true
 				vents.ghost_on = true
 				modmenu.open = true
 				modmenu.panel.visible = true

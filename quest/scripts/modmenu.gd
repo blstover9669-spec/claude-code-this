@@ -1,10 +1,11 @@
 class_name ModMenu
 extends Node3D
 ## The Modmenu, for the owner, OWNERs, CO-OWNERs and MODERATORs (nobody else
-## gets it): tap X on the left controller (the X key on a computer) to open a
-## panel on your left hand, and tap X again to close it. Poke its toggles with
-## your right hand (click them on a computer). X with A or B is still the
-## console / the role giver, not this.
+## gets it), once they've equipped it: MODS -> MODMENU on the MOD BOARD in
+## the mod vents (poke it again there to take it off). Then tap X on the left
+## controller (the X key on a computer) to open a panel on your left hand,
+## and tap X again to close it. Poke its toggles with your right hand (click
+## them on a computer). X with A or B is still the console / the role giver.
 ##  PLATFORMS hold a grip: a platform under that hand to push off, even in
 ##            mid-air (on a computer: hold the right mouse button, one under you)
 ##  FLY       hold a trigger to fly the way that hand points (on a computer:
@@ -206,9 +207,10 @@ func set_open(v: bool) -> void:
 	player.haptic(player.hands[0], 0.4, 0.03)
 
 
-## May you use it? (The Modmenu: only those allowed in the vents.)
+## May you use it? (The Modmenu: only those allowed in the vents, and only
+## once it's equipped there.)
 func allowed() -> bool:
-	return not full or main.roles.can_vent()
+	return not full or (main.roles.can_vent() and main.vents != null and main.vents.modmenu_on)
 
 
 func _pressed(side: int, action: StringName) -> bool:
