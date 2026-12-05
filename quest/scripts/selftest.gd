@@ -1828,12 +1828,28 @@ func _vents_check() -> Dictionary:
 	res["exit_by_the_vents_button"] = out_head.distance_to(v.door.global_position) < 1.5
 	var hl: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
 	res["hallway_walls_gone"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, hl) > 1.0
-	# MODS: GHOSTFUZZ on, and off again
+	# MODS: GHOSTFUZZ, then A hides you (blue balls for hands, no arms); A again shows you
 	v.enter()
 	poke.call(at_btn.call("ghost"))
-	res["ghostfuzz_on"] = v.ghost
+	res["ghostfuzz_on_not_hidden_yet"] = v.ghost_on and not v.ghost
+	var press_a := func(with_x: bool) -> void:
+		v.fake_buttons = {"a": true, "x": with_x, "y": false}
+		v.update(DT, now)
+		v.fake_buttons = {"a": false, "x": false, "y": false}
+		v.update(DT, now)
+		v.fake_buttons = {}
+	press_a.call(false)
+	res["a_hides_you"] = v.ghost and not P.body_root.visible
+	res["blue_balls_for_hands"] = v.balls.all(func(b): return b.visible) and v.hand_meshes.all(func(c): return not c.visible)
+	res["no_arms"] = P.hands.all(func(h): return not h.arm.visible)
+	press_a.call(true)
+	res["x_and_a_is_a_menu_not_ghost"] = v.ghost
+	press_a.call(false)
+	res["a_again_shows_you"] = not v.ghost and P.body_root.visible and v.balls.all(func(b): return not b.visible) \
+		and v.hand_meshes.all(func(c): return c.visible)
 	poke.call(at_btn.call("ghost"))
-	res["ghostfuzz_off_again"] = not v.ghost
+	press_a.call(false)
+	res["without_ghostfuzz_a_does_nothing"] = not v.ghost_on and not v.ghost
 	# the other end: under the grass and snow (below the VENTS button)
 	poke.call(at_btn.call("under"))
 	var uh := P.rig_pos + P.rig_basis * P.head_local

@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.2.1 (build 33) — moderator tools fix:** a moderator tool now works the way it was meant to.
+
 **V1.2.0 (build 32) — moderator tools, part 3:** more for OWNER, CO-OWNER and MODERATOR.
 
 **V1.1.9 (build 31) — moderator tools, part 2:** more for OWNER, CO-OWNER and MODERATOR. You might hear something creepy sometimes...

@@ -12,8 +12,9 @@ extends Node3D
 ##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
 ##     and their whole screen goes white with "Boo bro you got jumpscared" in
 ##     the middle and a vine boom, then fades away).
-##   - MODS, left of ENTITIES: GHOSTFUZZ (nobody can see you; poke again and
-##     they can).
+##   - MODS, left of ENTITIES: GHOSTFUZZ. With it on, press A (G on a
+##     computer): nobody can see you, your hands and arms go and you see blue
+##     balls instead; press A again and you're back.
 ##   - EXIT, at one end of the hallway: back out in front of the VENTS button.
 ##   - The vent at the other end: you go under the grass and snow. Move around
 ##     down there (nobody sees you), then jump: you pop up on top, right where
@@ -85,8 +86,18 @@ var under_root: Node3D
 var under_floor: MeshInstance3D
 var tint: MeshInstance3D
 var last_good := Vector3.ZERO
-## GHOSTFUZZ: nobody can see you
+## GHOSTFUZZ: on from the MODS board (ghost_on), then A hides you (ghost)
+var ghost_on := false
 var ghost := false
+## your hand meshes (mitt, thumb) and the blue balls you see instead while a ghost
+var hand_meshes: Array = []
+var balls: Array = []
+## the A button: pressed alone (not with X or Y, those are menus) toggles
+var a_was := false
+var a_combo := false
+var g_was := false
+## for the self-test: {"a": A held, "x": X held, "y": Y held}
+var fake_buttons := {}
 var door: Node3D
 var door_normal := Vector3.LEFT
 var buttons := {}
@@ -125,6 +136,20 @@ func setup(p_main) -> void:
 	music = mm
 	_build_door()
 	_build_scare()
+	# your hands as they are (before anything goes in them), and the blue balls
+	for h in player.hands:
+		for c in h.node.get_children():
+			if c is MeshInstance3D:
+				hand_meshes.append(c)
+		var b := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.055
+		sm.height = 0.11
+		b.mesh = sm
+		b.material_override = Level.unshaded(Color("#2f8bff"))
+		b.visible = false
+		h.node.add_child(b)
+		balls.append(b)
 
 
 # ==================================================================== build
@@ -295,8 +320,8 @@ func _unload_hall() -> void:
 ## The boards show what you've got on (DEATH, a scythe, the JUMPSCARE, GHOSTFUZZ).
 func _paint_buttons() -> void:
 	if buttons.has("ghost"):
-		(buttons["ghost"]["label"] as Label3D).text = "GHOSTFUZZ: ON" if ghost else "GHOSTFUZZ"
-		(buttons["ghost"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if ghost else Color("#c59bff"))
+		(buttons["ghost"]["label"] as Label3D).text = "GHOSTFUZZ (ON)" if ghost_on else "GHOSTFUZZ"
+		(buttons["ghost"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if ghost_on else Color("#c59bff"))
 	if buttons.has("death"):
 		(buttons["death"]["label"] as Label3D).text = "DEATH: ON (poke to stop)" if death else "Entity 1 - DEATH"
 		(buttons["death"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if death else Color("#ff8a1f"))
@@ -563,13 +588,54 @@ func pop_up() -> void:
 	_burst()
 
 
-## GHOSTFUZZ on or off: nobody can see you (everyone else's game hides you).
+## GHOSTFUZZ from the MODS board: then A makes you a ghost (and back).
+func set_ghost_on(on: bool) -> void:
+	if on == ghost_on:
+		return
+	ghost_on = on
+	if not on:
+		set_ghost(false)
+	_paint_buttons()
+	main.ui.toast("GHOSTFUZZ: press A to hide" if on else "GHOSTFUZZ off", Color("#c59bff"), true)
+
+
+## A ghost or not: nobody can see you (everyone else's game hides you); you
+## see blue balls instead of your hands, and no arms.
 func set_ghost(on: bool) -> void:
 	if on == ghost:
 		return
 	ghost = on
-	_paint_buttons()
-	main.ui.toast("GHOSTFUZZ ON: nobody can see you" if on else "GHOSTFUZZ OFF: people can see you", Color("#c59bff"), true)
+	for c in hand_meshes:
+		(c as Node3D).visible = not on
+	for b in balls:
+		(b as Node3D).visible = on
+	player.body_root.visible = not on
+	main.ui.toast("Hidden: nobody can see you" if on else "Visible again", Color("#c59bff"), true)
+
+
+func _button(key: String, h: int, action: StringName) -> bool:
+	if not fake_buttons.is_empty():
+		return bool(fake_buttons.get(key, false))
+	var c: XRController3D = player.hands[h].controller
+	return c != null and c.is_button_pressed(action)
+
+
+## A alone (not with X or Y: those open menus) toggles the ghost; G on a computer.
+func _ghost_keys() -> void:
+	var a := _button("a", 1, &"ax_button")
+	if a:
+		if _button("x", 0, &"ax_button") or _button("y", 0, &"by_button"):
+			a_combo = true
+	elif a_was:
+		if not a_combo and ghost_on:
+			set_ghost(not ghost)
+		a_combo = false
+	a_was = a
+	if main.mode == "desktop" and fake_buttons.is_empty():
+		var g: bool = Input.is_key_pressed(KEY_G) and not main.flat_giver.visible
+		if g and not g_was and ghost_on:
+			set_ghost(not ghost)
+		g_was = g
 
 
 ## Snow (or grass) flying up where you pop out.
@@ -647,7 +713,7 @@ func press(id: String) -> void:
 		"under":
 			go_under()
 		"ghost":
-			set_ghost(not ghost)
+			set_ghost_on(not ghost_on)
 		_:
 			if ITEMS.has(id):
 				set_item("" if item == id else id)
@@ -667,11 +733,18 @@ func update(dt: float, now: float) -> void:
 			set_death(false)
 		if item != "":
 			set_item("")
-		if ghost:
-			set_ghost(false)
+		if ghost_on:
+			set_ghost_on(false)
 	door.visible = may and not inside and not under and not rising
 	if under:
 		_under_step()
+	_ghost_keys()
+	if ghost:
+		# (the game puts your arms back every frame)
+		for h in player.hands:
+			h.arm.visible = false
+		for ma in player.mirror_arms:
+			(ma as Node3D).visible = false
 	if door.visible:
 		_poke_door(now)
 	if inside:
