@@ -97,6 +97,8 @@ var base_color := Color.WHITE
 # --- in a round: the same fields a bot has (the host's headset keeps score) ---
 ## the vents: they're in there (hidden unless you are too), DEATH, what they hold
 var in_vents := false
+## GHOSTFUZZ: nobody sees them (and they're out of rounds)
+var ghosted := false
 var death_on := false
 var death_node: Node3D
 var item_id := ""

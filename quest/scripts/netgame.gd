@@ -148,7 +148,7 @@ func update(_dt: float, now: float) -> void:
 	clock = now
 	if not net.in_room():
 		return
-	player.away = net.afk or main.wardrobe.active or (main.vents != null and main.vents.inside)
+	player.away = net.afk or main.wardrobe.active or (main.vents != null and (main.vents.hidden() or main.vents.ghost))
 	# everyone else's fuzz, for rounds
 	var rs := []
 	for s in net.avatars:

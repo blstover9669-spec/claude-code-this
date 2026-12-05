@@ -95,6 +95,8 @@ var room_mode := false
 ## pinned (the glowshroom's weird places): your head is held at pin_at, so you
 ## just float there; even walking around your real room doesn't move you
 var pinned := false
+## under the ground (the vents' UNDERGROUND): you only bump into these
+var phys_only := PackedInt32Array()
 var pin_at := Vector3.ZERO
 ## on a swinging rope (ropes.gd): the hand holding it is put at rope_point,
 ## the body hangs from it; rope_push/rope_vel_after tell the rope when the
@@ -590,7 +592,7 @@ func update_vr(dt: float, now: float) -> void:
 		rig_pos += vel * dt
 		_update_head()
 
-	near = phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9 + vel.length() * dt)
+	near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9 + vel.length() * dt)
 
 	# 2. hands: keep anchored hands stuck, detect new touches
 	var bounced := false
@@ -747,7 +749,7 @@ func _rope_frame(dt: float) -> void:
 	_update_head()
 	vel = rope_vel
 	rope_push = Vector3.ZERO
-	near = phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9)
+	near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9)
 	if phys.resolve_sphere(near, head, HEAD_R, vel, true):
 		rope_push = phys.rs_pos - head
 		rig_pos += rope_push
@@ -964,7 +966,7 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 			sfx.tap(desk_wall_mat, 0.25, desk_body)
 	vel.y -= G * dt
 	desk_body += vel * dt
-	var near := phys.gather(desk_body.x, desk_body.y, desk_body.z, 1.2 + vel.length() * dt)
+	var near := phys_only if not phys_only.is_empty() else phys.gather(desk_body.x, desk_body.y, desk_body.z, 1.2 + vel.length() * dt)
 	desk_wall = false
 	if phys.resolve_sphere(near, desk_body, DESK_R, vel, true):
 		desk_body = phys.rs_pos

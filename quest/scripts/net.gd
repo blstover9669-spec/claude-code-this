@@ -551,7 +551,7 @@ func _me_entry() -> Dictionary:
 		"pass_owner": str(roles.role.get("role", "")) == "OWNER",
 		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
-		"vents": main.vents != null and main.vents.inside}
+		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost}
 
 
 ## Hosting: what someone's hello or profile says, checked. Their role comes
@@ -845,7 +845,7 @@ func send_voice(b: PackedByteArray) -> void:
 		enet.set_target_peer(1)
 		enet.put_packet(b)
 	elif mode == HOSTING:
-		var me_vents: bool = main.vents != null and main.vents.inside
+		var me_vents: bool = main.vents != null and main.vents.hidden()
 		for s in players:
 			if s != 0 and bool(players[s].get("vents", false)) == me_vents:
 				enet.set_target_peer(int(players[s]["peer"]))
@@ -962,6 +962,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		p["afk"] = (pkt[1] & 1) != 0
 		p["wardrobe"] = (pkt[1] & 4) != 0
 		p["vents"] = (pkt[1] & 8) != 0 and _may_vent(p)
+		p["ghost"] = (pkt[1] & 16) != 0 and _may_vent(p)
 		p["pose"] = unpack_pose(pkt, 2)
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
@@ -1067,6 +1068,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			p["away"] = (flags & 2) != 0
 			p["wardrobe"] = (flags & 4) != 0
 			p["vents"] = (flags & 8) != 0
+			p["ghost"] = (flags & 16) != 0
 			p["pose"] = pose
 			if avatars.has(s) and not p["away"]:
 				avatars[s].push_pose(now, pose)
@@ -1154,7 +1156,9 @@ func _send_poses(now: float) -> void:
 	send_at = now + SEND_EVERY
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	# 1: AFK, 4: in the wardrobe (2, "quiet", is the host's to say)
-	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0) | (8 if main.vents and main.vents.inside else 0)
+	# 8: in the vents (or under the ground), 16: GHOSTFUZZ
+	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0) | (8 if main.vents and main.vents.hidden() else 0) \
+		| (16 if main.vents and main.vents.ghost else 0)
 	if mode == JOINED:
 		if test_mute:
 			return
@@ -1172,6 +1176,7 @@ func _send_poses(now: float) -> void:
 		players[0]["afk"] = flags & 1 != 0
 		players[0]["wardrobe"] = flags & 4 != 0
 		players[0]["vents"] = flags & 8 != 0
+		players[0]["ghost"] = flags & 16 != 0
 		var list := []
 		for s in players:
 			if not players[s]["pose"].is_empty():
@@ -1185,7 +1190,7 @@ func _send_poses(now: float) -> void:
 			var p: Dictionary = players[s]
 			b[off] = s
 			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0) | (4 if p.get("wardrobe", false) else 0) \
-				| (8 if p.get("vents", false) else 0)
+				| (8 if p.get("vents", false) else 0) | (16 if p.get("ghost", false) else 0)
 			pack_pose(b, off + 2, p["pose"])
 			off += 2 + POSE_BYTES
 		for s in players:
@@ -1296,9 +1301,11 @@ func update(dt: float, now: float) -> void:
 			# in or out of the vents: no gliding across the sky in between
 			a.in_vents = vents
 			a.snaps.clear()
+		a.ghosted = p.get("ghost", false)
 		a.set_away(gone or p.get("afk", false) or wardrobe, now, wardrobe)
 		a.update(dt, now)
-		if vents != me_vents:
+		# GHOSTFUZZ: nobody sees them
+		if vents != me_vents or a.ghosted:
 			a.visible = false
 	_fade_step(dt, now)
 	if netgame and in_room():

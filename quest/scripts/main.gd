@@ -1576,6 +1576,11 @@ func _setup_shot() -> void:
 			vents.set_death(true)
 			vents.set_item("scythe_m")
 			_look(Vents.HALL + Vector3(-1.7, 1.55, 1.05), Vents.HALL + Vector3(0.4, 1.2, -1.2))
+		"vents_hall2":
+			# the other way: MODS (GHOSTFUZZ) and the UNDERGROUND vent at the far end
+			mode = "freecam"
+			vents._load_hall()
+			_look(Vents.HALL + Vector3(1.2, 1.45, 0.95), Vents.HALL + Vector3(-6.0, 0.95, -0.2))
 		"death", "death_face", "death_scythe":
 			# DEATH: ribs, huge tentacles, orange sparks (and a scythe)
 			mode = "freecam"

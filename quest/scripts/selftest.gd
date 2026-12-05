@@ -1794,10 +1794,19 @@ func _vents_check() -> Dictionary:
 	v.inside = false
 	v.hall.visible = false
 	net.players[5]["vents"] = true
+	net.clock = now
 	net._reset_afk() # (standing still in a test isn't being away)
 	net.update(DT, now)
 	res["vent_people_hidden_outside"] = not (avs[0] as RemoteAvatar).visible and (avs[1] as RemoteAvatar).visible
 	res["no_away_for_vents"] = not (avs[0] as RemoteAvatar).away
+	# GHOSTFUZZ: nobody sees them
+	net.players[6]["ghost"] = true
+	net._reset_afk()
+	net.update(DT, now + 0.2)
+	res["ghostfuzz_hides_them"] = not (avs[1] as RemoteAvatar).visible and (avs[1] as RemoteAvatar).ghosted
+	res["room_still_open"] = net.mode == Net.HOSTING
+	if net.players.has(6):
+		net.players[6]["ghost"] = false
 	var vpkt := PackedByteArray([VoiceChat.PKT, 5, 0])
 	for i in range(VoiceChat.CHUNK):
 		vpkt.append(VoiceChat.squeeze(0.2 * sin(TAU * 300.0 * i / VoiceChat.RATE)))
@@ -1809,22 +1818,47 @@ func _vents_check() -> Dictionary:
 	res["in_the_vents_you_hear_them"] = m.voice.voices.has(5)
 	v.inside = false
 	m.voice.voices.erase(5)
-	# out again (EXIT): the hallway goes away, you pop out of the ground elsewhere
+	# EXIT: the hallway goes away, you're back in front of the VENTS button
 	r.role = {"role": "MODERATOR"}
 	v.inside = false
 	v.enter()
 	poke.call(at_btn.call("exit"))
+	var out_head := P.rig_pos + P.rig_basis * P.head_local
 	res["exit_goes_out"] = not v.inside and v.hall == null and v.buttons.is_empty()
+	res["exit_by_the_vents_button"] = out_head.distance_to(v.door.global_position) < 1.5
 	var hl: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
 	res["hallway_walls_gone"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, hl) > 1.0
-	res["pops_out_elsewhere"] = v.pop_spot.distance_to(v.door.global_position) > 6.0
-	res["starts_under_the_ground"] = v.rising and P.pinned and P.room_mode and P.pin_at.y < v.pop_spot.y
+	# MODS: GHOSTFUZZ on, and off again
+	v.enter()
+	poke.call(at_btn.call("ghost"))
+	res["ghostfuzz_on"] = v.ghost
+	poke.call(at_btn.call("ghost"))
+	res["ghostfuzz_off_again"] = not v.ghost
+	# the other end: under the grass and snow (below the VENTS button)
+	poke.call(at_btn.call("under"))
+	var uh := P.rig_pos + P.rig_basis * P.head_local
+	var top_here := v._ground_at(uh.x, uh.z, v.door.global_position.y)
+	res["goes_underground"] = v.under and not v.inside and v.hall == null and P.phys_only.size() == 1 and v.hidden()
+	res["under_the_ground"] = uh.y < top_here - 0.5
+	res["under_the_vents_button"] = Vector2(uh.x - v.door.global_position.x, uh.z - v.door.global_position.z).length() < 2.0
+	# move along down there: the floor comes with you
+	P.head = uh + Vector3(-3.0, 0.0, 2.0)
+	P.vel = Vector3.ZERO
+	v._under_step()
+	var fc: Vector3 = v.under_floor.global_position if v.under_floor else Vector3(999, 0, 999)
+	res["floor_follows_you"] = v.under and Vector2(fc.x - P.head.x, fc.z - P.head.z).length() < 0.01
+	# jump: up on top of the grass or snow, right where you are; the place unloads
+	P.vel = Vector3(0, 3.0, 0)
+	v._under_step()
+	res["jump_pops_up"] = not v.under and v.rising and P.phys_only.is_empty() and v.under_root == null
+	res["pops_up_where_you_are"] = Vector2(v.pop_spot.x - P.head.x, v.pop_spot.z - P.head.z).length() < 0.01
 	for i in range(12):
 		v._rise_step(0.1)
-	res["rises_onto_the_ground"] = not v.rising and not P.pinned and not P.room_mode \
+	res["on_top_of_the_ground"] = not v.rising and not P.pinned and not P.room_mode \
 		and absf(P.pin_at.y - (v.pop_spot.y + 0.95)) < 0.01
 	var lp: PackedInt32Array = m.level.phys.gather(v.pop_spot.x, v.pop_spot.y, v.pop_spot.z, 2.0)
-	res["pop_spot_is_ground"] = absf(m.level.phys.sdf(v.pop_spot.x, v.pop_spot.y, v.pop_spot.z, lp)) < 0.05
+	res["pop_spot_is_the_top"] = absf(m.level.phys.sdf(v.pop_spot.x, v.pop_spot.y, v.pop_spot.z, lp)) < 0.05
+	P.vel = Vector3.ZERO
 	v.set_death(false)
 	for av in avs:
 		net.avatars.erase((av as RemoteAvatar).slot)

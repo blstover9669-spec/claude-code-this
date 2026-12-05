@@ -12,10 +12,14 @@ extends Node3D
 ##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
 ##     and their whole screen goes white with "Boo bro you got jumpscared" in
 ##     the middle and a vine boom, then fades away).
-##   - EXIT, at the end of the hallway: you pop out from under the snow (or
-##     the grass) somewhere else on the map.
+##   - MODS, left of ENTITIES: GHOSTFUZZ (nobody can see you; poke again and
+##     they can).
+##   - EXIT, at one end of the hallway: back out in front of the VENTS button.
+##   - The vent at the other end: you go under the grass and snow. Move around
+##     down there (nobody sees you), then jump: you pop up on top, right where
+##     you are.
 ## The hallway is only there while you're in it (built when you go in, gone
-## when you leave). While anyone in the room is DEATH, a creepy music box
+## when you leave), and the place under the ground only while you're there. While anyone in the room is DEATH, a creepy music box
 ## plays for everyone (just once, however many DEATHs) instead of the
 ## Christmas music. The owner (and OWNERs) can't be kicked, and bots are left
 ## alone. Kicks and jumpscares are stamped like bans, so nobody else can fake one.
@@ -34,6 +38,10 @@ const HIT_NEAR := 0.42
 const HIT_COOL := 3.0
 ## popping out of the ground (seconds)
 const RISE := 0.8
+## under the ground: your floor this far below the top, and how fast up is a jump
+const UNDER_DEPTH := 1.9
+const JUMP_UP := 2.0
+const DIRT := Color("#5a3d24")
 const MUSIC := "res://data/sfx/death_music.mp3"
 const SCARE_HOLD := 0.35
 const SCARE_FADE := 1.4
@@ -68,6 +76,17 @@ var rise_to := Vector3.ZERO
 var pop_spot := Vector3.ZERO
 ## the DEATH music box (looping)
 var music: AudioStream
+## under the ground: its floor (one wall, moved along under you), the dirt you
+## see, the last spot that had ground above it
+var under := false
+var under_col := -1
+var under_floor_y := 0.0
+var under_root: Node3D
+var under_floor: MeshInstance3D
+var tint: MeshInstance3D
+var last_good := Vector3.ZERO
+## GHOSTFUZZ: nobody can see you
+var ghost := false
 var door: Node3D
 var door_normal := Vector3.LEFT
 var buttons := {}
@@ -236,6 +255,18 @@ func _load_hall() -> void:
 	for id in ITEMS:
 		_btn(cos, id, ITEMS[id], Vector2(0, y), Vector2(0.62, 0.1), Color("#f1e8ff"))
 		y -= 0.13
+	# MODS (left of ENTITIES): GHOSTFUZZ
+	var mods := _board(Vector3(-2.25, 1.25, -hw + 0.02), "MODS")
+	_btn(mods, "ghost", "GHOSTFUZZ", Vector2(0, 0.06), Vector2(0.62, 0.12), Color("#c59bff"))
+	# the other end: under the grass and snow
+	var down := Node3D.new()
+	hall.add_child(down)
+	down.position = Vector3(-hl + 0.005, 0.9, 0)
+	down.basis = Basis.looking_at(Vector3(-1, 0, 0), Vector3.UP)
+	down.add_child(_vent_quad(Vector2(VENT, VENT)))
+	_label(down, "UNDERGROUND", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
+	buttons["under"] = {"frame": down, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
+		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
 	# EXIT: a vent at the end of the hallway
 	var exit := Node3D.new()
 	hall.add_child(exit)
@@ -261,8 +292,11 @@ func _unload_hall() -> void:
 		ph.set_box(i, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
 
 
-## The boards show what you've got on (DEATH, a scythe, the JUMPSCARE).
+## The boards show what you've got on (DEATH, a scythe, the JUMPSCARE, GHOSTFUZZ).
 func _paint_buttons() -> void:
+	if buttons.has("ghost"):
+		(buttons["ghost"]["label"] as Label3D).text = "GHOSTFUZZ: ON" if ghost else "GHOSTFUZZ"
+		(buttons["ghost"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if ghost else Color("#c59bff"))
 	if buttons.has("death"):
 		(buttons["death"]["label"] as Label3D).text = "DEATH: ON (poke to stop)" if death else "Entity 1 - DEATH"
 		(buttons["death"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if death else Color("#ff8a1f"))
@@ -385,8 +419,8 @@ func enter() -> void:
 	main.ui.toast("THE VENTS", DeathLook.EMBER)
 
 
-## Out through EXIT: the hallway goes away, and you pop out from under the
-## snow (or the grass) somewhere else on the map.
+## Out through EXIT: the hallway goes away, and you're back in front of the
+## VENTS button.
 func leave() -> void:
 	if not inside:
 		return
@@ -394,13 +428,133 @@ func leave() -> void:
 	_unload_hall()
 	main.blink()
 	sfx._play2d("whoosh", 0.6, 1.1)
-	pop_spot = _pop_spot()
-	var face: Vector3 = (main.level.spawn - pop_spot) * Vector3(1, 0, 1)
-	face = face.normalized() if face.length() > 0.1 else Vector3.FORWARD
-	rise_from = pop_spot + Vector3(0, -0.7, 0)
+	var out := door.global_position + door_normal * 0.75 + Vector3(0, 0.3, 0)
+	_move_to(out, door_normal)
+
+
+## Is the rest of the room kept from seeing you (the hallway or underground)?
+func hidden() -> bool:
+	return inside or under
+
+
+## The top of the ground here, from above it (hint: about how high it is).
+func _ground_at(x: float, z: float, hint: float) -> float:
+	var ph: Phys = main.level.phys
+	var lst := ph.gather(x, hint, z, 3.0)
+	var i := lst.find(under_col)
+	if i >= 0:
+		lst.remove_at(i)
+	var y := hint + 2.0
+	while y > hint - 3.0 and ph.sdf(x, y, z, lst) > 0.02:
+		y -= 0.02
+	return y
+
+
+## The top of the ground above you (you're under it), or NAN if there's none.
+func _surface_above(x: float, z: float, from_y: float) -> float:
+	var ph: Phys = main.level.phys
+	var lst := ph.gather(x, from_y + 2.0, z, 3.0)
+	var i := lst.find(under_col)
+	if i >= 0:
+		lst.remove_at(i)
+	if ph.sdf(x, from_y, z, lst) >= 0.0:
+		return NAN
+	var y := from_y
+	while y < from_y + 4.0:
+		y += 0.03
+		if ph.sdf(x, y, z, lst) > 0.0:
+			return y
+	return NAN
+
+
+## The vent at the far end: under the grass and snow, below the VENTS
+## button. The place down there loads: a dirt floor under you (it follows you
+## around) and dirt-brown all around.
+func go_under() -> void:
+	if not inside:
+		return
+	inside = false
+	_unload_hall()
+	main.blink()
+	sfx._play2d("whoosh", 0.6, 0.7)
+	var at := door.global_position + door_normal * 1.2
+	var top := _ground_at(at.x, at.z, door.global_position.y)
+	last_good = Vector3(at.x, top, at.z)
+	under_floor_y = top - UNDER_DEPTH
+	var ph: Phys = main.level.phys
+	var c := Vector3(at.x, under_floor_y - 0.1, at.z)
+	if under_col < 0:
+		under_col = ph.add_box(c, Vector3(4.0, 0.1, 4.0), Basis.IDENTITY, "stone")
+	else:
+		ph.set_box(under_col, c, Vector3(4.0, 0.1, 4.0), Basis.IDENTITY)
+	under = true
+	player.phys_only = PackedInt32Array([under_col])
+	# what you see down there
+	under_root = Node3D.new()
+	under_root.top_level = true
+	add_child(under_root)
+	under_floor = MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	fm.size = Vector3(8.0, 0.2, 8.0)
+	under_floor.mesh = fm
+	under_floor.material_override = Level.lambert(DIRT)
+	under_root.add_child(under_floor)
+	under_floor.global_position = c
+	tint = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.3
+	sm.height = 0.6
+	tint.mesh = sm
+	var tm := Level.unshaded(Color(DIRT, 0.35))
+	tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tm.no_depth_test = true
+	tm.render_priority = 110
+	tint.material_override = tm
+	main.camera.add_child(tint)
+	_move_to(Vector3(at.x, under_floor_y + 0.95, at.z), door_normal)
+	main.ui.toast("UNDERGROUND: jump to pop up", DIRT.lightened(0.4))
+
+
+## Down there: the floor keeps under you at the same depth below the top;
+## a jump takes you up.
+func _under_step() -> void:
+	var h := player.head
+	var top := _surface_above(h.x, h.z, h.y)
+	if not is_nan(top):
+		last_good = Vector3(h.x, top, h.z)
+		under_floor_y = top - UNDER_DEPTH
+		var c := Vector3(h.x, under_floor_y - 0.1, h.z)
+		main.level.phys.set_box(under_col, c, Vector3(4.0, 0.1, 4.0), Basis.IDENTITY)
+		under_floor.global_position = c
+	if player.vel.y > JUMP_UP or h.y < under_floor_y - 3.0:
+		pop_up()
+
+
+## Up on top of the grass or snow, right where you are (or where there was
+## still ground above you), and the place under the ground unloads.
+func pop_up() -> void:
+	if not under:
+		return
+	var h := player.head
+	var top := _surface_above(h.x, h.z, h.y)
+	pop_spot = Vector3(h.x, top, h.z) if not is_nan(top) else last_good
+	under = false
+	player.phys_only = PackedInt32Array()
+	main.level.phys.set_box(under_col, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
+	if under_root:
+		under_root.queue_free()
+		under_root = null
+		under_floor = null
+	if tint:
+		tint.queue_free()
+		tint = null
+	var face := player.head_basis * Vector3(0, 0, -1)
+	face.y = 0.0
+	face = face.normalized() if face.length() > 0.01 else Vector3.FORWARD
+	rise_from = Vector3(pop_spot.x, minf(h.y, pop_spot.y - 0.3), pop_spot.z)
 	rise_to = pop_spot + Vector3(0, 0.95, 0)
 	_move_to(rise_from, face)
-	# under the ground: no falling and no bumping until you're out
 	player.room_mode = true
 	player.pinned = true
 	player.pin_at = rise_from
@@ -409,32 +563,13 @@ func leave() -> void:
 	_burst()
 
 
-## Somewhere on the ground away from the VENTS button and other players.
-func _pop_spot() -> Vector3:
-	var nav = main.level.nav
-	var ph: Phys = main.level.phys
-	var best: Vector3 = main.level.spawn
-	var best_score := -1.0
-	for t in range(24):
-		var n: int = nav.random_good()
-		var p: Vector3 = nav.pos(n)
-		# the ground right there (from a little above, down)
-		var lst := ph.gather(p.x, p.y, p.z, 3.0)
-		var y := p.y + 1.5
-		while y > p.y - 2.5 and ph.sdf(p.x, y, p.z, lst) > 0.02:
-			y -= 0.02
-		p.y = y
-		var score := p.distance_to(door.global_position)
-		for s in net.avatars:
-			var a: RemoteAvatar = net.avatars[s]
-			if is_instance_valid(a) and a.visible:
-				score = minf(score, p.distance_to(a.sph_pos[1]) * 2.0)
-		if score > 8.0:
-			return p
-		if score > best_score:
-			best_score = score
-			best = p
-	return best
+## GHOSTFUZZ on or off: nobody can see you (everyone else's game hides you).
+func set_ghost(on: bool) -> void:
+	if on == ghost:
+		return
+	ghost = on
+	_paint_buttons()
+	main.ui.toast("GHOSTFUZZ ON: nobody can see you" if on else "GHOSTFUZZ OFF: people can see you", Color("#c59bff"), true)
 
 
 ## Snow (or grass) flying up where you pop out.
@@ -509,6 +644,10 @@ func press(id: String) -> void:
 			set_death(not death)
 		"exit":
 			leave()
+		"under":
+			go_under()
+		"ghost":
+			set_ghost(not ghost)
 		_:
 			if ITEMS.has(id):
 				set_item("" if item == id else id)
@@ -522,11 +661,17 @@ func update(dt: float, now: float) -> void:
 	if not may:
 		if inside:
 			leave()
+		if under:
+			pop_up()
 		if death:
 			set_death(false)
 		if item != "":
 			set_item("")
-	door.visible = may and not inside and not rising
+		if ghost:
+			set_ghost(false)
+	door.visible = may and not inside and not under and not rising
+	if under:
+		_under_step()
 	if door.visible:
 		_poke_door(now)
 	if inside:
