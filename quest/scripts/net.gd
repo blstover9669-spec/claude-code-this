@@ -114,6 +114,8 @@ var host_pid := ""
 var players := {}
 var my_slot := -1
 var avatars := {}
+## fuzzes on their way out (dissolving blue): kept going until they're gone
+var fading: Array = []
 var send_at := 0.0
 var announce_at := 0.0
 var last_host_rx := 0.0
@@ -1221,8 +1223,19 @@ func _drop_avatar(s: int, how: String) -> void:
 	avatars.erase(s)
 	if how == "dissolve":
 		a.dissolve(_now(), true)
+		fading.append(a)
 	else:
 		a.poof(true)
+
+
+## Someone who left dissolving keeps dissolving until they're gone (they're
+## not in avatars any more, so nothing else moves them along).
+func _fade_step(dt: float, now: float) -> void:
+	for a in fading.duplicate():
+		if not is_instance_valid(a) or a.is_queued_for_deletion():
+			fading.erase(a)
+		else:
+			a.update(dt, now)
 
 
 # ==================================================================== update
@@ -1287,6 +1300,7 @@ func update(dt: float, now: float) -> void:
 		a.update(dt, now)
 		if vents != me_vents:
 			a.visible = false
+	_fade_step(dt, now)
 	if netgame and in_room():
 		netgame.update(dt, now)
 

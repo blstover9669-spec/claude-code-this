@@ -1007,6 +1007,17 @@ func _net_check() -> Dictionary:
 	var still_in := net.players.has(1)
 	net._host_presence(t0 + 30.5)
 	res["quiet_30s_removed"] = still_in and not net.players.has(1)
+	# someone dissolving away really goes (it doesn't freeze, blue, where they were)
+	var fav := RemoteAvatar.new()
+	net.avatars_root.add_child(fav)
+	fav.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	net.avatars[3] = fav
+	net.clock = t0 + 40.0
+	net._drop_avatar(3, "dissolve")
+	var fading_shows := fav.visible and net.fading.has(fav)
+	for i in range(30):
+		net._fade_step(0.1, t0 + 40.0 + i * 0.1)
+	res["dissolve_really_goes"] = fading_shows and (not is_instance_valid(fav) or fav.is_queued_for_deletion()) and net.fading.is_empty()
 	net.players.clear()
 	net.mode = Net.OFFLINE
 	# a player's view of the host: quiet 3 s = reconnecting (ghost), 15 s = room closed
