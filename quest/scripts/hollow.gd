@@ -56,7 +56,7 @@ var black: MeshInstance3D
 var black_mat: StandardMaterial3D
 var text: Label3D
 var ambience: AudioStreamPlayer
-var scream: AudioStreamPlayer3D
+var scream: AudioStreamPlayer
 var crashed := false
 ## what "crashing" does (the self-test swaps it out)
 var crash_fn: Callable
@@ -74,19 +74,11 @@ func setup(p_main) -> void:
 	fuzz.mesh = level.meshes["bot_body"]
 	fuzz.material_override = Level.unshaded(Color.BLACK)
 	add_child(fuzz)
-	scream = AudioStreamPlayer3D.new()
-	var sc: AudioStreamMP3 = (load("res://data/sfx/hollow_scream.mp3") as AudioStreamMP3).duplicate()
-	sc.loop = true
-	scream.stream = sc
-	scream.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-	scream.panning_strength = 1.0
+	scream = AudioStreamPlayer.new()
+	scream.stream = Sfx.looped(load("res://data/sfx/hollow_scream.ogg"))
 	fuzz.add_child(scream)
 	ambience = AudioStreamPlayer.new()
-	var amb: AudioStreamWAV = (load("res://data/sfx/hollow_ambience.wav") as AudioStreamWAV).duplicate()
-	amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	amb.loop_begin = 0
-	amb.loop_end = int(amb.get_length() * amb.mix_rate)
-	ambience.stream = amb
+	ambience.stream = Sfx.looped(load("res://data/sfx/hollow_ambience.ogg"))
 	ambience.volume_db = -6.0
 	add_child(ambience)
 	# a black bubble around your eyes for the blackout

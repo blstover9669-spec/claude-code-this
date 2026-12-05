@@ -612,6 +612,17 @@ func _rope_check() -> Dictionary:
 func _console_check() -> Dictionary:
 	var res := {}
 	var c: InGameConsole = m.console
+	# Godot's harmless Quest startup noise (an empty "visibility mask") isn't
+	# shown; real errors still are
+	var n0 := c.entries.size()
+	c.add_line('ERROR: Condition "array_len == 0" is true. Returning: ERR_INVALID_DATA')
+	c.add_line("   at: mesh_create_surface_data_from_arrays (servers/rendering_server.cpp:1193)")
+	c.add_line("ERROR: Index (uint32_t)p_surface = 0 is out of bounds (mesh->surface_count = 0).")
+	c.add_line("   at: mesh_surface_set_material (drivers/gles3/storage/mesh_storage.cpp:584)")
+	res["quest_mask_noise_hidden"] = c.entries.size() == n0
+	c.add_line("ERROR: something real")
+	c.add_line("   at: somewhere.cpp:1")
+	res["real_errors_still_shown"] = c.entries.size() == n0 + 2
 	var had := P.owned.duplicate()
 	var press := func(x: bool, a: bool) -> void:
 		c.fake = {"0": x, "1": a}
@@ -1348,6 +1359,7 @@ func _roles_check() -> Dictionary:
 	var had := P.owned.duplicate()
 	var face := P.face_badge
 	P.owned.append("owner_badge")
+	P.owned.append("owner_badge")
 	P.set_face_badge("owner_badge")
 	m.roles.load_saved()
 	res["v102_owner_badge_taken_back"] = not P.owned.has("owner_badge") and P.face_badge == "" and not m.roles.is_owner
@@ -1492,7 +1504,7 @@ func _voice_check() -> Dictionary:
 		pkt.append(VoiceChat.squeeze(0.3 * sin(TAU * 300.0 * i / VoiceChat.RATE)))
 	vc.hear(7, pkt)
 	var v: Dictionary = vc.voices.get(7, {})
-	res["voice_from_their_fuzz"] = not v.is_empty() and (v["player"] as Node).get_parent() == av.body_root
+	res["voice_from_their_fuzz"] = not v.is_empty() and v["av"] == av and v["player"] is AudioStreamPlayer
 	var pb: AudioStreamGeneratorPlayback = v["pb"] if not v.is_empty() else null
 	var room := func() -> int: return pb.get_frames_available() if pb else 0
 	var r0: int = room.call()
@@ -1510,19 +1522,39 @@ func _voice_check() -> Dictionary:
 	vc.hear(7, pkt)
 	res["voice_off_hears_nobody"] = int(room.call()) >= r2
 	vc.on = true
-	# MUTE, left of their name tag: poke it
+	# MUTE, on their row on the scoreboard: poke it
 	net.mode = Net.HOSTING
+	m.game.ents.append(av)
 	vc.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
 	vc.update(0.05, now)
 	var mb: Dictionary = vc.mute_btns.get(7, {})
-	res["mute_button_shows"] = not mb.is_empty()
+	res["mute_button_shows"] = not mb.is_empty() and (mb["mesh"] as MeshInstance3D).visible
+	var board_inv: Transform3D = m.ui.board_mesh.global_transform.affine_inverse()
 	if not mb.is_empty():
+		var lm: Vector3 = board_inv * (mb["mesh"] as MeshInstance3D).global_position
+		res["mute_on_their_scoreboard_row"] = absf(lm.x) < GameUI.BOARD_SIZE.x * 0.5 and absf(lm.y) < GameUI.BOARD_SIZE.y * 0.5 \
+			and lm.z > 0.0 and lm.z < 0.05
+		# BAN (the owner's and CO-OWNERs'): right of MUTE, same row
+		m.roles.is_owner = true
+		m.rolegiver._ban_buttons(now)
+		var bb: Dictionary = m.rolegiver.ban_btns.get(7, {})
+		var lb: Vector3 = board_inv * (bb["mesh"] as MeshInstance3D).global_position if not bb.is_empty() else Vector3.ZERO
+		res["ban_right_of_mute"] = not bb.is_empty() and (bb["mesh"] as MeshInstance3D).visible and lb.x > lm.x + 0.1 \
+			and absf(lb.y - lm.y) < 0.005
+		m.roles.is_owner = false
+		m.rolegiver._ban_buttons(now)
+		res["no_ban_for_players"] = m.rolegiver.ban_btns.is_empty()
 		now += 1.0
 		vc.fake_hands = [Vector3(0, -100, 0), (mb["mesh"] as MeshInstance3D).global_position]
 		vc.update(0.05, now)
 		vc.update(0.05, now + 0.05)
 		res["mute_button_mutes"] = vc.is_muted(7) and (mb["label"] as Label3D).text == "MUTED"
 		vc.toggle_mute(7)
+	# off the scoreboard (e.g. more than 10 players): no button for them
+	m.game.ents.erase(av)
+	vc.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	vc.update(0.05, now + 0.1)
+	res["no_row_no_button"] = mb.is_empty() or not (mb["mesh"] as MeshInstance3D).visible
 	net.mode = Net.OFFLINE
 	net.players.erase(7)
 	net.avatars.erase(7)
@@ -1645,17 +1677,49 @@ func _vents_check() -> Dictionary:
 	poke.call(v.door.global_position + v.door_normal * 0.02)
 	var head := P.rig_pos + P.rig_basis * P.head_local
 	res["poke_goes_in"] = v.inside and v.hall != null and not v.door.visible
-	res["in_the_hallway"] = head.distance_to(Vents.HALL + Vector3(0, 0.9, 0.55)) < 0.05
+	res["in_the_hallway"] = head.distance_to(Vents.HALL + Vents.ENTRY) < 0.05
 	var lst: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
 	res["hallway_has_a_floor"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, lst) < 0.01
+	# the lounge: wooden walls and floor, a metal roof, couches to stand on, the TV
+	var looks := {}
+	for c in v.hall.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).material_override is StandardMaterial3D:
+			var tx: Texture2D = ((c as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture
+			if tx:
+				looks[tx.resource_path] = true
+	res["wood_walls_floor_metal_roof"] = looks.has(Vents.WOOD_WALL) and looks.has(Vents.WOOD_FLOOR) and looks.has(Vents.METAL_ROOF)
+	var seat := Vents.HALL + Vector3(Vents.TV_X, 0.49, 1.1)
+	var sl: PackedInt32Array = m.level.phys.gather(seat.x, seat.y, seat.z, 2.0)
+	res["couch_you_can_sit_on"] = m.level.phys.sdf(seat.x, seat.y, seat.z, sl) < 0.02 \
+		and m.level.phys.sdf(seat.x, seat.y + 0.2, seat.z, sl) > 0.1
+	var sm: StandardMaterial3D = v.tv_screen.material_override if v.tv_screen else null
+	res["tv_shows_the_spawn"] = v.tv_view != null and v.tv_cam != null and sm != null and sm.albedo_texture == v.tv_view.get_texture() \
+		and v.tv_cam.global_position.distance_to(m.level.spawn) < 12.0 and v.tv_cam.current
+	v.tv_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	v._tv_step(now + 1.0)
+	res["tv_keeps_updating"] = v.tv_view.render_target_update_mode == SubViewport.UPDATE_ONCE
+	res["no_snow_inside"] = m.level.snowfall == null or not m.level.snowfall.visible
+	res["one_mod_board"] = ["death", "scythe_s", "scythe_m", "scare"].all(func(id): return v.buttons.has(id) \
+		and v.buttons[id]["frame"] == v.buttons["death"]["frame"]) and not v.buttons.has("ghost")
 	var at_btn := func(id: String) -> Vector3:
 		var b: Dictionary = v.buttons[id]
 		var fr: Node3D = b["frame"]
 		var pos: Vector3 = (b["mesh"] as Node3D).global_position if b["mesh"] else fr.global_position
 		return pos + fr.global_transform.basis.z * 0.02
+	# (anyone without a role who somehow gets here: nothing at all)
+	var keep_role: Dictionary = r.role
+	r.role = {}
+	var hall_was := v.hall
+	v.hall = null
+	v._load_hall()
+	res["no_room_without_a_role"] = v.hall == null
+	v.hall = hall_was
+	r.role = keep_role
 	poke.call(at_btn.call("death"))
 	res["death_on"] = v.death and v.my_death != null and P.body_mat.albedo_color.is_equal_approx(DeathLook.BODY)
 	res["death_has_tentacles"] = v.my_death != null and (v.my_death.get_meta("tents", []) as Array).size() == DeathLook.TENTACLES
+	res["death_hands_and_arms"] = P.hand_mat.albedo_color.is_equal_approx(DeathLook.BODY) and v.my_claws.size() == 2 \
+		and P.arm_mat.albedo_color.r < 0.3
 	poke.call(at_btn.call("scythe_m"))
 	res["scythe_in_hand"] = v.item == "scythe_m" and v.held != null and v.held.has_meta("blade")
 	poke.call(at_btn.call("scare"))
@@ -1799,6 +1863,12 @@ func _vents_check() -> Dictionary:
 	net.update(DT, now)
 	res["vent_people_hidden_outside"] = not (avs[0] as RemoteAvatar).visible and (avs[1] as RemoteAvatar).visible
 	res["no_away_for_vents"] = not (avs[0] as RemoteAvatar).away
+	# in the vents: those outside are still there (walled off; the TV shows them)
+	v.inside = true
+	net.update(DT, now + 0.1)
+	res["outside_people_on_the_tv"] = (avs[1] as RemoteAvatar).visible
+	v.inside = false
+	net.update(DT, now + 0.15)
 	# GHOSTFUZZ: nobody sees them
 	net.players[6]["ghost"] = true
 	net._reset_afk()
@@ -1825,12 +1895,15 @@ func _vents_check() -> Dictionary:
 	poke.call(at_btn.call("exit"))
 	var out_head := P.rig_pos + P.rig_basis * P.head_local
 	res["exit_goes_out"] = not v.inside and v.hall == null and v.buttons.is_empty()
+	res["tv_gone_when_you_leave"] = v.tv_view == null and v.tv_cam == null
+	v.update(DT, now)
+	res["snow_back_outside"] = m.level.snowfall == null or m.level.snowfall.visible
 	res["exit_by_the_vents_button"] = out_head.distance_to(v.door.global_position) < 1.5
 	var hl: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
 	res["hallway_walls_gone"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, hl) > 1.0
-	# MODS: GHOSTFUZZ, then A hides you (blue balls for hands, no arms); A again shows you
+	# GHOSTFUZZ (from the Modmenu), then A hides you (blue balls for hands, no arms); A again shows you
 	v.enter()
-	poke.call(at_btn.call("ghost"))
+	m.modmenu.toggle("ghost")
 	res["ghostfuzz_on_not_hidden_yet"] = v.ghost_on and not v.ghost
 	var press_a := func(with_x: bool) -> void:
 		v.fake_buttons = {"a": true, "x": with_x, "y": false}
@@ -1847,7 +1920,7 @@ func _vents_check() -> Dictionary:
 	press_a.call(false)
 	res["a_again_shows_you"] = not v.ghost and P.body_root.visible and v.balls.all(func(b): return not b.visible) \
 		and v.hand_meshes.all(func(c): return c.visible)
-	poke.call(at_btn.call("ghost"))
+	m.modmenu.toggle("ghost")
 	press_a.call(false)
 	res["without_ghostfuzz_a_does_nothing"] = not v.ghost_on and not v.ghost
 	# the other end: under the grass and snow (below the VENTS button)
@@ -2678,17 +2751,18 @@ func _void_check() -> Dictionary:
 	return res
 
 
-## ModeratorMenu (mod build): tap X opens it, poking a toggle with the right
-## hand flips it, a held trigger flies you where the hand points, a held grip
-## puts a platform under the hand that holds you up, and holding X is the
-## left platform button (without toggling the menu).
+## The Modmenu (X, mods only): a player gets nothing; a MODERATOR's X tap
+## opens it (X with A or B doesn't: those are the console and the role
+## giver), PLATFORMS (a held grip puts a platform under the hand that holds
+## you up), FLY (a held trigger flies you where the hand points), GHOSTFUZZ
+## (then A hides you), NOCLIP (no falling, and you glide through things); and
+## everything's off again once the role is gone.
 func _mod_check() -> Dictionary:
 	var res := {}
 	var mm: ModMenu = m.modmenu
-	if mm == null:
-		mm = ModMenu.new()
-		m.add_child(mm)
-		mm.setup(P, m.level.phys, m.sfx, m.ui, m.fonts)
+	var r: Roles = m.roles
+	r.is_owner = false
+	r.role = {}
 	var run := func(frames: int, each := Callable()) -> void:
 		for i in range(frames):
 			if each.is_valid():
@@ -2696,59 +2770,97 @@ func _mod_check() -> Dictionary:
 			mm.update(DT, now)
 			P.update_vr(DT, now)
 			now += DT
-	var poke := func(idx: int) -> void:
-		var b: MeshInstance3D = mm.buttons[idx]["mesh"]
+	var idx := func(id: String) -> int:
+		for i in range(mm.buttons.size()):
+			if mm.buttons[i]["id"] == id:
+				return i
+		return -1
+	var poke := func(id: String) -> void:
+		var b: MeshInstance3D = mm.buttons[idx.call(id)]["mesh"]
 		var aim_at := func() -> void:
 			var face: Vector3 = b.global_position + mm.panel.global_transform.basis.z * (ModMenu.BTN_D * 0.5 + 0.02)
 			P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
 		run.call(4, aim_at)
 		P.hands[1].local = P.head_local + Vector3(0.3, -0.5, 0.05)
 		run.call(4)
+	var tap := func(keys: Dictionary) -> void:
+		mm.fake = keys
+		run.call(3)
+		mm.fake = {}
+		run.call(2)
+	res["four_toggles"] = mm.full and mm.buttons.map(func(b): return b["id"]) == ["platforms", "fly", "ghost", "noclip"]
 	_place(Vector3(2, 0.9, 9), 0.0)
 	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
 	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
 	run.call(60)
-	mm.fake["0:ax_button"] = true
-	run.call(3)
-	mm.fake["0:ax_button"] = false
-	run.call(2)
-	res["menu_opens_on_x_tap"] = mm.open and mm.panel.visible and m.ui.hide_watch
-	poke.call(0)
-	res["fly_toggle"] = mm.buttons[0]["label"].text
-	# fly: hold the right trigger, pointing straight ahead (-Z)
+	tap.call({"0:ax_button": true})
+	res["no_modmenu_for_players"] = not mm.open and not mm.panel.visible
+	r.role = {"role": "MODERATOR"}
+	tap.call({"0:ax_button": true, "1:ax_button": true})
+	res["x_and_a_is_not_the_modmenu"] = not mm.open
+	tap.call({"0:ax_button": true, "1:by_button": true})
+	res["x_and_b_is_not_the_modmenu"] = not mm.open
+	tap.call({"0:ax_button": true})
+	res["x_tap_opens_it"] = mm.open and mm.panel.visible and m.ui.hide_watch
+	tap.call({"0:ax_button": true})
+	res["x_tap_again_closes_it"] = not mm.open and not mm.panel.visible
+	tap.call({"0:ax_button": true})
+	# FLY: hold the right trigger, pointing straight ahead (-Z)
+	poke.call("fly")
+	res["fly_on"] = mm.fly and mm.buttons[idx.call("fly")]["label"].text == "FLY: ON"
 	var start := P.head
-	mm.fake["1:trigger"] = 1.0
+	mm.fake = {"1:trigger": 1.0}
 	run.call(90)
-	mm.fake["1:trigger"] = 0.0
-	res["flew_m"] = snappedf(start.z - P.head.z, 0.1)
-	res["fly_held_height_m"] = snappedf(P.head.y - start.y, 0.01)
-	# platforms: on, then hold the left grip in mid-air and push down on it
-	poke.call(1)
-	res["platforms_toggle"] = mm.buttons[1]["label"].text
+	mm.fake = {}
+	res["fly_goes_where_you_point"] = start.z - P.head.z > 5.0 and absf(P.head.y - start.y) < 0.3
+	poke.call("fly")
+	# PLATFORMS: hold the left grip in mid-air and push down on it
+	poke.call("platforms")
+	res["platforms_on"] = mm.platforms
 	P.hands[0].local = P.head_local + Vector3(-0.2, -0.6, -0.2)
 	P.hands[1].local = P.head_local + Vector3(0.2, 0.2, -0.2)
 	_place(Vector3(0, 6.0, 12), 0.0)
-	mm.fake["0:grip"] = 1.0
+	mm.fake = {"0:grip": 1.0}
 	run.call(1)
 	res["platform_appears"] = mm.plat_on[0] and mm.plat_mesh[0].visible
 	var y0 := P.head.y
 	run.call(60)
 	res["platform_holds_you_up"] = absf(P.head.y - y0) < 0.15 and P.hands[0].contact and P.hands[0].col == mm.plat_col[0]
-	mm.fake["0:grip"] = 0.0
+	mm.fake = {}
 	run.call(2)
 	res["platform_goes_on_release"] = not mm.plat_on[0] and not P.hands[0].contact
-	# hold X: left platform, and the menu stays as it was
-	var was_open := mm.open
-	mm.fake["0:ax_button"] = true
+	# GHOSTFUZZ: from here now (then A hides you)
+	_place(Vector3(2, 0.9, 9), 0.0)
+	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
 	run.call(30)
-	res["x_hold_platform"] = mm.plat_on[0]
-	mm.fake["0:ax_button"] = false
+	poke.call("ghost")
+	res["ghostfuzz_on"] = m.vents.ghost_on and mm.is_on("ghost")
+	run.call(30)
+	poke.call("ghost")
+	res["ghostfuzz_off"] = not m.vents.ghost_on
+	# NOCLIP: no falling, and a held trigger glides you right through the climbing cube
+	poke.call("noclip")
+	res["noclip_on"] = mm.noclip and P.noclip
+	_place(Vents.CUBE + Vector3(0, 0.3, 4.0), 0.0)
+	var hy := P.head.y
+	run.call(60)
+	res["noclip_no_falling"] = absf(P.head.y - hy) < 0.05
+	var lst: PackedInt32Array = m.level.phys.gather(Vents.CUBE.x, Vents.CUBE.y, Vents.CUBE.z, 4.0)
+	var deepest := [1e9]
+	mm.fake = {"1:trigger": 1.0}
+	run.call(80, func() -> void:
+		deepest[0] = minf(deepest[0], m.level.phys.sdf(P.head.x, P.head.y, P.head.z, lst)))
+	mm.fake = {}
+	res["noclip_through_things"] = deepest[0] < -0.2 and P.head.z < Vents.CUBE.z - 2.0
+	poke.call("noclip")
+	res["noclip_off"] = not mm.noclip and not P.noclip
+	# no role any more: all off, menu closed
+	poke.call("fly")
+	r.role = {}
 	run.call(2)
-	res["x_hold_keeps_menu"] = mm.open == was_open
+	res["role_gone_all_off"] = not mm.open and not mm.fly and not mm.platforms and not mm.noclip and P.fly_dir == Vector3.ZERO
 	mm.fake.clear()
-	mm.fly = false
-	mm.platforms = false
-	mm.open = false
+	_place(Vector3(2, 0.9, 9), 0.0)
 	run.call(2)
 	return res
 
@@ -3154,8 +3266,11 @@ func run(main) -> void:
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
-				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join}
-			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
+				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
+				"mod": _mod_check}
+			# (several, one after the other: --only=vents,roles)
+			for one in only.split(","):
+				print("SELFTEST_%s " % one.to_upper(), JSON.stringify(checks[one].call()))
 			return
 
 	# 1. idle

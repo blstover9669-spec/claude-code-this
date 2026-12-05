@@ -67,6 +67,10 @@ var font_semi: FontVariation
 var font_reg: FontVariation
 
 var board_vp: SubViewport
+## the scoreboard sign (BAN and MUTE sit on real players' rows on it)
+var board_mesh: MeshInstance3D
+## are there buttons on real players' rows right now (their scores move left)?
+var row_btns_on := false
 var board_canvas: Canvas
 var wrist_vp: SubViewport
 var wrist_canvas: Canvas
@@ -117,13 +121,14 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	board_canvas = _canvas(board_vp, _paint_board)
 	var board := MeshInstance3D.new()
 	var bq := QuadMesh.new()
-	bq.size = Vector2(2.6, 1.42)
+	bq.size = BOARD_SIZE
 	board.mesh = bq
 	var bm := Level.unshaded(Color.WHITE)
 	bm.albedo_texture = board_vp.get_texture()
 	board.material_override = bm
 	add_child(board)
 	board.transform = m4(data["boardMatrix"])
+	board_mesh = board
 
 	# console buttons
 	panel = Node3D.new()
@@ -429,6 +434,43 @@ func _row_stat(e) -> String:
 	return "alive" if e.alive else (e.out_how if e.out_how != "" else "melted")
 
 
+const BOARD_SIZE := Vector2(2.6, 1.42)
+const BOARD_PX := Vector2(1024, 560)
+## a button on a scoreboard row (meters), and room for two of them (pixels)
+const ROW_BTN := Vector2(0.14, 0.085)
+const ROW_BTNS_PX := 128.0
+
+
+## Buttons on real players' rows on or off (their scores move out of the way).
+func set_row_buttons(on: bool) -> void:
+	if on != row_btns_on:
+		row_btns_on = on
+		dirty = true
+
+
+## Is this player on a row of the scoreboard (the first 10, not while it
+## shows a round's results)?
+func on_board(e: Node) -> bool:
+	if board_mesh == null or (game.state == "results" and game.results.size() > 0):
+		return false
+	var i := game.ents.find(e)
+	return i >= 0 and i < 10
+
+
+## Where a button sits on a player's scoreboard row, facing out of the board:
+## k = 0 the rightmost (BAN), 1 left of it (MUTE).
+func row_button(e: Node, k: int) -> Transform3D:
+	var i := maxi(game.ents.find(e), 0)
+	var col_w := (BOARD_PX.x - 100.0) / 2.0
+	var cx := 40.0 + floorf(i / 5.0) * (col_w + 20.0)
+	var cy := 236.0 + (i % 5) * 46.0
+	var bw := ROW_BTN.x / BOARD_SIZE.x * BOARD_PX.x
+	var px := Vector2(cx - 8.0 + col_w - 10.0 - bw * 0.5 - k * (bw + 6.0), cy + 20.0)
+	var local := Vector3((px.x / BOARD_PX.x - 0.5) * BOARD_SIZE.x, (0.5 - px.y / BOARD_PX.y) * BOARD_SIZE.y, 0.013)
+	var gt := board_mesh.global_transform
+	return Transform3D(gt.basis.orthonormalized(), gt * local)
+
+
 func _paint_board(c: Control) -> void:
 	var W := 1024.0
 	var H := 560.0
@@ -517,7 +559,8 @@ func _paint_board(c: Control) -> void:
 				badge = "OUT"
 			# real players' IDs (the owner's stays hidden from everyone else)
 			var rid: String = my_id if e == player else (e.pid if e is RemoteAvatar else "")
-			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": e == player, "badge": badge, "pid": rid})
+			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": e == player, "badge": badge, "pid": rid,
+				"btns": row_btns_on and e is RemoteAvatar})
 	var col_w := (W - 100.0) / 2.0
 	var row_h := 46.0
 	for i in range(mini(rows.size(), 10)):
@@ -548,7 +591,9 @@ func _paint_board(c: Control) -> void:
 			c.draw_string(font_bold, Vector2(x + 53 + nw, cy + 28), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("#1d1233"))
 		var stat: String = r["stat"]
 		if stat != "":
-			c.draw_string(font_semi, Vector2(cx, cy + 29), stat, HORIZONTAL_ALIGNMENT_RIGHT, col_w - 20.0, 24, Color("#cbb8f0"))
+			# (left of the BAN and MUTE buttons, when they're on this row)
+			var room := ROW_BTNS_PX if r.get("btns", false) else 0.0
+			c.draw_string(font_semi, Vector2(cx, cy + 29), stat, HORIZONTAL_ALIGNMENT_RIGHT, col_w - 20.0 - room, 24, Color("#cbb8f0"))
 	for i in range(mini(game.feed.size(), 2)):
 		c.draw_string(font_reg, Vector2(40, 498 + i * 28), "• " + game.feed[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#9f8cc9") if i > 0 else Color("#cbb8f0"))
 	if game.human_active:

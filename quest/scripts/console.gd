@@ -153,11 +153,26 @@ func poll() -> void:
 		add_line(parts[i])
 
 
+## Godot's own harmless noise when VR starts on the Quest: it asks the headset
+## for its "visibility mask" (the bit of the screen you can't see) and gets an
+## empty one back. Nothing's wrong, so it isn't shown (it's still in the log).
+const HIDDEN := ['Condition "array_len == 0"', "p_surface = 0 is out of bounds (mesh->surface_count = 0)"]
+var skip_at := false
+
+
 func add_line(t: String) -> void:
 	t = t.replace("\t", "  ").replace("\r", "").strip_edges(false, true)
 	var s := t.strip_edges()
 	if s == "":
 		return
+	if skip_at and t.begins_with(" "):
+		skip_at = false
+		return
+	skip_at = false
+	for h in HIDDEN:
+		if s.contains(h):
+			skip_at = true
+			return
 	var kind := INFO
 	if s.begins_with("WARNING:") or s.begins_with("USER WARNING:"):
 		kind = WARN

@@ -1304,8 +1304,10 @@ func update(dt: float, now: float) -> void:
 		a.ghosted = p.get("ghost", false)
 		a.set_away(gone or p.get("afk", false) or wardrobe, now, wardrobe)
 		a.update(dt, now)
-		# GHOSTFUZZ: nobody sees them
-		if vents != me_vents or a.ghosted:
+		# in the vents: only those in there see them. (Those outside stay where
+		# they are for the vent people too: walled off, but the TV shows them.)
+		# GHOSTFUZZ: nobody sees them.
+		if (vents and not me_vents) or a.ghosted:
 			a.visible = false
 	_fade_step(dt, now)
 	if netgame and in_room():

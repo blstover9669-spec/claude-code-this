@@ -461,8 +461,8 @@ func _pokes(now: float) -> void:
 			b["inside"][hi] = inside
 
 
-## The red BAN buttons: right of other players' name tags, facing you, for
-## the owner and CO-OWNERs only.
+## The red BAN buttons: on other players' rows on the scoreboard (the right
+## end), for the owner and CO-OWNERs only.
 func _ban_buttons(now: float) -> void:
 	var show_them := net.in_room() and roles.can("ban")
 	for s in ban_btns.keys():
@@ -471,7 +471,7 @@ func _ban_buttons(now: float) -> void:
 			ban_btns.erase(s)
 	if not show_them:
 		return
-	var eye := player.head
+	var ui: GameUI = main.ui
 	for s in net.avatars:
 		var a: RemoteAvatar = net.avatars[s]
 		if not is_instance_valid(a) or a.dissolving >= 0.0:
@@ -480,20 +480,17 @@ func _ban_buttons(now: float) -> void:
 			ban_btns[s] = _make_ban_btn()
 		var bb: Dictionary = ban_btns[s]
 		var mesh: MeshInstance3D = bb["mesh"]
-		mesh.visible = a.visible
-		var tag_at: Vector3 = a.name_tag.global_position
-		var to_eye := eye - tag_at
-		to_eye.y = 0.0
-		to_eye = to_eye.normalized() if to_eye.length() > 0.01 else Vector3.BACK
-		var right := Vector3.UP.cross(to_eye).normalized()
-		var tw := a.name_tag.font.get_string_size(a.name_tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, a.name_tag.font_size).x * a.name_tag.pixel_size
-		var at := tag_at + right * (tw * 0.5 + 0.09)
-		mesh.global_transform = Transform3D(Basis.looking_at(-to_eye, Vector3.UP), at)
+		mesh.visible = ui.on_board(a)
+		if not mesh.visible:
+			continue
+		mesh.global_transform = ui.row_button(a, 0)
+		var at := mesh.global_position
 		# poke it
 		var inv := mesh.global_transform.affine_inverse()
 		for hi in range(2):
 			var lp: Vector3 = inv * _hand(hi)
-			var inside := absf(lp.x) < 0.07 and absf(lp.y) < 0.04 and lp.z < 0.02 + VRPlayer.HAND_R + 0.01 and lp.z > -0.08
+			var inside := absf(lp.x) < GameUI.ROW_BTN.x * 0.5 and absf(lp.y) < GameUI.ROW_BTN.y * 0.5 \
+				and lp.z < 0.01 + VRPlayer.HAND_R + 0.01 and lp.z > -0.08
 			if inside and not bb["inside"][hi] and now > float(bb["cool"]) and not open:
 				bb["cool"] = now + 0.6
 				sfx.click(at)
@@ -504,11 +501,11 @@ func _ban_buttons(now: float) -> void:
 func _make_ban_btn() -> Dictionary:
 	var mesh := MeshInstance3D.new()
 	var bx := BoxMesh.new()
-	bx.size = Vector3(0.12, 0.06, 0.02)
+	bx.size = Vector3(GameUI.ROW_BTN.x, GameUI.ROW_BTN.y, 0.02)
 	mesh.mesh = bx
 	var mat := ShaderMaterial.new()
 	mat.shader = btn_shader
-	mat.set_shader_parameter("size", Vector2(0.12, 0.06))
+	mat.set_shader_parameter("size", GameUI.ROW_BTN)
 	mat.set_shader_parameter("color", BAN_RED)
 	mesh.material_override = mat
 	mesh.top_level = true
@@ -520,7 +517,7 @@ func _make_ban_btn() -> Dictionary:
 	l.outline_size = 8
 	l.outline_modulate = Color(0.3, 0, 0)
 	l.text = "BAN"
-	l.pixel_size = 0.0006
+	l.pixel_size = 0.00062
 	l.position = Vector3(0, 0, 0.012)
 	mesh.add_child(l)
 	return {"mesh": mesh, "inside": [false, false], "cool": 0.0}

@@ -154,7 +154,9 @@ func load_saved() -> void:
 			player.owned.append("owner_badge")
 			changed = true
 	elif player.owned.has("owner_badge"):
-		player.owned.remove_at(player.owned.find("owner_badge"))
+		# (every copy of it)
+		while player.owned.has("owner_badge"):
+			player.owned.remove_at(player.owned.find("owner_badge"))
 		if player.face_badge == "owner_badge":
 			player.set_face_badge("")
 		changed = true

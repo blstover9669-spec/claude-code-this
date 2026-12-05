@@ -101,6 +101,7 @@ var in_vents := false
 var ghosted := false
 var death_on := false
 var death_node: Node3D
+var death_claws: Array = []
 var item_id := ""
 var item_node: Node3D
 var is_bot := false
@@ -256,9 +257,15 @@ func set_vent_look(p_death: bool, p_item: String) -> void:
 		death_on = p_death
 		if death_on and death_node == null:
 			death_node = DeathLook.build(body_root)
+			# DEATH's hands too: bone claws (the hands and arms go dark with the body)
+			for h in hands:
+				death_claws.append(DeathLook.claws(h))
 		elif not death_on and death_node:
 			death_node.queue_free()
 			death_node = null
+			for c in death_claws:
+				(c as Node).queue_free()
+			death_claws.clear()
 	if death_on:
 		base_color = DeathLook.BODY
 		color = base_color

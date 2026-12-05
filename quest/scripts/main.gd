@@ -326,7 +326,7 @@ func _start_desktop() -> void:
 
 func _exit_desktop() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	for p in [console, budget, testing]:
+	for p in [console, budget, testing, modmenu]:
 		if p.open:
 			p.set_open(false)
 		p.fake = {}
@@ -358,11 +358,14 @@ func _desk_input() -> void:
 		budget.fake = {"1:ax_button": false, "0:by_button": false}
 		testing.fake = {"0:by_button": false, "1:by_button": false, "trigger": 0.0}
 		mining.fake = {"0:grip": 0.0, "1:grip": 0.0}
+		modmenu.fake = _modmenu_keys(false, false)
+		desk["down"] = false
 		return
 	desk["fwd"] = (1.0 if _key2(KEY_W, KEY_UP) else 0.0) - (1.0 if _key2(KEY_S, KEY_DOWN) else 0.0)
 	desk["strafe"] = (1.0 if _key2(KEY_D, KEY_RIGHT) else 0.0) - (1.0 if _key2(KEY_A, KEY_LEFT) else 0.0)
 	desk["jump"] = Input.is_key_pressed(KEY_SPACE)
 	desk["sprint"] = Input.is_key_pressed(KEY_SHIFT)
+	desk["down"] = Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL)
 	var looking := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	desk["reach"] = looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if desk_look_hint:
@@ -375,6 +378,15 @@ func _desk_input() -> void:
 	budget.fake = {"1:ax_button": k2, "0:by_button": k2}
 	testing.fake = {"0:by_button": k3, "1:by_button": k3, "trigger": 1.0 if Input.is_key_pressed(KEY_T) else 0.0}
 	mining.fake = {"0:grip": 0.0, "1:grip": 1.0 if Input.is_key_pressed(KEY_F) else 0.0}
+	# the Modmenu: X opens it (click its toggles), the right mouse button is a platform
+	var typing_name := wardrobe.active and wardrobe.view == "name"
+	modmenu.fake = _modmenu_keys(Input.is_key_pressed(KEY_X) and not typing_name, looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+
+
+## The Modmenu's controls on a computer.
+static func _modmenu_keys(x: bool, plat: bool) -> Dictionary:
+	return {"0:ax_button": x, "1:ax_button": false, "1:by_button": false, "0:grip": 0.0, "1:grip": 1.0 if plat else 0.0,
+		"0:trigger": 0.0, "1:trigger": 0.0}
 
 
 func _input(event: InputEvent) -> void:
@@ -620,7 +632,7 @@ func _build() -> void:
 	add_child(fx)
 	fx.setup()
 	if xmas:
-		sfx.set_music(load("res://data/sfx/xmas_music.wav"), -13.0)
+		sfx.set_music(load("res://data/sfx/xmas_music.ogg"), -13.0)
 	player = VRPlayer.new()
 	add_child(player)
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)
@@ -710,10 +722,14 @@ func _build() -> void:
 	hollow.setup(self)
 	# getting too close to the black fuzz starts the Hollow One's ending
 	mining.crash_fn = hollow.begin
+	# the Modmenu (X): only for those allowed in the vents (the mod build has
+	# its own ModeratorMenu for everyone instead)
+	modmenu = ModMenu.new()
+	add_child(modmenu)
 	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
-		modmenu = ModMenu.new()
-		add_child(modmenu)
 		modmenu.setup(player, level.phys, sfx, ui, fonts)
+	else:
+		modmenu.setup(player, level.phys, sfx, ui, fonts, self)
 	# owners only: X + A opens the Ingame console on the left hand, A + Y the
 	# Budget menu (same spot: opening one closes the other)
 	var mono: Font = load("res://data/fonts/FreeMonoBold.ttf")
@@ -727,9 +743,10 @@ func _build() -> void:
 	testing = TestingMenu.new()
 	add_child(testing)
 	testing.setup(self)
-	console.others = [budget, testing]
-	budget.others = [console, testing]
-	testing.others = [console, budget]
+	console.others = [budget, testing, modmenu]
+	budget.others = [console, testing, modmenu]
+	testing.others = [console, budget, modmenu]
+	modmenu.others = [console, budget, testing]
 	_make_blink()
 	net = Net.new()
 	add_child(net)
@@ -967,7 +984,8 @@ func step(dt: float, now: float) -> void:
 		console.update(dt, now)
 		budget.update(dt, now)
 		testing.update(dt, now)
-		player.desk_panel = console.open or budget.open or testing.open
+		modmenu.update(dt, now)
+		player.desk_panel = console.open or budget.open or testing.open or modmenu.open
 		var wview: String = wardrobe.view if player.room_mode and wardrobe.active else ""
 		if player.room_mode and wardrobe.active and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
 			# the dark room's keys are straight ahead (look a bit lower at the rules)
@@ -1002,6 +1020,8 @@ func step(dt: float, now: float) -> void:
 		server_board.update(dt, now)
 		rolegiver.update(dt, now)
 		voice.update(dt, now)
+		# MUTE (and BAN, for those who can) on other players' scoreboard rows
+		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
 		notalone.update(dt, now)
 		vents.update(dt, now)
 	_blink_step(dt)
@@ -1448,16 +1468,19 @@ func _setup_shot() -> void:
 				player.hands[0].basis_local = turn
 				player.hands[1].basis_local = turn
 		"modmenu":
-			if modmenu == null:
-				modmenu = ModMenu.new()
-				add_child(modmenu)
-				modmenu.setup(player, level.phys, sfx, ui, fonts)
-			modmenu.open = true
-			modmenu.panel.visible = true
-			modmenu.fly = true
-			modmenu._refresh()
+			# the Modmenu on your left hand (a MODERATOR's), FLY and GHOSTFUZZ on
 			shot_view = "wrist"
 			_setup_shot()
+			var wrist_step := sim_step
+			sim_step = func(t: float, dt: float) -> void:
+				# (a MODERATOR the whole time, even once the profile loads)
+				roles.role = {"role": "MODERATOR"}
+				vents.ghost_on = true
+				modmenu.open = true
+				modmenu.panel.visible = true
+				modmenu.fly = true
+				modmenu._refresh()
+				wrist_step.call(t, dt)
 			return
 		"console":
 			# one line of each kind, so the shot shows all three colors
@@ -1551,15 +1574,20 @@ func _setup_shot() -> void:
 							rolegiver.target = 1
 							rolegiver._show("roles")
 		"banbuttons":
-			# other players' name tags with the red BAN button (owner's view)
+			# the scoreboard: MUTE and the red BAN button on other players' rows
+			# (owner's view)
 			net.brokers.clear()
 			_fake_room()
 			roles.is_owner = true
 			for s in net.avatars:
 				net.avatars[s].update(0.016, 100.6)
+			game.remotes = net.avatars.values()
+			game._rebuild_ents()
 			mode = "freecam"
-			var eye := Vector3(0.5, ground_y(0.5, 15.4) + 1.6, 15.4)
-			_look(eye, Vector3(0.5, ground_y(0.5, 12.5) + 1.2, 12.5))
+			ui.set_row_buttons(true)
+			var bt := ui.board_mesh.global_transform
+			var eye := bt * Vector3(0.25, -0.1, 1.5)
+			_look(eye, bt * Vector3(0.25, -0.12, 0.0))
 			player.head = eye
 			rolegiver._ban_buttons(0.0)
 			voice._mute_buttons(0.0)
@@ -1569,18 +1597,29 @@ func _setup_shot() -> void:
 			vents.door.visible = true
 			var dp := vents.door.global_position
 			_look(dp + vents.door_normal * 2.6 + Vector3(0.6, 0.35, 0.0), dp)
-		"vents_hall":
-			# inside: ENTITIES in the middle, COSMETICS to its right, EXIT at the end
+		"vents_hall", "vents_hall2", "vents_tv":
+			# inside: the MOD BOARD, the TV and couches, EXIT at the end (2: the
+			# other way, to the UNDERGROUND vent; tv: from the couch)
 			mode = "freecam"
+			roles.role = {"role": "MODERATOR"}
 			vents._load_hall()
-			vents.set_death(true)
-			vents.set_item("scythe_m")
-			_look(Vents.HALL + Vector3(-1.7, 1.55, 1.05), Vents.HALL + Vector3(0.4, 1.2, -1.2))
-		"vents_hall2":
-			# the other way: MODS (GHOSTFUZZ) and the UNDERGROUND vent at the far end
+			if shot_view == "vents_hall":
+				vents.set_death(true)
+				vents.set_item("scythe_m")
+				_look(Vents.HALL + Vector3(-2.4, 1.65, 1.7), Vents.HALL + Vector3(1.5, 1.15, -2.2))
+			elif shot_view == "vents_hall2":
+				_look(Vents.HALL + Vector3(5.2, 1.7, 1.7), Vents.HALL + Vector3(-6.0, 0.8, -0.6))
+			else:
+				_look(Vents.HALL + Vector3(Vents.TV_X, 1.2, 1.3), Vents.HALL + Vector3(Vents.TV_X, 1.4, -2.2))
+		"tv_cam":
+			# what the vents TV shows, big (the camera at the spawn)
 			mode = "freecam"
-			vents._load_hall()
-			_look(Vents.HALL + Vector3(1.2, 1.45, 0.95), Vents.HALL + Vector3(-6.0, 0.95, -0.2))
+			var tsp: Vector3 = level.spawn
+			var tf := OS.get_environment("TVCAM").split_floats(",") if OS.get_environment("TVCAM") != "" else PackedFloat64Array()
+			if tf.size() == 6:
+				_look(tsp + Vector3(tf[0], tf[1], tf[2]), tsp + Vector3(tf[3], tf[4], tf[5]))
+			else:
+				_look(tsp + Vents.TV_CAM_FROM, tsp + Vents.TV_CAM_AT)
 		"death", "death_face", "death_scythe":
 			# DEATH: ribs, huge tentacles, orange sparks (and a scythe)
 			mode = "freecam"

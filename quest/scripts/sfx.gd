@@ -1,14 +1,22 @@
 class_name Sfx
 extends Node
-## Plays the pre-rendered sound effects (exported from the web build's
-## WebAudio synth) through pooled 3D/2D players, plus wind ambience.
+## The game's sound handler. Every sound (.ogg) plays in 2D now: no left/right
+## 3D effect, but a sound far from you is still quieter (near() works it out
+## from where you are). Pooled players, plus the wind (or the music) and the
+## rush of going fast.
 
 const NAMES := ["tap_grass", "tap_wood", "tap_stone", "tap_cap", "tap_leaf", "tap_crystal", "tap_cloud",
 	"boing", "chirp", "tag_made", "tag_got", "tag_other", "orb", "sizzle", "click", "beep", "beep_go",
 	"horn", "fanfare_win", "fanfare_lose", "whoosh", "whoosh_up", "bird0", "bird1", "bird2", "loop_wind", "loop_rush"]
 
+## full volume this close to a sound (meters), and silent past FAR
+const UNIT := 2.5
+const FAR := 70.0
+
 var streams := {}
-var pool3d: Array[AudioStreamPlayer3D] = []
+## where you are (your head), for how loud things around you are
+var listener := Vector3.ZERO
+var pool3d: Array[AudioStreamPlayer] = []
 var pool2d: Array[AudioStreamPlayer] = []
 var i3 := 0
 var i2 := 0
@@ -21,15 +29,11 @@ var enabled := true
 
 func setup() -> void:
 	for n in NAMES:
-		var s = load("res://data/sfx/%s.wav" % n)
+		var s = load("res://data/sfx/%s.ogg" % n)
 		if s:
 			streams[n] = s
 	for i in range(28):
-		var p := AudioStreamPlayer3D.new()
-		p.unit_size = 2.5
-		p.max_distance = 70.0
-		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-		p.panning_strength = 1.0
+		var p := AudioStreamPlayer.new()
 		add_child(p)
 		pool3d.append(p)
 	for i in range(8):
@@ -44,11 +48,7 @@ func _looper(n: String, db: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	add_child(p)
 	if streams.has(n):
-		var s: AudioStreamWAV = (streams[n] as AudioStreamWAV).duplicate()
-		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		s.loop_begin = 0
-		s.loop_end = int(s.get_length() * s.mix_rate)
-		p.stream = s
+		p.stream = looped(streams[n])
 		p.volume_db = db
 		p.play()
 	return p
@@ -80,25 +80,48 @@ func death_music(on: bool, stream: AudioStream) -> void:
 		death_saved = null
 
 
+## A copy of a sound that plays over and over (.ogg, or a made-up .wav).
+static func looped(stream: AudioStream) -> AudioStream:
+	var s: AudioStream = stream.duplicate()
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	elif s is AudioStreamMP3:
+		(s as AudioStreamMP3).loop = true
+	elif s is AudioStreamWAV:
+		var w := s as AudioStreamWAV
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = int(w.get_length() * w.mix_rate)
+	return s
+
+
+## How loud a sound at this spot is where you are (0..1): full up close,
+## quieter farther away, nothing past FAR.
+func near(at: Vector3, unit := UNIT, far := FAR) -> float:
+	var d := at.distance_to(listener)
+	if d >= far:
+		return 0.0
+	return clampf(unit / maxf(d, unit), 0.0, 1.0) * clampf((far - d) / (far * 0.15), 0.0, 1.0)
+
+
 ## Swap the wind for a looping music track (the Christmas season).
-func set_music(stream: AudioStreamWAV, db: float) -> void:
-	var s: AudioStreamWAV = stream.duplicate()
-	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	s.loop_begin = 0
-	s.loop_end = int(s.get_length() * s.mix_rate)
-	wind.stream = s
+func set_music(stream: AudioStream, db: float) -> void:
+	wind.stream = looped(stream)
 	wind.volume_db = db
 	wind.play()
 
 
+## A sound at a spot in the world: 2D, as loud as it is from where you are.
 func _play3d(n: String, at: Vector3, gain: float, pitch := 1.0) -> void:
-	if not enabled or not streams.has(n) or gain <= 0.001:
+	if not enabled or not streams.has(n):
+		return
+	var g := gain * near(at)
+	if g <= 0.001:
 		return
 	var p := pool3d[i3]
 	i3 = (i3 + 1) % pool3d.size()
 	p.stream = streams[n]
-	p.global_position = at
-	p.volume_db = linear_to_db(gain)
+	p.volume_db = linear_to_db(g)
 	p.pitch_scale = pitch
 	p.play()
 
@@ -176,8 +199,9 @@ func whoosh_up() -> void:
 	_play2d("whoosh_up", 0.4)
 
 
-func update(dt: float, speed: float, listener: Vector3) -> void:
+func update(dt: float, speed: float, at: Vector3) -> void:
 	clock += dt
+	listener = at
 	if rush and rush.stream:
 		var k := clampf((speed - 2.5) / 9.0, 0.0, 1.0)
 		var target := linear_to_db(maxf(k * 0.32, 0.0001))

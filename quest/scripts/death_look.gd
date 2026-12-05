@@ -111,6 +111,30 @@ static func animate(root: Node3D, t: float) -> void:
 			dir = d
 
 
+## DEATH's hands: white bone claws curling out of the (dark) hand, four per
+## hand; the fingers point along the hand's -Z.
+static func claws(hand: Node3D, layers := 1) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Claws"
+	hand.add_child(root)
+	var bone := Level.lambert(BONE)
+	bone.emission_enabled = true
+	bone.emission = BONE * 0.25
+	for i in range(4):
+		var x := -0.033 + i * 0.022
+		var b1 := BoxMesh.new()
+		b1.size = Vector3(0.013, 0.013, 0.075)
+		var m1 := _mi(b1, bone, Vector3(x, -0.012, -0.09), layers)
+		m1.basis = Basis(Vector3.RIGHT, -0.25)
+		root.add_child(m1)
+		var b2 := BoxMesh.new()
+		b2.size = Vector3(0.009, 0.009, 0.055)
+		var m2 := _mi(b2, bone, Vector3(x, -0.04, -0.14), layers)
+		m2.basis = Basis(Vector3.RIGHT, -0.75)
+		root.add_child(m2)
+	return root
+
+
 ## A scythe for the right hand (held like the sword: along the hand's -Z):
 ## a wooden handle and a curved blade with a glowing orange edge.
 static func scythe(id: String) -> Node3D:

@@ -110,6 +110,10 @@ var rope_vel_after := Vector3.ZERO
 ## mod build: the way to fly this frame (zero when not flying) and how fast
 var fly_dir := Vector3.ZERO
 const FLY_SPEED := 10.0
+## the Modmenu's NOCLIP: nothing stops you and you don't fall
+var noclip := false
+## the Modmenu's FLY on a computer: no falling, fly the way you look
+var desk_fly := false
 ## counters for the self-test (touches started, tap sounds, dust bursts)
 var stat_contacts := 0
 var stat_taps := 0
@@ -586,13 +590,19 @@ func update_vr(dt: float, now: float) -> void:
 		rig_pos += vel * dt
 		_update_head()
 
-	# 1. free flight
+	# 1. free flight (NOCLIP: no falling, you come to a stop instead)
 	elif not any_prev:
-		vel.y -= G * dt
+		if noclip:
+			vel = vel.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
+		else:
+			vel.y -= G * dt
 		rig_pos += vel * dt
 		_update_head()
 
-	near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9 + vel.length() * dt)
+	if noclip:
+		near = PackedInt32Array()
+	else:
+		near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9 + vel.length() * dt)
 
 	# 2. hands: keep anchored hands stuck, detect new touches
 	var bounced := false
@@ -943,6 +953,23 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 	if wl > 1.0:
 		wx /= wl
 		wz /= wl
+	if desk_fly or noclip:
+		# the Modmenu's FLY / NOCLIP: no falling, go the way you look (Space up,
+		# C down); NOCLIP goes through everything
+		var cb := Basis.from_euler(Vector3(float(inp["pitch"]), y, 0.0))
+		var wish := cb * Vector3(strafe, 0.0, -fwd)
+		wish.y += (1.0 if bool(inp["jump"]) else 0.0) - (1.0 if bool(inp.get("down", false)) else 0.0)
+		if wish.length() > 1.0:
+			wish = wish.normalized()
+		vel = vel.lerp(wish * FLY_SPEED * (1.6 if bool(inp["sprint"]) else 1.0), 1.0 - exp(-6.0 * dt))
+		desk_body += vel * dt
+		desk_wall = false
+		if not noclip:
+			var fl := phys_only if not phys_only.is_empty() else phys.gather(desk_body.x, desk_body.y, desk_body.z, 1.2 + vel.length() * dt)
+			if phys.resolve_sphere(fl, desk_body, DESK_R, vel, true):
+				desk_body = phys.rs_pos
+				vel = phys.rs_vel
+		return
 	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult
 	var grounded := now - desk_ground_t < 0.12
 	var accel := (38.0 if grounded else 9.0) * dt

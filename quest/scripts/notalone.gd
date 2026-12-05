@@ -33,7 +33,7 @@ var says := 0
 var done := false
 ## started from the Testing menu: runs wherever you are
 var forced := false
-var voice: AudioStreamPlayer3D
+var voice: AudioStreamPlayer
 var scream: AudioStreamPlayer
 var fuzz: RemoteAvatar
 var spot := Vector3.ZERO
@@ -44,14 +44,12 @@ var clock := 0.0
 func setup(p_main) -> void:
 	main = p_main
 	player = main.player
-	voice = AudioStreamPlayer3D.new()
-	voice.stream = load("res://data/sfx/not_alone.wav")
-	voice.unit_size = 4.0
-	voice.max_distance = 40.0
-	voice.volume_db = 2.0
+	voice = AudioStreamPlayer.new()
+	voice.stream = load("res://data/sfx/not_alone.ogg")
+	voice.volume_db = 0.0
 	add_child(voice)
 	scream = AudioStreamPlayer.new()
-	scream.stream = load("res://data/sfx/hollow_scream.mp3")
+	scream.stream = load("res://data/sfx/hollow_scream.ogg")
 	# loud, but never more than this
 	scream.volume_db = SCREAM_DB
 	add_child(scream)
@@ -103,10 +101,8 @@ func _step(now: float) -> void:
 				stop()
 				return
 			if now >= next_say:
-				# from somewhere around you, a little different each time
+				# a little different each time
 				next_say = now + SAY_EVERY + randf_range(-0.7, 0.7)
-				var a := randf() * TAU
-				voice.global_position = player.head + Vector3(cos(a) * 3.0, randf_range(-0.3, 0.4), sin(a) * 3.0)
 				voice.pitch_scale = randf_range(0.9, 1.0)
 				voice.play()
 				says += 1

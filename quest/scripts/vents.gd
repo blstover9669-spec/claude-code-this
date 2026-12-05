@@ -2,34 +2,56 @@ class_name Vents
 extends Node3D
 ## The VENTS, only for the owner, OWNERs, CO-OWNERs and MODERATORs (nobody
 ## else even sees the button). A vent on the climbing cube near the spawn:
-## poke it and you crawl into the vent hallway.
+## poke it and you crawl into the mod vents: a lounge with wooden walls and
+## floor, a metal roof, couches and a TV.
 ##   - Outside, your fuzz just vanishes (no "away"). In here, only the people
 ##     in the vents see and hear you, and you only hear them.
-##   - ENTITIES, in the middle of the hallway: Entity 1 - DEATH turns your fuzz
-##     into DEATH (ribs, huge tentacles, orange sparks). Get very close to a
-##     player and their game closes (a kick).
-##   - COSMETICS, to its right: SCYTHE (small or medium: hit a player and
+##   - The MOD BOARD, in the middle of the back wall. ENTITIES: Entity 1 -
+##     DEATH turns your fuzz into DEATH (ribs, huge tentacles, orange sparks,
+##     dark hands with bone claws). Get very close to a player and their game
+##     closes (a kick). COSMETICS: SCYTHE (small or medium: hit a player and
 ##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
 ##     and their whole screen goes white with "Boo bro you got jumpscared" in
 ##     the middle and a vine boom, then fades away).
-##   - MODS, left of ENTITIES: GHOSTFUZZ. With it on, press A (G on a
-##     computer): nobody can see you, your hands and arms go and you see blue
-##     balls instead; press A again and you're back.
-##   - EXIT, at one end of the hallway: back out in front of the VENTS button.
+##   - The TV, right of the board: the spawn, live (a camera there).
+##   - GHOSTFUZZ is in the Modmenu (X): with it on, press A (G on a computer):
+##     nobody can see you, your hands and arms go and you see blue balls
+##     instead; press A again and you're back.
+##   - EXIT, at one end: back out in front of the VENTS button.
 ##   - The vent at the other end: you go under the grass and snow. Move around
 ##     down there (nobody sees you), then jump: you pop up on top, right where
 ##     you are.
-## The hallway is only there while you're in it (built when you go in, gone
-## when you leave), and the place under the ground only while you're there. While anyone in the room is DEATH, a creepy music box
+## The room is only there while you're in it (built when you go in, gone when
+## you leave), and only for those allowed in (anyone else gets nothing), and
+## the place under the ground only while you're there. While anyone in the
+## room is DEATH, a creepy music box
 ## plays for everyone (just once, however many DEATHs) instead of the
 ## Christmas music. The owner (and OWNERs) can't be kicked, and bots are left
 ## alone. Kicks and jumpscares are stamped like bans, so nobody else can fake one.
 
-## the hallway: far up, out of everyone's sight (only shown while you're in)
+## the room: far up, out of everyone's sight (only there while you're in it)
 const HALL := Vector3(0, 300, 140)
 const HALL_LEN := 12.0
-const HALL_W := 2.4
-const HALL_H := 2.6
+const HALL_W := 4.4
+const HALL_H := 2.8
+## where you come in, facing the MOD BOARD
+const ENTRY := Vector3(0, 0.9, -1.0)
+const WOOD_WALL := "res://data/wood_wall.png"
+const WOOD_FLOOR := "res://data/wood_floor.png"
+const METAL_ROOF := "res://data/metal.png"
+const COUCH := Color("#3f3470")
+const COUCH_SOFT := Color("#5a4a96")
+const TABLE := Color("#4a2f1c")
+## the TV on the back wall (right of the MOD BOARD) and its picture
+const TV_X := 3.3
+const TV_Y := 1.5
+const TV_SIZE := Vector2(1.6, 0.9)
+const TV_PIX := Vector2i(320, 180)
+## a new picture this often (seconds)
+const TV_EVERY := 0.12
+## the camera at the spawn: behind it and up, looking over it at the boards
+const TV_CAM_FROM := Vector3(4.5, 3.2, 5.5)
+const TV_CAM_AT := Vector3(-0.5, 0.8, -3.0)
 const VENT := 0.6
 const BTN_D := 0.03
 ## DEATH: this close (its head or body to theirs) and they're kicked
@@ -43,7 +65,7 @@ const RISE := 0.8
 const UNDER_DEPTH := 1.9
 const JUMP_UP := 2.0
 const DIRT := Color("#5a3d24")
-const MUSIC := "res://data/sfx/death_music.mp3"
+const MUSIC := "res://data/sfx/death_music.ogg"
 const SCARE_HOLD := 0.35
 const SCARE_FADE := 1.4
 const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "scare": "JUMPSCARE"}
@@ -66,9 +88,17 @@ var inside := false
 var death := false
 var item := ""
 var hall: Node3D
-## the hallway's walls (made once; moved far away while nobody's in there)
+## the room's walls, couches and things (made once; moved far away while
+## nobody's in there)
 var hall_cols := PackedInt32Array()
-var hall_boxes: Array = []
+## the TV: its picture (a camera at the spawn), and when it's next updated
+var tv_view: SubViewport
+var tv_cam: Camera3D
+var tv_screen: MeshInstance3D
+var tv_next := 0.0
+## no snow falling indoors (or underground): it's put back as it was outside
+var snow_hidden := false
+var snow_was := true
 ## popping out of the ground: rising from under it to standing on it
 var rising := false
 var rise_t := 0.0
@@ -104,6 +134,8 @@ var buttons := {}
 var cool_all := 0.0
 var my_death: Node3D
 var held: Node3D
+## DEATH's claws on your own hands
+var my_claws: Array = []
 var hit_cool := {}
 var scare_quad: MeshInstance3D
 var scare_mat: StandardMaterial3D
@@ -129,11 +161,7 @@ func setup(p_main) -> void:
 	btn_shader = Shader.new()
 	btn_shader.code = GameUI.BTN_SHADER
 	vent_tex = load("res://data/vent.jpg")
-	var mm = load(MUSIC)
-	if mm is AudioStreamMP3:
-		mm = (mm as AudioStreamMP3).duplicate()
-		mm.loop = true
-	music = mm
+	music = Sfx.looped(load(MUSIC))
 	_build_door()
 	_build_scare()
 	# your hands as they are (before anything goes in them), and the blue balls
@@ -211,28 +239,72 @@ func _build_door() -> void:
 	door.visible = false
 
 
-## The hallway (built when you go in): metal all round, vents along the
-## walls, orange lights, the ENTITIES board in the middle of the back wall,
-## COSMETICS to its right and the EXIT vent at the end.
+## A wood (or metal) look that tiles across any size of wall.
+static func _tex_mat(path: String, per_m: float) -> StandardMaterial3D:
+	var m := Level.lambert(Color.WHITE)
+	m.albedo_texture = load(path)
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * per_m
+	return m
+
+
+## A couch facing `face` (along x or z), `w` wide: base, seat cushion, back
+## and arms, all solid. [center, size, look, what it sounds like] each.
+static func _couch(at: Vector3, face: Vector3, w: float, frame: Material, soft: Material) -> Array:
+	var rot := Basis(Vector3.UP, atan2(-face.x, -face.z))
+	var d := 0.9
+	var out := []
+	var add := func(c: Vector3, sz: Vector3, mat: Material) -> void:
+		out.append([at + rot * c, (rot * sz).abs(), mat, "cap"])
+	add.call(Vector3(0, 0.2, 0), Vector3(w, 0.4, d), frame)
+	add.call(Vector3(0, 0.45, -0.1), Vector3(w - 0.42, 0.1, d - 0.26), soft)
+	add.call(Vector3(0, 0.47, d * 0.5 - 0.12), Vector3(w, 0.94, 0.24), frame)
+	add.call(Vector3(0, 0.62, d * 0.5 - 0.27), Vector3(w - 0.42, 0.3, 0.1), soft)
+	for sx in [-1.0, 1.0]:
+		add.call(Vector3(sx * (w * 0.5 - 0.1), 0.32, 0), Vector3(0.2, 0.64, d), frame)
+	return out
+
+
+## The mod vents (built when you go in, and only for those allowed in):
+## wooden walls and floor, a metal roof with vents and lights, the MOD BOARD in
+## the middle of the back wall, the TV right of it with two couches in front,
+## EXIT at one end and the UNDERGROUND vent at the other.
 func _load_hall() -> void:
 	if hall != null:
+		return
+	# anyone else who somehow gets here: nothing (no room, no walls, no buttons)
+	if not roles.can_vent():
 		return
 	hall = Node3D.new()
 	hall.top_level = true
 	add_child(hall)
 	hall.global_position = HALL
-	var metal := Level.lambert(METAL)
-	var dark := Level.lambert(DARK_METAL)
+	var wall := _tex_mat(WOOD_WALL, 0.8)
+	var floor_m := _tex_mat(WOOD_FLOOR, 0.8)
+	var roof := _tex_mat(METAL_ROOF, 0.6)
+	var frame := Level.lambert(COUCH)
+	var soft := Level.lambert(COUCH_SOFT)
+	var wood := Level.lambert(TABLE)
+	var black := Level.lambert(Color("#141418"))
 	var hl := HALL_LEN * 0.5
 	var hw := HALL_W * 0.5
 	var parts := [
-		[Vector3(0, -0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), dark],
-		[Vector3(0, HALL_H + 0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), metal],
-		[Vector3(0, HALL_H * 0.5, -hw - 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), metal],
-		[Vector3(0, HALL_H * 0.5, hw + 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), metal],
-		[Vector3(-hl - 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), metal],
-		[Vector3(hl + 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), metal],
+		[Vector3(0, -0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), floor_m, "wood"],
+		[Vector3(0, HALL_H + 0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), roof, "stone"],
+		[Vector3(0, HALL_H * 0.5, -hw - 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), wall, "wood"],
+		[Vector3(0, HALL_H * 0.5, hw + 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), wall, "wood"],
+		[Vector3(-hl - 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), wall, "wood"],
+		[Vector3(hl + 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), wall, "wood"],
+		# the TV's stand, and a little table in front of the couches
+		[Vector3(TV_X, 0.25, -hw + 0.22), Vector3(1.9, 0.5, 0.44), wood, "wood"],
+		[Vector3(TV_X, 0.21, -0.2), Vector3(1.0, 0.42, 0.55), wood, "wood"],
+		# the TV itself
+		[Vector3(TV_X, TV_Y, -hw + 0.045), Vector3(TV_SIZE.x + 0.12, TV_SIZE.y + 0.12, 0.09), black, "stone"],
 	]
+	# a couch facing the TV, and one along its side (an L)
+	parts += _couch(Vector3(TV_X, 0, 1.25), Vector3(0, 0, -1), 2.2, frame, soft)
+	parts += _couch(Vector3(TV_X - 1.75, 0, 0.0), Vector3(1, 0, 0), 1.8, frame, soft)
 	var ph: Phys = main.level.phys
 	var first := hall_cols.is_empty()
 	for i in range(parts.size()):
@@ -244,26 +316,40 @@ func _load_hall() -> void:
 		mi.material_override = pt[2]
 		mi.position = pt[0]
 		hall.add_child(mi)
-		# the walls: made the first time, put back every time after
+		# the walls and things: made the first time, put back every time after
 		if first:
-			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, "stone"))
+			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, pt[3]))
 		else:
 			ph.set_box(hall_cols[i], HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY)
-	# vents along the walls and the ceiling, orange lights along the top
+	# a rug under the couches
+	var rug := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(3.9, 0.012, 2.9)
+	rug.mesh = rm
+	rug.material_override = Level.lambert(Color("#7a3443"))
+	rug.position = Vector3(TV_X - 0.35, 0.006, 0.15)
+	hall.add_child(rug)
+	# vents in the walls and the roof, lights in the roof, orange strips along the top
 	var glow := Level.unshaded(DeathLook.EMBER)
-	for i in range(6):
-		var x := -hl + 1.0 + i * 2.0
-		if absf(x) < 1.6:
-			continue
+	var lamp := Level.unshaded(Color("#fff1d6"))
+	for x in [-4.6, -2.4]:
 		for side in [-1.0, 1.0]:
 			var v := _vent_quad(Vector2(0.55, 0.55))
-			v.position = Vector3(x, 1.5, side * (hw - 0.005))
+			v.position = Vector3(x, 1.55, side * (hw - 0.005))
 			v.basis = Basis.looking_at(Vector3(0, 0, side), Vector3.UP)
 			hall.add_child(v)
+	for x in [-4.5, -1.5, 1.5, 4.5]:
 		var c := _vent_quad(Vector2(0.6, 0.6))
-		c.position = Vector3(x, HALL_H - 0.005, 0)
+		c.position = Vector3(x, HALL_H - 0.005, 0.9)
 		c.basis = Basis(Vector3.RIGHT, PI * 0.5)
 		hall.add_child(c)
+		var l := MeshInstance3D.new()
+		var lm := BoxMesh.new()
+		lm.size = Vector3(0.9, 0.03, 0.3)
+		l.mesh = lm
+		l.material_override = lamp
+		l.position = Vector3(x, HALL_H - 0.015, -0.9)
+		hall.add_child(l)
 	for side in [-1.0, 1.0]:
 		var strip := MeshInstance3D.new()
 		var sm := BoxMesh.new()
@@ -272,17 +358,23 @@ func _load_hall() -> void:
 		strip.material_override = glow
 		strip.position = Vector3(0, HALL_H - 0.06, side * (hw - 0.05))
 		hall.add_child(strip)
-	# ENTITIES (the middle of the back wall) and COSMETICS (to its right)
-	var ent := _board(Vector3(-0.75, 1.25, -hw + 0.02), "ENTITIES")
-	_btn(ent, "death", "Entity 1 - DEATH", Vector2(0, 0.06), Vector2(0.62, 0.12), Color("#ff8a1f"))
-	var cos := _board(Vector3(0.75, 1.25, -hw + 0.02), "COSMETICS")
-	var y := 0.11
+	# the MOD BOARD: ENTITIES on the left, COSMETICS on the right
+	var board := _board(Vector3(0, 1.4, -hw + 0.02), "MOD BOARD", Vector2(1.56, 0.98))
+	_label(board, "ENTITIES", 0.0011, Vector3(-0.39, 0.25, 0.02), Color("#ff8a1f"))
+	_label(board, "COSMETICS", 0.0011, Vector3(0.39, 0.25, 0.02), Color("#f1e8ff"))
+	var div := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(0.012, 0.66, 0.01)
+	div.mesh = dm
+	div.material_override = glow
+	div.position = Vector3(0, -0.1, 0.02)
+	board.add_child(div)
+	_btn(board, "death", "Entity 1 - DEATH", Vector2(-0.39, 0.1), Vector2(0.66, 0.14), Color("#ff8a1f"))
+	var y := 0.1
 	for id in ITEMS:
-		_btn(cos, id, ITEMS[id], Vector2(0, y), Vector2(0.62, 0.1), Color("#f1e8ff"))
-		y -= 0.13
-	# MODS (left of ENTITIES): GHOSTFUZZ
-	var mods := _board(Vector3(-2.25, 1.25, -hw + 0.02), "MODS")
-	_btn(mods, "ghost", "GHOSTFUZZ", Vector2(0, 0.06), Vector2(0.62, 0.12), Color("#c59bff"))
+		_btn(board, id, ITEMS[id], Vector2(0.39, y), Vector2(0.66, 0.12), Color("#f1e8ff"))
+		y -= 0.16
+	_build_tv(hw)
 	# the other end: under the grass and snow
 	var down := Node3D.new()
 	hall.add_child(down)
@@ -292,7 +384,7 @@ func _load_hall() -> void:
 	_label(down, "UNDERGROUND", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["under"] = {"frame": down, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
-	# EXIT: a vent at the end of the hallway
+	# EXIT: a vent at the end of the room
 	var exit := Node3D.new()
 	hall.add_child(exit)
 	exit.position = Vector3(hl - 0.005, 0.9, 0)
@@ -304,13 +396,55 @@ func _load_hall() -> void:
 	_paint_buttons()
 
 
-## Gone again when you leave: the hallway and its buttons, and its walls
+## The TV: a camera at the spawn draws into it (a few times a second, small,
+## and only while the room is there).
+func _build_tv(hw: float) -> void:
+	tv_view = SubViewport.new()
+	tv_view.size = TV_PIX
+	tv_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	tv_view.audio_listener_enable_3d = false
+	hall.add_child(tv_view)
+	tv_cam = Camera3D.new()
+	tv_cam.fov = 62.0
+	tv_cam.far = 120.0
+	# what you'd see standing there (no menus or HUD, no one's own body)
+	tv_cam.cull_mask = Mirror.ALL_LAYERS & ~Mirror.EYES_ONLY & ~Mirror.BODY_LAYER
+	tv_view.add_child(tv_cam)
+	var sp: Vector3 = main.level.spawn
+	tv_cam.look_at_from_position(sp + TV_CAM_FROM, sp + TV_CAM_AT, Vector3.UP)
+	tv_cam.current = true
+	tv_screen = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = TV_SIZE
+	tv_screen.mesh = q
+	var m := Level.unshaded(Color.WHITE)
+	m.albedo_texture = tv_view.get_texture()
+	tv_screen.material_override = m
+	tv_screen.position = Vector3(TV_X, TV_Y, -hw + 0.092)
+	hall.add_child(tv_screen)
+	_label(hall, "LIVE: SPAWN", 0.0013, Vector3(TV_X, TV_Y + TV_SIZE.y * 0.5 + 0.14, -hw + 0.03), Color("#ff5a5a"))
+	tv_next = 0.0
+
+
+## A new picture on the TV every so often.
+func _tv_step(now: float) -> void:
+	if tv_view == null or not is_instance_valid(tv_view):
+		return
+	if now >= tv_next:
+		tv_next = now + TV_EVERY
+		tv_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## Gone again when you leave: the room and its buttons and TV, and its walls
 ## moved far away.
 func _unload_hall() -> void:
 	if hall == null:
 		return
 	hall.queue_free()
 	hall = null
+	tv_view = null
+	tv_cam = null
+	tv_screen = null
 	buttons.clear()
 	var ph: Phys = main.level.phys
 	for i in hall_cols:
@@ -331,25 +465,25 @@ func _paint_buttons() -> void:
 			(buttons[k]["label"] as Label3D).text = ITEMS[k] + (" (ON)" if k == item else "")
 
 
-func _board(pos: Vector3, title: String) -> Node3D:
+func _board(pos: Vector3, title: String, size: Vector2) -> Node3D:
 	var b := Node3D.new()
 	hall.add_child(b)
 	b.position = pos
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.8, 0.62, 0.03)
+	bm.size = Vector3(size.x, size.y, 0.03)
 	back.mesh = bm
 	back.material_override = Level.unshaded(Color("#1c1034"))
 	back.position = Vector3(0, 0, 0.0)
 	b.add_child(back)
 	var rim := MeshInstance3D.new()
 	var rm := BoxMesh.new()
-	rm.size = Vector3(0.84, 0.66, 0.02)
+	rm.size = Vector3(size.x + 0.05, size.y + 0.05, 0.02)
 	rim.mesh = rm
 	rim.material_override = Level.unshaded(DeathLook.EMBER)
 	rim.position = Vector3(0, 0, -0.01)
 	b.add_child(rim)
-	_label(b, title, 0.0016, Vector3(0, 0.24, 0.02), Color("#ffb347"))
+	_label(b, title, 0.0019, Vector3(0, size.y * 0.5 - 0.09, 0.02), Color("#ffb347"))
 	return b
 
 
@@ -408,7 +542,7 @@ func _build_scare() -> void:
 	scare_quad.visible = false
 	main.camera.add_child(scare_quad)
 	boom = AudioStreamPlayer.new()
-	boom.stream = load("res://data/sfx/vine_boom.mp3")
+	boom.stream = load("res://data/sfx/vine_boom.ogg")
 	boom.volume_db = -1.0
 	add_child(boom)
 
@@ -432,7 +566,7 @@ func _move_to(head_at: Vector3, face: Vector3) -> void:
 	player.hist_n = 0
 
 
-## Into the vent hallway, facing the boards.
+## Into the mod vents, facing the MOD BOARD.
 func enter() -> void:
 	if inside or not roles.can_vent():
 		return
@@ -440,7 +574,7 @@ func enter() -> void:
 	_load_hall()
 	main.blink()
 	sfx._play2d("whoosh", 0.6, 0.8)
-	_move_to(HALL + Vector3(0, 0.9, 0.55), Vector3(0, 0, -1))
+	_move_to(HALL + ENTRY, Vector3(0, 0, -1))
 	main.ui.toast("THE VENTS", DeathLook.EMBER)
 
 
@@ -605,7 +739,7 @@ func set_ghost(on: bool) -> void:
 	if on == ghost:
 		return
 	ghost = on
-	for c in hand_meshes:
+	for c in hand_meshes + my_claws:
 		(c as Node3D).visible = not on
 	for b in balls:
 		(b as Node3D).visible = on
@@ -632,7 +766,8 @@ func _ghost_keys() -> void:
 		a_combo = false
 	a_was = a
 	if main.mode == "desktop" and fake_buttons.is_empty():
-		var g: bool = Input.is_key_pressed(KEY_G) and not main.flat_giver.visible
+		var typing: bool = main.flat_giver.visible or (main.wardrobe.active and main.wardrobe.view == "name")
+		var g: bool = Input.is_key_pressed(KEY_G) and not typing
 		if g and not g_was and ghost_on:
 			set_ghost(not ghost)
 		g_was = g
@@ -674,11 +809,21 @@ func set_death(on: bool) -> void:
 	if on:
 		if my_death == null:
 			my_death = DeathLook.build(player.body_root, VRPlayer.BODY_LAYER)
+			# your hands and arms too: dark, with bone claws
+			for h in player.hands:
+				var cl := DeathLook.claws(h.node)
+				cl.visible = not ghost
+				my_claws.append(cl)
 		player.body_mat.albedo_color = DeathLook.BODY
+		player.hand_mat.albedo_color = DeathLook.BODY
+		player.arm_mat.albedo_color = Color(DeathLook.BODY * 0.8, player.arm_mat.albedo_color.a)
 	else:
 		if my_death:
 			my_death.queue_free()
 			my_death = null
+		for c in my_claws:
+			(c as Node).queue_free()
+		my_claws.clear()
 		player.set_color(player.color_idx)
 	_paint_buttons()
 	main.ui.toast("You are DEATH" if on else "You're you again", DeathLook.EMBER if on else Color("#cbb8f0"), true)
@@ -749,14 +894,30 @@ func update(dt: float, now: float) -> void:
 		_poke_door(now)
 	if inside:
 		_poke_boards(now)
+		_tv_step(now)
 	if my_death:
 		DeathLook.animate(my_death, now)
 	if net.in_room() and (death or item != ""):
 		_hits(now)
 	_rise_step(dt)
 	_scare_step(dt)
+	_snow_step()
 	# the music box: while anyone in the room (you too) is DEATH; just once
 	sfx.death_music(anyone_death(), music)
+
+
+## No snow falling in the room or under the ground.
+func _snow_step() -> void:
+	var sf: MultiMeshInstance3D = main.level.snowfall
+	if sf == null:
+		return
+	if hidden() and not snow_hidden:
+		snow_hidden = true
+		snow_was = sf.visible
+		sf.visible = false
+	elif not hidden() and snow_hidden:
+		snow_hidden = false
+		sf.visible = snow_was
 
 
 ## Is anyone DEATH right now (you, or anyone in your room)?

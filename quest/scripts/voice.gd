@@ -48,7 +48,7 @@ var acc_n := 0
 var phase := 0.0
 var step := 44100.0 / RATE
 var seq := 0
-## slot -> {"player": AudioStreamPlayer3D, "pb": playback}
+## slot -> {"player": AudioStreamPlayer (2D, louder the closer they are), "pb": playback, "av": their fuzz}
 var voices := {}
 ## MUTE buttons: slot -> {"mesh", "label", "mat", "inside", "cool"}
 var mute_btns := {}
@@ -245,6 +245,12 @@ func hear(s: int, pkt: PackedByteArray) -> void:
 	pb.push_buffer(frames)
 
 
+## How loud someone's voice is from where you are: full within 3 m.
+func _voice_db(a: RemoteAvatar) -> float:
+	var g: float = sfx.near(a.body_root.global_position, 3.0, 30.0) * 1.6
+	return linear_to_db(maxf(g, 0.0001))
+
+
 func _voice_for(s: int) -> Dictionary:
 	var v: Dictionary = voices.get(s, {})
 	if not v.is_empty() and is_instance_valid(v["player"]):
@@ -252,17 +258,15 @@ func _voice_for(s: int) -> Dictionary:
 	var a: RemoteAvatar = net.avatars.get(s)
 	if a == null or not is_instance_valid(a):
 		return {}
-	var p := AudioStreamPlayer3D.new()
+	var p := AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = RATE
 	gen.buffer_length = 0.5
 	p.stream = gen
-	p.unit_size = 3.0
-	p.max_distance = 30.0
-	p.volume_db = 4.0
-	a.body_root.add_child(p)
+	p.volume_db = _voice_db(a)
+	add_child(p)
 	p.play()
-	v = {"player": p, "pb": p.get_stream_playback()}
+	v = {"player": p, "pb": p.get_stream_playback(), "av": a}
 	voices[s] = v
 	return v
 
@@ -279,8 +283,14 @@ func update(dt: float, now: float) -> void:
 	if want:
 		_read_mic(now)
 	for s in voices.keys():
-		if not is_instance_valid(voices[s]["player"]) or not net.players.has(s):
+		var v: Dictionary = voices[s]
+		if not is_instance_valid(v["player"]) or not net.players.has(s) or not is_instance_valid(v["av"]):
+			if is_instance_valid(v["player"]):
+				(v["player"] as Node).queue_free()
 			voices.erase(s)
+		else:
+			# 2D, louder the closer they are
+			(v["player"] as AudioStreamPlayer).volume_db = _voice_db(v["av"])
 	_mute_buttons(now)
 
 
@@ -288,7 +298,7 @@ func _hand(i: int) -> Vector3:
 	return fake_hands[i] if fake_hands.size() == 2 else player.hands[i].pos
 
 
-## MUTE: left of other players' name tags, facing you.
+## MUTE: on other players' rows on the scoreboard (left of BAN).
 func _mute_buttons(now: float) -> void:
 	var show_them := on and net.in_room()
 	for s in mute_btns.keys():
@@ -297,7 +307,7 @@ func _mute_buttons(now: float) -> void:
 			mute_btns.erase(s)
 	if not show_them:
 		return
-	var eye := player.head
+	var ui: GameUI = main.ui
 	for s in net.avatars:
 		var a: RemoteAvatar = net.avatars[s]
 		if not is_instance_valid(a) or a.dissolving >= 0.0:
@@ -306,22 +316,19 @@ func _mute_buttons(now: float) -> void:
 			mute_btns[s] = _make_btn()
 		var mb: Dictionary = mute_btns[s]
 		var mesh: MeshInstance3D = mb["mesh"]
-		mesh.visible = a.visible
+		mesh.visible = ui.on_board(a)
+		if not mesh.visible:
+			continue
 		var m := is_muted(s)
 		(mb["label"] as Label3D).text = "MUTED" if m else "MUTE"
 		(mb["mat"] as ShaderMaterial).set_shader_parameter("color", MUTE_RED if m else MUTE_GREY)
-		var tag_at: Vector3 = a.name_tag.global_position
-		var to_eye := eye - tag_at
-		to_eye.y = 0.0
-		to_eye = to_eye.normalized() if to_eye.length() > 0.01 else Vector3.BACK
-		var right := Vector3.UP.cross(to_eye).normalized()
-		var tw := a.name_tag.font.get_string_size(a.name_tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, a.name_tag.font_size).x * a.name_tag.pixel_size
-		var at := tag_at - right * (tw * 0.5 + 0.1)
-		mesh.global_transform = Transform3D(Basis.looking_at(-to_eye, Vector3.UP), at)
+		mesh.global_transform = ui.row_button(a, 1)
+		var at := mesh.global_position
 		var inv := mesh.global_transform.affine_inverse()
 		for hi in range(2):
 			var lp: Vector3 = inv * _hand(hi)
-			var inside := absf(lp.x) < 0.08 and absf(lp.y) < 0.04 and lp.z < 0.02 + VRPlayer.HAND_R + 0.01 and lp.z > -0.08
+			var inside := absf(lp.x) < GameUI.ROW_BTN.x * 0.5 and absf(lp.y) < GameUI.ROW_BTN.y * 0.5 \
+				and lp.z < 0.01 + VRPlayer.HAND_R + 0.01 and lp.z > -0.08
 			if inside and not mb["inside"][hi] and now > float(mb["cool"]):
 				mb["cool"] = now + 0.6
 				sfx.click(at)
@@ -332,11 +339,11 @@ func _mute_buttons(now: float) -> void:
 func _make_btn() -> Dictionary:
 	var mesh := MeshInstance3D.new()
 	var bx := BoxMesh.new()
-	bx.size = Vector3(0.14, 0.06, 0.02)
+	bx.size = Vector3(GameUI.ROW_BTN.x, GameUI.ROW_BTN.y, 0.02)
 	mesh.mesh = bx
 	var mat := ShaderMaterial.new()
 	mat.shader = btn_shader
-	mat.set_shader_parameter("size", Vector2(0.14, 0.06))
+	mat.set_shader_parameter("size", GameUI.ROW_BTN)
 	mat.set_shader_parameter("color", MUTE_GREY)
 	mesh.material_override = mat
 	mesh.top_level = true

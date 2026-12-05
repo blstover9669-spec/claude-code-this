@@ -1,26 +1,42 @@
 class_name ModMenu
 extends Node3D
-## ModeratorMenu, only in the mod build (ModShroomScramble.apk): tap X on the
-## left controller to open a panel on your left hand, and poke its toggles
-## with your right hand.
-##  Fly       hold a trigger to fly the way that hand points
-##  platforms hold grip (or A on the right, hold X on the left) to put a
-##            platform under that hand to push off, even in mid-air
+## The Modmenu, for the owner, OWNERs, CO-OWNERs and MODERATORs (nobody else
+## gets it): tap X on the left controller (the X key on a computer) to open a
+## panel on your left hand, and tap X again to close it. Poke its toggles with
+## your right hand (click them on a computer). X with A or B is still the
+## console / the role giver, not this.
+##  PLATFORMS hold a grip: a platform under that hand to push off, even in
+##            mid-air (on a computer: hold the right mouse button, one under you)
+##  FLY       hold a trigger to fly the way that hand points (on a computer:
+##            no falling, WASD the way you look, Space up, C down)
+##  GHOSTFUZZ then A (G on a computer) hides you from everyone, and back
+##  NOCLIP    through everything and no falling: hold a trigger to glide the
+##            way that hand points (on a computer, like FLY)
+## The mod build (ModShroomScramble.apk) has the older ModeratorMenu instead,
+## for everyone: just Fly and platforms, and holding X is the left platform.
 
 const PANEL := Transform3D(Basis(Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(-1, 0, 0)), Vector3(-0.12, 0.0, 0.02))
 const BTN_D := 0.03
-## hold X at least this long and it makes a platform instead of toggling the menu
+## (mod build) hold X at least this long and it makes a platform instead of toggling the menu
 const X_HOLD := 0.3
 const PLAT_HALF := Vector3(0.17, 0.02, 0.17)
 const FAR := Vector3(0.0, -1000.0, 0.0)
+## the Modmenu's toggles, top to bottom
+const TOGGLES := ["platforms", "fly", "ghost", "noclip"]
+const NAMES := {"platforms": "PLATFORMS", "fly": "FLY", "ghost": "GHOSTFUZZ", "noclip": "NOCLIP"}
 
 var player: VRPlayer
 var phys: Phys
 var sfx: Sfx
 var ui: GameUI
+## the game (the Modmenu); null in the mod build
+var main
+## the Modmenu (four toggles, mods only) or the mod build's ModeratorMenu
+var full := false
 var open := false
 var fly := false
 var platforms := false
+var noclip := false
 var panel: Node3D
 var buttons: Array = []
 var plat_col := [-1, -1]
@@ -29,40 +45,51 @@ var plat_mesh: Array[MeshInstance3D] = []
 var x_was := false
 var x_down_at := 0.0
 var x_platform := false
-## for the self-test: read controls from here instead of the controllers
+## X went down together with A or B (a menu combo, not the Modmenu)
+var x_combo := false
+## the other panels on the left hand (opening this closes them)
+var others: Array = []
+var presses := 0
+## for the self-test (and the computer's keys): read controls from here instead of the controllers
 var fake := {}
 
 
-func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_ui: GameUI, fonts: Dictionary) -> void:
+func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_ui: GameUI, fonts: Dictionary, p_main = null) -> void:
 	player = p_player
 	phys = p_phys
 	sfx = p_sfx
 	ui = p_ui
+	main = p_main
+	full = p_main != null
 	panel = Node3D.new()
 	panel.transform = PANEL
 	panel.visible = false
 	player.hands[0].node.add_child(panel)
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.25, 0.2, 0.012)
+	bm.size = Vector3(0.25, 0.34 if full else 0.2, 0.012)
 	back.mesh = bm
 	back.material_override = _on_top(Level.unshaded(Color("#1d1233")), 94)
-	back.position = Vector3(0, 0, -0.008)
+	back.position = Vector3(0, -0.05 if full else 0.0, -0.008)
 	back.layers = Mirror.EYES_ONLY
 	panel.add_child(back)
 	var title := Label3D.new()
-	title.text = "ModeratorMenu"
+	title.text = "MODMENU" if full else "ModeratorMenu"
 	title.font = fonts["bold"]
 	title.font_size = 64
 	title.pixel_size = 0.00042
 	title.modulate = Color("#ffd166")
-	title.position = Vector3(0, 0.072, 0.002)
+	title.position = Vector3(0, 0.09 if full else 0.072, 0.002)
 	title.layers = Mirror.EYES_ONLY
 	title.no_depth_test = true
 	title.render_priority = 97
 	panel.add_child(title)
-	_button("fly", 0.012, fonts)
-	_button("platforms", -0.058, fonts)
+	if full:
+		for i in range(TOGGLES.size()):
+			_button(TOGGLES[i], 0.035 - i * 0.064, fonts)
+	else:
+		_button("fly", 0.012, fonts)
+		_button("platforms", -0.058, fonts)
 	_refresh()
 	for side in range(2):
 		plat_col[side] = phys.add_box(FAR, PLAT_HALF, Basis.IDENTITY, "stone")
@@ -114,13 +141,74 @@ func _on_top(m: StandardMaterial3D, priority: int) -> StandardMaterial3D:
 	return m
 
 
+## Is this toggle on?
+func is_on(id: String) -> bool:
+	match id:
+		"fly":
+			return fly
+		"platforms":
+			return platforms
+		"noclip":
+			return noclip
+		"ghost":
+			return main != null and main.vents != null and main.vents.ghost_on
+	return false
+
+
 func _refresh() -> void:
 	for b in buttons:
-		var on: bool = fly if b["id"] == "fly" else platforms
-		b["label"].text = ("Fly:" if b["id"] == "fly" else "platforms:") + ("ON" if on else "OFF")
+		var id: String = b["id"]
+		var on := is_on(id)
+		if full:
+			b["label"].text = NAMES[id] + (": ON" if on else ": OFF")
+		else:
+			b["label"].text = ("Fly:" if id == "fly" else "platforms:") + ("ON" if on else "OFF")
 		var c := Color("#6dff7a") if on else Color("#ff6b6b")
 		b["mat"].albedo_color = c
 		b["mat"].emission = c * 0.35
+
+
+## Flip a toggle (a poke on the panel).
+func toggle(id: String) -> void:
+	presses += 1
+	match id:
+		"fly":
+			fly = not fly
+		"platforms":
+			platforms = not platforms
+		"noclip":
+			set_noclip(not noclip)
+		"ghost":
+			if main != null and main.vents != null:
+				main.vents.set_ghost_on(not main.vents.ghost_on)
+	_refresh()
+
+
+func set_noclip(on: bool) -> void:
+	noclip = on
+	player.noclip = on
+	if on:
+		for h in player.hands:
+			h.contact = false
+
+
+func set_open(v: bool) -> void:
+	if v:
+		for o in others:
+			if o.open:
+				o.set_open(false)
+	open = v
+	panel.visible = v
+	ui.hide_watch = v
+	if v:
+		_refresh()
+	sfx.click(player.head)
+	player.haptic(player.hands[0], 0.4, 0.03)
+
+
+## May you use it? (The Modmenu: only those allowed in the vents.)
+func allowed() -> bool:
+	return not full or main.roles.can_vent()
 
 
 func _pressed(side: int, action: StringName) -> bool:
@@ -149,21 +237,47 @@ func _aim(side: int) -> Vector3:
 	return (player.hands[side].world_basis * Vector3(0, 0, -1)).normalized()
 
 
-func update(dt: float, now: float) -> void:
-	# X: a tap opens/closes the menu; holding it is the left platform button
+func _desktop() -> bool:
+	return main != null and main.mode == "desktop"
+
+
+## Everything off (someone who isn't allowed, e.g. their role was taken away).
+func _all_off() -> void:
+	if open:
+		set_open(false)
+	if fly or platforms or noclip:
+		fly = false
+		platforms = false
+		set_noclip(false)
+		_refresh()
+	for side in range(2):
+		if plat_on[side]:
+			_drop_platform(side)
+	player.fly_dir = Vector3.ZERO
+	player.desk_fly = false
+	x_was = false
+
+
+func update(_dt: float, now: float) -> void:
+	if not allowed():
+		_all_off()
+		return
+	# X: a tap opens/closes the menu (not X with A or B: those are other menus);
+	# in the mod build, holding it is the left platform button
 	var x := _pressed(0, &"ax_button")
 	if x and not x_was:
 		x_down_at = now
 		x_platform = false
-	if x and now - x_down_at >= X_HOLD:
+		x_combo = false
+	if x and (_pressed(1, &"ax_button") or _pressed(1, &"by_button")):
+		x_combo = true
+	if x and not full and now - x_down_at >= X_HOLD:
 		x_platform = true
-	if not x and x_was and not x_platform:
-		open = not open
-		panel.visible = open
-		sfx.click(player.head)
-		player.haptic(player.hands[0], 0.4, 0.03)
+	if not x and x_was and not x_platform and not x_combo:
+		set_open(not open)
 	x_was = x
-	ui.hide_watch = open
+	if not full:
+		ui.hide_watch = open
 	if open:
 		_poke(now)
 	# platforms
@@ -171,21 +285,23 @@ func update(dt: float, now: float) -> void:
 		var want := false
 		if platforms and not player.room_mode:
 			want = _amount(side, &"grip") > 0.6
-			if side == 1:
-				want = want or _pressed(1, &"ax_button")
-			else:
-				want = want or (x and x_platform)
+			if not full:
+				if side == 1:
+					want = want or _pressed(1, &"ax_button")
+				else:
+					want = want or (x and x_platform)
 		if want and not plat_on[side]:
 			_place_platform(side)
 		elif not want and plat_on[side]:
 			_drop_platform(side)
-	# fly: each held trigger pushes you the way that hand points
+	# fly (and noclip): each held trigger pushes you the way that hand points
 	var dir := Vector3.ZERO
-	if fly and not player.room_mode:
+	if (fly or noclip) and not player.room_mode:
 		for side in range(2):
 			if _amount(side, &"trigger") > 0.5:
 				dir += _aim(side)
 	player.fly_dir = dir
+	player.desk_fly = fly and not player.room_mode
 
 
 func _poke(now: float) -> void:
@@ -195,11 +311,7 @@ func _poke(now: float) -> void:
 			and lp.z < BTN_D + VRPlayer.HAND_R + 0.01 and lp.z > -0.06
 		if inside and not b["inside"] and now > b["cool"]:
 			b["cool"] = now + 0.3
-			if b["id"] == "fly":
-				fly = not fly
-			else:
-				platforms = not platforms
-			_refresh()
+			toggle(b["id"])
 			sfx.click(b["mesh"].global_position)
 			player.haptic(player.hands[1], 0.5, 0.04)
 		b["inside"] = inside
@@ -210,6 +322,9 @@ func _place_platform(side: int) -> void:
 	var f := player.head_basis * Vector3(0, 0, -1)
 	var basis := Basis(Vector3.UP, atan2(-f.x, -f.z))
 	var center: Vector3 = h.pos - Vector3(0, VRPlayer.HAND_R + PLAT_HALF.y + 0.01, 0)
+	if _desktop():
+		# on a computer: right under you
+		center = player.desk_body - Vector3(0, VRPlayer.DESK_R + PLAT_HALF.y + 0.01, 0)
 	phys.set_box(plat_col[side], center, PLAT_HALF, basis)
 	plat_mesh[side].global_transform = Transform3D(basis, center)
 	plat_mesh[side].visible = true
