@@ -968,8 +968,8 @@ func step(dt: float, now: float) -> void:
 		budget.update(dt, now)
 		testing.update(dt, now)
 		player.desk_panel = console.open or budget.open or testing.open
-		var wview: String = wardrobe.view if player.room_mode else ""
-		if player.room_mode and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
+		var wview: String = wardrobe.view if player.room_mode and wardrobe.active else ""
+		if player.room_mode and wardrobe.active and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
 			# the dark room's keys are straight ahead (look a bit lower at the rules)
 			desk["yaw"] = 0.0
 			desk["pitch"] = -0.17 if wview == "tos" else -0.05
@@ -1572,7 +1572,7 @@ func _setup_shot() -> void:
 		"vents_hall":
 			# inside: ENTITIES in the middle, COSMETICS to its right, EXIT at the end
 			mode = "freecam"
-			vents.hall.visible = true
+			vents._load_hall()
 			vents.set_death(true)
 			vents.set_item("scythe_m")
 			_look(Vents.HALL + Vector3(-1.7, 1.55, 1.05), Vents.HALL + Vector3(0.4, 1.2, -1.2))
@@ -1586,7 +1586,7 @@ func _setup_shot() -> void:
 			dav.set_vent_look(true, "scythe_m" if shot_view == "death_scythe" else "")
 			var base := Vents.HALL + Vector3(-3.0, 0.0, 0.0) if shot_view == "death_face" else Vector3(0.5, ground_y(0.5, 15.2), 15.2)
 			if shot_view == "death_face":
-				vents.hall.visible = true
+				vents._load_hall()
 			var dh := base + Vector3(0, 0.95, 0)
 			var dlook := Quaternion(Vector3.UP, PI * 0.5) if shot_view == "death_face" else Quaternion(Vector3.UP, PI)
 			var dbb := Basis(dlook)

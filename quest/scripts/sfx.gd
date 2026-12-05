@@ -54,6 +54,32 @@ func _looper(n: String, db: float) -> AudioStreamPlayer:
 	return p
 
 
+## the music (or wind) the DEATH music box took over, to give back after
+var death_saved: AudioStream
+var death_saved_db := 0.0
+var death_on := false
+
+
+## The DEATH music box: instead of the music (or the wind) while on; one copy
+## however many DEATHs there are.
+func death_music(on: bool, stream: AudioStream) -> void:
+	if on == death_on or wind == null or stream == null:
+		return
+	death_on = on
+	if on:
+		death_saved = wind.stream
+		death_saved_db = wind.volume_db
+		wind.stream = stream
+		wind.volume_db = -6.0
+		wind.play()
+	else:
+		wind.stream = death_saved
+		wind.volume_db = death_saved_db
+		if wind.stream:
+			wind.play()
+		death_saved = null
+
+
 ## Swap the wind for a looping music track (the Christmas season).
 func set_music(stream: AudioStreamWAV, db: float) -> void:
 	var s: AudioStreamWAV = stream.duplicate()

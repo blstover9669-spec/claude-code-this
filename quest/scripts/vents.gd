@@ -12,9 +12,13 @@ extends Node3D
 ##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
 ##     and their whole screen goes white with "Boo bro you got jumpscared" in
 ##     the middle and a vine boom, then fades away).
-##   - EXIT, at the end of the hallway, takes you back out.
-## The owner (and OWNERs) can't be kicked, and bots are left alone. Kicks and
-## jumpscares are stamped like bans, so nobody else can fake one.
+##   - EXIT, at the end of the hallway: you pop out from under the snow (or
+##     the grass) somewhere else on the map.
+## The hallway is only there while you're in it (built when you go in, gone
+## when you leave). While anyone in the room is DEATH, a creepy music box
+## plays for everyone (just once, however many DEATHs) instead of the
+## Christmas music. The owner (and OWNERs) can't be kicked, and bots are left
+## alone. Kicks and jumpscares are stamped like bans, so nobody else can fake one.
 
 ## the hallway: far up, out of everyone's sight (only shown while you're in)
 const HALL := Vector3(0, 300, 140)
@@ -28,6 +32,9 @@ const KICK_NEAR := 0.75
 ## a scythe's blade or the JUMPSCARE hand: this close to their head or body
 const HIT_NEAR := 0.42
 const HIT_COOL := 3.0
+## popping out of the ground (seconds)
+const RISE := 0.8
+const MUSIC := "res://data/sfx/death_music.mp3"
 const SCARE_HOLD := 0.35
 const SCARE_FADE := 1.4
 const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "scare": "JUMPSCARE"}
@@ -50,6 +57,17 @@ var inside := false
 var death := false
 var item := ""
 var hall: Node3D
+## the hallway's walls (made once; moved far away while nobody's in there)
+var hall_cols := PackedInt32Array()
+var hall_boxes: Array = []
+## popping out of the ground: rising from under it to standing on it
+var rising := false
+var rise_t := 0.0
+var rise_from := Vector3.ZERO
+var rise_to := Vector3.ZERO
+var pop_spot := Vector3.ZERO
+## the DEATH music box (looping)
+var music: AudioStream
 var door: Node3D
 var door_normal := Vector3.LEFT
 var buttons := {}
@@ -81,8 +99,12 @@ func setup(p_main) -> void:
 	btn_shader = Shader.new()
 	btn_shader.code = GameUI.BTN_SHADER
 	vent_tex = load("res://data/vent.jpg")
+	var mm = load(MUSIC)
+	if mm is AudioStreamMP3:
+		mm = (mm as AudioStreamMP3).duplicate()
+		mm.loop = true
+	music = mm
 	_build_door()
-	_build_hall()
 	_build_scare()
 
 
@@ -145,15 +167,16 @@ func _build_door() -> void:
 	door.visible = false
 
 
-## The hallway: metal all round, vents along the walls, orange lights, the
-## ENTITIES board in the middle of the back wall, COSMETICS to its right and
-## the EXIT vent at the end.
-func _build_hall() -> void:
+## The hallway (built when you go in): metal all round, vents along the
+## walls, orange lights, the ENTITIES board in the middle of the back wall,
+## COSMETICS to its right and the EXIT vent at the end.
+func _load_hall() -> void:
+	if hall != null:
+		return
 	hall = Node3D.new()
 	hall.top_level = true
 	add_child(hall)
 	hall.global_position = HALL
-	hall.visible = false
 	var metal := Level.lambert(METAL)
 	var dark := Level.lambert(DARK_METAL)
 	var hl := HALL_LEN * 0.5
@@ -167,7 +190,9 @@ func _build_hall() -> void:
 		[Vector3(hl + 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), metal],
 	]
 	var ph: Phys = main.level.phys
-	for pt in parts:
+	var first := hall_cols.is_empty()
+	for i in range(parts.size()):
+		var pt: Array = parts[i]
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = pt[1]
@@ -175,7 +200,11 @@ func _build_hall() -> void:
 		mi.material_override = pt[2]
 		mi.position = pt[0]
 		hall.add_child(mi)
-		ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, "stone")
+		# the walls: made the first time, put back every time after
+		if first:
+			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, "stone"))
+		else:
+			ph.set_box(hall_cols[i], HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY)
 	# vents along the walls and the ceiling, orange lights along the top
 	var glow := Level.unshaded(DeathLook.EMBER)
 	for i in range(6):
@@ -216,6 +245,31 @@ func _build_hall() -> void:
 	_label(exit, "EXIT", 0.0022, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["exit"] = {"frame": exit, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
+	_paint_buttons()
+
+
+## Gone again when you leave: the hallway and its buttons, and its walls
+## moved far away.
+func _unload_hall() -> void:
+	if hall == null:
+		return
+	hall.queue_free()
+	hall = null
+	buttons.clear()
+	var ph: Phys = main.level.phys
+	for i in hall_cols:
+		ph.set_box(i, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
+
+
+## The boards show what you've got on (DEATH, a scythe, the JUMPSCARE).
+func _paint_buttons() -> void:
+	if buttons.has("death"):
+		(buttons["death"]["label"] as Label3D).text = "DEATH: ON (poke to stop)" if death else "Entity 1 - DEATH"
+		(buttons["death"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if death else Color("#ff8a1f"))
+	for k in ITEMS:
+		if buttons.has(k):
+			(buttons[k]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if k == item else Color("#f1e8ff"))
+			(buttons[k]["label"] as Label3D).text = ITEMS[k] + (" (ON)" if k == item else "")
 
 
 func _board(pos: Vector3, title: String) -> Node3D:
@@ -324,23 +378,89 @@ func enter() -> void:
 	if inside or not roles.can_vent():
 		return
 	inside = true
-	hall.visible = true
+	_load_hall()
 	main.blink()
 	sfx._play2d("whoosh", 0.6, 0.8)
 	_move_to(HALL + Vector3(0, 0.9, 0.55), Vector3(0, 0, -1))
 	main.ui.toast("THE VENTS", DeathLook.EMBER)
 
 
-## Back out, in front of the VENTS button.
+## Out through EXIT: the hallway goes away, and you pop out from under the
+## snow (or the grass) somewhere else on the map.
 func leave() -> void:
 	if not inside:
 		return
 	inside = false
-	hall.visible = false
+	_unload_hall()
 	main.blink()
 	sfx._play2d("whoosh", 0.6, 1.1)
-	var out := door.global_position + door_normal * 0.75 + Vector3(0, 0.3, 0)
-	_move_to(out, door_normal)
+	pop_spot = _pop_spot()
+	var face: Vector3 = (main.level.spawn - pop_spot) * Vector3(1, 0, 1)
+	face = face.normalized() if face.length() > 0.1 else Vector3.FORWARD
+	rise_from = pop_spot + Vector3(0, -0.7, 0)
+	rise_to = pop_spot + Vector3(0, 0.95, 0)
+	_move_to(rise_from, face)
+	# under the ground: no falling and no bumping until you're out
+	player.room_mode = true
+	player.pinned = true
+	player.pin_at = rise_from
+	rising = true
+	rise_t = 0.0
+	_burst()
+
+
+## Somewhere on the ground away from the VENTS button and other players.
+func _pop_spot() -> Vector3:
+	var nav = main.level.nav
+	var ph: Phys = main.level.phys
+	var best: Vector3 = main.level.spawn
+	var best_score := -1.0
+	for t in range(24):
+		var n: int = nav.random_good()
+		var p: Vector3 = nav.pos(n)
+		# the ground right there (from a little above, down)
+		var lst := ph.gather(p.x, p.y, p.z, 3.0)
+		var y := p.y + 1.5
+		while y > p.y - 2.5 and ph.sdf(p.x, y, p.z, lst) > 0.02:
+			y -= 0.02
+		p.y = y
+		var score := p.distance_to(door.global_position)
+		for s in net.avatars:
+			var a: RemoteAvatar = net.avatars[s]
+			if is_instance_valid(a) and a.visible:
+				score = minf(score, p.distance_to(a.sph_pos[1]) * 2.0)
+		if score > 8.0:
+			return p
+		if score > best_score:
+			best_score = score
+			best = p
+	return best
+
+
+## Snow (or grass) flying up where you pop out.
+func _burst() -> void:
+	var c := Color("#f4f8ff") if main.xmas else Color("#7bd37b")
+	main.fx.burst(pop_spot + Vector3(0, 0.12, 0), c, 30, 3.5, 0.8)
+	sfx.tap("cloud" if main.xmas else "grass", 1.0, pop_spot)
+
+
+func _rise_step(dt: float) -> void:
+	if not rising:
+		return
+	rise_t += dt
+	var k := clampf(rise_t / RISE, 0.0, 1.0)
+	var at := rise_from.lerp(rise_to, 1.0 - (1.0 - k) * (1.0 - k))
+	player.pin_at = at
+	if main.mode == "desktop":
+		player.rig_pos = at - player.rig_basis * player.head_local
+	if k >= 1.0:
+		rising = false
+		player.pinned = false
+		player.room_mode = false
+		player.vel = Vector3.ZERO
+		player.reset_hands()
+		sfx.whoosh_up()
+		_burst()
 
 
 # ======================================================== DEATH and items
@@ -351,16 +471,15 @@ func set_death(on: bool) -> void:
 		return
 	death = on
 	if on:
-		my_death = DeathLook.build(player.body_root, VRPlayer.BODY_LAYER)
+		if my_death == null:
+			my_death = DeathLook.build(player.body_root, VRPlayer.BODY_LAYER)
 		player.body_mat.albedo_color = DeathLook.BODY
 	else:
 		if my_death:
 			my_death.queue_free()
 			my_death = null
 		player.set_color(player.color_idx)
-	if buttons.has("death"):
-		(buttons["death"]["label"] as Label3D).text = "DEATH: ON (poke to stop)" if on else "Entity 1 - DEATH"
-		(buttons["death"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if on else Color("#ff8a1f"))
+	_paint_buttons()
 	main.ui.toast("You are DEATH" if on else "You're you again", DeathLook.EMBER if on else Color("#cbb8f0"), true)
 	net.profile_changed()
 
@@ -379,10 +498,7 @@ func set_item(id: String) -> void:
 		held = DeathLook.scare_card()
 	if held:
 		player.hands[1].node.add_child(held)
-	for k in ITEMS:
-		if buttons.has(k):
-			(buttons[k]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if k == id else Color("#f1e8ff"))
-			(buttons[k]["label"] as Label3D).text = ITEMS[k] + (" (ON)" if k == id else "")
+	_paint_buttons()
 	net.profile_changed()
 
 
@@ -410,8 +526,7 @@ func update(dt: float, now: float) -> void:
 			set_death(false)
 		if item != "":
 			set_item("")
-	door.visible = may and not inside
-	hall.visible = inside
+	door.visible = may and not inside and not rising
 	if door.visible:
 		_poke_door(now)
 	if inside:
@@ -420,7 +535,21 @@ func update(dt: float, now: float) -> void:
 		DeathLook.animate(my_death, now)
 	if net.in_room() and (death or item != ""):
 		_hits(now)
+	_rise_step(dt)
 	_scare_step(dt)
+	# the music box: while anyone in the room (you too) is DEATH; just once
+	sfx.death_music(anyone_death(), music)
+
+
+## Is anyone DEATH right now (you, or anyone in your room)?
+func anyone_death() -> bool:
+	if death:
+		return true
+	if net.in_room():
+		for s in net.players:
+			if s != net.my_slot and bool(net.players[s].get("death", false)):
+				return true
+	return false
 
 
 func _hand(i: int) -> Vector3:

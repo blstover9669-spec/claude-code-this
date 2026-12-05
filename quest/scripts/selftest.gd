@@ -1644,7 +1644,7 @@ func _vents_check() -> Dictionary:
 		v.update(DT, now)
 	poke.call(v.door.global_position + v.door_normal * 0.02)
 	var head := P.rig_pos + P.rig_basis * P.head_local
-	res["poke_goes_in"] = v.inside and v.hall.visible and not v.door.visible
+	res["poke_goes_in"] = v.inside and v.hall != null and not v.door.visible
 	res["in_the_hallway"] = head.distance_to(Vents.HALL + Vector3(0, 0.9, 0.55)) < 0.05
 	var lst: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
 	res["hallway_has_a_floor"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, lst) < 0.01
@@ -1745,6 +1745,25 @@ func _vents_check() -> Dictionary:
 	res["moderator_kick_counts"] = not Roles.check_hit(mod_hit, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
 	var cus_hit: Dictionary = (mk.call(mi, r.make_pass(mi.id, "CUSTOM", "HELPER", {"test": true, "badge": true, "tag": true})) as Roles).make_hit("K7M2X9QP4RT8ZB3WN6HD", "kick")
 	res["custom_role_kick_fails"] = Roles.check_hit(cus_hit, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
+	# the music box: while anyone in the room is DEATH (you or them), just once
+	v.set_death(false)
+	v.update(DT, now)
+	var before_music: AudioStream = m.sfx.wind.stream
+	var music_was_off: bool = not m.sfx.death_on
+	v.set_death(true)
+	v.update(DT, now)
+	res["music_box_with_death"] = m.sfx.death_on and m.sfx.wind.stream == v.music
+	net.players[5]["death"] = true
+	v.update(DT, now)
+	res["two_deaths_one_music_box"] = m.sfx.death_on and m.sfx.wind.stream == v.music
+	v.set_death(false)
+	v.update(DT, now)
+	res["music_box_while_someone_else_is_death"] = m.sfx.death_on
+	net.players[5]["death"] = false
+	v.update(DT, now)
+	res["music_back_when_no_death"] = music_was_off and not m.sfx.death_on and m.sfx.wind.stream == before_music
+	v.sent_hits.clear()
+	v.hit_cool.clear()
 	m.profile.set_value("roles", "pass", saved_pass)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_vmod.pem"))
 	# getting one: a kick closes the game (not the owner's); a jumpscare: white, vine boom, fade
@@ -1790,11 +1809,22 @@ func _vents_check() -> Dictionary:
 	res["in_the_vents_you_hear_them"] = m.voice.voices.has(5)
 	v.inside = false
 	m.voice.voices.erase(5)
-	# out again (EXIT), and clean up
-	v.inside = true
-	v.hall.visible = true
+	# out again (EXIT): the hallway goes away, you pop out of the ground elsewhere
+	r.role = {"role": "MODERATOR"}
+	v.inside = false
+	v.enter()
 	poke.call(at_btn.call("exit"))
-	res["exit_goes_out"] = not v.inside and not v.hall.visible
+	res["exit_goes_out"] = not v.inside and v.hall == null and v.buttons.is_empty()
+	var hl: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
+	res["hallway_walls_gone"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, hl) > 1.0
+	res["pops_out_elsewhere"] = v.pop_spot.distance_to(v.door.global_position) > 6.0
+	res["starts_under_the_ground"] = v.rising and P.pinned and P.room_mode and P.pin_at.y < v.pop_spot.y
+	for i in range(12):
+		v._rise_step(0.1)
+	res["rises_onto_the_ground"] = not v.rising and not P.pinned and not P.room_mode \
+		and absf(P.pin_at.y - (v.pop_spot.y + 0.95)) < 0.01
+	var lp: PackedInt32Array = m.level.phys.gather(v.pop_spot.x, v.pop_spot.y, v.pop_spot.z, 2.0)
+	res["pop_spot_is_ground"] = absf(m.level.phys.sdf(v.pop_spot.x, v.pop_spot.y, v.pop_spot.z, lp)) < 0.05
 	v.set_death(false)
 	for av in avs:
 		net.avatars.erase((av as RemoteAvatar).slot)
