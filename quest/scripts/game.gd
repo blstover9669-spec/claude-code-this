@@ -179,7 +179,7 @@ func missing_players() -> int:
 ## tagged, spored, hit or be IT.
 static func _away(e) -> bool:
 	# (in the vents: not in the world, so out of rounds too)
-	return e.away or bool(e.get("in_vents"))
+	return e.away or e.get("in_vents") == true
 
 
 # ------------------------------------------------------------ setup

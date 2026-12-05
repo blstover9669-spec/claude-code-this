@@ -1604,6 +1604,300 @@ func _notalone_check() -> Dictionary:
 	return res
 
 
+## The VENTS: only OWNER, CO-OWNER and MODERATOR see the button; in and out;
+## DEATH and the cosmetics on the boards; stamped kicks and jumpscares (the
+## owner safe, bots left alone); hidden and quiet for everyone outside.
+func _vents_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var net: Net = m.net
+	var far := Vector3(0, -100, 0)
+	r.is_owner = false
+	r.role = {}
+	v.update(DT, now)
+	res["no_button_for_players"] = not v.door.visible
+	r.role = {"role": "CUSTOM", "name": "MODERATOR"}
+	v.update(DT, now)
+	res["no_button_for_custom_roles"] = not v.door.visible
+	r.role = {"role": "MODERATOR"}
+	v.update(DT, now)
+	res["button_for_moderators"] = v.door.visible
+	res["button_on_the_climbing_cube"] = v.door.global_position.distance_to(Vents.CUBE) < 1.6
+	# poke it: into the hallway
+	var poke := func(at: Vector3) -> void:
+		v.fake_hands = [far, at]
+		v.update(DT, now)
+		v.fake_hands = [far, far]
+		now += 0.5
+		v.update(DT, now)
+	poke.call(v.door.global_position + v.door_normal * 0.02)
+	var head := P.rig_pos + P.rig_basis * P.head_local
+	res["poke_goes_in"] = v.inside and v.hall.visible and not v.door.visible
+	res["in_the_hallway"] = head.distance_to(Vents.HALL + Vector3(0, 0.9, 0.55)) < 0.05
+	var lst: PackedInt32Array = m.level.phys.gather(Vents.HALL.x, Vents.HALL.y, Vents.HALL.z, 3.0)
+	res["hallway_has_a_floor"] = m.level.phys.sdf(Vents.HALL.x, Vents.HALL.y - 0.02, Vents.HALL.z, lst) < 0.01
+	var at_btn := func(id: String) -> Vector3:
+		var b: Dictionary = v.buttons[id]
+		var fr: Node3D = b["frame"]
+		var pos: Vector3 = (b["mesh"] as Node3D).global_position if b["mesh"] else fr.global_position
+		return pos + fr.global_transform.basis.z * 0.02
+	poke.call(at_btn.call("death"))
+	res["death_on"] = v.death and v.my_death != null and P.body_mat.albedo_color.is_equal_approx(DeathLook.BODY)
+	res["death_has_tentacles"] = v.my_death != null and (v.my_death.get_meta("tents", []) as Array).size() == DeathLook.TENTACLES
+	poke.call(at_btn.call("scythe_m"))
+	res["scythe_in_hand"] = v.item == "scythe_m" and v.held != null and v.held.has_meta("blade")
+	poke.call(at_btn.call("scare"))
+	res["jumpscare_in_hand"] = v.item == "scare" and v.held != null and not v.held.has_meta("blade")
+	poke.call(at_btn.call("scare"))
+	res["poke_again_takes_it_off"] = v.item == "" and v.held == null
+	# kicks and jumpscares: a stand-in owner's game, two players nearby
+	Roles.test_owner_id = m.identity.id
+	r.is_owner = true
+	var was_brokers: Array = net.brokers.duplicate()
+	net.brokers.clear()
+	net.mode = Net.HOSTING
+	net.my_slot = 0
+	var was_players: Dictionary = net.players
+	var fp := func(nm: String, pid: String, owner: bool) -> Dictionary:
+		return {"name": nm, "color": 3, "hat": "", "badge": "", "black": false, "last_rx": now + 1e6, "afk": false, "away": false,
+			"wardrobe": false, "pose": {}, "pid": pid, "owner": owner, "role": "", "rc": "ffffff", "tag": false, "owned": [], "peer": 0}
+	net.players = {0: fp.call("ME", m.identity.id, true), 5: fp.call("PIP", "K7M2X9QP4RT8ZB3WN6HD", false), 6: fp.call("BOSS", "", true)}
+	var hd := P.rig_pos + P.rig_basis * P.head_local
+	P.head = hd
+	P.body_pos = hd - Vector3(0, 0.3, 0)
+	var avs := []
+	for s in [5, 6]:
+		var av := RemoteAvatar.new()
+		net.avatars_root.add_child(av)
+		av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+		av.slot = s
+		net.avatars[s] = av
+		var h := hd + Vector3(0.45 if s == 5 else -0.45, 0, -0.1)
+		for k in range(3):
+			av.push_pose(now - 0.3 + k * 0.1, {"h": h, "hq": Quaternion.IDENTITY, "l": h + Vector3(-0.3, -0.4, 0), "lq": Quaternion.IDENTITY,
+				"r": h + Vector3(0.3, -0.4, 0), "rq": Quaternion.IDENTITY})
+		av.update(DT, now)
+		avs.append(av)
+	v.set_death(false)
+	v.sent_hits.clear()
+	v._hits(now)
+	res["not_death_no_kick"] = v.sent_hits.is_empty()
+	v.set_death(true)
+	v._hits(now)
+	var kicked_slots := v.sent_hits.map(func(e): return e[0])
+	res["death_kicks_who_it_gets_close_to"] = kicked_slots == [5]
+	res["owner_cant_be_kicked"] = not kicked_slots.has(6)
+	v._hits(now + 0.5)
+	res["once_every_few_seconds"] = v.sent_hits.size() == 1
+	var hk: Dictionary = v.sent_hits[0][2] if not v.sent_hits.is_empty() else {}
+	var nu: float = m.identity.now_unix()
+	res["kick_is_stamped"] = str(Roles.check_hit(hk, "K7M2X9QP4RT8ZB3WN6HD", nu).get("kind", "")) == "kick"
+	res["kick_only_for_them"] = Roles.check_hit(hk, "Q5HW2N8YD3RJ6KP4TZ9C", nu).is_empty()
+	res["old_kick_doesnt_count"] = Roles.check_hit(hk, "K7M2X9QP4RT8ZB3WN6HD", nu + 1000.0).is_empty()
+	var forged: Dictionary = hk.duplicate(true)
+	if forged.has("h"):
+		forged["h"]["kind"] = "scare"
+	res["changed_kick_fails"] = Roles.check_hit(forged, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
+	# a scythe's blade (not DEATH): a kick too
+	v.set_death(false)
+	v.hit_cool.clear()
+	v.sent_hits.clear()
+	v.set_item("scythe_m")
+	var blade: PackedVector3Array = DeathLook.hit_points(v.held, P.hands[1].pos)
+	(avs[0] as RemoteAvatar).sph_pos[1] = blade[blade.size() - 1] if not blade.is_empty() else hd
+	(avs[0] as RemoteAvatar).sph_pos[0] = (avs[0] as RemoteAvatar).sph_pos[1] + Vector3(0, 0.3, 0)
+	v._hits(now)
+	res["scythe_kicks"] = v.sent_hits.size() == 1 and v.sent_hits[0][1] == "kick"
+	# the JUMPSCARE hand: a scare (the owner too)
+	v.hit_cool.clear()
+	v.sent_hits.clear()
+	v.set_item("scare")
+	v.fake_hands = [far, (avs[1] as RemoteAvatar).sph_pos[0]]
+	v._hits(now)
+	v.fake_hands = []
+	res["jumpscare_scares"] = v.sent_hits.size() == 1 and v.sent_hits[0][1] == "scare" and v.sent_hits[0][0] == 6
+	v.set_item("")
+	# a MODERATOR's kick counts, a custom role's doesn't (their pass rides along)
+	var mi := Identity.new()
+	mi.setup(false, "user://selftest_vmod.pem")
+	mi.finish()
+	var mk := func(who: Identity, pk: Dictionary) -> Roles:
+		var rr := Roles.new()
+		rr.main = m
+		rr.identity = who
+		rr.player = P
+		m.profile.set_value("roles", "pass", JSON.stringify(pk))
+		return rr
+	var saved_pass = m.profile.get_value("roles", "pass", "")
+	var mod_hit: Dictionary = (mk.call(mi, r.make_pass(mi.id, "MODERATOR")) as Roles).make_hit("K7M2X9QP4RT8ZB3WN6HD", "kick")
+	res["moderator_kick_counts"] = not Roles.check_hit(mod_hit, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
+	var cus_hit: Dictionary = (mk.call(mi, r.make_pass(mi.id, "CUSTOM", "HELPER", {"test": true, "badge": true, "tag": true})) as Roles).make_hit("K7M2X9QP4RT8ZB3WN6HD", "kick")
+	res["custom_role_kick_fails"] = Roles.check_hit(cus_hit, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
+	m.profile.set_value("roles", "pass", saved_pass)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_vmod.pem"))
+	# getting one: a kick closes the game (not the owner's); a jumpscare: white, vine boom, fade
+	var quits := [0]
+	var was_quit: Callable = r.quit_fn
+	r.quit_fn = func() -> void: quits[0] += 1
+	var to_me := r.make_hit(m.identity.id, "kick")
+	res["owner_not_kicked"] = v.receive_hit(to_me) == "" and r.quit_at < 0.0
+	r.is_owner = false
+	r.role = {}
+	res["kick_closes_game"] = v.receive_hit(to_me) == "kick" and r.quit_at > 0.0
+	r.quit_at = -1.0
+	v.kicked = false
+	r.quit_fn = was_quit
+	r.is_owner = true
+	var scare_me := r.make_hit(m.identity.id, "scare")
+	r.is_owner = false
+	res["scare_received"] = v.receive_hit(scare_me) == "scare" and v.scare_quad.visible and is_equal_approx(v.scare_back_mat.albedo_color.a, 1.0)
+	res["scare_is_white"] = v.scare_back_mat.albedo_color.r > 0.99 and v.scare_back_mat.albedo_color.b > 0.99
+	v._scare_step(0.3)
+	res["scare_instant_then_holds"] = is_equal_approx(v.scare_mat.albedo_color.a, 1.0)
+	v._scare_step(0.6)
+	var mid := v.scare_mat.albedo_color.a
+	res["scare_fades_slowly"] = mid > 0.3 and mid < 0.9
+	v._scare_step(2.0)
+	res["scare_gone"] = not v.scare_quad.visible and v.scare_t < 0.0
+	# outside, people in the vents vanish (no "away") and their voices don't reach you
+	v.inside = false
+	v.hall.visible = false
+	net.players[5]["vents"] = true
+	net._reset_afk() # (standing still in a test isn't being away)
+	net.update(DT, now)
+	res["vent_people_hidden_outside"] = not (avs[0] as RemoteAvatar).visible and (avs[1] as RemoteAvatar).visible
+	res["no_away_for_vents"] = not (avs[0] as RemoteAvatar).away
+	var vpkt := PackedByteArray([VoiceChat.PKT, 5, 0])
+	for i in range(VoiceChat.CHUNK):
+		vpkt.append(VoiceChat.squeeze(0.2 * sin(TAU * 300.0 * i / VoiceChat.RATE)))
+	m.voice.voices.erase(5)
+	m.voice.hear(5, vpkt)
+	res["vent_voices_stay_in"] = not m.voice.voices.has(5)
+	v.inside = true
+	m.voice.hear(5, vpkt)
+	res["in_the_vents_you_hear_them"] = m.voice.voices.has(5)
+	v.inside = false
+	m.voice.voices.erase(5)
+	# out again (EXIT), and clean up
+	v.inside = true
+	v.hall.visible = true
+	poke.call(at_btn.call("exit"))
+	res["exit_goes_out"] = not v.inside and not v.hall.visible
+	v.set_death(false)
+	for av in avs:
+		net.avatars.erase((av as RemoteAvatar).slot)
+		(av as RemoteAvatar).queue_free()
+	net.players = was_players
+	net.mode = Net.OFFLINE
+	net.brokers = was_brokers
+	Roles.test_owner_id = ""
+	r.is_owner = false
+	r.role = {}
+	v.update(DT, now)
+	res["button_gone_again"] = not v.door.visible
+	return res
+
+
+## The VENTS live, between two copies: the host (a stand-in owner) goes into
+## the vents (the joiner can't see it), comes back out with the JUMPSCARE (the
+## joiner's screen goes white), then as DEATH walks up to the joiner (whose
+## game closes).
+##   -- --selftest --only=mp5host --brokers=ws://127.0.0.1:8883/mqtt --ownerfile=PATH
+##   -- --selftest --only=mp5join --brokers=ws://127.0.0.1:8883/mqtt --ownerfile=PATH
+func _mp5_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	_mp3_owner_setup(m.identity.id)
+	P.owned.append("owner_badge")
+	m.roles.load_saved()
+	res["i_am_owner"] = m.roles.is_owner
+	var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.WRITE)
+	f.store_string(m.identity.id)
+	f.close()
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	_mp2_run(4.0)
+	# 1. into the vents for a while
+	v.enter()
+	res["in_vents"] = v.inside
+	_mp2_run(6.0)
+	v.leave()
+	_mp2_run(4.0)
+	# 2. the JUMPSCARE: our hand on their head
+	v.set_item("scare")
+	var av: RemoteAvatar = net.avatars.get(s)
+	res["see_them"] = av != null
+	if av:
+		res["scared_them"] = _mp2_run(10.0, func() -> bool:
+			v.fake_hands = [Vector3(0, -100, 0), av.sph_pos[0]]
+			return v.sent_hits.any(func(e) -> bool: return e[1] == "scare"))
+		v.fake_hands = []
+	v.set_item("")
+	_mp2_run(4.0)
+	# 3. DEATH, right next to them
+	v.set_death(true)
+	_mp2_run(3.0)
+	if av and is_instance_valid(av):
+		v._move_to(av.sph_pos[0] + Vector3(0.45, 0.0, 0.0), Vector3(-1, 0, 0))
+	res["kicked_them"] = _mp2_run(10.0, func() -> bool: return v.sent_hits.any(func(e) -> bool: return e[1] == "kick"))
+	res["they_left"] = _mp2_run(15.0, func() -> bool: return net.players.size() == 1)
+	v.set_death(false)
+	net.leave("")
+	_mp2_run(1.0)
+	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp5_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	_mp2_setup("JOINY", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.READ)
+		if f:
+			box["owner"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box.get("owner", ""))))
+	_mp3_owner_setup(str(box.get("owner", "")))
+	m.roles.load_saved()
+	m.profile.set_value("roles", "pass", "")
+	var quits := [0]
+	m.roles.quit_fn = func() -> void: quits[0] += 1
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	res["host_shows"] = _mp2_run(8.0, func() -> bool: return net.avatars.has(0) and net.avatars[0].visible)
+	# 1. the host goes into the vents: it just vanishes (no "away")
+	res["host_vanishes_in_vents"] = _mp2_run(15.0, func() -> bool: return net.avatars.has(0) and not net.avatars[0].visible)
+	res["no_away_for_vents"] = net.avatars.has(0) and not net.avatars[0].away
+	res["host_back"] = _mp2_run(15.0, func() -> bool: return net.avatars.has(0) and net.avatars[0].visible)
+	# 2. the JUMPSCARE: our screen goes white
+	res["got_jumpscared"] = _mp2_run(25.0, func() -> bool: return v.scare_t >= 0.0)
+	# 3. DEATH comes: our game closes
+	res["host_is_death"] = _mp2_run(15.0, func() -> bool: return net.avatars.has(0) and net.avatars[0].death_on)
+	res["kicked_game_closes"] = _mp2_run(25.0, func() -> bool: return quits[0] > 0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	return res
+
+
 ## Voice chat live, between two copies (each "talks" a made-up sound instead
 ## of using a microphone) and checks it hears the other:
 ##   -- --selftest --only=mp4host --brokers=ws://127.0.0.1:8883/mqtt
@@ -2769,7 +3063,7 @@ func run(main) -> void:
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
-				"mp4host": _mp4_host, "mp4join": _mp4_join}
+				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join}
 			print("SELFTEST_%s " % only.to_upper(), JSON.stringify(checks[only].call()))
 			return
 
@@ -2873,6 +3167,7 @@ func run(main) -> void:
 	print("SELFTEST_ID ", JSON.stringify(_id_check()))
 	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
+	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 
 	# 8. bot-only rounds of every mode

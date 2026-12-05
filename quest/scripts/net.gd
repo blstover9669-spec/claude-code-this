@@ -1029,7 +1029,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 				else:
 					_go_offline_soon(why)
 					closing_at = now + 0.2
-			"role", "ban":
+			"role", "ban", "hit":
 				_direct(ev)
 			"close":
 				if avatars.has(0):

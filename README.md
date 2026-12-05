@@ -10,6 +10,9 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.1.7 (build 29) — moderator tools:**
+- **Moderators:** OWNER, CO-OWNER and MODERATOR get some new tools. They only work on players who have V1.1.7.
+
 **V1.1.6 (build 28) — voice chat:**
 - **Talk to each other:** in a room, your voice comes out of your fuzz, so everyone hears where you are. It only sends while you're talking. The first time, the headset asks if the game can use the microphone. To talk and hear each other, everyone needs V1.1.6.
 - **VOICE ON/OFF:** the button at the top right of the SERVERS board turns voice chat off (no microphone, no voices).

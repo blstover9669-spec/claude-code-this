@@ -10,7 +10,8 @@ extends Node3D
 ##     player and their game closes (a kick).
 ##   - COSMETICS, to its right: SCYTHE (small or medium: hit a player and
 ##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
-##     and it fills their screen with a vine boom, then fades away).
+##     and their whole screen goes white with "Boo bro you got jumpscared" in
+##     the middle and a vine boom, then fades away).
 ##   - EXIT, at the end of the hallway, takes you back out.
 ## The owner (and OWNERs) can't be kicked, and bots are left alone. Kicks and
 ## jumpscares are stamped like bans, so nobody else can fake one.
@@ -265,10 +266,10 @@ func _btn(board: Node3D, id: String, text: String, at: Vector2, size: Vector2, c
 		"label": l, "base": color, "inside": [false, false], "cool": 0.0, "depth": 0.015 + BTN_D}
 
 
-## The JUMPSCARE as you see it: the picture right in front of your eyes (and
-## black behind it), then fading away; and the vine boom.
+## The JUMPSCARE as you see it: everything white, "Boo bro you got
+## jumpscared" in the middle, then fading away; and the vine boom.
 func _build_scare() -> void:
-	scare_back_mat = Level.unshaded(Color(0, 0, 0, 0))
+	scare_back_mat = Level.unshaded(Color(1, 1, 1, 0))
 	scare_back_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	scare_back_mat.no_depth_test = true
 	scare_back_mat.render_priority = 119
@@ -525,7 +526,7 @@ func scare() -> void:
 	scare_quad.visible = true
 	scare_back.visible = true
 	scare_mat.albedo_color.a = 1.0
-	scare_back_mat.albedo_color.a = 0.85
+	scare_back_mat.albedo_color.a = 1.0
 	boom.play()
 
 
@@ -540,4 +541,4 @@ func _scare_step(dt: float) -> void:
 		scare_back.visible = false
 		return
 	scare_mat.albedo_color.a = a
-	scare_back_mat.albedo_color.a = a * 0.85
+	scare_back_mat.albedo_color.a = a
