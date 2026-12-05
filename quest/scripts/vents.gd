@@ -1,0 +1,543 @@
+class_name Vents
+extends Node3D
+## The VENTS, only for the owner, OWNERs, CO-OWNERs and MODERATORs (nobody
+## else even sees the button). A vent on the climbing cube near the spawn:
+## poke it and you crawl into the vent hallway.
+##   - Outside, your fuzz just vanishes (no "away"). In here, only the people
+##     in the vents see and hear you, and you only hear them.
+##   - ENTITIES, in the middle of the hallway: Entity 1 - DEATH turns your fuzz
+##     into DEATH (ribs, huge tentacles, orange sparks). Get very close to a
+##     player and their game closes (a kick).
+##   - COSMETICS, to its right: SCYTHE (small or medium: hit a player and
+##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
+##     and it fills their screen with a vine boom, then fades away).
+##   - EXIT, at the end of the hallway, takes you back out.
+## The owner (and OWNERs) can't be kicked, and bots are left alone. Kicks and
+## jumpscares are stamped like bans, so nobody else can fake one.
+
+## the hallway: far up, out of everyone's sight (only shown while you're in)
+const HALL := Vector3(0, 300, 140)
+const HALL_LEN := 12.0
+const HALL_W := 2.4
+const HALL_H := 2.6
+const VENT := 0.6
+const BTN_D := 0.03
+## DEATH: this close (its head or body to theirs) and they're kicked
+const KICK_NEAR := 0.75
+## a scythe's blade or the JUMPSCARE hand: this close to their head or body
+const HIT_NEAR := 0.42
+const HIT_COOL := 3.0
+const SCARE_HOLD := 0.35
+const SCARE_FADE := 1.4
+const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "scare": "JUMPSCARE"}
+const METAL := Color("#8d939b")
+const DARK_METAL := Color("#565b63")
+const INK := Color("#2a1640")
+## the climbing cube by the spawn, and which way its free side faces
+const CUBE := Vector3(6.2, 1.15, 12.2)
+
+var main
+var player: VRPlayer
+var net: Net
+var roles: Roles
+var sfx: Sfx
+var font: Font
+var btn_shader: Shader
+var vent_tex: Texture2D
+## you're in the vents / you're DEATH / what's in your right hand
+var inside := false
+var death := false
+var item := ""
+var hall: Node3D
+var door: Node3D
+var door_normal := Vector3.LEFT
+var buttons := {}
+var cool_all := 0.0
+var my_death: Node3D
+var held: Node3D
+var hit_cool := {}
+var scare_quad: MeshInstance3D
+var scare_mat: StandardMaterial3D
+var scare_back_mat: StandardMaterial3D
+var scare_back: MeshInstance3D
+var scare_t := -1.0
+var boom: AudioStreamPlayer
+var kicked := false
+var clock := 0.0
+var presses := 0
+## for the self-test: hits sent [slot, kind, stamped hit], hands to poke with
+var sent_hits: Array = []
+var fake_hands: Array = []
+
+
+func setup(p_main) -> void:
+	main = p_main
+	player = main.player
+	net = main.net
+	roles = main.roles
+	sfx = main.sfx
+	font = main.fonts["bold"]
+	btn_shader = Shader.new()
+	btn_shader.code = GameUI.BTN_SHADER
+	vent_tex = load("res://data/vent.jpg")
+	_build_door()
+	_build_hall()
+	_build_scare()
+
+
+# ==================================================================== build
+
+func _vent_quad(size: Vector2) -> MeshInstance3D:
+	var q := QuadMesh.new()
+	q.size = size
+	var m := Level.unshaded(Color.WHITE)
+	m.albedo_texture = vent_tex
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	return mi
+
+
+func _label(parent: Node3D, text: String, pix: float, pos: Vector3, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.font = font
+	l.font_size = 64
+	l.pixel_size = pix
+	l.text = text
+	l.modulate = color
+	l.outline_size = 10
+	l.outline_modulate = Color(0.08, 0.05, 0.12, 0.9)
+	l.position = pos
+	parent.add_child(l)
+	return l
+
+
+## The VENTS button: on the free side of the climbing cube, facing the spawn.
+func _build_door() -> void:
+	var ph: Phys = main.level.phys
+	var lst := ph.gather(CUBE.x, CUBE.y, CUBE.z, 4.0)
+	var p := CUBE + Vector3(-3.0, 0, 0)
+	var hit := false
+	for i in range(600):
+		var d := ph.sdf(p.x, p.y, p.z, lst)
+		if d < 0.003:
+			hit = true
+			break
+		p.x += maxf(d * 0.9, 0.003)
+	var at := p
+	if hit:
+		var e := 0.01
+		var n := Vector3(ph.sdf(p.x + e, p.y, p.z, lst) - ph.sdf(p.x - e, p.y, p.z, lst), 0.0,
+			ph.sdf(p.x, p.y, p.z + e, lst) - ph.sdf(p.x, p.y, p.z - e, lst))
+		door_normal = n.normalized() if n.length() > 1e-6 else Vector3.LEFT
+	else:
+		# (no cube here: stand it by the spawn instead)
+		at = main.level.spawn + Vector3(-2.5, -0.35, -1.0)
+		door_normal = (main.level.spawn - at) * Vector3(1, 0, 1)
+		door_normal = door_normal.normalized()
+	door = Node3D.new()
+	door.top_level = true
+	add_child(door)
+	door.global_transform = Transform3D(Basis.looking_at(-door_normal, Vector3.UP), at + door_normal * 0.015 + Vector3(0, -0.1, 0))
+	door.add_child(_vent_quad(Vector2(VENT, VENT)))
+	_label(door, "VENTS", 0.0024, Vector3(0, VENT * 0.5 + 0.12, 0.005), Color("#ffb347"))
+	door.visible = false
+
+
+## The hallway: metal all round, vents along the walls, orange lights, the
+## ENTITIES board in the middle of the back wall, COSMETICS to its right and
+## the EXIT vent at the end.
+func _build_hall() -> void:
+	hall = Node3D.new()
+	hall.top_level = true
+	add_child(hall)
+	hall.global_position = HALL
+	hall.visible = false
+	var metal := Level.lambert(METAL)
+	var dark := Level.lambert(DARK_METAL)
+	var hl := HALL_LEN * 0.5
+	var hw := HALL_W * 0.5
+	var parts := [
+		[Vector3(0, -0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), dark],
+		[Vector3(0, HALL_H + 0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), metal],
+		[Vector3(0, HALL_H * 0.5, -hw - 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), metal],
+		[Vector3(0, HALL_H * 0.5, hw + 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), metal],
+		[Vector3(-hl - 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), metal],
+		[Vector3(hl + 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), metal],
+	]
+	var ph: Phys = main.level.phys
+	for pt in parts:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = pt[1]
+		mi.mesh = bm
+		mi.material_override = pt[2]
+		mi.position = pt[0]
+		hall.add_child(mi)
+		ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, "stone")
+	# vents along the walls and the ceiling, orange lights along the top
+	var glow := Level.unshaded(DeathLook.EMBER)
+	for i in range(6):
+		var x := -hl + 1.0 + i * 2.0
+		if absf(x) < 1.6:
+			continue
+		for side in [-1.0, 1.0]:
+			var v := _vent_quad(Vector2(0.55, 0.55))
+			v.position = Vector3(x, 1.5, side * (hw - 0.005))
+			v.basis = Basis.looking_at(Vector3(0, 0, side), Vector3.UP)
+			hall.add_child(v)
+		var c := _vent_quad(Vector2(0.6, 0.6))
+		c.position = Vector3(x, HALL_H - 0.005, 0)
+		c.basis = Basis(Vector3.RIGHT, PI * 0.5)
+		hall.add_child(c)
+	for side in [-1.0, 1.0]:
+		var strip := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(HALL_LEN - 0.2, 0.04, 0.04)
+		strip.mesh = sm
+		strip.material_override = glow
+		strip.position = Vector3(0, HALL_H - 0.06, side * (hw - 0.05))
+		hall.add_child(strip)
+	# ENTITIES (the middle of the back wall) and COSMETICS (to its right)
+	var ent := _board(Vector3(-0.75, 1.25, -hw + 0.02), "ENTITIES")
+	_btn(ent, "death", "Entity 1 - DEATH", Vector2(0, 0.06), Vector2(0.62, 0.12), Color("#ff8a1f"))
+	var cos := _board(Vector3(0.75, 1.25, -hw + 0.02), "COSMETICS")
+	var y := 0.11
+	for id in ITEMS:
+		_btn(cos, id, ITEMS[id], Vector2(0, y), Vector2(0.62, 0.1), Color("#f1e8ff"))
+		y -= 0.13
+	# EXIT: a vent at the end of the hallway
+	var exit := Node3D.new()
+	hall.add_child(exit)
+	exit.position = Vector3(hl - 0.005, 0.9, 0)
+	exit.basis = Basis.looking_at(Vector3(1, 0, 0), Vector3.UP)
+	exit.add_child(_vent_quad(Vector2(VENT, VENT)))
+	_label(exit, "EXIT", 0.0022, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
+	buttons["exit"] = {"frame": exit, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
+		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
+
+
+func _board(pos: Vector3, title: String) -> Node3D:
+	var b := Node3D.new()
+	hall.add_child(b)
+	b.position = pos
+	var back := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.8, 0.62, 0.03)
+	back.mesh = bm
+	back.material_override = Level.unshaded(Color("#1c1034"))
+	back.position = Vector3(0, 0, 0.0)
+	b.add_child(back)
+	var rim := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(0.84, 0.66, 0.02)
+	rim.mesh = rm
+	rim.material_override = Level.unshaded(DeathLook.EMBER)
+	rim.position = Vector3(0, 0, -0.01)
+	b.add_child(rim)
+	_label(b, title, 0.0016, Vector3(0, 0.24, 0.02), Color("#ffb347"))
+	return b
+
+
+func _btn(board: Node3D, id: String, text: String, at: Vector2, size: Vector2, color: Color) -> void:
+	var mesh := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = Vector3(size.x, size.y, BTN_D)
+	mesh.mesh = bx
+	var mat := ShaderMaterial.new()
+	mat.shader = btn_shader
+	mat.set_shader_parameter("size", size)
+	mat.set_shader_parameter("color", color)
+	mesh.material_override = mat
+	mesh.position = Vector3(at.x, at.y, 0.015 + BTN_D * 0.5)
+	board.add_child(mesh)
+	var l := Label3D.new()
+	l.font = font
+	l.font_size = 64
+	l.modulate = INK
+	l.outline_size = 0
+	l.text = text
+	l.position = Vector3(0, 0, BTN_D * 0.5 + 0.002)
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+	l.pixel_size = minf(size.y * 0.42 / 64.0, size.x * 0.86 / maxf(tw, 1.0))
+	mesh.add_child(l)
+	buttons[id] = {"frame": board, "x": at.x, "y": at.y, "w": size.x, "h": size.y, "mesh": mesh, "mat": mat,
+		"label": l, "base": color, "inside": [false, false], "cool": 0.0, "depth": 0.015 + BTN_D}
+
+
+## The JUMPSCARE as you see it: the picture right in front of your eyes (and
+## black behind it), then fading away; and the vine boom.
+func _build_scare() -> void:
+	scare_back_mat = Level.unshaded(Color(0, 0, 0, 0))
+	scare_back_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	scare_back_mat.no_depth_test = true
+	scare_back_mat.render_priority = 119
+	scare_back = MeshInstance3D.new()
+	var bq := QuadMesh.new()
+	bq.size = Vector2(3.0, 3.0)
+	scare_back.mesh = bq
+	scare_back.material_override = scare_back_mat
+	scare_back.position = Vector3(0, 0, -0.34)
+	scare_back.visible = false
+	main.camera.add_child(scare_back)
+	scare_mat = Level.unshaded(Color(1, 1, 1, 0))
+	scare_mat.albedo_texture = load(DeathLook.SCARE_PIC)
+	scare_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	scare_mat.no_depth_test = true
+	scare_mat.render_priority = 120
+	scare_quad = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.33, 0.44)
+	scare_quad.mesh = q
+	scare_quad.material_override = scare_mat
+	scare_quad.position = Vector3(0, 0, -0.32)
+	scare_quad.visible = false
+	main.camera.add_child(scare_quad)
+	boom = AudioStreamPlayer.new()
+	boom.stream = load("res://data/sfx/vine_boom.mp3")
+	boom.volume_db = -1.0
+	add_child(boom)
+
+
+# ============================================================ in and out
+
+func _move_to(head_at: Vector3, face: Vector3) -> void:
+	var f := player.head_basis_local * Vector3(0, 0, -1)
+	var want := atan2(-face.x, -face.z)
+	player.room_mode = false
+	player.pinned = false
+	player.vel = Vector3.ZERO
+	if main.mode == "desktop":
+		player.desk_body = head_at - Vector3(0, VRPlayer.DESK_EYE, 0)
+		main.desk["yaw"] = want
+		main.desk["pitch"] = -0.1
+	player.yaw = want - atan2(-f.x, -f.z)
+	player.rig_basis = Basis(Vector3.UP, player.yaw)
+	player.rig_pos = head_at - player.rig_basis * player.head_local
+	player.reset_hands()
+	player.hist_n = 0
+
+
+## Into the vent hallway, facing the boards.
+func enter() -> void:
+	if inside or not roles.can_vent():
+		return
+	inside = true
+	hall.visible = true
+	main.blink()
+	sfx._play2d("whoosh", 0.6, 0.8)
+	_move_to(HALL + Vector3(0, 0.9, 0.55), Vector3(0, 0, -1))
+	main.ui.toast("THE VENTS", DeathLook.EMBER)
+
+
+## Back out, in front of the VENTS button.
+func leave() -> void:
+	if not inside:
+		return
+	inside = false
+	hall.visible = false
+	main.blink()
+	sfx._play2d("whoosh", 0.6, 1.1)
+	var out := door.global_position + door_normal * 0.75 + Vector3(0, 0.3, 0)
+	_move_to(out, door_normal)
+
+
+# ======================================================== DEATH and items
+
+## DEATH on or off: your fuzz (in the mirror, and for everyone online).
+func set_death(on: bool) -> void:
+	if on == death:
+		return
+	death = on
+	if on:
+		my_death = DeathLook.build(player.body_root, VRPlayer.BODY_LAYER)
+		player.body_mat.albedo_color = DeathLook.BODY
+	else:
+		if my_death:
+			my_death.queue_free()
+			my_death = null
+		player.set_color(player.color_idx)
+	if buttons.has("death"):
+		(buttons["death"]["label"] as Label3D).text = "DEATH: ON (poke to stop)" if on else "Entity 1 - DEATH"
+		(buttons["death"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if on else Color("#ff8a1f"))
+	main.ui.toast("You are DEATH" if on else "You're you again", DeathLook.EMBER if on else Color("#cbb8f0"), true)
+	net.profile_changed()
+
+
+## What's in your right hand: a scythe, the JUMPSCARE picture, or nothing.
+func set_item(id: String) -> void:
+	if id == item:
+		return
+	item = id
+	if held:
+		held.queue_free()
+		held = null
+	if id.begins_with("scythe"):
+		held = DeathLook.scythe(id)
+	elif id == "scare":
+		held = DeathLook.scare_card()
+	if held:
+		player.hands[1].node.add_child(held)
+	for k in ITEMS:
+		if buttons.has(k):
+			(buttons[k]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if k == id else Color("#f1e8ff"))
+			(buttons[k]["label"] as Label3D).text = ITEMS[k] + (" (ON)" if k == id else "")
+	net.profile_changed()
+
+
+func press(id: String) -> void:
+	presses += 1
+	match id:
+		"death":
+			set_death(not death)
+		"exit":
+			leave()
+		_:
+			if ITEMS.has(id):
+				set_item("" if item == id else id)
+
+
+# =========================================================== every frame
+
+func update(dt: float, now: float) -> void:
+	clock = now
+	var may := roles.can_vent()
+	if not may:
+		if inside:
+			leave()
+		if death:
+			set_death(false)
+		if item != "":
+			set_item("")
+	door.visible = may and not inside
+	hall.visible = inside
+	if door.visible:
+		_poke_door(now)
+	if inside:
+		_poke_boards(now)
+	if my_death:
+		DeathLook.animate(my_death, now)
+	if net.in_room() and (death or item != ""):
+		_hits(now)
+	_scare_step(dt)
+
+
+func _hand(i: int) -> Vector3:
+	return fake_hands[i] if fake_hands.size() == 2 else player.hands[i].pos
+
+
+func _poke_door(_now: float) -> void:
+	var inv := door.global_transform.affine_inverse()
+	for hi in range(2):
+		var lp: Vector3 = inv * _hand(hi)
+		if absf(lp.x) < VENT * 0.5 and absf(lp.y) < VENT * 0.5 and lp.z < VRPlayer.HAND_R + 0.03 and lp.z > -0.15:
+			sfx.click(door.global_position)
+			enter()
+			return
+
+
+func _poke_boards(now: float) -> void:
+	for id in buttons:
+		var b: Dictionary = buttons[id]
+		var frame: Node3D = b["frame"]
+		var inv := frame.global_transform.affine_inverse()
+		for hi in range(2):
+			var lp: Vector3 = inv * _hand(hi)
+			var inside_now: bool = absf(lp.x - b["x"]) < b["w"] * 0.5 + 0.01 and absf(lp.y - b["y"]) < b["h"] * 0.5 + 0.01 \
+				and lp.z < float(b["depth"]) + VRPlayer.HAND_R + 0.01 and lp.z > -0.1
+			if inside_now and not b["inside"][hi] and now > float(b["cool"]) and now > cool_all:
+				b["cool"] = now + 0.4
+				cool_all = now + 0.4
+				b["inside"][hi] = true
+				sfx.click(frame.global_position)
+				press(id)
+				return
+			b["inside"][hi] = inside_now
+
+
+## DEATH (very close), a scythe's blade or the JUMPSCARE hand against the
+## players you can see: stamped and sent to them. Not the owner (or OWNERs),
+## not bots, and once per player every few seconds.
+func _hits(now: float) -> void:
+	var blade := DeathLook.hit_points(held, player.hands[1].pos) if item.begins_with("scythe") else PackedVector3Array()
+	for s in net.avatars:
+		var a: RemoteAvatar = net.avatars[s]
+		if not is_instance_valid(a) or not a.visible or a.dissolving >= 0.0 or a.away:
+			continue
+		var p: Dictionary = net.players.get(s, {})
+		if now < float(hit_cool.get(s, 0.0)):
+			continue
+		var safe: bool = p.get("owner", false) or str(p.get("role", "")) == "OWNER"
+		var spots := [a.sph_pos[0], a.sph_pos[1]]
+		var kind := ""
+		if death and not safe:
+			for q in spots:
+				if (q as Vector3).distance_to(player.head) < KICK_NEAR or (q as Vector3).distance_to(player.body_pos) < KICK_NEAR:
+					kind = "kick"
+		if kind == "" and not safe:
+			for hp in blade:
+				for q in spots:
+					if hp.distance_to(q) < HIT_NEAR:
+						kind = "kick"
+		if kind == "" and item == "scare":
+			for q in spots:
+				if _hand(1).distance_to(q) < HIT_NEAR:
+					kind = "scare"
+		if kind != "":
+			hit_cool[s] = now + HIT_COOL
+			_send_hit(s, a, kind)
+
+
+func _send_hit(s: int, a: RemoteAvatar, kind: String) -> void:
+	var p: Dictionary = net.players.get(s, {})
+	var hk := roles.make_hit(str(p.get("pid", "")), kind)
+	sent_hits.append([s, kind, hk])
+	net.send_direct(s, {"t": "hit", "k": hk})
+	if kind == "kick":
+		main.fx.burst(a.sph_pos[1], DeathLook.EMBER, 40, 4.0, 0.9)
+		main.ui.toast("Kicked " + str(p.get("name", "?")), DeathLook.EMBER)
+		print(Net.who_line("Player kicked", str(p.get("name", "?")), int(p.get("color", 0)), str(p.get("pid", "")), false))
+
+
+## A kick or a jumpscare for us (checked: stamped by someone allowed to).
+func receive_hit(hk: Dictionary) -> String:
+	var body := Roles.check_hit(hk, main.identity.id, main.identity.now_unix())
+	if body.is_empty():
+		return ""
+	if str(body.get("kind", "")) == "scare":
+		scare()
+		return "scare"
+	# the owner (and OWNERs) can't be kicked
+	if roles.is_owner or str(roles.role.get("role", "")) == "OWNER":
+		return ""
+	kicked = true
+	print("You were kicked")
+	main.ui.toast("KICKED", DeathLook.EMBER, true, 3.0)
+	main.fx.burst(player.head + player.head_basis * Vector3(0, -0.2, -0.6), DeathLook.EMBER, 50, 4.0, 1.0)
+	# the game closes a moment later (like a ban, but you can come back)
+	roles.quit_at = Time.get_ticks_msec() * 0.001 + 1.2
+	return "kick"
+
+
+## The JUMPSCARE: there at once, gone slowly.
+func scare() -> void:
+	scare_t = 0.0
+	scare_quad.visible = true
+	scare_back.visible = true
+	scare_mat.albedo_color.a = 1.0
+	scare_back_mat.albedo_color.a = 0.85
+	boom.play()
+
+
+func _scare_step(dt: float) -> void:
+	if scare_t < 0.0:
+		return
+	scare_t += dt
+	var a := 1.0 if scare_t < SCARE_HOLD else 1.0 - (scare_t - SCARE_HOLD) / SCARE_FADE
+	if a <= 0.0:
+		scare_t = -1.0
+		scare_quad.visible = false
+		scare_back.visible = false
+		return
+	scare_mat.albedo_color.a = a
+	scare_back_mat.albedo_color.a = a * 0.85

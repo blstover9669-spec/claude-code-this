@@ -102,6 +102,8 @@ var flat_giver: FlatRoleGiver
 ## voice chat in rooms, and the "You're not alone" scare (private rooms)
 var voice: VoiceChat
 var notalone: NotAlone
+## the VENTS (owner, OWNERs, CO-OWNERs, MODERATORs): DEATH, scythes, the JUMPSCARE
+var vents: Vents
 ## everything black for a while (the scare), on top of the quick blink
 var dark_t := -1.0
 var dark_len := 0.0
@@ -757,6 +759,9 @@ func _build() -> void:
 	notalone = NotAlone.new()
 	add_child(notalone)
 	notalone.setup(self)
+	vents = Vents.new()
+	add_child(vents)
+	vents.setup(self)
 	load_profile()
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
@@ -998,6 +1003,7 @@ func step(dt: float, now: float) -> void:
 		rolegiver.update(dt, now)
 		voice.update(dt, now)
 		notalone.update(dt, now)
+		vents.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
 	for b in bots:
@@ -1557,6 +1563,50 @@ func _setup_shot() -> void:
 			player.head = eye
 			rolegiver._ban_buttons(0.0)
 			voice._mute_buttons(0.0)
+		"vents_door":
+			# the VENTS button on the climbing cube (what a MODERATOR sees)
+			mode = "freecam"
+			vents.door.visible = true
+			var dp := vents.door.global_position
+			_look(dp + vents.door_normal * 2.6 + Vector3(0.6, 0.35, 0.0), dp)
+		"vents_hall":
+			# inside: ENTITIES in the middle, COSMETICS to its right, EXIT at the end
+			mode = "freecam"
+			vents.hall.visible = true
+			vents.set_death(true)
+			vents.set_item("scythe_m")
+			_look(Vents.HALL + Vector3(-1.7, 1.55, 1.05), Vents.HALL + Vector3(0.4, 1.2, -1.2))
+		"death", "death_face", "death_scythe":
+			# DEATH: ribs, huge tentacles, orange sparks (and a scythe)
+			mode = "freecam"
+			var dav := RemoteAvatar.new()
+			add_child(dav)
+			dav.setup(level.meshes, fonts, level.phys, fx)
+			dav.set_profile("DEATH", 2, "", "", false)
+			dav.set_vent_look(true, "scythe_m" if shot_view == "death_scythe" else "")
+			var base := Vents.HALL + Vector3(-3.0, 0.0, 0.0) if shot_view == "death_face" else Vector3(0.5, ground_y(0.5, 15.2), 15.2)
+			if shot_view == "death_face":
+				vents.hall.visible = true
+			var dh := base + Vector3(0, 0.95, 0)
+			var dlook := Quaternion(Vector3.UP, PI * 0.5) if shot_view == "death_face" else Quaternion(Vector3.UP, PI)
+			var dbb := Basis(dlook)
+			for k in range(6):
+				var hy := 0.15 if shot_view == "death_face" else -0.3
+				dav.push_pose(100.0 + k * 0.066, {"h": dh, "hq": dlook, "l": dh + dbb * Vector3(-0.45, hy, -0.25), "lq": dlook,
+					"r": dh + dbb * Vector3(0.45, hy + 0.1, -0.3), "rq": dlook})
+			dav.update(0.016, 100.6)
+			dav.name_tag.visible = false
+			dav.id_tag.visible = false
+			if shot_view == "death_face":
+				_look(dh + dbb * Vector3(0, 0.05, -0.72), dh + Vector3(0, -0.02, 0))
+			else:
+				_look(dh + dbb * Vector3(1.4, 0.9, -2.6), dh + Vector3(0, 0.3, 0))
+		"scare":
+			# what you see when someone JUMPSCAREs you (the moment it pops up)
+			mode = "freecam"
+			_look(Vector3(1.5, 2.2, 19.0), Vector3(-1.0, 3.0, 4.0))
+			vents.scare()
+			vents.boom.stop()
 		"notalone", "notalone_side":
 			# the scare: the skin-colored fuzz on its hands, arms stretched as far as they go
 			mode = "freecam"

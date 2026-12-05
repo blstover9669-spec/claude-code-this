@@ -178,7 +178,8 @@ func missing_players() -> int:
 ## Someone who's away (ghost on the chair, AFK or in the wardrobe) can't be
 ## tagged, spored, hit or be IT.
 static func _away(e) -> bool:
-	return e.away
+	# (in the vents: not in the world, so out of rounds too)
+	return e.away or bool(e.get("in_vents"))
 
 
 # ------------------------------------------------------------ setup

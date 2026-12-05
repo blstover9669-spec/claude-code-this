@@ -547,7 +547,9 @@ func _me_entry() -> Dictionary:
 		"afk": false, "away": false, "wardrobe": false, "pose": {},
 		"pid": main.identity.id, "owner": roles.is_owner, "role": roles.role_name(), "rc": roles.role_color().to_html(false),
 		"pass_owner": str(roles.role.get("role", "")) == "OWNER",
-		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned)}
+		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned),
+		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
+		"vents": main.vents != null and main.vents.inside}
 
 
 ## Hosting: what someone's hello or profile says, checked. Their role comes
@@ -571,6 +573,16 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	if (badge == "owner_badge" and not p["owner"]) or (badge == "role_badge" and not bool(perms.get("badge", false))):
 		badge = ""
 	p["badge"] = badge
+	var may := _may_vent(p)
+	p["death"] = may and bool(ev.get("death", p.get("death", false)))
+	var it := str(ev.get("item", p.get("item", "")))
+	p["item"] = it if may and Vents.ITEMS.has(it) else ""
+
+
+## The vents (and DEATH, scythes, the JUMPSCARE): the owner, and people whose
+## pass makes them OWNER, CO-OWNER or MODERATOR.
+static func _may_vent(p: Dictionary) -> bool:
+	return bool(p.get("owner", false)) or str(p.get("pass_rtype", "")) in Roles.VENT_ROLES
 
 
 func _on_join_request(msg: Dictionary) -> void:
@@ -671,7 +683,8 @@ func _send_roster() -> void:
 		var hide: bool = owner or bool(p.get("pass_owner", false))
 		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"],
 			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
-			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", [])})
+			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", []),
+			"death": bool(p.get("death", false)), "item": str(p.get("item", ""))})
 	for s in players:
 		if s != 0:
 			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
@@ -758,7 +771,8 @@ func _on_peer_connected_client(peer: int) -> void:
 ## What everyone sees of you (and the owner's role giver: what you own).
 func _profile_fields() -> Dictionary:
 	return {"name": player.pname, "color": player.color_idx, "hat": player.hat, "badge": player.face_badge,
-		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned)}
+		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned),
+		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else ""}
 
 
 ## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the
@@ -829,8 +843,9 @@ func send_voice(b: PackedByteArray) -> void:
 		enet.set_target_peer(1)
 		enet.put_packet(b)
 	elif mode == HOSTING:
+		var me_vents: bool = main.vents != null and main.vents.inside
 		for s in players:
-			if s != 0:
+			if s != 0 and bool(players[s].get("vents", false)) == me_vents:
 				enet.set_target_peer(int(players[s]["peer"]))
 				enet.put_packet(b)
 
@@ -895,7 +910,8 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				var role_body := Roles.check_pass(pk, pid) if typeof(pk) == TYPE_DICTIONARY else {}
 				var p := {"id": id, "peer": peer, "pid": pid, "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {},
 					"pass_role": Roles.display(role_body), "pass_rc": Roles.color_of(role_body).to_html(false),
-					"pass_perms": role_body.get("perms", {}), "pass_owner": str(role_body.get("role", "")) == "OWNER"}
+					"pass_perms": role_body.get("perms", {}), "pass_owner": str(role_body.get("role", "")) == "OWNER",
+					"pass_rtype": str(role_body.get("role", ""))}
 				_apply_profile(p, ev)
 				players[s] = p
 				punching.erase(id)
@@ -930,8 +946,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		pkt[1] = s
 		if not test_mute:
 			enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+			var sv: bool = players[s].get("vents", false)
 			for o in players:
-				if o != 0 and o != s:
+				if o != 0 and o != s and bool(players[o].get("vents", false)) == sv:
 					enet.set_target_peer(int(players[o]["peer"]))
 					enet.put_packet(pkt)
 		if main.voice:
@@ -942,6 +959,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		p["last_rx"] = now
 		p["afk"] = (pkt[1] & 1) != 0
 		p["wardrobe"] = (pkt[1] & 4) != 0
+		p["vents"] = (pkt[1] & 8) != 0 and _may_vent(p)
 		p["pose"] = unpack_pose(pkt, 2)
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
@@ -978,6 +996,8 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					p["role"] = str(e.get("role", ""))
 					p["rc"] = str(e.get("rc", "ffffff"))
 					p["tag"] = bool(e.get("tag", false))
+					p["death"] = bool(e.get("death", false))
+					p["item"] = str(e.get("item", ""))
 					var owned = e.get("owned", [])
 					p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 					keep[s] = p
@@ -1044,6 +1064,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			p["afk"] = (flags & 1) != 0
 			p["away"] = (flags & 2) != 0
 			p["wardrobe"] = (flags & 4) != 0
+			p["vents"] = (flags & 8) != 0
 			p["pose"] = pose
 			if avatars.has(s) and not p["away"]:
 				avatars[s].push_pose(now, pose)
@@ -1131,7 +1152,7 @@ func _send_poses(now: float) -> void:
 	send_at = now + SEND_EVERY
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	# 1: AFK, 4: in the wardrobe (2, "quiet", is the host's to say)
-	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0)
+	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0) | (8 if main.vents and main.vents.inside else 0)
 	if mode == JOINED:
 		if test_mute:
 			return
@@ -1148,6 +1169,7 @@ func _send_poses(now: float) -> void:
 		players[0]["pose"] = my_pose()
 		players[0]["afk"] = flags & 1 != 0
 		players[0]["wardrobe"] = flags & 4 != 0
+		players[0]["vents"] = flags & 8 != 0
 		var list := []
 		for s in players:
 			if not players[s]["pose"].is_empty():
@@ -1160,7 +1182,8 @@ func _send_poses(now: float) -> void:
 		for s in list:
 			var p: Dictionary = players[s]
 			b[off] = s
-			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0) | (4 if p.get("wardrobe", false) else 0)
+			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0) | (4 if p.get("wardrobe", false) else 0) \
+				| (8 if p.get("vents", false) else 0)
 			pack_pose(b, off + 2, p["pose"])
 			off += 2 + POSE_BYTES
 		for s in players:
@@ -1185,6 +1208,7 @@ func _sync_avatars() -> void:
 		a.slot = s
 		a.set_role(str(p.get("pid", "")), bool(p.get("owner", false)), str(p.get("role", "")), Color(str(p.get("rc", "ffffff"))), bool(p.get("tag", false)))
 		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
+		a.set_vent_look(bool(p.get("death", false)), str(p.get("item", "")))
 	for s in avatars.keys():
 		if not players.has(s):
 			_drop_avatar(s, "poof")
@@ -1248,13 +1272,21 @@ func update(dt: float, now: float) -> void:
 	if in_room():
 		_afk_step(now)
 		_send_poses(now)
+	var me_vents: bool = main.vents != null and main.vents.inside
 	for s in avatars:
 		var a: RemoteAvatar = avatars[s]
 		var p: Dictionary = players.get(s, {})
 		var gone: bool = p.get("away", false) or (s == 0 and host_away)
 		var wardrobe: bool = p.get("wardrobe", false) and not gone
+		var vents: bool = p.get("vents", false)
+		if vents != a.in_vents:
+			# in or out of the vents: no gliding across the sky in between
+			a.in_vents = vents
+			a.snaps.clear()
 		a.set_away(gone or p.get("afk", false) or wardrobe, now, wardrobe)
 		a.update(dt, now)
+		if vents != me_vents:
+			a.visible = false
 	if netgame and in_room():
 		netgame.update(dt, now)
 
@@ -1369,6 +1401,13 @@ func _relay(from: int, to: int, msg) -> void:
 ## Hosting: a real ban (stamped by someone allowed to) also takes them out
 ## of the room, in case their game doesn't close by itself.
 func _after_ban(to: int, msg: Dictionary) -> void:
+	if str(msg.get("t", "")) == "hit" and players.has(to):
+		var hk = msg.get("k", {})
+		var pp: Dictionary = players[to]
+		if typeof(hk) == TYPE_DICTIONARY and str(Roles.check_hit(hk, str(pp.get("pid", "")), main.identity.now_unix()).get("kind", "")) == "kick" \
+				and not (bool(pp.get("owner", false)) or bool(pp.get("pass_owner", false))):
+			drop_at[int(pp["peer"])] = clock + 2.0
+		return
 	if str(msg.get("t", "")) != "ban" or not players.has(to):
 		return
 	var p: Dictionary = players[to]
@@ -1389,6 +1428,9 @@ func _direct(msg: Dictionary) -> void:
 			main.roles.receive_role(k)
 		"ban":
 			main.roles.receive_ban(k)
+		"hit":
+			if main.vents:
+				main.vents.receive_hit(k)
 
 
 func ping_ms() -> int:

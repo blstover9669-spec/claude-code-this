@@ -227,6 +227,9 @@ func hear(s: int, pkt: PackedByteArray) -> void:
 	heard += 1
 	if not on or is_muted(s) or s == net.my_slot or pkt.size() <= 3:
 		return
+	# the vents: only the people in there hear each other
+	if bool(net.players.get(s, {}).get("vents", false)) != (main.vents != null and main.vents.inside):
+		return
 	var v := _voice_for(s)
 	if v.is_empty():
 		return

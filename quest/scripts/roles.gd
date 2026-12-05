@@ -50,6 +50,10 @@ const ROLE_INFO := {
 	"MODERATOR": {"color": Color("#ff4d4d"), "perms": {"test": true, "badge": true, "tag": true, "ban": false}},
 }
 const CUSTOM_COLOR := Color("#4dabf7")
+## who may use the VENTS (and DEATH, the scythes and the JUMPSCARE)
+const VENT_ROLES := ["OWNER", "CO-OWNER", "MODERATOR"]
+## how old a kick or jumpscare may be (seconds, the internet's clock)
+const HIT_MAX_AGE := 300.0
 ## y, mo (months), d, h, m, s in seconds
 const UNITS := {"y": 31536000, "mo": 2592000, "d": 86400, "h": 3600, "m": 60, "s": 1}
 const UNIT_ORDER := ["y", "mo", "d", "h", "m", "s"]
@@ -207,6 +211,11 @@ func can_give() -> bool:
 	return is_owner or (str(role.get("role", "")) == "OWNER" and not role.has("proof"))
 
 
+## The VENTS: the owner, OWNERs, CO-OWNERs and MODERATORs (not custom roles).
+func can_vent() -> bool:
+	return is_owner or str(role.get("role", "")) in VENT_ROLES
+
+
 ## Your own saved pass (what you send as proof), or {}.
 func my_pass() -> Dictionary:
 	var pk = _json(str(main.profile.get_value("roles", "pass", "")))
@@ -330,6 +339,46 @@ func save_custom(n: String, p: Dictionary) -> void:
 func _save_customs() -> void:
 	main.profile.set_value("roles", "customs", JSON.stringify(customs))
 	main.profile.save(main.profile_path)
+
+
+# =================================================== kicks and jumpscares
+
+## DEATH or a scythe got someone ("kick": their game closes), or the
+## JUMPSCARE did ("scare"). Stamped, with your pass, so only people who may
+## use the vents can do it.
+func make_hit(target_id: String, kind: String) -> Dictionary:
+	var body := {"v": 1, "id": target_id, "kind": kind, "at": int(identity.now_unix()), "by": identity.pub_pem}
+	if not is_owner:
+		body["pass"] = my_pass()
+	return {"h": body, "s": identity.sign(Identity.canon(body))}
+
+
+## A kick or jumpscare, checked: for this ID ("" when they couldn't see it),
+## recent, stamped by the owner or by someone whose pass lets them use the
+## vents. Its body, or {}.
+static func check_hit(hk: Dictionary, my_id: String, now_unix: float) -> Dictionary:
+	if typeof(hk.get("h")) != TYPE_DICTIONARY:
+		return {}
+	var body: Dictionary = hk["h"]
+	var target := str(body.get("id", ""))
+	if target != "" and target != my_id:
+		return {}
+	if absf(float(body.get("at", 0)) - now_unix) > HIT_MAX_AGE:
+		return {}
+	if not str(body.get("kind", "")) in ["kick", "scare"]:
+		return {}
+	var by := str(body.get("by", ""))
+	if not Identity.verify(by, Identity.canon(body), str(hk.get("s", ""))):
+		return {}
+	var who := Identity.id_of(by)
+	if who == owner_id():
+		return body
+	var pk = body.get("pass", {})
+	if typeof(pk) != TYPE_DICTIONARY:
+		return {}
+	if not str(check_pass(pk, who).get("role", "")) in VENT_ROLES:
+		return {}
+	return body
 
 
 # ==================================================================== bans

@@ -95,6 +95,12 @@ var rope := [-1, 0, 0.0]
 var base_color := Color.WHITE
 
 # --- in a round: the same fields a bot has (the host's headset keeps score) ---
+## the vents: they're in there (hidden unless you are too), DEATH, what they hold
+var in_vents := false
+var death_on := false
+var death_node: Node3D
+var item_id := ""
+var item_node: Node3D
 var is_bot := false
 var slot := -1
 var it := false
@@ -241,6 +247,33 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 			body_mesh.add_child(face_node)
 
 
+## DEATH (ribs, tentacles, sparks) and what's in their right hand (a scythe,
+## the JUMPSCARE picture), from the vents. After set_profile (it sets the color).
+func set_vent_look(p_death: bool, p_item: String) -> void:
+	if p_death != death_on:
+		death_on = p_death
+		if death_on and death_node == null:
+			death_node = DeathLook.build(body_root)
+		elif not death_on and death_node:
+			death_node.queue_free()
+			death_node = null
+	if death_on:
+		base_color = DeathLook.BODY
+		color = base_color
+		_apply_colors()
+	if p_item != item_id:
+		item_id = p_item
+		if item_node:
+			item_node.queue_free()
+			item_node = null
+		if p_item.begins_with("scythe"):
+			item_node = DeathLook.scythe(p_item)
+		elif p_item == "scare":
+			item_node = DeathLook.scare_card()
+		if item_node:
+			hands[1].add_child(item_node)
+
+
 ## Their ID (hidden for the owner) and their role (from the host, who checked
 ## their pass): the nametag shows above their name while they wear it.
 func set_role(p_pid: String, p_owner: bool, p_role: String, p_color: Color, p_tag: bool) -> void:
@@ -337,6 +370,8 @@ func update(_dt: float, now: float) -> void:
 		k = 1.0
 	cur = _mix(a[1], b[1], k)
 	_show_pose(cur, now)
+	if death_node:
+		DeathLook.animate(death_node, now)
 
 
 static func _mix(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
