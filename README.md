@@ -175,6 +175,8 @@ V7 installs over V6 as a normal update, since it uses the same signing key.
 
 V6 installs over V5 as a normal update, since it uses the same signing key. The old V5 notes are below.
 
+**NonSaver version (frozen at V1.3.2, it won't get updates):** [Download NonSaverShroomScramble.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/NonSaverShroomScramble.apk). It's the V1.3.2 game as a separate app called "Shroom Scramble NonSaver" (`com.shroomscramble.vr.nonsaver`), so it installs next to the normal game without touching it. It never connects to PlayFab, and it keeps nothing between launches: every start is like the very first one (the rules, then the tutorial).
+
 **Mod version (frozen, it won't get updates):** [Download ModShroomScramble.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ModShroomScramble.apk). It's a separate app called "Shroom Scramble MOD" (`com.shroomscramble.vr.mod`), so it installs next to the normal game and keeps its own name and color. Tap **X** on the left controller to open **ModeratorMenu** on your left hand, then poke its toggles with your right hand:
 - **Fly:OFF/ON**: hold a trigger to fly the way that hand points.
 - **platforms:OFF/ON**: hold grip (or A on the right, or hold X on the left) to put a platform under that hand, so you can push off it even in mid-air. Let go and it disappears.

@@ -642,7 +642,9 @@ func _paint_leaderboard(c: Control, W: float) -> void:
 	var rows: Array = playfab.leaderboard if playfab else []
 	if rows.is_empty():
 		var note := "No one yet!"
-		if playfab == null or playfab.state != "in":
+		if playfab and playfab.state == "disabled":
+			note = "No leaderboard in this copy"
+		elif playfab == null or playfab.state != "in":
 			note = "Signing in to PlayFab..." if playfab and playfab.state in ["off", "signing_in"] else "Can't reach PlayFab right now"
 		elif playfab.lb_state == "":
 			note = "Loading..."

@@ -28,6 +28,9 @@ var last_head := Vector3.ZERO
 var wardrobe: Wardrobe
 var profile := ConfigFile.new()
 var profile_path := "user://profile.cfg"
+## the NonSaver copy (its own app): no PlayFab, and nothing kept between
+## launches (every start is like the very first: the rules, then the tutorial)
+var nonsaver := false
 var has_saved_name := false
 var pending_first_room := false
 ## the mirror next to the scoreboard (a matching one hangs in the wardrobe)
@@ -119,6 +122,8 @@ func _ready() -> void:
 	web = OS.has_feature("web")
 	pc = not web and (OS.has_feature("pc") or "--pc" in args)
 	owner_exe = OS.has_feature("owner_exe") or "--owner-exe" in args
+	if OS.has_feature("nonsaver") or "--nonsaver" in args:
+		nonsaver_start()
 	xr_interface = XRServer.find_interface("WebXR" if web else "OpenXR")
 	if not web and xr_interface and xr_interface.is_initialized():
 		get_viewport().use_xr = true
@@ -805,6 +810,14 @@ func _build() -> void:
 	_christmas_badge()
 	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else ("a computer" if pc else "the web"), "on" if xmas else "off"])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
+
+
+## The NonSaver copy: this launch's save is thrown away at the next start.
+func nonsaver_start() -> void:
+	nonsaver = true
+	profile_path = "user://nonsaver_session.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(profile_path))
+	profile = ConfigFile.new()
 
 
 ## Name + color persist between launches.

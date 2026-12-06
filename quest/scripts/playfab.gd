@@ -30,9 +30,11 @@ const GREEN := Color("#69db7c")
 const LB_EVERY := 1800.0
 const YELLOW := Color("#ffd166")
 const RED := Color("#ff6b6b")
+const GRAY := Color("#adb5bd")
 
 var main
-## "off", "signing_in", "in", "no_connection", "failed"
+## "off", "signing_in", "in", "no_connection", "failed"; "disabled" in the
+## NonSaver copy (it never signs in)
 var state := "off"
 ## what went wrong (for the SERVERS board)
 var problem := ""
@@ -68,10 +70,14 @@ var test_run := false
 func setup(p_main) -> void:
 	main = p_main
 	role_sent = str(main.profile.get_value("playfab", "role_sent", "?"))
+	if main.nonsaver:
+		state = "disabled"
 
 
 func update(now: float) -> void:
 	clock = now
+	if state == "disabled":
+		return
 	# (never from the self-test or a screenshot: no accounts from those)
 	if busy or ((main.shot_path != "" or "--selftest" in main.args) and not test_run):
 		return
@@ -304,6 +310,8 @@ func board_text() -> String:
 			return "PlayFab: can't connect" + (" (" + problem + ")" if problem != "" else "") + ", trying again"
 		"failed":
 			return "PlayFab: couldn't sign in: " + problem
+		"disabled":
+			return "PlayFab: off in this copy"
 	return "PlayFab: signing in..."
 
 
@@ -313,4 +321,6 @@ func board_color() -> Color:
 			return GREEN if problem == "" else YELLOW
 		"no_connection", "failed":
 			return RED
+		"disabled":
+			return GRAY
 	return YELLOW

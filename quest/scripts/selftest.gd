@@ -2910,6 +2910,50 @@ func _wardrobe_check() -> Dictionary:
 	return res
 
 
+## The NonSaver copy: the last launch's save is thrown away (so the tutorial
+## comes back), and PlayFab never signs in (nothing sent, the board says so).
+func _nonsaver_check() -> Dictionary:
+	var res := {}
+	var pf: PlayFab = m.playfab
+	var was_path: String = m.profile_path
+	var was_profile: ConfigFile = m.profile
+	var was_named: bool = m.has_saved_name
+	var was_name: String = P.pname
+	var was_state := pf.state
+	var was_fake := pf.fake
+	var was_test := pf.test_run
+	var last := ConfigFile.new()
+	last.set_value("tutorial", "done", true)
+	last.set_value("player", "name", "OLDNAME")
+	last.save("user://nonsaver_session.cfg")
+	m.nonsaver_start()
+	res["last_save_thrown_away"] = m.nonsaver and m.profile_path == "user://nonsaver_session.cfg" \
+		and not FileAccess.file_exists("user://nonsaver_session.cfg")
+	m.load_profile()
+	res["tutorial_again"] = m.tutorial_needed() and not m.has_saved_name and P.pname != "OLDNAME"
+	pf.setup(m)
+	var calls := {"n": 0}
+	pf.fake = func(_url: String, _body: Dictionary) -> Dictionary:
+		calls["n"] += 1
+		return {"net": true, "code": 200, "json": {}}
+	pf.test_run = true
+	for i in range(3):
+		pf.update(1.0 + i)
+	res["playfab_never_signs_in"] = calls["n"] == 0 and pf.state == "disabled"
+	res["board_says_off"] = pf.board_text() == "PlayFab: off in this copy" and pf.board_color() == PlayFab.GRAY
+	# tidy up
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://nonsaver_session.cfg"))
+	m.nonsaver = false
+	m.profile_path = was_path
+	m.profile = was_profile
+	m.has_saved_name = was_named
+	P.pname = was_name
+	pf.state = was_state
+	pf.fake = was_fake
+	pf.test_run = was_test
+	return res
+
+
 ## The tutorial's steps, like the game's frames: you (floating or not), the
 ## tutorial and the wardrobe; fn(t) first, each step.
 func _tut_run(seconds: float, fn := Callable()) -> void:
@@ -3879,7 +3923,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check}
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -3991,6 +4035,7 @@ func run(main) -> void:
 	print("SELFTEST_LEADERBOARD ", JSON.stringify(_leaderboard_check()))
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 	print("SELFTEST_TUTORIAL ", JSON.stringify(_tutorial_check()))
+	print("SELFTEST_NONSAVER ", JSON.stringify(_nonsaver_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game
