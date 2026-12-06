@@ -2127,6 +2127,7 @@ func _playfab_live() -> Dictionary:
 	while pf.busy and Time.get_ticks_msec() - t0 < 20000:
 		await m.get_tree().process_frame
 	res["signed_in"] = pf.state == "in" and pf.ticket != "" and pf.playfab_id != ""
+	res["playfab_id"] = pf.playfab_id
 	res["board"] = pf.board_text()
 	if pf.state != "in":
 		return res
