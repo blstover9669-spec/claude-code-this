@@ -2029,6 +2029,17 @@ func _playfab_check() -> Dictionary:
 	# (the leaderboard's turn isn't up in this check)
 	pf.lb_next = 1e12
 	pf.calls.clear()
+	# a new player with no name yet: no account at all (never a nameless one)
+	var was_named: bool = m.has_saved_name
+	m.has_saved_name = false
+	pf.update(now)
+	res["no_account_until_a_name"] = pf.calls.is_empty() and pf.state == "off" \
+		and pf.board_text() == "PlayFab: signs in once you have a name"
+	m.has_saved_name = true
+	pf.update(now)
+	res["named_signs_in"] = pf.calls.size() >= 1 and str(pf.calls[0][0]).ends_with("Client/LoginWithCustomID")
+	pf.state = "off"
+	pf.calls.clear()
 	P.pname = "SPORE"
 	pf.sign_in()
 	var c0: Array = pf.calls[0] if not pf.calls.is_empty() else ["", {}]
@@ -2116,6 +2127,7 @@ func _playfab_check() -> Dictionary:
 	pf.role_sent = "?"
 	m.profile.set_value("playfab", "role_sent", "?")
 	P.pname = was_name
+	m.has_saved_name = was_named
 	m.profile.set_value("roles", "pass", was_pass)
 	r.is_owner = was_owner
 	Roles.test_owner_id = ""
@@ -2165,6 +2177,8 @@ func _leaderboard_check() -> Dictionary:
 			return {"net": true, "code": 200, "json": {"ok": true, "top": [{"name": "SPOREKING", "value": 512, "me": false},
 				{"name": "ME", "value": 42, "me": true}, {"name": "", "value": 3, "me": false}]}}
 		return {"net": true, "code": 404, "json": {}}
+	var was_named: bool = m.has_saved_name
+	m.has_saved_name = true
 	pf.test_run = true
 	pf.state = "in"
 	pf.playfab_id = "PF1"
@@ -2208,6 +2222,7 @@ func _leaderboard_check() -> Dictionary:
 	pf.worker = ""
 	pf.playfab_id = ""
 	P.shrooms = was_shrooms
+	m.has_saved_name = was_named
 	ui.board_view = "room"
 	return res
 

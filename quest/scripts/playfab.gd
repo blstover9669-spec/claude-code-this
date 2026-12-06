@@ -3,7 +3,8 @@ extends Node
 ## PlayFab (the game's online accounts, title 1A8E9A). When the game starts it
 ## signs in with your player ID (the same ID as before PlayFab, so everyone who
 ## played before keeps theirs and gets an account for it), and puts your name
-## on your PlayFab account (PlayFab's Players page shows it).
+## on your PlayFab account (PlayFab's Players page shows it). A new player gets
+## no account until they've typed their name (never a nameless one).
 ## Your role (OWNER, CO-OWNER, MODERATOR or a custom one, from the role giver)
 ## goes onto your PlayFab account as a tag, through the game's Cloudflare
 ## Worker: it checks the role's stamp first, then tags you (only it has
@@ -82,6 +83,9 @@ func update(now: float) -> void:
 	if busy or ((main.shot_path != "" or "--selftest" in main.args) and not test_run):
 		return
 	if not main.identity.ready or not main.roles.loaded:
+		return
+	# (no account until you have a name)
+	if not main.has_saved_name:
 		return
 	match state:
 		"off":
@@ -312,6 +316,8 @@ func board_text() -> String:
 			return "PlayFab: couldn't sign in: " + problem
 		"disabled":
 			return "PlayFab: off in this copy"
+	if not main.has_saved_name:
+		return "PlayFab: signs in once you have a name"
 	return "PlayFab: signing in..."
 
 
