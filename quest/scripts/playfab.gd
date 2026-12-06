@@ -1,0 +1,273 @@
+class_name PlayFab
+extends Node
+## PlayFab (the game's online accounts, title 1A8E9A). When the game starts it
+## signs in with your player ID (the same ID as before PlayFab, so everyone who
+## played before keeps theirs and gets an account for it), and puts your name
+## on your PlayFab account (PlayFab's Players page shows it).
+## Your role (OWNER, CO-OWNER, MODERATOR or a custom one, from the role giver)
+## goes onto your PlayFab account as a tag, through the game's Cloudflare
+## Worker: it checks the role's stamp first, then tags you (only it has
+## PlayFab's secret key, never the game). The Worker tells the game where it
+## is (PlayFab's Title Data "worker_url").
+## How it's going shows at the bottom of the SERVERS board: signed in, or that
+## it can't connect or sign in (it keeps trying).
+
+const TITLE := "1A8E9A"
+const API := "https://1A8E9A.playfabapi.com/"
+## try again this long after it couldn't connect (seconds)
+const RETRY := 30.0
+## PlayFab's names are 3 to 25 letters long
+const NAME_MIN := 3
+const NAME_MAX := 25
+## why a call didn't get through (HTTPRequest's result codes)
+const NET_WHY := {HTTPRequest.RESULT_CANT_CONNECT: "no connection", HTTPRequest.RESULT_CANT_RESOLVE: "no internet",
+	HTTPRequest.RESULT_CONNECTION_ERROR: "connection lost", HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR: "secure connection failed",
+	HTTPRequest.RESULT_TIMEOUT: "timed out", HTTPRequest.RESULT_NO_RESPONSE: "no answer",
+	HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED: "unreadable answer"}
+const GREEN := Color("#69db7c")
+const YELLOW := Color("#ffd166")
+const RED := Color("#ff6b6b")
+
+var main
+## "off", "signing_in", "in", "no_connection", "failed"
+var state := "off"
+## what went wrong (for the SERVERS board)
+var problem := ""
+var ticket := ""
+var playfab_id := ""
+## the name on PlayFab (as the game asked for it), the role tag sent last
+## ("?" = never yet) and the Worker's address
+var name_sent := ""
+var role_sent := "?"
+var worker := ""
+var busy := false
+var retry_at := 0.0
+var clock := 0.0
+var pass_raw := "?"
+var pass_key := ""
+## for the self-test: answers instead of the internet, (url, body) -> {net, code, json};
+## and every call made, [url, body]
+var fake := Callable()
+var calls: Array = []
+## (testing from behind a proxy)
+var proxy_host := ""
+var proxy_port := 0
+var tls: TLSOptions
+## (the self-test drives update() itself)
+var test_run := false
+
+
+func setup(p_main) -> void:
+	main = p_main
+	role_sent = str(main.profile.get_value("playfab", "role_sent", "?"))
+
+
+func update(now: float) -> void:
+	clock = now
+	# (never from the self-test or a screenshot: no accounts from those)
+	if busy or ((main.shot_path != "" or "--selftest" in main.args) and not test_run):
+		return
+	if not main.identity.ready or not main.roles.loaded:
+		return
+	match state:
+		"off":
+			sign_in()
+		"no_connection", "failed":
+			if now >= retry_at:
+				sign_in()
+		"in":
+			if now < retry_at:
+				return
+			if _want_name() != name_sent:
+				send_name()
+			elif worker != "" and role_key() != role_sent:
+				send_role()
+
+
+## Sign in with your player ID (a new account the first time).
+func sign_in() -> void:
+	busy = true
+	state = "signing_in"
+	problem = ""
+	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.id,
+		"CreateAccount": true, "InfoRequestParameters": {"GetPlayerProfile": true, "GetTitleData": true,
+		"TitleDataKeys": ["worker_url"]}})
+	busy = false
+	if not r.get("net", false):
+		state = "no_connection"
+		problem = str(r.get("why", ""))
+		retry_at = clock + RETRY
+		return
+	if int(r.get("code", 0)) != 200:
+		state = "failed"
+		problem = _why(r)
+		retry_at = clock + RETRY * 2.0
+		print("PlayFab: sign-in failed: " + problem)
+		return
+	var d: Dictionary = _dict(_dict(r.get("json")).get("data"))
+	ticket = str(d.get("SessionTicket", ""))
+	playfab_id = str(d.get("PlayFabId", ""))
+	var info := _dict(d.get("InfoResultPayload"))
+	name_sent = str(_dict(info.get("PlayerProfile")).get("DisplayName", ""))
+	# (already given a longer name because the plain one was taken: that's it)
+	var want := _want_name()
+	if name_sent.begins_with(want.substr(0, NAME_MAX - 5) + "-"):
+		name_sent = want
+	worker = str(_dict(info.get("TitleData")).get("worker_url", "")).strip_edges()
+	state = "in"
+	retry_at = 0.0
+	print("PlayFab: signed in" + (" (new account)" if d.get("NewlyCreated", false) else ""))
+
+
+## Your name on PlayFab (taken by someone else: with a bit of your ID after it).
+func send_name() -> void:
+	var want := _want_name()
+	busy = true
+	for nm in [want, want.substr(0, NAME_MAX - 5) + "-" + main.identity.id.substr(0, 4)]:
+		var r: Dictionary = await _call("Client/UpdateUserTitleDisplayName", {"DisplayName": nm}, true)
+		if not _went(r):
+			busy = false
+			return
+		if int(r.get("code", 0)) == 200:
+			break
+		if str(_dict(r.get("json")).get("error", "")) != "NameNotAvailable":
+			problem = "name: " + _why(r)
+			break
+	name_sent = want
+	busy = false
+
+
+## The role tag you should have: OWNER, CO-OWNER, MODERATOR, CUSTOM-name, or
+## "" for none (worked out again only when your saved role changes).
+func role_key() -> String:
+	if main.roles.is_owner:
+		return "OWNER"
+	var raw := str(main.profile.get_value("roles", "pass", ""))
+	if raw != pass_raw:
+		pass_raw = raw
+		var body := Roles.check_pass(main.roles.my_pass(), main.identity.id)
+		var r := str(body.get("role", ""))
+		pass_key = r if r != "CUSTOM" else "CUSTOM-" + clean(str(body.get("name", "")))
+	return pass_key
+
+
+## Through the Worker: your role as a tag on your PlayFab account (or none).
+func send_role() -> void:
+	var key := role_key()
+	var pk := {}
+	if key == "OWNER":
+		if main.identity.key == null:
+			# (no stamp on the web: the owner's tag comes from the headset)
+			role_sent = key
+			return
+		pk = main.roles.make_pass(main.identity.id, "OWNER")
+	elif key != "":
+		pk = main.roles.my_pass()
+	busy = true
+	var r: Dictionary = await _call(worker.trim_suffix("/") + "/role", {"ticket": ticket, "pass": pk if not pk.is_empty() else null})
+	busy = false
+	if not _went(r):
+		return
+	if int(r.get("code", 0)) == 200:
+		role_sent = key
+		main.profile.set_value("playfab", "role_sent", key)
+		main.profile.save(main.profile_path)
+		print("PlayFab: role tag " + (key if key != "" else "none"))
+	else:
+		problem = "role: " + _why(r)
+		retry_at = clock + RETRY * 4.0
+
+
+## A custom role's name as a tag (capital letters, numbers and _).
+static func clean(n: String) -> String:
+	var out := ""
+	for ch in n.to_upper().substr(0, 14):
+		out += ch if "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(ch) else "_"
+	return out
+
+
+func _want_name() -> String:
+	var n := str(main.player.pname).strip_edges()
+	if n == "":
+		return name_sent
+	if n.length() < NAME_MIN:
+		n += "-" + main.identity.id.substr(0, 4)
+	return n.substr(0, NAME_MAX)
+
+
+## Did a call (after signing in) go through? No internet: try again in a bit;
+## signed out (PlayFab forgot us after a day): sign in again.
+func _went(r: Dictionary) -> bool:
+	if not r.get("net", false):
+		retry_at = clock + RETRY
+		return false
+	var err := str(_dict(r.get("json")).get("error", ""))
+	if int(r.get("code", 0)) == 401 or err == "NotAuthenticated":
+		state = "off"
+		return false
+	return true
+
+
+func _why(r: Dictionary) -> String:
+	var j := _dict(r.get("json"))
+	var why := str(j.get("errorMessage", j.get("problem", j.get("error", ""))))
+	return why if why != "" else "error %d" % int(r.get("code", 0))
+
+
+static func _dict(v) -> Dictionary:
+	return v if typeof(v) == TYPE_DICTIONARY else {}
+
+
+## One call to PlayFab (or the Worker): {net: reached it?, code, json}.
+func _call(url: String, body: Dictionary, signed_in := false) -> Dictionary:
+	if not url.begins_with("https://"):
+		url = API + url
+	calls.append([url, body])
+	if calls.size() > 40:
+		calls.pop_front()
+	if fake.is_valid():
+		return fake.call(url, body)
+	var http := HTTPRequest.new()
+	http.timeout = 15.0
+	# (plain answers: Godot can't unzip PlayFab's zipped ones)
+	http.accept_gzip = false
+	if proxy_host != "":
+		http.set_https_proxy(proxy_host, proxy_port)
+	if tls:
+		http.set_tls_options(tls)
+	add_child(http)
+	var hs := PackedStringArray(["Content-Type: application/json"])
+	if signed_in:
+		hs.append("X-Authorization: " + ticket)
+	var err := http.request(url, hs, HTTPClient.METHOD_POST, JSON.stringify(body))
+	if err != OK:
+		http.queue_free()
+		return {"net": false, "why": "request error %d" % err}
+	var res: Array = await http.request_completed
+	http.queue_free()
+	if int(res[0]) != HTTPRequest.RESULT_SUCCESS:
+		return {"net": false, "why": NET_WHY.get(int(res[0]), "error %d" % int(res[0]))}
+	var j = JSON.parse_string((res[3] as PackedByteArray).get_string_from_utf8())
+	return {"net": true, "code": int(res[1]), "json": j if typeof(j) == TYPE_DICTIONARY else {}}
+
+
+## The line at the bottom of the SERVERS board.
+func board_text() -> String:
+	match state:
+		"in":
+			var t := "PlayFab: signed in" + (" as " + name_sent if name_sent != "" else "")
+			return t + ("  ·  " + problem if problem != "" else "")
+		"no_connection":
+			return "PlayFab: can't connect" + (" (" + problem + ")" if problem != "" else "") + ", trying again"
+		"failed":
+			return "PlayFab: couldn't sign in: " + problem
+	return "PlayFab: signing in..."
+
+
+func board_color() -> Color:
+	match state:
+		"in":
+			return GREEN if problem == "" else YELLOW
+		"no_connection", "failed":
+			return RED
+	return YELLOW

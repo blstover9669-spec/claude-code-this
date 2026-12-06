@@ -104,6 +104,8 @@ var voice: VoiceChat
 var notalone: NotAlone
 ## the VENTS (owner, OWNERs, CO-OWNERs, MODERATORs): DEATH, scythes, the JUMPSCARE
 var vents: Vents
+## PlayFab: signs in with your player ID, your name and role go up there
+var playfab: PlayFab
 ## everything black for a while (the scare), on top of the quick blink
 var dark_t := -1.0
 var dark_len := 0.0
@@ -780,6 +782,10 @@ func _build() -> void:
 	add_child(vents)
 	vents.setup(self)
 	load_profile()
+	playfab = PlayFab.new()
+	add_child(playfab)
+	playfab.setup(self)
+	server_board.playfab = playfab
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
 	_christmas_badge()
@@ -1016,6 +1022,7 @@ func step(dt: float, now: float) -> void:
 		view_pos = camera.global_position
 		view_basis = camera.global_transform.basis
 	net.update(dt, now)
+	playfab.update(now)
 	if mode == "vr" or mode == "vrsim" or mode == "desktop":
 		server_board.update(dt, now)
 		rolegiver.update(dt, now)
@@ -1505,6 +1512,10 @@ func _setup_shot() -> void:
 				"b2": {"name": "MOSS's room", "mode": "LAVA RISE", "n": 5, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false},
 				"c3": {"name": "ZUZU's room", "mode": "SWORD FIGHT", "n": 8, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false}}
 			server_board.refresh()
+			# the PlayFab line at the bottom (here: PlayFab said no)
+			playfab.state = "failed"
+			playfab.problem = "Player creations have been disabled for this API."
+			server_board.show_playfab()
 			mode = "freecam"
 			var fc := server_board.face.global_position
 			_look(fc + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fc)

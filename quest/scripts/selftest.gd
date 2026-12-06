@@ -1975,6 +1975,225 @@ func _vents_check() -> Dictionary:
 	return res
 
 
+## PlayFab, with a stand-in internet: signs in with your player ID (a new
+## account the first time) and puts your name on it (taken: a bit of your ID
+## after it; too short: made long enough); your role goes to the Worker once
+## (and again when it changes), nothing before the Worker's address is known;
+## no internet, or a refused sign-in, shows on the SERVERS board and it tries
+## again; signed out by PlayFab: signs in again.
+func _playfab_check() -> Dictionary:
+	var res := {}
+	var pf: PlayFab = m.playfab
+	var r: Roles = m.roles
+	var how := ["ok"]
+	var taken := ["BOB"]
+	pf.fake = func(url: String, body: Dictionary) -> Dictionary:
+		if how[0] == "offline":
+			return {"net": false}
+		if url.ends_with("Client/LoginWithCustomID"):
+			if how[0] == "refuse":
+				return {"net": true, "code": 400, "json": {"error": "InvalidParams", "errorMessage": "Invalid input parameters"}}
+			return {"net": true, "code": 200, "json": {"data": {"SessionTicket": "T1", "PlayFabId": "PF1", "NewlyCreated": true,
+				"InfoResultPayload": {"PlayerProfile": {}, "TitleData": {"worker_url": "https://w.example.workers.dev/"}}}}}
+		if url.ends_with("Client/UpdateUserTitleDisplayName"):
+			if str(body.get("DisplayName", "")) in taken:
+				return {"net": true, "code": 400, "json": {"error": "NameNotAvailable", "errorMessage": "Name not available"}}
+			return {"net": true, "code": 200, "json": {"data": {}}}
+		if url.ends_with("/role"):
+			return {"net": true, "code": 200, "json": {"ok": true}}
+		return {"net": true, "code": 404, "json": {}}
+	var was_name := P.pname
+	var was_pass = m.profile.get_value("roles", "pass", "")
+	var was_owner := r.is_owner
+	r.is_owner = false
+	m.profile.set_value("roles", "pass", "")
+	pf.test_run = true
+	pf.state = "off"
+	pf.role_sent = "?"
+	pf.pass_raw = "?"
+	pf.retry_at = 0.0
+	pf.calls.clear()
+	P.pname = "SPORE"
+	pf.sign_in()
+	var c0: Array = pf.calls[0] if not pf.calls.is_empty() else ["", {}]
+	res["signs_in_with_your_id"] = pf.state == "in" and str(c0[0]).ends_with("Client/LoginWithCustomID") \
+		and c0[1].get("CustomId") == m.identity.id and c0[1].get("CreateAccount") == true and pf.ticket == "T1"
+	res["knows_the_worker"] = pf.worker == "https://w.example.workers.dev/"
+	pf.send_name()
+	res["name_on_playfab"] = pf.name_sent == "SPORE" and pf.calls[-1][1].get("DisplayName") == "SPORE"
+	P.pname = "BOB"
+	pf.calls.clear()
+	pf.send_name()
+	res["taken_name_gets_a_bit_of_your_id"] = pf.calls.size() == 2 and pf.calls[1][1].get("DisplayName") == "BOB-" + m.identity.id.substr(0, 4) \
+		and pf.name_sent == "BOB"
+	P.pname = "AB"
+	res["short_name_made_long_enough"] = pf._want_name() == "AB-" + m.identity.id.substr(0, 4)
+	P.pname = "SPORE"
+	pf.send_name()
+	# your role, through the Worker: none at first (sent once), then a MODERATOR
+	# pass (stamped by a stand-in owner), then taken away again
+	pf.calls.clear()
+	pf.update(now)
+	res["no_role_sent_once"] = pf.calls.size() == 1 and str(pf.calls[0][0]) == "https://w.example.workers.dev/role" \
+		and pf.calls[0][1].get("pass") == null and pf.calls[0][1].get("ticket") == "T1" and pf.role_sent == ""
+	pf.update(now)
+	res["not_again_when_the_same"] = pf.calls.size() == 1
+	var oi := Identity.new()
+	oi.setup(false, "user://selftest_pfown.pem")
+	oi.finish()
+	Roles.test_owner_id = oi.id
+	var ro := Roles.new()
+	ro.main = m
+	ro.identity = oi
+	ro.player = P
+	ro.is_owner = true
+	var mod_pass := ro.make_pass(m.identity.id, "MODERATOR")
+	m.profile.set_value("roles", "pass", JSON.stringify(mod_pass))
+	pf.update(now)
+	res["role_goes_to_the_worker"] = pf.calls.size() == 2 and pf.calls[1][1].get("pass") is Dictionary \
+		and Identity.canon(pf.calls[1][1]["pass"]) == Identity.canon(mod_pass) and pf.role_sent == "MODERATOR"
+	m.profile.set_value("roles", "pass", "")
+	pf.update(now)
+	res["role_taken_away_sent"] = pf.calls.size() == 3 and pf.calls[2][1].get("pass") == null and pf.role_sent == ""
+	# no Worker address yet: nothing sent
+	pf.worker = ""
+	m.profile.set_value("roles", "pass", JSON.stringify(mod_pass))
+	pf.update(now)
+	res["no_worker_nothing_sent"] = pf.calls.size() == 3
+	m.profile.set_value("roles", "pass", "")
+	# no internet: on the SERVERS board, then it tries again
+	how[0] = "offline"
+	pf.state = "off"
+	pf.clock = now
+	pf.sign_in()
+	res["no_internet_on_the_board"] = pf.state == "no_connection" and pf.board_text().contains("can't connect") \
+		and pf.board_color() == PlayFab.RED
+	var n_calls := pf.calls.size()
+	pf.update(now + 1.0)
+	var waited := pf.calls.size() == n_calls
+	how[0] = "ok"
+	pf.update(now + PlayFab.RETRY + 1.0)
+	res["tries_again_later"] = waited and pf.calls.size() == n_calls + 1 and pf.state == "in"
+	# refused: on the board with PlayFab's reason
+	how[0] = "refuse"
+	pf.state = "off"
+	pf.sign_in()
+	res["refused_on_the_board"] = pf.state == "failed" and pf.board_text().contains("couldn't sign in") \
+		and pf.board_text().contains("Invalid input parameters")
+	m.server_board.refresh_at = 0.0
+	m.server_board.update(DT, now)
+	res["servers_board_line"] = m.server_board.pf_label.text == pf.board_text() and m.server_board.pf_label.modulate == PlayFab.RED
+	how[0] = "ok"
+	pf.state = "in"
+	pf._went({"net": true, "code": 401, "json": {"error": "NotAuthenticated"}})
+	res["signed_out_signs_in_again"] = pf.state == "off"
+	pf.sign_in()
+	pf.update(now + 1000.0)
+	res["signed_in_on_the_board"] = pf.board_text() == "PlayFab: signed in as SPORE" and pf.board_color() == PlayFab.GREEN
+	# (back as it was)
+	pf.fake = Callable()
+	pf.test_run = false
+	pf.state = "off"
+	pf.ticket = ""
+	pf.worker = ""
+	pf.role_sent = "?"
+	m.profile.set_value("playfab", "role_sent", "?")
+	P.pname = was_name
+	m.profile.set_value("roles", "pass", was_pass)
+	r.is_owner = was_owner
+	Roles.test_owner_id = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_pfown.pem"))
+	return res
+
+
+## PlayFab for real (through this computer's proxy, if it has one): signs in
+## and puts a test name on the account, then reads it back from PlayFab.
+## Makes (or reuses) one test player on the title.   -- --selftest --only=pflive
+func _playfab_live() -> Dictionary:
+	var res := {}
+	var pf: PlayFab = m.playfab
+	var proxy := OS.get_environment("HTTPS_PROXY")
+	if proxy != "":
+		var hp := proxy.trim_prefix("http://").trim_prefix("https://").trim_suffix("/").split(":")
+		pf.proxy_host = hp[0]
+		pf.proxy_port = int(hp[1]) if hp.size() > 1 else 80
+		var ca := X509Certificate.new()
+		if ca.load(OS.get_environment("SSL_CERT_FILE") if OS.get_environment("SSL_CERT_FILE") != "" else "/root/.ccr/ca-bundle.crt") == OK:
+			pf.tls = TLSOptions.client(ca)
+	P.pname = "TESTFUZZ"
+	pf.state = "off"
+	pf.sign_in()
+	var t0 := Time.get_ticks_msec()
+	while pf.busy and Time.get_ticks_msec() - t0 < 20000:
+		await m.get_tree().process_frame
+	res["signed_in"] = pf.state == "in" and pf.ticket != "" and pf.playfab_id != ""
+	res["board"] = pf.board_text()
+	if pf.state != "in":
+		return res
+	pf.send_name()
+	t0 = Time.get_ticks_msec()
+	while pf.busy and Time.get_ticks_msec() - t0 < 20000:
+		await m.get_tree().process_frame
+	var r: Dictionary = await pf._call("Client/GetPlayerProfile", {"PlayFabId": pf.playfab_id,
+		"ProfileConstraints": {"ShowDisplayName": true}}, true)
+	var shown := str(PlayFab._dict(PlayFab._dict(PlayFab._dict(r.get("json")).get("data")).get("PlayerProfile")).get("DisplayName", ""))
+	res["name_on_playfab"] = shown
+	res["name_matches"] = shown == "TESTFUZZ" or shown.begins_with("TESTFUZZ-")
+	res["worker_known"] = pf.worker != ""
+	return res
+
+
+## Role passes stamped by the game, for testing the Worker's stamp check:
+## -- --selftest --only=pfpasses --out=FILE
+func _pf_passes() -> Dictionary:
+	var mk := func(path: String) -> Identity:
+		var i := Identity.new()
+		i.setup(false, path)
+		i.finish()
+		return i
+	var own: Identity = mk.call("user://selftest_w_own.pem")
+	var lap: Identity = mk.call("user://selftest_w_lap.pem")
+	var kid: Identity = mk.call("user://selftest_w_kid.pem")
+	Roles.test_owner_id = own.id
+	var rr := func(who: Identity, owner: bool) -> Roles:
+		var x := Roles.new()
+		x.main = m
+		x.identity = who
+		x.player = P
+		x.is_owner = owner
+		return x
+	var by_owner: Roles = rr.call(own, true)
+	var saved = m.profile.get_value("roles", "pass", "")
+	var lap_pass := by_owner.make_pass(lap.id, "OWNER")
+	m.profile.set_value("roles", "pass", JSON.stringify(lap_pass))
+	var by_lap: Roles = rr.call(lap, false)
+	var out := {
+		"owner_id": own.id, "kid_id": kid.id,
+		"mod": by_owner.make_pass(kid.id, "MODERATOR"),
+		"custom": by_owner.make_pass(kid.id, "CUSTOM", "Big Helper!", {"test": true}),
+		"coowner_from_owner_made_owner": by_lap.make_pass(kid.id, "CO-OWNER"),
+		"by_kid_himself": rr.call(kid, true).make_pass(kid.id, "OWNER"),
+		"owner_self": by_owner.make_pass(own.id, "OWNER"),
+	}
+	var forged: Dictionary = (out["mod"] as Dictionary).duplicate(true)
+	forged["p"]["role"] = "OWNER"
+	out["forged"] = forged
+	out["godot_says"] = {"mod": not Roles.check_pass(out["mod"], kid.id).is_empty(),
+		"coowner": not Roles.check_pass(out["coowner_from_owner_made_owner"], kid.id).is_empty(),
+		"forged": not Roles.check_pass(forged, kid.id).is_empty(),
+		"by_kid": not Roles.check_pass(out["by_kid_himself"], kid.id).is_empty()}
+	m.profile.set_value("roles", "pass", saved)
+	Roles.test_owner_id = ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			var f := FileAccess.open(a.substr(6), FileAccess.WRITE)
+			f.store_string(JSON.stringify(out))
+			f.close()
+	for p in ["user://selftest_w_own.pem", "user://selftest_w_lap.pem", "user://selftest_w_kid.pem"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	return out["godot_says"]
+
+
 ## The VENTS live, between two copies: the host (a stand-in owner) goes into
 ## the vents (the joiner can't see it), comes back out with the JUMPSCARE (the
 ## joiner's screen goes white), then as DEATH walks up to the joiner (whose
@@ -3296,10 +3515,11 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check}
+				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
-				print("SELFTEST_%s " % one.to_upper(), JSON.stringify(checks[one].call()))
+				var got = await checks[one].call()
+				print("SELFTEST_%s " % one.to_upper(), JSON.stringify(got))
 			return
 
 	# 1. idle
@@ -3403,6 +3623,7 @@ func run(main) -> void:
 	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
+	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 
 	# 8. bot-only rounds of every mode

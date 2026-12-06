@@ -26,6 +26,9 @@ var face_mat: StandardMaterial3D
 var status_label: Label3D
 var info_label: Label3D
 var net_label: Label3D
+## PlayFab: signed in, or why not (bottom line)
+var pf_label: Label3D
+var playfab: PlayFab
 var buttons := {}
 var view := "list"
 var typed := ""
@@ -58,7 +61,8 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	status_label.width = 1400
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	net_label = _label(face, "", 0.0009, Vector3(0, -H * 0.5 + 0.06, 0.005), Color("#9f8cc9"))
+	net_label = _label(face, "", 0.00085, Vector3(0, -H * 0.5 + 0.08, 0.005), Color("#9f8cc9"))
+	pf_label = _label(face, "", 0.00085, Vector3(0, -H * 0.5 + 0.03, 0.005), PlayFab.YELLOW)
 	info_label = _label(face, "", 0.0021, Vector3(0, 0.03, 0.005), Color("#cbb8f0"))
 	info_label.width = 700
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -232,11 +236,21 @@ func refresh() -> void:
 		"strict": "Network: might block direct connections", "blocked": "Network: can't reach the internet"}.get(net.nat, "")
 
 
+## The PlayFab line (a long one gets smaller to fit the board).
+func show_playfab() -> void:
+	pf_label.text = playfab.board_text()
+	pf_label.modulate = playfab.board_color()
+	var tw := font.get_string_size(pf_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pf_label.font_size).x
+	pf_label.pixel_size = minf(0.00085, (W - 0.12) / maxf(tw, 1.0))
+
+
 func update(dt: float, now: float) -> void:
 	clock = now
 	if now >= refresh_at:
 		refresh_at = now + 0.5
 		refresh()
+		if playfab:
+			show_playfab()
 	var inv := face.global_transform.affine_inverse()
 	for hi in range(2):
 		var hp: Vector3 = fake_hands[hi] if fake_hands.size() == 2 else player.hands[hi].pos
