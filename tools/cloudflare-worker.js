@@ -10,11 +10,18 @@
 //                if the role's stamp checks out, the same check the game does
 //                (stamped by the owner, or by an OWNER the owner made, for that
 //                player's ID). pass null: no role, so role tags come off.
+//   POST /candy  {ticket, value}: the candy cane leaderboard. Saves this
+//                player's candy canes (with their PlayFab name), then sends
+//                back the top 10 of everyone. No value: just the top 10.
+//                Kept in PlayFab's Title Internal Data ("candy_leaderboard",
+//                the best 100).
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
 const ROLES = ["OWNER", "CO-OWNER", "MODERATOR"];
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const LB_KEY = "candy_leaderboard";
+const LB_KEEP = 100;
 // the owner's ID, in pieces like the game has it
 const PIECES = ["A18", "J16", "D12", "Y19", "U8", "H7", "H20", "Y4", "815", "Q1",
   "K10", "N6", "617", "G9", "214", "T3", "T2", "N13", "45", "911"];
@@ -132,13 +139,24 @@ async function health(request, env) {
   return json({ worker: "shroom-scramble", key_works: works, game_knows_this_worker: works });
 }
 
+// Who's asking (their PlayFab sign-in), or null.
+async function signedIn(env, ticket) {
+  const auth = await pf(env, "Server/AuthenticateSessionTicket", { SessionTicket: String(ticket || "") });
+  const user = auth.data.UserInfo;
+  if (!auth.ok || !user || auth.data.IsSessionTicketExpired) return null;
+  return {
+    pfid: user.PlayFabId,
+    gameId: (user.CustomIdInfo && user.CustomIdInfo.CustomId) || "",
+    name: (user.TitleInfo && user.TitleInfo.DisplayName) || "",
+  };
+}
+
 async function role(request, env) {
   const b = await request.json().catch(() => ({}));
-  const auth = await pf(env, "Server/AuthenticateSessionTicket", { SessionTicket: String(b.ticket || "") });
-  const user = auth.data.UserInfo;
-  if (!auth.ok || !user || auth.data.IsSessionTicketExpired) return json({ ok: false, problem: "not signed in" }, 401);
-  const pfid = user.PlayFabId;
-  const gameId = (user.CustomIdInfo && user.CustomIdInfo.CustomId) || "";
+  const who = await signedIn(env, b.ticket);
+  if (!who) return json({ ok: false, problem: "not signed in" }, 401);
+  const pfid = who.pfid;
+  const gameId = who.gameId;
   let tag = "";
   if (b.pass) {
     const body = await checkPass(env, b.pass, gameId);
@@ -161,12 +179,38 @@ async function role(request, env) {
   return json({ ok: true, tag });
 }
 
+// The candy cane leaderboard: save their candy canes, send back the top 10.
+async function candy(request, env) {
+  const b = await request.json().catch(() => ({}));
+  const who = await signedIn(env, b.ticket);
+  if (!who) return json({ ok: false, problem: "not signed in" }, 401);
+  const got = await pf(env, "Server/GetTitleInternalData", { Keys: [LB_KEY] });
+  if (!got.ok) return json({ ok: false, problem: got.error }, 502);
+  let board = {};
+  try {
+    board = JSON.parse((got.data.Data || {})[LB_KEY] || "{}") || {};
+  } catch (e) {
+    board = {};
+  }
+  const best = (o) => Object.entries(o).sort((x, y) => y[1][1] - x[1][1]);
+  if (b.value !== undefined && b.value !== null) {
+    const v = Math.max(0, Math.min(1e9, Math.floor(Number(b.value) || 0)));
+    board[who.pfid] = [who.name || "?", v];
+    board = Object.fromEntries(best(board).slice(0, LB_KEEP));
+    const put = await pf(env, "Server/SetTitleInternalData", { Key: LB_KEY, Value: JSON.stringify(board) });
+    if (!put.ok) return json({ ok: false, problem: put.error }, 502);
+  }
+  const top = best(board).slice(0, 10).map(([id, e]) => ({ name: e[0], value: e[1], me: id === who.pfid }));
+  return json({ ok: true, top });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
     const path = new URL(request.url).pathname;
     try {
       if (request.method === "POST" && path === "/role") return await role(request, env);
+      if (request.method === "POST" && path === "/candy") return await candy(request, env);
       if (request.method === "GET" && path === "/") return await health(request, env);
       return json({ ok: false, problem: "nothing here" }, 404);
     } catch (e) {

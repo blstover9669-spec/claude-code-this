@@ -25,6 +25,9 @@ const NET_WHY := {HTTPRequest.RESULT_CANT_CONNECT: "no connection", HTTPRequest.
 	HTTPRequest.RESULT_TIMEOUT: "timed out", HTTPRequest.RESULT_NO_RESPONSE: "no answer",
 	HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED: "unreadable answer"}
 const GREEN := Color("#69db7c")
+## the leaderboard (kept by the Worker): your candy canes (your Shrooms) go up
+## and the top 10 come back this often
+const LB_EVERY := 1800.0
 const YELLOW := Color("#ffd166")
 const RED := Color("#ff6b6b")
 
@@ -43,6 +46,11 @@ var worker := ""
 var busy := false
 var retry_at := 0.0
 var clock := 0.0
+## the top 10 [{name, value, me}], "" (not yet) / "ok" / "failed", and why not
+var leaderboard: Array = []
+var lb_state := ""
+var lb_problem := ""
+var lb_next := 0.0
 var pass_raw := "?"
 var pass_key := ""
 ## for the self-test: answers instead of the internet, (url, body) -> {net, code, json};
@@ -82,6 +90,8 @@ func update(now: float) -> void:
 				send_name()
 			elif worker != "" and role_key() != role_sent:
 				send_role()
+			elif worker != "" and now >= lb_next:
+				update_leaderboard()
 
 
 ## Sign in with your player ID (a new account the first time).
@@ -176,6 +186,39 @@ func send_role() -> void:
 	else:
 		problem = "role: " + _why(r)
 		retry_at = clock + RETRY * 4.0
+
+
+## Every 30 minutes, through the Worker: your candy canes (your Shrooms) go
+## up, and the top 10 of everyone come back for the leaderboard (post false:
+## just the top 10).
+func update_leaderboard(post := true) -> void:
+	if worker == "":
+		return
+	busy = true
+	lb_next = clock + LB_EVERY
+	var body := {"ticket": ticket}
+	if post:
+		body["value"] = int(main.player.shrooms)
+	var r: Dictionary = await _call(worker.trim_suffix("/") + "/candy", body)
+	busy = false
+	if not _went(r):
+		lb_next = clock + RETRY
+		return
+	var j := _dict(r.get("json"))
+	if int(r.get("code", 0)) != 200:
+		lb_state = "failed"
+		lb_problem = _why(r)
+	else:
+		leaderboard.clear()
+		var top = j.get("top", [])
+		for e in (top if typeof(top) == TYPE_ARRAY else []):
+			var d := _dict(e)
+			var nm := str(d.get("name", ""))
+			leaderboard.append({"name": nm if nm != "" else "?", "value": int(d.get("value", 0)), "me": d.get("me", false) == true})
+		lb_state = "ok"
+		lb_problem = ""
+	if main.ui:
+		main.ui.dirty = true
 
 
 ## A custom role's name as a tag (capital letters, numbers and _).

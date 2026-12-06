@@ -786,6 +786,8 @@ func _build() -> void:
 	add_child(playfab)
 	playfab.setup(self)
 	server_board.playfab = playfab
+	ui.playfab = playfab
+	ui.xmas = xmas
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
 	_christmas_badge()
@@ -1603,6 +1605,23 @@ func _setup_shot() -> void:
 			player.head = eye
 			rolegiver._ban_buttons(0.0)
 			voice._mute_buttons(0.0)
+		"leaderboard":
+			# LEADERBOARDS pressed: the candy cane leaderboard on the big board, CLOSE below
+			mode = "freecam"
+			player.shrooms = 42
+			playfab.state = "in"
+			playfab.lb_state = "ok"
+			playfab.leaderboard = []
+			var sample := [["SPOREKING", 512], ["MOSS", 377], ["PIP", 260], ["ZUZU", 199], ["FIZZ", 150],
+				["NIB", 98], ["TUMBLE", 64], ["BISCUIT", 42], ["CAPS", 20], ["DOT", 7]]
+			for i in range(sample.size()):
+				playfab.leaderboard.append({"name": sample[i][0], "value": sample[i][1], "me": i == 7})
+			ui.board_view = "candy"
+			ui._lb_button().visible = true
+			ui.labels_dirty = true
+			ui.dirty = true
+			var lbt := ui.board_mesh.global_transform
+			_look(lbt * Vector3(0.0, -0.55, 2.9), lbt * Vector3(0.0, -0.62, 0.0))
 		"vents_door":
 			# the VENTS button on the climbing cube (what a MODERATOR sees)
 			mode = "freecam"

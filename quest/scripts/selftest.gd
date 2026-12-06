@@ -2026,6 +2026,8 @@ func _playfab_check() -> Dictionary:
 	pf.role_sent = "?"
 	pf.pass_raw = "?"
 	pf.retry_at = 0.0
+	# (the leaderboard's turn isn't up in this check)
+	pf.lb_next = 1e12
 	pf.calls.clear()
 	P.pname = "SPORE"
 	pf.sign_in()
@@ -2110,6 +2112,7 @@ func _playfab_check() -> Dictionary:
 	pf.state = "off"
 	pf.ticket = ""
 	pf.worker = ""
+	pf.lb_next = 0.0
 	pf.role_sent = "?"
 	m.profile.set_value("playfab", "role_sent", "?")
 	P.pname = was_name
@@ -2117,6 +2120,95 @@ func _playfab_check() -> Dictionary:
 	r.is_owner = was_owner
 	Roles.test_owner_id = ""
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_pfown.pem"))
+	return res
+
+
+## LEADERBOARDS (on its own plank under the console): the big board turns into
+## the candy cane leaderboard and the button goes, CLOSE comes up in its place
+## a second later and takes the board back; places 1st yellow, 2nd dark gray,
+## 3rd dark yellow, the rest light gray. Your candy canes go up to the Worker
+## and the top 10 come back (with a stand-in internet), then not again for 30 minutes.
+func _leaderboard_check() -> Dictionary:
+	var res := {}
+	var ui: GameUI = m.ui
+	var pf: PlayFab = m.playfab
+	var b: Dictionary = {}
+	for x in ui.buttons:
+		if x["id"] == "board":
+			b = x
+	res["button_under_the_console"] = not b.is_empty() and ui._label("board") == "LEADERBOARDS" and float(b["y"]) < -0.3
+	var pt: Transform3D = ui.panel.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, float(b.get("y", 0.0)), GameUI.FACE_Z + 0.01))
+	var lst: PackedInt32Array = m.level.phys.gather(pt.origin.x, pt.origin.y, pt.origin.z, 1.0)
+	res["plank_is_solid"] = m.level.phys.sdf(pt.origin.x, pt.origin.y, pt.origin.z, lst) < 0.03
+	var t := 500.0
+	ui.board_view = "room"
+	ui.press(b, t, null)
+	res["board_shows_the_leaderboard"] = ui.board_view == "candy"
+	res["button_goes"] = not (b["mesh"] as Node3D).visible
+	ui.update(DT, t + 0.5, false, Vector3.ZERO, Basis.IDENTITY)
+	res["no_close_yet"] = not (b["mesh"] as Node3D).visible
+	ui.update(DT, t + 1.05, false, Vector3.ZERO, Basis.IDENTITY)
+	res["close_after_a_second"] = (b["mesh"] as Node3D).visible and (b["label"] as Label3D).text == "CLOSE"
+	ui.press(b, t + 2.0, null)
+	ui.update(DT, t + 2.1, false, Vector3.ZERO, Basis.IDENTITY)
+	res["close_goes_back"] = ui.board_view == "room" and (b["label"] as Label3D).text == "LEADERBOARDS"
+	res["place_colors"] = GameUI.rank_color(0) == Color("#ffd43b") and GameUI.rank_color(1) == Color("#5c5f66") \
+		and GameUI.rank_color(2) == Color("#b8860b") and GameUI.rank_color(3) == Color("#ced4da") and GameUI.rank_color(9) == Color("#ced4da")
+	res["places"] = [GameUI.ordinal(1), GameUI.ordinal(2), GameUI.ordinal(3), GameUI.ordinal(4), GameUI.ordinal(11), GameUI.ordinal(22)] \
+		== ["1st", "2nd", "3rd", "4th", "11th", "22nd"]
+	# PlayFab: up and back
+	var refuse := [false]
+	pf.fake = func(url: String, body: Dictionary) -> Dictionary:
+		if url.ends_with("/candy"):
+			if refuse[0]:
+				return {"net": true, "code": 502, "json": {"ok": false, "problem": "PlayFab said no"}}
+			return {"net": true, "code": 200, "json": {"ok": true, "top": [{"name": "SPOREKING", "value": 512, "me": false},
+				{"name": "ME", "value": 42, "me": true}, {"name": "", "value": 3, "me": false}]}}
+		return {"net": true, "code": 404, "json": {}}
+	pf.test_run = true
+	pf.state = "in"
+	pf.playfab_id = "PF1"
+	pf.ticket = "T1"
+	pf.name_sent = pf._want_name()
+	pf.role_sent = pf.role_key()
+	pf.worker = "https://w.example.workers.dev"
+	pf.lb_next = 0.0
+	pf.retry_at = 0.0
+	pf.calls.clear()
+	var was_shrooms := P.shrooms
+	P.shrooms = 42
+	pf.clock = now
+	pf.update(now)
+	var post: Array = pf.calls[0] if pf.calls.size() > 0 else ["", {}]
+	res["your_candy_canes_go_up"] = str(post[0]) == "https://w.example.workers.dev/candy" and post[1].get("value") == 42 \
+		and post[1].get("ticket") == "T1"
+	res["top_comes_back"] = pf.lb_state == "ok" and pf.leaderboard.size() == 3 and pf.leaderboard[0]["name"] == "SPOREKING" \
+		and pf.leaderboard[1]["me"] and pf.leaderboard[2]["name"] == "?"
+	var n := pf.calls.size()
+	pf.update(now + 60.0)
+	res["not_again_for_30_minutes"] = pf.calls.size() == n
+	refuse[0] = true
+	pf.update(now + PlayFab.LB_EVERY + 1.0)
+	res["every_30_minutes"] = pf.calls.size() == n + 1
+	res["refused_says_why_keeps_the_last"] = pf.lb_problem.contains("PlayFab said no") and pf.leaderboard.size() == 3
+	pf.worker = ""
+	pf.lb_next = 0.0
+	n = pf.calls.size()
+	pf.update(now + 99999.0)
+	res["no_worker_no_leaderboard_call"] = pf.calls.size() == n
+	# (back as it was)
+	pf.fake = Callable()
+	pf.test_run = false
+	pf.state = "off"
+	pf.leaderboard.clear()
+	pf.lb_state = ""
+	pf.lb_problem = ""
+	pf.lb_next = 0.0
+	pf.ticket = ""
+	pf.worker = ""
+	pf.playfab_id = ""
+	P.shrooms = was_shrooms
+	ui.board_view = "room"
 	return res
 
 
@@ -2155,6 +2247,14 @@ func _playfab_live() -> Dictionary:
 	res["name_on_playfab"] = shown
 	res["name_matches"] = shown == "TESTFUZZ" or shown.begins_with("TESTFUZZ-")
 	res["worker_known"] = pf.worker != ""
+	# the leaderboard (just reading it: the test player doesn't go on it)
+	pf.update_leaderboard(false)
+	t0 = Time.get_ticks_msec()
+	while pf.busy and Time.get_ticks_msec() - t0 < 20000:
+		await m.get_tree().process_frame
+	res["leaderboard"] = pf.lb_state
+	res["leaderboard_rows"] = pf.leaderboard.size()
+	res["leaderboard_problem"] = pf.lb_problem
 	# your role (none here) through the Worker: it checks you're signed in
 	if pf.worker != "":
 		pf.role_sent = "?"
@@ -3541,7 +3641,8 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes}
+				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"leaderboard": _leaderboard_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -3650,6 +3751,7 @@ func run(main) -> void:
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
 	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))
+	print("SELFTEST_LEADERBOARD ", JSON.stringify(_leaderboard_check()))
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 
 	# 8. bot-only rounds of every mode

@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.3.1 (build 38) — candy cane leaderboard:** a new LEADERBOARDS button under the console turns the big board into the candy cane leaderboard: the top 10 of everyone who plays (1st yellow, 2nd dark gray, 3rd dark yellow, the rest light gray), plus how many you have. It updates every 30 minutes. A second later the button turns into CLOSE, which takes the board back.
+
 **V1.3.0 (build 37) — moderator tools fix:** a moderator tool looks the way it should again.
 
 **V1.2.9 (build 36) — PlayFab sign-in:**

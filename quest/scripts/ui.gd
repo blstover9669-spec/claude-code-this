@@ -5,6 +5,12 @@ extends Node3D
 const FACE_Z := 0.07
 const BTN_D := 0.07
 const INK := Color("#2a1640")
+## LEADERBOARDS (and CLOSE), under the console's two rows
+const LB_BUTTON := {"id": "board", "x": 0.0, "y": -0.47, "w": 1.0, "h": 0.22, "z": 0.1, "color": "#ff8787"}
+const PLANK := Vector3(1.24, 0.36, 0.07)
+const CLOSE_AFTER := 1.0
+## the leaderboard's places: 1st yellow, 2nd dark gray, 3rd dark yellow, the rest light gray
+const RANK_COLORS := [Color("#ffd43b"), Color("#5c5f66"), Color("#b8860b"), Color("#ced4da")]
 ## The spawn buttons, painted like the web version's: the face is the button's
 ## color with a shine (lighter at the top, darker at the bottom) and a dark
 ## edge all the way round; the sides are a darker shade of the color.
@@ -94,6 +100,14 @@ var buttons: Array = []
 var dirty := true
 ## the Hollow One's ERROR world: every button is red, says ERROR and does nothing
 var error_mode := false
+## the big board: the room ("room") or the candy cane leaderboard ("candy"),
+## from LEADERBOARDS on a plank of its own under the console (CLOSE shows up
+## there a second after you press it)
+var board_view := "room"
+var close_at := -1.0
+var playfab: PlayFab
+## Christmas: the money is candy canes (else Shrooms)
+var xmas := false
 var labels_dirty := true
 var board_at := 0.0
 var board_tick := 0.0
@@ -136,7 +150,19 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	panel.transform = m4(data["panelMatrix"])
 	var btn_shader := Shader.new()
 	btn_shader.code = BTN_SHADER
-	for d in data["buttons"]:
+	var specs: Array = (data["buttons"] as Array).duplicate()
+	specs.append(LB_BUTTON)
+	# (the console is full: LEADERBOARDS gets a wooden plank of its own below it, solid like it)
+	var plank := MeshInstance3D.new()
+	var plank_box := BoxMesh.new()
+	plank_box.size = PLANK
+	plank.mesh = plank_box
+	plank.material_override = Level.lambert(Color("#6b3d1f"))
+	plank.position = Vector3(0, LB_BUTTON["y"], FACE_Z - PLANK.z * 0.5)
+	panel.add_child(plank)
+	var pt := panel.transform * Transform3D(Basis.IDENTITY, plank.position)
+	player.phys.add_box(pt.origin, PLANK * 0.5, pt.basis, "wood")
+	for d in specs:
 		var b := {"id": d["id"], "x": float(d["x"]), "y": float(d["y"]), "w": float(d["w"]), "h": float(d["h"]), "z": float(d["z"]),
 			"color": Color(d["color"]), "cool": 0.0, "down_until": 0.0, "inside": [false, false]}
 		var mesh := MeshInstance3D.new()
@@ -395,6 +421,8 @@ func _label(id: String) -> String:
 			return "WARDROBE"
 		"turn":
 			return "SNAP TURN" if player.snap_turn else "NO TURN"
+		"board":
+			return "CLOSE" if board_view == "candy" else "LEADERBOARDS"
 	return id
 
 
@@ -484,6 +512,9 @@ func _paint_board(c: Control) -> void:
 	c.draw_rect(Rect2(0, 0, W, H), Color("#5e3a22"))
 	rr(c, Rect2(12, 12, W - 24, H - 24), 26, Color("#22143d"))
 	rr(c, Rect2(12, 12, W - 24, (H - 24) * 0.55), 26, Color(0.21, 0.13, 0.35, 0.55))
+	if board_view == "candy":
+		_paint_leaderboard(c, W)
+		return
 	c.draw_string(font_bold, Vector2(40, 80), "SHROOM", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#ffb347"))
 	var tw := font_bold.get_string_size("SHROOM ", HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
 	c.draw_string(font_bold, Vector2(40 + tw, 80), "SCRAMBLE", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#7bdff2"))
@@ -600,6 +631,61 @@ func _paint_board(c: Control) -> void:
 		c.draw_string(font_reg, Vector2(0, 526), "Push off with your hands · let go to fling!", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"))
 
 
+## The candy cane leaderboard: the top 10 of everyone (from PlayFab, every
+## 30 minutes), 1st yellow, 2nd dark gray, 3rd dark yellow, the rest light gray.
+func _paint_leaderboard(c: Control, W: float) -> void:
+	var money := "CANDY CANES" if xmas else "SHROOMS"
+	c.draw_string(font_bold, Vector2(40, 80), ("CANDY CANE" if xmas else "SHROOM") + " LEADERBOARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 50,
+		Color("#ff8787") if xmas else Color("#ffb347"))
+	c.draw_string(font_semi, Vector2(40, 132), "Top 10 of everyone  ·  updates every 30 minutes", HORIZONTAL_ALIGNMENT_LEFT, -1, 30,
+		Color("#e9d9ff"))
+	var rows: Array = playfab.leaderboard if playfab else []
+	if rows.is_empty():
+		var note := "No one yet!"
+		if playfab == null or playfab.state != "in":
+			note = "Signing in to PlayFab..." if playfab and playfab.state in ["off", "signing_in"] else "Can't reach PlayFab right now"
+		elif playfab.lb_state == "":
+			note = "Loading..."
+		elif playfab.lb_state == "failed":
+			note = "Couldn't get the leaderboard"
+		c.draw_string(font_bold, Vector2(0, 330), note, HORIZONTAL_ALIGNMENT_CENTER, W, 44, Color("#cbb8f0"))
+	var col_w := (W - 100.0) / 2.0
+	var row_h := 46.0
+	for i in range(mini(rows.size(), 10)):
+		var r: Dictionary = rows[i]
+		var cx := 40.0 + floorf(i / 5.0) * (col_w + 20.0)
+		var cy := 180.0 + (i % 5) * row_h
+		var bg := rank_color(i)
+		var ink := Color.WHITE if bg.get_luminance() < 0.45 else INK
+		rr(c, Rect2(cx - 8, cy, col_w, row_h - 6), 12, bg, 3.0 if r.get("me", false) else 0.0, Color.WHITE)
+		c.draw_string(font_bold, Vector2(cx + 6, cy + 29), ordinal(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, ink)
+		c.draw_string(font_semi, Vector2(cx + 66, cy + 29), str(r.get("name", "?")), HORIZONTAL_ALIGNMENT_LEFT, col_w - 190.0, 26, ink)
+		c.draw_string(font_bold, Vector2(cx, cy + 29), str(r.get("value", 0)), HORIZONTAL_ALIGNMENT_RIGHT, col_w - 24.0, 26, ink)
+	c.draw_string(font_semi, Vector2(40, 452), "You: %d %s" % [player.shrooms, money.to_lower()], HORIZONTAL_ALIGNMENT_LEFT, -1, 28,
+		Color("#ffd166"))
+	if playfab and playfab.lb_problem != "":
+		c.draw_string(font_reg, Vector2(40, 494), playfab.lb_problem, HORIZONTAL_ALIGNMENT_LEFT, W - 80, 22, Color("#ff8787"))
+	c.draw_string(font_reg, Vector2(0, 526), "Press CLOSE to go back", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"))
+
+
+static func rank_color(i: int) -> Color:
+	return RANK_COLORS[mini(i, RANK_COLORS.size() - 1)]
+
+
+static func ordinal(n: int) -> String:
+	if n % 100 in [11, 12, 13]:
+		return "%dth" % n
+	return "%d%s" % [n, {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")]
+
+
+## The LEADERBOARDS / CLOSE button.
+func _lb_button() -> Node3D:
+	for b in buttons:
+		if b["id"] == "board":
+			return b["mesh"]
+	return null
+
+
 # --------------------------------------------------------------- input
 ## how many buttons have been pressed (a computer click stops reaching at one)
 var presses := 0
@@ -631,6 +717,14 @@ func press(b: Dictionary, t: float, hand) -> void:
 		"turn":
 			player.snap_turn = not player.snap_turn
 			toast("SNAP TURN ON" if player.snap_turn else "SNAP TURN OFF", Color("#ffd43b"))
+		"board":
+			if board_view == "room":
+				# the leaderboard; CLOSE comes up in its place a second later
+				board_view = "candy"
+				close_at = t + CLOSE_AFTER
+				(b["mesh"] as Node3D).visible = false
+			else:
+				board_view = "room"
 	labels_dirty = true
 	dirty = true
 
@@ -670,7 +764,7 @@ func update(dt: float, t: float, vr_active: bool, view_pos: Vector3, view_basis:
 		var h = player.hands[hi]
 		var lp: Vector3 = inv * h.pos
 		for b in buttons:
-			var inside: bool = vr_active and absf(lp.x - b["x"]) < b["w"] / 2.0 + 0.02 and absf(lp.y - b["y"]) < b["h"] / 2.0 + 0.02 \
+			var inside: bool = vr_active and (b["mesh"] as Node3D).visible and absf(lp.x - b["x"]) < b["w"] / 2.0 + 0.02 and absf(lp.y - b["y"]) < b["h"] / 2.0 + 0.02 \
 				and lp.z < FACE_Z + BTN_D + VRPlayer.HAND_R + 0.015 and lp.z > -0.1
 			if inside and not b["inside"][hi]:
 				press(b, t, h)
@@ -679,6 +773,11 @@ func update(dt: float, t: float, vr_active: bool, view_pos: Vector3, view_basis:
 		var mesh: MeshInstance3D = b["mesh"]
 		var target: float = b["z"] - 0.03 if t < b["down_until"] else b["z"]
 		mesh.position.z += (target - mesh.position.z) * (1.0 - exp(-30.0 * dt))
+	# CLOSE shows up a second after LEADERBOARDS
+	if close_at > 0.0 and t >= close_at:
+		close_at = -1.0
+		_lb_button().visible = true
+		labels_dirty = true
 	if labels_dirty:
 		labels_dirty = false
 		_draw_labels()
