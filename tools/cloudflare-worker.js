@@ -4,7 +4,9 @@
 //
 //   GET  /       Checks the key works. It also saves this Worker's address in
 //                PlayFab's Title Data ("worker_url"), so the game knows where
-//                to find it: open it once after every Deploy.
+//                to find it: open it once after every Deploy. And it turns on
+//                PlayFab's item catalog and player inventories (Economy v2)
+//                if they're off (PlayFab's website has no switch for it here).
 //   POST /role   {ticket, pass}: puts a player's role on their PlayFab account
 //                as a tag (OWNER, CO-OWNER, MODERATOR or CUSTOM-NAME), but only
 //                if the role's stamp checks out, the same check the game does
@@ -55,6 +57,38 @@ async function pf(env, path, body) {
   });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, data: j.data || {}, error: j.errorMessage || j.error || "HTTP " + r.status };
+}
+
+// Turns on PlayFab's item catalog (and with it, player inventories), keeping
+// the rest of its settings; adds a "cosmetic" content type if there's none.
+// Catalog settings take the game's own (title) token, made from the secret key.
+async function catalogOn(env) {
+  const t = await fetch(API + "Authentication/GetEntityToken", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-SecretKey": secret(env) },
+    body: "{}",
+  });
+  const tj = await t.json().catch(() => ({}));
+  const token = tj.data && tj.data.EntityToken;
+  if (!t.ok || !token) return { on: false, problem: tj.errorMessage || tj.error || "no title token" };
+  const call = async (path, body) => {
+    const r = await fetch(API + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-EntityToken": token },
+      body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    return { ok: r.ok, data: j.data || {}, error: j.errorMessage || j.error || "HTTP " + r.status };
+  };
+  const got = await call("Catalog/GetCatalogConfig", {});
+  if (!got.ok) return { on: false, problem: got.error };
+  const config = got.data.Config || {};
+  const types = (config.Catalog && config.Catalog.ContentTypes) || [];
+  if (config.IsCatalogEnabled && types.length) return { on: true };
+  config.IsCatalogEnabled = true;
+  config.Catalog = { ...(config.Catalog || {}), ContentTypes: types.length ? types : ["cosmetic"] };
+  const put = await call("Catalog/UpdateCatalogConfig", { Config: config });
+  return put.ok ? { on: true } : { on: false, problem: put.error };
 }
 
 // ------------------------------------------------- the game's stamps
@@ -132,11 +166,15 @@ function clean(n) {
 // ------------------------------------------------------- the calls
 async function health(request, env) {
   let works = false;
+  let catalog = { on: false };
   if (secret(env)) {
     const r = await pf(env, "Server/SetTitleData", { Key: "worker_url", Value: new URL(request.url).origin });
     works = r.ok;
+    if (works) catalog = await catalogOn(env);
   }
-  return json({ worker: "shroom-scramble", key_works: works, game_knows_this_worker: works });
+  const out = { worker: "shroom-scramble", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  if (catalog.problem) out.catalog_problem = catalog.problem;
+  return json(out);
 }
 
 // Who's asking (their PlayFab sign-in), or null.
