@@ -106,6 +106,8 @@ var notalone: NotAlone
 var vents: Vents
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
+## the tutorial (the first time the game opens, once)
+var tutorial: Tutorial
 ## everything black for a while (the scare), on top of the quick blink
 var dark_t := -1.0
 var dark_len := 0.0
@@ -150,8 +152,8 @@ func _ready() -> void:
 		mode = "vr"
 		player.visible = true
 		game.set_human(true)
-		# first launch: make a name in the dark room before playing
-		pending_first_room = not has_saved_name or tos_needed()
+		# first launch: the rules, then the tutorial (or a name in the dark room)
+		pending_first_room = not has_saved_name or tos_needed() or tutorial_needed()
 		if not pending_first_room:
 			get_tree().create_timer(2.5).timeout.connect(_hello)
 	else:
@@ -285,7 +287,7 @@ func _on_web_started() -> void:
 	player.visible = true
 	player.needs_spawn = true
 	game.set_human(true)
-	pending_first_room = not has_saved_name or tos_needed()
+	pending_first_room = not has_saved_name or tos_needed() or tutorial_needed()
 	if not pending_first_room:
 		get_tree().create_timer(2.5).timeout.connect(_hello)
 
@@ -319,9 +321,9 @@ func _start_desktop() -> void:
 	game.set_human(true)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	desk_capture_t = clock
-	if not has_saved_name or tos_needed():
-		# first time: the TOS, then make your name in the dark room
-		wardrobe.enter(not has_saved_name, tos_needed())
+	if not has_saved_name or tos_needed() or tutorial_needed():
+		# first time: the TOS, then the tutorial (or a name in the dark room)
+		_first_room()
 	else:
 		get_tree().create_timer(1.2).timeout.connect(func() -> void: ui.toast("Click START on the console!", Color("#ffd166"), true))
 
@@ -350,8 +352,8 @@ static func _key2(a: Key, b: Key) -> bool:
 func _desk_input() -> void:
 	if desk_test:
 		return
-	if flat_giver and flat_giver.visible:
-		# the role giver's window is open: you stand still, keys type in it
+	if (flat_giver and flat_giver.visible) or tutorial.typing():
+		# the role giver's window (or the tutorial's NAME wall): you stand still, keys type in it
 		for k in ["fwd", "strafe"]:
 			desk[k] = 0.0
 		for k in ["jump", "sprint", "reach"]:
@@ -362,6 +364,11 @@ func _desk_input() -> void:
 		mining.fake = {"0:grip": 0.0, "1:grip": 0.0}
 		modmenu.fake = _modmenu_keys(false, false)
 		desk["down"] = false
+		if tutorial.typing():
+			# (the NAME wall: the letters type, the arrow keys still walk, a click still pokes)
+			desk["fwd"] = (1.0 if Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0)
+			desk["strafe"] = (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+			desk["reach"] = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		return
 	desk["fwd"] = (1.0 if _key2(KEY_W, KEY_UP) else 0.0) - (1.0 if _key2(KEY_S, KEY_DOWN) else 0.0)
 	desk["strafe"] = (1.0 if _key2(KEY_D, KEY_RIGHT) else 0.0) - (1.0 if _key2(KEY_A, KEY_LEFT) else 0.0)
@@ -432,6 +439,8 @@ func _input(event: InputEvent) -> void:
 			var tk = wardrobe.find_key(tid) if tid != "" else null
 			if tk != null:
 				wardrobe._press(tk, clock, 1)
+			return
+		if tutorial.active and tutorial.key(kc):
 			return
 		if wardrobe.active and wardrobe.view == "name":
 			# type your name on the real keyboard
@@ -785,6 +794,9 @@ func _build() -> void:
 	playfab = PlayFab.new()
 	add_child(playfab)
 	playfab.setup(self)
+	tutorial = Tutorial.new()
+	add_child(tutorial)
+	tutorial.setup(self)
 	server_board.playfab = playfab
 	ui.playfab = playfab
 	ui.xmas = xmas
@@ -900,7 +912,30 @@ func _tos_agreed() -> void:
 	print("Agreed to the Terms of Service")
 
 
+## The first things at launch: the rules (once), then the tutorial (once);
+## an old save without a name and the tutorial done: the name screen.
+func _first_room() -> void:
+	if tos_needed():
+		wardrobe.enter(false, true)
+	elif tutorial_needed():
+		tutorial.start()
+	elif not has_saved_name:
+		wardrobe.enter(true)
+
+
+func tutorial_needed() -> bool:
+	return not bool(profile.get_value("tutorial", "done", false))
+
+
 func _on_room_exit(first: bool) -> void:
+	if tutorial.active:
+		# (the tutorial's WARDROBE: its button turns into START)
+		tutorial.wardrobe_closed()
+		return
+	if tutorial_needed() and shot_path == "":
+		# after the rules: the tutorial
+		tutorial.start()
+		return
 	if first:
 		get_tree().create_timer(1.2).timeout.connect(_name_reminder)
 
@@ -945,7 +980,7 @@ func step(dt: float, now: float) -> void:
 		player.read_xr()
 		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5):
 			pending_first_room = false
-			wardrobe.enter(not has_saved_name, tos_needed())
+			_first_room()
 		if keep_head and not player.needs_spawn and not player.room_mode:
 			keep_head = false
 			player.rig_pos = last_head - player.rig_basis * player.head_local
@@ -1033,6 +1068,7 @@ func step(dt: float, now: float) -> void:
 		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
 		notalone.update(dt, now)
 		vents.update(dt, now)
+		tutorial.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
 	for b in bots:
@@ -1416,14 +1452,19 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.12, 1.15, -0.55)
 				player.hands[0].basis_local = look
 				player.hands[1].basis_local = look
-		"room", "wardrobe", "colors", "cosmetics", "tos", "tos_multi", "badges_tab", "nametags_tab":
+		"room", "wardrobe", "colors", "cosmetics", "tos", "tos_multi", "badges_tab", "nametags_tab", "tut_guide", "tut_guide2":
 			mode = "vrsim"
 			player.visible = true
 			game.set_human(true)
 			player.head_local = Vector3(0, 1.6, 0)
 			player.head_basis_local = Basis.IDENTITY
 			player.needs_spawn = false
+			# (the tutorial's arrows)
+			wardrobe.guide = shot_view.begins_with("tut_guide")
 			wardrobe.enter(shot_view == "room" or shot_view.begins_with("tos"), shot_view.begins_with("tos"))
+			if shot_view == "tut_guide2":
+				player.shrooms = 42
+				wardrobe._show_view("cosmetics")
 			if shot_view == "room":
 				wardrobe.typed = "SHRMONK"
 			elif shot_view == "colors":
@@ -1445,7 +1486,7 @@ func _setup_shot() -> void:
 					ui.my_id = identity.id # (so the start-up check doesn't reset the shot)
 					wardrobe.tab = "BADGES" if shot_view == "badges_tab" else "NAMETAGS"
 				wardrobe._show_view("cosmetics")
-			var look2 := Basis.from_euler(Vector3(-0.42 if not (shot_view == "cosmetics" or shot_view.ends_with("_tab") or shot_view.begins_with("tos")) else (-0.12 if shot_view.begins_with("tos") else -0.3), 0, 0))
+			var look2 := Basis.from_euler(Vector3(-0.42 if not (shot_view == "cosmetics" or shot_view.ends_with("_tab") or shot_view.begins_with("tos") or shot_view == "tut_guide2") else (-0.12 if shot_view.begins_with("tos") or shot_view == "tut_guide2" else -0.3), 0, 0))
 			var away := shot_view != "room" # hands off the cards (touching one tries it on)
 			sim_step = func(_t: float, _dt: float) -> void:
 				player.head_basis_local = look2
@@ -1605,6 +1646,34 @@ func _setup_shot() -> void:
 			player.head = eye
 			rolegiver._ban_buttons(0.0)
 			voice._mute_buttons(0.0)
+		"tut_name", "tut_color", "tut_choice", "tut_crate", "tut_ride":
+			# the tutorial: its walls one by one, the crate, and the elevator ride
+			# (TUTK=0.3: that far into the ride)
+			mode = "freecam"
+			has_saved_name = false
+			tutorial.start()
+			var gone: int = {"tut_name": 0, "tut_color": 1, "tut_choice": 2, "tut_crate": 3, "tut_ride": 3}[shot_view]
+			for i in range(gone):
+				tutorial.remove_now(tutorial.walls[0])
+			var tr := Tutorial.ROOM
+			match shot_view:
+				"tut_name", "tut_color", "tut_choice":
+					var wz: float = Tutorial.WALL_Z[shot_view.substr(4)]
+					_look(tr + Vector3(0.35, 1.45, wz + 2.6), tr + Vector3(0, 1.25, wz))
+				"tut_crate":
+					_look(tr + Vector3(0.5, 1.5, Tutorial.CRATE_Z + 3.2), tr + Vector3(0, 1.0, Tutorial.CRATE_Z))
+				"tut_ride":
+					player.head = tr + Vector3(0, 0.9, Tutorial.CRATE_Z + 1.2)
+					tutorial.wardrobe_closed()
+					tutorial._start_car()
+					var rdt := 1.0 / 60.0
+					var until := 3.0 + tutorial.ride_time * float(OS.get_environment("TUTK") if OS.has_environment("TUTK") else "0.62")
+					var tt := 0.0
+					while tt < until:
+						tutorial.update(rdt, tutorial.clock + rdt)
+						tt += rdt
+					var cp := tutorial.car_pos
+					_look(cp + Vector3(0.3, 1.25, 0.7), cp + Vector3(0, 0.2, -8.0))
 		"leaderboard":
 			# LEADERBOARDS pressed: the candy cane leaderboard on the big board, CLOSE below
 			mode = "freecam"

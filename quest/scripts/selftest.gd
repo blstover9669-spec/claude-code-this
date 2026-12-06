@@ -2910,6 +2910,241 @@ func _wardrobe_check() -> Dictionary:
 	return res
 
 
+## The tutorial's steps, like the game's frames: you (floating or not), the
+## tutorial and the wardrobe; fn(t) first, each step.
+func _tut_run(seconds: float, fn := Callable()) -> void:
+	var t: Tutorial = m.tutorial
+	for i in range(int(round(seconds / DT))):
+		if fn.is_valid():
+			fn.call(i * DT)
+		if P.room_mode:
+			P.update_room(DT, now)
+		else:
+			P.update_vr(DT, now)
+		t.update(DT, now)
+		m.wardrobe.update(DT, now)
+		now += DT
+
+
+## Poke one of the tutorial's buttons with a hand, then pull back.
+func _tut_poke(id: String) -> bool:
+	var t: Tutorial = m.tutorial
+	if not t.buttons.has(id):
+		return false
+	var b: Dictionary = t.buttons[id]
+	var f: Node3D = b["frame"]
+	var away: Vector3 = f.global_transform * Vector3(b["x"], b["y"], 0.5)
+	var on: Vector3 = f.global_transform * Vector3(b["x"], b["y"], 0.015 + Tutorial.BTN_D + 0.02)
+	var n0 := t.presses
+	t.fake_hands = [away, on]
+	t.update(DT, now)
+	now += DT
+	t.fake_hands = [away, away]
+	t.update(DT, now)
+	now += 0.35
+	t.fake_hands = []
+	return t.presses == n0 + 1
+
+
+## The tutorial (the first time, after the rules): you fall into the room, the
+## voice when you land, NAME (poked keys and a computer's keys), COLOR, CONTINUE,
+## the WARDROBE with its arrows, START, the elevator out of the room and through
+## the dark to over the spawn (the room closes and goes, the dark turns into
+## the sky), the drop; then never again. SKIP; a player who had a name (only
+## the last wall); holding on in the elevator (it lets go); on a computer.
+func _tutorial_check() -> Dictionary:
+	var t: Tutorial = m.tutorial
+	var w: Wardrobe = m.wardrobe
+	var ph: Phys = m.level.phys
+	var res := {}
+	m.profile_path = "user://selftest_profile.cfg"
+	var was_mode: String = m.mode
+	var was_named: bool = m.has_saved_name
+	var was_name: String = P.pname
+	var was_color: int = P.color_idx
+	m.mode = "vrsim"
+	m.sim_step = Callable()
+	m.profile.set_value("tutorial", "done", false)
+	m.has_saved_name = false
+	P.pname = "YOU"
+	P.set_color(0)
+	_reset(Vector3(2, 1.5, 9))
+	_steps(0.5, func(_t): pass)
+	var snow: Node3D = m.level.snowfall
+	var snow_on: bool = snow != null and snow.visible
+	# the rules agreed (the wardrobe closes): the tutorial
+	res["needed"] = m.tutorial_needed()
+	m._on_room_exit(false)
+	res["starts_after_rules"] = t.active and t.phase == "fall"
+	res["falls_in"] = P.head.distance_to(Tutorial.ROOM + Vector3(0, Tutorial.FALL_Y, Tutorial.FALL_Z)) < 0.05
+	res["walls"] = ",".join(t.walls.map(func(x): return x["id"]))
+	res["no_snow_inside"] = snow == null or not snow.visible
+	res["dark_around"] = t.void_ball != null and t.void_mat.albedo_color.a == 1.0
+	_tut_run(2.0)
+	res["landed_on_grass"] = absf(P.head.y - Tutorial.ROOM.y - 0.75) < 0.2 and P.vel.length() < 0.2
+	res["voice"] = t.voiced and t.voice.stream != null and t.voice.stream.get_length() > 4.0 and t.phase == "walls"
+	# NAME: nothing typed (no), poked keys, a computer's keys, DEL, ENTER
+	res["typing"] = t.typing()
+	_tut_poke("ENTER")
+	res["empty_name_stays"] = float(t._find("name")["t0"]) < 0.0
+	var poked := 0
+	for id in ["K:S", "K:H", "K:R", "K:O"]:
+		poked += int(_tut_poke(id))
+	for kc in [KEY_O, KEY_M, KEY_X, KEY_BACKSPACE, KEY_Y]:
+		t.key(kc)
+	res["typed"] = t.typed
+	res["keys_poked"] = poked
+	var nw: Dictionary = t._find("name")
+	var nnode: Node3D = nw["node"]
+	_tut_poke("ENTER")
+	var cfg := ConfigFile.new()
+	res["name_saved"] = P.pname == "SHROOMY" and m.has_saved_name and cfg.load(m.profile_path) == OK \
+		and cfg.get_value("player", "name", "") == "SHROOMY"
+	res["not_typing_after"] = not t.typing()
+	var seen := {"shake": 0.0, "low": 0.0}
+	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2, func(_t):
+		seen["shake"] = maxf(seen["shake"], absf(nnode.position.x))
+		seen["low"] = minf(seen["low"], nnode.position.y))
+	res["name_wall_shakes_sinks_goes"] = seen["shake"] > 0.02 and seen["low"] < -Tutorial.H and t._find("name").is_empty() \
+		and ph.cy[nw["col"]] < -1000.0
+	# COLOR
+	_tut_poke("C3")
+	res["color_picked"] = P.color_idx == 3 and is_equal_approx((t.buttons["C3"]["mesh"] as Node3D).scale.x, 1.15)
+	_tut_poke("OK")
+	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
+	res["color_wall_goes"] = t._find("color").is_empty() and cfg.load(m.profile_path) == OK and int(cfg.get_value("player", "color", -1)) == 3
+	# CONTINUE TUTORIAL: the crate and the WARDROBE button
+	_tut_poke("CONTINUE")
+	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
+	res["continue"] = t.active and t.phase == "wardrobe" and t.walls.is_empty() and t.buttons.has("WARDROBE") \
+		and t.top_text.text.begins_with("Click WARDROBE")
+	# the WARDROBE, with arrows (the menu's, then the cosmetics')
+	_tut_poke("WARDROBE")
+	res["wardrobe_opens"] = w.active and w.guide and w.view == "menu"
+	res["menu_arrows"] = w.guide_nodes.has("menu") and w.guide_nodes["menu"].visible and not w.guide_nodes["cosmetics"].visible
+	var texts: Array = []
+	for g in w.guide_nodes:
+		for l in (w.guide_nodes[g] as Node).find_children("*", "Label3D", true, false):
+			texts.append((l as Label3D).text)
+	res["arrow_texts"] = texts.size()
+	_tap_key(w, "COSMETICS")
+	res["cosmetics_arrows"] = w.view == "cosmetics" and w.guide_nodes["cosmetics"].visible and w.guide_nodes["cosmetics_money"].visible \
+		and not w.guide_nodes["menu"].visible
+	_tap_key(w, "BACK")
+	_tap_key(w, "EXIT")
+	res["start_button"] = not w.active and not w.guide and t.phase == "start" and t.buttons.has("START") \
+		and not t.buttons.has("WARDROBE") and t.top_text.text == "Press START"
+	# START: the elevator
+	var room_cols: Array = Array(t.room_cols) + [t.front["col"], t.crate["col"]]
+	var fnode: Node3D = t.front["node"]
+	_tut_poke("START")
+	_tut_run(0.1)
+	res["elevator_comes"] = t.phase == "car" and t.car != null and P.room_mode and P.pinned \
+		and P.head.distance_to(t.car_pos + Vector3(0, Tutorial.CAR_HEAD, 0)) < 0.05
+	var sp: Vector3 = m.level.spawn
+	var ride := {"off": 0.0, "last": P.pin_at, "front_low": 0.0, "front_back": -99.0, "a_mid": -1.0, "room_gone_s": -1.0}
+	_tut_run(3.0 + t.ride_time + 0.05, func(_t):
+		if t.phase != "car":
+			return
+		ride["off"] = maxf(ride["off"], P.head.distance_to(ride["last"]))
+		ride["last"] = P.pin_at
+		if is_instance_valid(fnode) and t.room != null:
+			ride["front_low"] = minf(ride["front_low"], fnode.position.y)
+			if ride["front_low"] < -Tutorial.H:
+				ride["front_back"] = maxf(ride["front_back"], fnode.position.y)
+		if t.room == null and ride["room_gone_s"] < 0.0:
+			ride["room_gone_s"] = t.car_pos.distance_to(t.path[0])
+		if ride["a_mid"] < 0.0 and t.car_t - 3.0 >= t.ride_time * 0.5:
+			ride["a_mid"] = t.void_mat.albedo_color.a)
+	res["held_in_the_elevator"] = ride["off"] < 0.01
+	res["front_opens_then_closes"] = ride["front_low"] < -Tutorial.H and ride["front_back"] > -0.05
+	res["room_goes"] = t.room == null and t.room_cols.is_empty() and room_cols.all(func(c): return ph.cy[c] < -1000.0)
+	res["room_gone_after_m"] = snappedf(ride["room_gone_s"], 0.1)
+	res["dark_mid_ride"] = snappedf(ride["a_mid"], 0.01)
+	res["ride_s"] = snappedf(3.0 + t.ride_time, 0.1)
+	res["stops_over_spawn"] = t.phase == "drop" and Vector2(t.car_pos.x - sp.x, t.car_pos.z - sp.z).length() < 0.01 \
+		and absf(t.car_pos.y - m.ground_y(sp.x, sp.z) - Tutorial.DROP_ABOVE) < 0.01
+	res["sky_back"] = t.void_ball == null and t.void_mat.albedo_color.a < 0.01
+	res["on_your_feet"] = not P.room_mode and not P.pinned
+	# the floor opens: you fall onto the spawn, and that's it (never again)
+	_tut_run(3.0)
+	res["fell_onto_spawn"] = not t.active and Vector2(P.head.x - sp.x, P.head.z - sp.z).length() < 1.5 and P.head.y < m.ground_y(P.head.x, P.head.z) + 1.2
+	res["done_saved"] = cfg.load(m.profile_path) == OK and bool(cfg.get_value("tutorial", "done", false))
+	res["elevator_gone"] = t.car == null and t.car_parts.is_empty()
+	res["snow_back"] = snow == null or snow.visible == snow_on
+	m._on_room_exit(false)
+	res["only_once"] = not t.active and not m.tutorial_needed()
+	# the elevator's way clear of the island (its middle; the car is 2.2 x 2.6 x 2.2)
+	var clear := 1e9
+	var s := 0.0
+	while s <= t.path_len:
+		var p: Vector3 = t._path_at(s) + Vector3(0, Tutorial.CAR.y * 0.5, 0)
+		clear = minf(clear, ph.sdf(p.x, p.y, p.z, ph.gather(p.x, p.y, p.z, 4.0)))
+		s += 0.25
+	res["way_clear_m"] = snappedf(clear, 0.01)
+	res["path"] = str(t.path.map(func(v): return Vector3(snappedf(v.x, 0.1), snappedf(v.y, 0.1), snappedf(v.z, 0.1))))
+	# a player who had a name: only CONTINUE / SKIP; SKIP: straight to the island
+	m.profile.set_value("tutorial", "done", false)
+	t.start()
+	res["named_only_choice"] = ",".join(t.walls.map(func(x): return x["id"])) == "choice"
+	_tut_run(2.0)
+	_tut_poke("SKIP")
+	res["skip"] = not t.active and t.room == null and P.needs_spawn and not m.tutorial_needed()
+	_tut_run(0.5)
+	res["skip_to_island"] = P.head.y < 20.0 and not P.needs_spawn
+	# holding on in the elevator: after a bit it lets go of you anyway
+	m.profile.set_value("tutorial", "done", false)
+	t.start()
+	_tut_run(2.0)
+	_tut_poke("CONTINUE")
+	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
+	t.wardrobe_closed()
+	_tut_poke("START")
+	_tut_run(3.0 + t.ride_time + 0.05)
+	var cols: Array = t.car_parts.filter(func(p): return int(p["col"]) >= 0).map(func(p): return int(p["col"]))
+	res["walls_solid_at_stop"] = cols.size() == 5
+	var held := P.head
+	for i in range(int((Tutorial.LET_GO + 0.3) / DT)):
+		t.update(DT, now)
+		now += DT
+	res["lets_go"] = t.let_go and cols.all(func(c): return ph.cy[c] < -1000.0)
+	# (you, still hanging on the whole time)
+	for i in range(int(6.5 / DT)):
+		t.update(DT, now)
+		now += DT
+	res["done_anyway"] = not t.active and held.distance_to(P.head) < 0.01
+	# on a computer: you fall in, land, and SKIP sends you to the spawn
+	m.profile.set_value("tutorial", "done", false)
+	var was_desk_test: bool = m.desk_test
+	m.mode = "desktop"
+	m.desk_test = true
+	P.spawn_point = sp
+	P.start_desktop()
+	m.desk = {"fwd": 0.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": false, "yaw": 0.0, "pitch": -0.08}
+	t.start()
+	res["desk_falls_in"] = absf(P.desk_body.y + VRPlayer.DESK_EYE - Tutorial.ROOM.y - Tutorial.FALL_Y) < 0.05
+	for i in range(int(2.0 / DT)):
+		m.step(DT, now)
+		now += DT
+	res["desk_lands"] = t.voiced and P.head.y < Tutorial.ROOM.y + 1.0 and P.head.y > Tutorial.ROOM.y
+	res["desk_typing"] = t.typing() == (not m.has_saved_name)
+	_tut_poke("SKIP")
+	for i in range(int(1.0 / DT)):
+		m.step(DT, now)
+		now += DT
+	res["desk_skip_to_spawn"] = not t.active and P.head.distance_to(sp) < 3.0
+	m.desk_test = was_desk_test
+	# tidy up
+	m.mode = was_mode
+	_reset(Vector3(2, 1.5, 9))
+	m.has_saved_name = was_named
+	P.pname = was_name
+	P.set_color(was_color)
+	m.profile.set_value("tutorial", "done", true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
 ## The spawn mirror: when it renders, that its eye camera maps the glass onto
 ## the texture exactly (flipped), that a point in the room appears where the
 ## eye sees its reflection, and that it is solid and blocks bot paths.
@@ -3627,6 +3862,8 @@ func run(main) -> void:
 	m.identity.finish()
 	m.roles.load_saved()
 	m.ui.my_id = m.identity.id
+	# (no tutorial popping up in the other checks: its own check turns it on)
+	m.profile.set_value("tutorial", "done", true)
 	var out := {}
 	out["load_ms"] = m.level.load_ms
 	out["colliders"] = m.level.phys.count
@@ -3642,7 +3879,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check}
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -3753,6 +3990,7 @@ func run(main) -> void:
 	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))
 	print("SELFTEST_LEADERBOARD ", JSON.stringify(_leaderboard_check()))
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
+	print("SELFTEST_TUTORIAL ", JSON.stringify(_tutorial_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

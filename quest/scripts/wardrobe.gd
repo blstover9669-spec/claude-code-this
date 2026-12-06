@@ -94,6 +94,11 @@ var tos_t0 := -1.0
 var tos_real0 := 0
 var tos_label: Label3D
 var on_tos_agreed: Callable
+## the tutorial's arrows (what's what), while the tutorial opened the wardrobe
+var guide := false
+var guide_nodes := {}
+var guide_arrows: Array = []
+var guide_money: Node3D
 ## the role badge's card (remade when your role is known)
 var role_badge_stand: Node3D
 var role_badge_text := ""
@@ -415,6 +420,7 @@ func _refresh_cosmetics() -> void:
 			text.text = "Buy %d" % _price(id)
 	if view == "cosmetics":
 		hint.text = "Nothing here yet" if slot == 0 else "You have %d %s" % [player.shrooms, money_name()]
+		_place_money_arrow()
 
 
 ## Your role's badge and nametag cards: its name, in its color.
@@ -570,6 +576,107 @@ func _show_view(v: String) -> void:
 	title.position.y = 0.19 if v == "name" else 0.36
 	_refresh_swatches()
 	_refresh_cosmetics()
+	if guide and guide_nodes.is_empty():
+		_build_guide()
+	for g in guide_nodes:
+		guide_nodes[g].visible = guide and str(g).begins_with(v)
+	_place_money_arrow()
+
+
+## The money arrow points at the start of the money line (its length changes).
+func _place_money_arrow() -> void:
+	if guide_money == null or view != "cosmetics":
+		return
+	var tw := (hint.font as Font).get_string_size(hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, hint.font_size).x * hint.pixel_size
+	guide_money.position = Vector3(hint.position.x - tw * 0.5 - 0.012, hint.position.y, hint.position.z + 0.005)
+
+
+## The tutorial's arrows: on the menu NAME, COLOR, COSMETICS; in COSMETICS the
+## money, the cosmetics and the three tabs.
+func _build_guide() -> void:
+	var m := Node3D.new()
+	panel.add_child(m)
+	guide_nodes["menu"] = m
+	_arrow(m, Vector3(-0.33, 0.085, KEY_D + 0.005), Vector3.DOWN, "Where to change name")
+	_arrow(m, Vector3(-0.11, 0.085, KEY_D + 0.005), Vector3.DOWN, "Where to change color")
+	_arrow(m, Vector3(0.11, 0.085, KEY_D + 0.005), Vector3.DOWN, "Where to put stuff on")
+	var c := Node3D.new()
+	panel.add_child(c)
+	guide_nodes["cosmetics"] = c
+	_arrow(c, Vector3(-0.2, 0.335, KEY_D + 0.005), Vector3.DOWN, "To wear hats")
+	_arrow(c, Vector3(0.0, 0.335, KEY_D + 0.005), Vector3.DOWN, "Badges has role badges")
+	_arrow(c, Vector3(0.2, 0.335, KEY_D + 0.005), Vector3.DOWN, "Nametags has role nametags")
+	_arrow(c, Vector3(0.375, 0.16, KEY_D + 0.005), Vector3.LEFT, "Cosmetics")
+	# the money line floats above the panel
+	var money := Node3D.new()
+	add_child(money)
+	guide_nodes["cosmetics_money"] = money
+	guide_money = _arrow(money, Vector3.ZERO, Vector3.RIGHT, "The currency to buy stuff")
+
+
+## One arrow (its point at tip, pointing along dir: down, left or right) and
+## its words just past its tail (only your eyes see them, not the mirror).
+func _arrow(parent: Node3D, tip: Vector3, dir: Vector3, text: String) -> Node3D:
+	var a := Node3D.new()
+	parent.add_child(a)
+	a.position = tip
+	var pivot := Node3D.new()
+	a.add_child(pivot)
+	pivot.rotation.z = 0.0 if dir == Vector3.DOWN else (-PI * 0.5 if dir == Vector3.LEFT else PI * 0.5)
+	var yellow := Level.unshaded(Color("#ffd43b"))
+	var head := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.036, 0.034, 0.008)
+	head.mesh = pm
+	head.material_override = yellow
+	head.rotation.z = PI
+	head.position = Vector3(0, 0.017, 0)
+	head.layers = Mirror.EYES_ONLY
+	pivot.add_child(head)
+	var shaft := MeshInstance3D.new()
+	var sb := BoxMesh.new()
+	sb.size = Vector3(0.012, 0.05, 0.006)
+	shaft.mesh = sb
+	shaft.material_override = yellow
+	shaft.position = Vector3(0, 0.058, 0)
+	shaft.layers = Mirror.EYES_ONLY
+	pivot.add_child(shaft)
+	var l := Label3D.new()
+	l.font = fonts["bold"]
+	l.font_size = 64
+	l.pixel_size = 0.00038
+	l.text = text
+	l.modulate = Color("#fff7ec")
+	l.outline_size = 12
+	l.outline_modulate = Color(0.1, 0.06, 0.18, 0.95)
+	l.width = 500
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.double_sided = false
+	l.layers = Mirror.EYES_ONLY
+	l.render_priority = 1
+	# (its edge at the arrow's tail, so they never cover each other)
+	l.position = -dir * 0.1
+	if dir == Vector3.DOWN:
+		l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	else:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if dir == Vector3.LEFT else HORIZONTAL_ALIGNMENT_RIGHT
+		l.width = 420
+	a.add_child(l)
+	# a dark card behind the words (easy to read over the mirror)
+	var sz := (l.font as Font).get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, l.width, l.font_size) * l.pixel_size
+	var card := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = sz + Vector2(0.024, 0.016)
+	card.mesh = q
+	var cm := Level.unshaded(Color(0.1, 0.06, 0.18, 0.7))
+	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	card.material_override = cm
+	card.layers = Mirror.EYES_ONLY
+	var off := Vector2(0, sz.y * 0.5) if dir == Vector3.DOWN else Vector2(sz.x * 0.5 * (1.0 if dir == Vector3.LEFT else -1.0), 0)
+	card.position = l.position + Vector3(off.x, off.y, -0.002)
+	a.add_child(card)
+	guide_arrows.append({"pivot": pivot, "dir": dir})
+	return a
 
 
 func _stop_trying() -> void:
@@ -749,6 +856,10 @@ func update(dt: float, t: float) -> void:
 				k["label"].text = txt
 				k["mat"].albedo_color = Color("#51cf66") if ready else Color("#6c6680")
 				k["mat"].emission = k["mat"].albedo_color * 0.45
+	if guide:
+		# the arrows bob, pointing
+		for ga in guide_arrows:
+			(ga["pivot"] as Node3D).position = -(ga["dir"] as Vector3) * (0.008 + sin(t * 5.0) * 0.008)
 	if view == "name":
 		var cursor := "_" if fmod(t, 1.0) < 0.55 else " "
 		name_label.text = typed + cursor
