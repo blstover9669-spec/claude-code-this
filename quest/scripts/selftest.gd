@@ -2140,6 +2140,17 @@ func _playfab_live() -> Dictionary:
 	res["name_on_playfab"] = shown
 	res["name_matches"] = shown == "TESTFUZZ" or shown.begins_with("TESTFUZZ-")
 	res["worker_known"] = pf.worker != ""
+	# your role (none here) through the Worker: it checks you're signed in
+	if pf.worker != "":
+		pf.role_sent = "?"
+		pf.pass_raw = "?"
+		pf.problem = ""
+		pf.send_role()
+		t0 = Time.get_ticks_msec()
+		while pf.busy and Time.get_ticks_msec() - t0 < 20000:
+			await m.get_tree().process_frame
+		res["worker_took_the_role"] = pf.role_sent == pf.role_key() and pf.problem == ""
+		res["worker_problem"] = pf.problem
 	return res
 
 
