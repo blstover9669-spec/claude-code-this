@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.3.0 (build 37) — moderator tools fix:** a moderator tool looks the way it should again.
+
 **V1.2.9 (build 36) — PlayFab sign-in:**
 - **Online account:** when the game starts it signs in to PlayFab (Microsoft's game service) with your player ID and your name. Everyone who played before keeps the ID they already have.
 - **Roles on PlayFab:** a role from the owner (OWNER, CO-OWNER, MODERATOR or a custom one) is added to your PlayFab account as a tag.

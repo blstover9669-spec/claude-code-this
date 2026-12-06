@@ -162,6 +162,8 @@ var owned := PackedStringArray()
 var hat := ""
 var badge := false
 var badge_on := false
+## DEATH (from the vents): your fuzz, hands and arms are its dark color
+var death_look := false
 ## progress toward the next Shroom reward (3 tags in Tag, 3 spores in Spore Tag)
 var tag_progress := 0
 var spore_progress := 0
@@ -299,10 +301,17 @@ func set_tags(role_text: String, role_color: Color, id_text: String) -> void:
 func set_color(i: int) -> void:
 	color_idx = posmod(i, COLORS.size())
 	color = BADGE_BLACK if badge_on else COLORS[color_idx]
-	body_mat.albedo_color = color
-	hand_mat.albedo_color = color
-	arm_mat.albedo_color = color * 0.8
+	var c := look_color()
+	body_mat.albedo_color = c
+	hand_mat.albedo_color = c
+	arm_mat.albedo_color = c * 0.8
 	arm_mat.albedo_color.a = hand_mat.albedo_color.a
+
+
+## The color your fuzz, hands and arms are: your own, or DEATH's dark one
+## while you're DEATH (whatever else sets your color keeps it dark).
+func look_color() -> Color:
+	return DeathLook.BODY if death_look else color
 
 
 ## The sword's grip and tip in the world (it's in the right hand).
@@ -354,7 +363,7 @@ func set_status_look(kind: String) -> void:
 	body_mat.emission_enabled = kind == "it" or kind == "infected"
 	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else Color8(0x2f, 0xd6, 0x5a)
 	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else 0.38
-	body_mat.albedo_color = color.lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else color
+	body_mat.albedo_color = look_color().lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else look_color()
 	var ghosty := kind == "ghost"
 	for m in [hand_mat, arm_mat, body_mat]:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if ghosty else BaseMaterial3D.TRANSPARENCY_DISABLED

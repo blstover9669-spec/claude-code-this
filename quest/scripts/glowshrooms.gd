@@ -713,11 +713,11 @@ func _trip(dt: float, now: float) -> void:
 	fade_ball.visible = fade > 0.0
 	fade_mat.albedo_color.a = fade
 	if tint > 0.0:
-		var c := player.color.lerp(PURPLE, tint)
+		var c := player.look_color().lerp(PURPLE, tint)
 		player.hand_mat.albedo_color = Color(c.r, c.g, c.b, player.hand_mat.albedo_color.a)
 		player.arm_mat.albedo_color = Color(c.r * 0.8, c.g * 0.8, c.b * 0.8, player.arm_mat.albedo_color.a)
 		player.body_mat.albedo_color = Color(c.r, c.g, c.b, player.body_mat.albedo_color.a)
-	elif not tripping and player.hand_mat.albedo_color != player.color and player.hand_mat.albedo_color.a >= 1.0:
+	elif not tripping and player.hand_mat.albedo_color != player.look_color() and player.hand_mat.albedo_color.a >= 1.0:
 		player.set_color(player.color_idx)
 
 

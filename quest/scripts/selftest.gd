@@ -1722,6 +1722,20 @@ func _vents_check() -> Dictionary:
 	res["death_has_tentacles"] = v.my_death != null and (v.my_death.get_meta("tents", []) as Array).size() == DeathLook.TENTACLES
 	res["death_hands_and_arms"] = P.hand_mat.albedo_color.is_equal_approx(DeathLook.BODY) and v.my_claws.size() == 2 \
 		and P.arm_mat.albedo_color.r < 0.3
+	# and it stays dark: through the glowshrooms' check (every frame), a color
+	# change and a round's look (IT, spored)
+	for i in range(5):
+		m.glowshrooms.update(DT, now)
+	P.set_color(P.color_idx + 1)
+	P.set_status_look("")
+	var dark := func() -> bool: return P.body_mat.albedo_color.is_equal_approx(DeathLook.BODY) \
+		and P.hand_mat.albedo_color.is_equal_approx(DeathLook.BODY) and P.arm_mat.albedo_color.r < 0.3
+	res["death_stays_dark"] = dark.call()
+	P.set_color(P.color_idx - 1)
+	poke.call(at_btn.call("death"))
+	res["death_off_your_color_back"] = not v.death and P.body_mat.albedo_color.is_equal_approx(P.color) \
+		and P.hand_mat.albedo_color.is_equal_approx(P.color)
+	poke.call(at_btn.call("death"))
 	poke.call(at_btn.call("scythe_m"))
 	res["scythe_in_hand"] = v.item == "scythe_m" and v.held != null and v.held.has_meta("blade")
 	poke.call(at_btn.call("scare"))

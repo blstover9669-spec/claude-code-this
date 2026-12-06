@@ -838,9 +838,8 @@ func set_death(on: bool) -> void:
 				var cl := DeathLook.claws(h.node)
 				cl.visible = not ghost
 				my_claws.append(cl)
-		player.body_mat.albedo_color = DeathLook.BODY
-		player.hand_mat.albedo_color = DeathLook.BODY
-		player.arm_mat.albedo_color = Color(DeathLook.BODY * 0.8, player.arm_mat.albedo_color.a)
+		player.death_look = true
+		player.set_color(player.color_idx)
 	else:
 		if my_death:
 			my_death.queue_free()
@@ -848,6 +847,7 @@ func set_death(on: bool) -> void:
 		for c in my_claws:
 			(c as Node).queue_free()
 		my_claws.clear()
+		player.death_look = false
 		player.set_color(player.color_idx)
 	_paint_buttons()
 	main.ui.toast("You are DEATH" if on else "You're you again", DeathLook.EMBER if on else Color("#cbb8f0"), true)
