@@ -2474,6 +2474,105 @@ func _mp5_join() -> Dictionary:
 	return res
 
 
+## Pickles' JAR OF PICKLES live, between two copies over a local message
+## board: Pickles (the joiner, no mod rank) holds the jar and the host (the
+## owner) sees it in their hand; Pickles goes into the vents and vanishes for
+## the host, then shows again; the host holds its own jar and Pickles sees it
+## (and says so by putting theirs away).
+##   -- --selftest --only=mp6host --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp6_host.pem --ownerfile=PATH
+##   -- --selftest --only=mp6join --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp6_join.pem --ownerfile=PATH
+func _mp6_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	_mp3_owner_setup(m.identity.id)
+	P.owned.append("owner_badge")
+	m.roles.load_saved()
+	res["i_am_owner"] = m.roles.is_owner
+	var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.WRITE)
+	f.store_string(m.identity.id)
+	f.close()
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	var jar_on := func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and av.visible and av.item_node != null and av.item_node.name == "PickleJar"
+	res["see_pickles_jar"] = _mp2_run(30.0, jar_on)
+	res["host_kept_it_for_pickles"] = str(net.players[s].get("item", "")) == Vents.PICKLES and bool(net.players[s].get("pickles", false))
+	res["pickles_vanish_in_vents"] = _mp2_run(30.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and not av.visible and bool(net.players[s].get("vents", false)))
+	res["pickles_back_with_jar"] = _mp2_run(30.0, jar_on)
+	v.set_item(Vents.PICKLES)
+	res["host_jar_on"] = v.item == Vents.PICKLES
+	res["pickles_saw_ours"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and av.item_node == null)
+	v.set_item("")
+	_mp2_run(3.0)
+	net.leave("")
+	_mp2_run(1.0)
+	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp6_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	_mp2_setup("PICKLES", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.READ)
+		if f:
+			box["owner"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box.get("owner", ""))))
+	_mp3_owner_setup(str(box.get("owner", "")))
+	m.profile.set_value("roles", "pass", "")
+	m.roles.load_saved()
+	# we're Pickles (a stand-in PlayFab ID), with no mod rank
+	v.pickles_pf = "TESTPICKLES".sha256_text()
+	m.playfab.playfab_id = "TESTPICKLES"
+	res["i_am_pickles"] = v.is_pickles() and not m.roles.can_vent() and not m.roles.is_owner
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	res["room_same_version"] = Net.same_version(net.rooms.get(box["id"], {}).get("v", ""))
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(3.0)
+	# 1. the jar in our hand
+	v.set_item(Vents.PICKLES)
+	_mp2_run(8.0)
+	# 2. into the vents (only the PICKLES BOARD in there), and back out
+	v.enter()
+	res["in_vents_pickles_board_only"] = v.inside and v.buttons.has("pickles") and not v.buttons.has("death")
+	_mp2_run(8.0)
+	v.leave()
+	_mp2_run(6.0)
+	res["still_holding_it"] = v.item == Vents.PICKLES
+	# 3. the host's jar: we see it, then put ours away (so the host knows)
+	res["see_host_jar"] = _mp2_run(40.0, func() -> bool:
+		return net.avatars.has(0) and net.avatars[0].item_node != null and net.avatars[0].item_node.name == "PickleJar")
+	v.set_item("")
+	_mp2_run(10.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	return res
+
+
 ## Voice chat live, between two copies (each "talks" a made-up sound instead
 ## of using a microphone) and checks it hears the other:
 ##   -- --selftest --only=mp4host --brokers=ws://127.0.0.1:8883/mqtt
@@ -4243,7 +4342,8 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check, "pickles": _pickles_check}
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check, "pickles": _pickles_check,
+					"mp6host": _mp6_host, "mp6join": _mp6_join}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()

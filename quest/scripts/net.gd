@@ -210,7 +210,7 @@ func _on_room(topic: String, msg: Dictionary) -> void:
 	var priv := topic != PREFIX + "rooms"
 	rooms[id] = {"name": str(msg.get("name", "?")).substr(0, 24), "mode": str(msg.get("mode", "")).substr(0, 14),
 		"st": str(msg.get("st", "")).substr(0, 10), "n": int(msg.get("n", 1)), "max": int(msg.get("max", MAX_PLAYERS)),
-		"v": int(msg.get("v", 0)), "at": _now(), "private": priv}
+		"v": str(msg.get("v", "")) if typeof(msg.get("v")) == TYPE_STRING else "old", "at": _now(), "private": priv}
 	rooms_changed.emit()
 	# joining by code: the room we were waiting for just showed up
 	if priv and mode == JOINING and host_id == "" and _now() < code_wait_until:
