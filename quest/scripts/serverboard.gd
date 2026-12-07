@@ -222,7 +222,7 @@ func refresh() -> void:
 			var full := int(r["n"]) >= int(r["max"])
 			var mode_txt: String = r["mode"] + (" (playing)" if str(r.get("st", "")) != "" else "")
 			var lab := "%s  ·  %s  ·  %d/%d" % [r["name"], mode_txt, r["n"], r["max"]]
-			if int(r["v"]) != Net.PROTO:
+			if not Net.same_version(r["v"]):
 				lab += "  ·  other version"
 			elif full:
 				lab += "  ·  FULL"
@@ -234,6 +234,8 @@ func refresh() -> void:
 	status_label.text = "Poke a room to join it, or HOST your own." if net.online_ok() else "Connecting to the message boards..."
 	net_label.text = {"checking": "Checking your network...", "ok": "Network: direct connections should work",
 		"strict": "Network: might block direct connections", "blocked": "Network: can't reach the internet"}.get(net.nat, "")
+	# (which multiplayer version this game is: only the same one plays together)
+	net_label.text += ("  ·  " if net_label.text != "" else "") + "Multiplayer v" + Net.PROTO
 
 
 ## The PlayFab line (a long one gets smaller to fit the board).

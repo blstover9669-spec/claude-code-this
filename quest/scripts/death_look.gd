@@ -205,6 +205,9 @@ static func hammer() -> Node3D:
 ## glass, four pickles, the lid with its writing, and the bottom.
 const PICKLE_JAR := "res://data/pickles_jar.res"
 const PICKLE_PARTS := {"Glass": "glass", "top": "lid", "under": "bottom"}
+## the model's two pictures: the pickles' bumpy skin, and frosted glass
+const PICKLE_SKIN := "res://data/pickle_skin.jpg"
+const PICKLE_GLASS := "res://data/pickle_glass.jpg"
 
 
 ## Held in the right hand like a cup: standing along the hand's -Z (from the
@@ -217,10 +220,14 @@ static func pickle_jar() -> Node3D:
 	var mi := MeshInstance3D.new()
 	var mesh: ArrayMesh = load(PICKLE_JAR)
 	mi.mesh = mesh
-	var glass := Level.lambert(Color(0.8, 0.96, 0.88, 0.32))
+	var glass := Level.lambert(Color(1, 1, 1, 0.42))
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_texture = load(PICKLE_GLASS)
+	# (a little greener than the picture, which the frosted glass washes out)
+	var pickle := Level.lambert(Color(0.72, 0.95, 0.5))
+	pickle.albedo_texture = load(PICKLE_SKIN)
 	var mats := {"glass": glass, "lid": Level.lambert(Color("#a7adb5")), "bottom": Level.lambert(Color("#7a7529")),
-		"pickle": Level.lambert(Color("#5f9b2f")), "ink": Level.lambert(Color("#2a8c12"))}
+		"pickle": pickle, "ink": Level.lambert(Color("#2a8c12"))}
 	for i in range(mesh.get_surface_count()):
 		var part := mesh.surface_get_name(i)
 		var kind: String = PICKLE_PARTS.get(part, "pickle" if part.begins_with("Sphere") else ("ink" if part.begins_with("Text") else "lid"))

@@ -10,6 +10,11 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.3.6 (build 44) — multiplayer version 1.76:**
+- The JAR OF PICKLES has its pictures now: bumpy pickle skin, and frosted glass.
+- Pickles in the vents (without a mod rank) is hidden from everyone else like the mods are, instead of floating up in the sky. It only works while Pickles is really in the vents room.
+- This is a multiplayer update. The multiplayer version is now **1.76** (it's at the bottom of the SERVERS board), so everyone needs V1.3.6 to play together. Older versions see "other version".
+
 **V1.3.5 (build 43) — Pickles' jar of pickles:** a new PICKLES BOARD in the vents with a JAR OF PICKLES to hold in your right hand (like a cup, about 20 cm tall). Only the owner and Pickles get it. Pickles is let into the vents even without a mod rank, and sees only the PICKLES BOARD there. Everyone else sees the jar in their hand (with V1.3.5 hosting). It plays with V1.3.3 and V1.3.4 in the same servers.
 
 **V1.3.4 (build 42) — moderators can't kick co-owners:** a MODERATOR's DEATH or scythe no longer kicks a CO-OWNER (their game ignores it, and so does the host). It plays with V1.3.3 in the same servers: nothing about servers changed.

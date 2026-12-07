@@ -3006,6 +3006,14 @@ func _pickles_check() -> Dictionary:
 		and (v.buttons["pickles"]["label"] as Label3D).text == "JAR OF PICKLES (ON)"
 	var jm: MeshInstance3D = v.held.get_child(0) if v.held else null
 	res["held_like_a_cup"] = jm != null and (jm.basis * Vector3.UP).distance_to(Vector3(0, 0, -1)) < 0.01 and jm.position.x < -0.05
+	# the model's pictures: bumpy skin on the pickles, frosted glass
+	var tex := {}
+	if jm:
+		for i in range(jm.mesh.get_surface_count()):
+			var mat := jm.get_surface_override_material(i) as StandardMaterial3D
+			tex[jm.mesh.surface_get_name(i)] = mat.albedo_texture.resource_path if mat and mat.albedo_texture else ""
+	res["jar_pictures"] = tex.get("Glass", "") == DeathLook.PICKLE_GLASS and tex.get("Sphere", "") == DeathLook.PICKLE_SKIN \
+		and tex.get("Sphere_003", "") == DeathLook.PICKLE_SKIN and tex.get("top", "") == ""
 	v.update(DT, now)
 	res["pickles_keeps_it"] = v.item == Vents.PICKLES and v.inside
 	res["profile_says_pickles"] = bool(net._profile_fields().get("pk", false)) and net._profile_fields().get("item") == Vents.PICKLES
@@ -3025,6 +3033,15 @@ func _pickles_check() -> Dictionary:
 	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
 	net._apply_profile(q, {"name": "RANDO", "item": Vents.PICKLES})
 	res["host_drops_anyone_elses"] = q["item"] == ""
+	# multiplayer version 1.76: only the same one plays together (older games sent a number)
+	res["multiplayer_version"] = Net.PROTO == "1.76" and Net.same_version("1.76") and not Net.same_version(4) \
+		and not Net.same_version(4.0) and not Net.same_version("1.75")
+	# the host hides Pickles (no mod rank) only while they're really in the vents room
+	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
+	var on_island := {"pickles": true, "pose": {"h": Vector3(0, 1.5, 15)}}
+	var not_them := {"pickles": false, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
+	res["pickles_hidden_in_vents"] = Net._pickles_in_hall(in_room) and not Net._pickles_in_hall(on_island) \
+		and not Net._pickles_in_hall(not_them)
 	# everyone else sees it in their hand
 	var av := RemoteAvatar.new()
 	net.avatars_root.add_child(av)

@@ -20,7 +20,8 @@ signal changed
 
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
-const PROTO := 4
+## the multiplayer version: only games with the same one play together
+const PROTO := "1.76"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -269,7 +270,7 @@ func host_room(priv: bool) -> void:
 func join_room(id: String) -> void:
 	if mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
-	if int(rooms[id]["v"]) != PROTO:
+	if not same_version(rooms[id]["v"]):
 		_say("That room has a different version of the game")
 		return
 	if int(rooms[id]["n"]) >= int(rooms[id]["max"]):
@@ -587,6 +588,18 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
 
 
+## Is that the same multiplayer version as ours? (older games sent a number)
+static func same_version(v) -> bool:
+	return typeof(v) == TYPE_STRING and v == PROTO
+
+
+## Pickles (no mod rank) in the vents for the PICKLES BOARD: hidden from the
+## world like the mods, but only while their head is really in that room.
+static func _pickles_in_hall(p: Dictionary) -> bool:
+	var pose: Dictionary = p.get("pose", {})
+	return bool(p.get("pickles", false)) and pose.has("h") and (pose["h"] as Vector3).distance_to(Vents.HALL) < Vents.HALL_LEN
+
+
 ## The vents (and DEATH, scythes, the JUMPSCARE): the owner, and people whose
 ## pass makes them OWNER, CO-OWNER or MODERATOR.
 static func _may_vent(p: Dictionary) -> bool:
@@ -597,7 +610,7 @@ func _on_join_request(msg: Dictionary) -> void:
 	var from := str(msg.get("from", ""))
 	if from == "":
 		return
-	if int(msg.get("v", 0)) != PROTO:
+	if not same_version(msg.get("v", "")):
 		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room has a different version of the game"})
 		return
 	var rejoin := _slot_of_id(from) >= 0
@@ -972,9 +985,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		p["last_rx"] = now
 		p["afk"] = (pkt[1] & 1) != 0
 		p["wardrobe"] = (pkt[1] & 4) != 0
-		p["vents"] = (pkt[1] & 8) != 0 and _may_vent(p)
-		p["ghost"] = (pkt[1] & 16) != 0 and _may_vent(p)
 		p["pose"] = unpack_pose(pkt, 2)
+		p["vents"] = (pkt[1] & 8) != 0 and (_may_vent(p) or _pickles_in_hall(p))
+		p["ghost"] = (pkt[1] & 16) != 0 and _may_vent(p)
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
 
