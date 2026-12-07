@@ -176,6 +176,31 @@ static func scythe(id: String) -> Node3D:
 	return root
 
 
+## The FLING HAMMER for the right hand (held like the sword: along the hand's
+## -Z): a wooden handle and a big steel head with purple bands. Its head's
+## middle is kept (meta "head") for hitting things.
+static func hammer() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Hammer"
+	var wood := Level.lambert(Color("#5b3a22"))
+	var steel := Level.lambert(Color("#8d939b"))
+	var band := Level.unshaded(Color("#c59bff"))
+	var hl := 0.62
+	var hb := BoxMesh.new()
+	hb.size = Vector3(0.04, 0.04, hl)
+	root.add_child(_mi(hb, wood, Vector3(0, 0, 0.1 - hl * 0.5), 1))
+	var head := Vector3(0, 0, 0.1 - hl)
+	var hm := BoxMesh.new()
+	hm.size = Vector3(0.28, 0.14, 0.14)
+	root.add_child(_mi(hm, steel, head, 1))
+	for sx in [-1.0, 1.0]:
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.03, 0.15, 0.15)
+		root.add_child(_mi(bm, band, head + Vector3(sx * 0.075, 0, 0), 1))
+	root.set_meta("head", head)
+	return root
+
+
 ## The JUMPSCARE picture, flat on the back of your hand.
 static func scare_card() -> Node3D:
 	var root := Node3D.new()

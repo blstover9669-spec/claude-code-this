@@ -345,11 +345,13 @@ func _save_customs() -> void:
 
 # =================================================== kicks and jumpscares
 
-## DEATH or a scythe got someone ("kick": their game closes), or the
-## JUMPSCARE did ("scare"). Stamped, with your pass, so only people who may
-## use the vents can do it.
-func make_hit(target_id: String, kind: String) -> Dictionary:
+## DEATH or a scythe got someone ("kick": their game closes), the JUMPSCARE
+## did ("scare"), or the FLING HAMMER ("fling", with "f": how fast they fly,
+## in cm/s). Stamped, with your pass, so only people who may use the vents
+## can do it.
+func make_hit(target_id: String, kind: String, extra := {}) -> Dictionary:
 	var body := {"v": 1, "id": target_id, "kind": kind, "at": int(identity.now_unix()), "by": identity.pub_pem}
+	body.merge(extra)
 	if not is_owner:
 		body["pass"] = my_pass()
 	return {"h": body, "s": identity.sign(Identity.canon(body))}
@@ -367,7 +369,7 @@ static func check_hit(hk: Dictionary, my_id: String, now_unix: float) -> Diction
 		return {}
 	if absf(float(body.get("at", 0)) - now_unix) > HIT_MAX_AGE:
 		return {}
-	if not str(body.get("kind", "")) in ["kick", "scare"]:
+	if not str(body.get("kind", "")) in ["kick", "scare", "fling"]:
 		return {}
 	var by := str(body.get("by", ""))
 	if not Identity.verify(by, Identity.canon(body), str(hk.get("s", ""))):

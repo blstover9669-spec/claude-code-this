@@ -2548,10 +2548,14 @@ func _mp2_host() -> Dictionary:
 	var g: Game = m.game
 	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
 	g.mode_idx = 0
-	g.bot_count_idx = 0
+	g.bot_count_idx = 1
 	g.apply_bot_count()
 	net.host_room(false)
 	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	# (hosting starts at 0 bots: this test plays with 3)
+	res["hosting_starts_at_0_bots"] = g.bot_count() == 0
+	g.bot_count_idx = 1
+	g.apply_bot_count()
 	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
 	if not res["someone_joined"]:
 		return res
@@ -2745,7 +2749,8 @@ func _mp2_join() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.5)
 	res["left"] = net.mode == Net.OFFLINE
-	res["my_bots_back"] = not m.bots[0].puppet and m.bots[0].active
+	# (back to our own bots: none, after a server)
+	res["no_bots_after_a_server"] = not m.bots[0].puppet and not m.bots[0].active and m.game.bot_count() == 0
 	return res
 
 
@@ -2922,6 +2927,178 @@ func _wardrobe_check() -> Dictionary:
 	_tap_key(w, "ENTER")
 	res["tos_then_left_room"] = not w.active
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## V1.3.3: the bots counter (0, 3, 5, 7, 9: joining or hosting a server
+## starts at 0, and it stays 0 after); the FLING HAMMER (bots fly here, the
+## host's bots through the host, players get a stamped fling, the OWNER rank
+## only when KICKABLE); KICKABLE (only the OWNER rank has it).
+func _hammer_check() -> Dictionary:
+	var res := {}
+	var g: Game = m.game
+	var net: Net = m.net
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var was_idx := g.bot_count_idx
+	var was_mode := net.mode
+	var was_owner := r.is_owner
+	var was_role: Dictionary = r.role
+	var was_players: Dictionary = net.players
+	# the bots counter: 0, 3, 5, 7, 9 (7 to begin with)
+	res["bot_counts"] = Game.BOT_COUNTS == [0, 3, 5, 7, 9] and Game.new().bot_count() == 7
+	g.bot_count_idx = Game.BOT_COUNTS.size() - 1
+	g.cycle_bots()
+	res["cycles_to_0"] = g.bot_count() == 0 and m.bots.all(func(b): return not b.active)
+	g.cycle_bots()
+	res["then_3"] = g.bot_count() == 3
+	# hosting a server: 0 bots, and still 0 after
+	g.bot_count_idx = 3
+	g.apply_bot_count()
+	net.mode = Net.HOSTING
+	m.netgame.set_online(true)
+	res["hosting_0_bots"] = g.bot_count() == 0 and not m.bots[0].active
+	net.mode = Net.OFFLINE
+	m.netgame.set_online(false)
+	res["after_hosting_still_0"] = g.bot_count() == 0
+	# joining someone's: the host's count while there (5 here), 0 after
+	g.bot_count_idx = 3
+	g.apply_bot_count()
+	net.mode = Net.JOINED
+	m.netgame.set_online(true)
+	g.bot_count_idx = 2
+	net.mode = Net.OFFLINE
+	m.netgame.set_online(false)
+	res["after_joining_still_0"] = g.bot_count() == 0 and not m.bots[0].active and not m.bots[0].puppet
+	# the FLING HAMMER (as a stand-in owner), 7 bots
+	Roles.test_owner_id = m.identity.id
+	r.is_owner = true
+	g.bot_count_idx = 3
+	g.apply_bot_count()
+	P.room_mode = false
+	P.pinned = false
+	v.set_item("hammer")
+	res["hammer_in_hand"] = v.held != null and v.held.has_meta("head") and v.item == "hammer"
+	var head: Vector3 = v.held.global_transform * (v.held.get_meta("head") as Vector3)
+	for b in m.bots:
+		(b as Bot).pos = head + Vector3(0, -50, 0)
+	var b0: Bot = m.bots[0]
+	b0.pos = head
+	b0.vel = Vector3.ZERO
+	b0.jumping = false
+	v.hit_cool.clear()
+	var f0 := v.flings
+	v.hammer_prev = head - Vector3(0.005, 0, 0)
+	v.hammer_has_prev = true
+	v._hammer(DT, now)
+	res["slow_doesnt_fling"] = v.flings == f0
+	v.hammer_prev = head - Vector3(0.06, 0, 0)
+	v._hammer(DT, now)
+	res["swing_flings_the_bot"] = v.flings == f0 + 1 and b0.vel.x > 6.0 and b0.vel.y > 5.0 and b0.jumping
+	v.hammer_prev = head - Vector3(0.06, 0, 0)
+	v._hammer(DT, now + 0.1)
+	res["not_again_right_away"] = v.flings == f0 + 1
+	var p0 := b0.pos
+	for i in range(30):
+		b0.update(DT, now + 0.2 + i * DT)
+	res["bot_flies_m"] = snappedf(b0.pos.distance_to(p0), 0.01)
+	# in someone else's server: their bots are theirs, so the host is asked
+	net.mode = Net.JOINED
+	v.sent_flings.clear()
+	var b1: Bot = m.bots[1]
+	b1.pos = head
+	v.hammer_prev = head - Vector3(0.06, 0, 0)
+	v._hammer(DT, now + 5.0)
+	res["joined_asks_the_host"] = v.sent_flings.size() == 1 and v.sent_flings[0][0] == "bot" and v.sent_flings[0][1] == 1 \
+		and v.flings == f0 + 1
+	net.mode = Net.OFFLINE
+	# hosting: a joiner's hammer hit on our bot, and nobody flies too fast
+	v.fling_bot(2, [1000, 600, 0])
+	var b2: Bot = m.bots[2]
+	res["host_flings_for_them"] = is_equal_approx(b2.vel.x, 10.0) and is_equal_approx(b2.vel.y, 6.0)
+	v.fling_bot(3, [99999, 0, 0])
+	res["not_too_fast"] = (m.bots[3] as Bot).vel.length() <= Vents.FLING_MAX + 0.01
+	# players: a stamped fling (it survives the trip), not the owner unless KICKABLE
+	net.mode = Net.HOSTING
+	net.my_slot = 0
+	var fp := func(nm: String, pid: String, owner: bool) -> Dictionary:
+		return {"name": nm, "color": 3, "hat": "", "badge": "", "black": false, "last_rx": now + 1e6, "afk": false, "away": false,
+			"wardrobe": false, "pose": {}, "pid": pid, "owner": owner, "role": "", "rc": "ffffff", "tag": false, "owned": [], "peer": 0}
+	net.players = {0: fp.call("ME", m.identity.id, true), 5: fp.call("PIP", "K7M2X9QP4RT8ZB3WN6HD", false), 6: fp.call("BOSS", "", true)}
+	var avs := []
+	for s in [5, 6]:
+		var av := RemoteAvatar.new()
+		net.avatars_root.add_child(av)
+		av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+		av.slot = s
+		net.avatars[s] = av
+		for k in range(3):
+			av.push_pose(now - 0.3 + k * 0.1, {"h": head, "hq": Quaternion.IDENTITY, "l": head + Vector3(-0.3, -0.4, 0), "lq": Quaternion.IDENTITY,
+				"r": head + Vector3(0.3, -0.4, 0), "rq": Quaternion.IDENTITY})
+		av.update(DT, now)
+		av.sph_pos[1] = head
+		avs.append(av)
+	var sent_to := func() -> Array:
+		return v.sent_flings.filter(func(e): return e[0] == "player").map(func(e): return e[1])
+	for b in m.bots:
+		(b as Bot).pos = head + Vector3(0, -50, 0)
+	v.hit_cool.clear()
+	v.sent_flings.clear()
+	v.hammer_prev = head - Vector3(0.06, 0, 0)
+	v._hammer(DT, now + 10.0)
+	var who: Array = sent_to.call()
+	res["flings_players"] = who.has(5)
+	res["owner_safe"] = not who.has(6)
+	net.players[6]["kickable"] = true
+	v.hit_cool.clear()
+	v.sent_flings.clear()
+	v.hammer_prev = head - Vector3(0.06, 0, 0)
+	v._hammer(DT, now + 12.0)
+	res["kickable_owner_flung"] = (sent_to.call() as Array).has(6)
+	var hk := r.make_hit("K7M2X9QP4RT8ZB3WN6HD", "fling", {"f": Vents.fling_cm(Vector3(9.0, 6.0, -1.25))})
+	var trip = JSON.parse_string(JSON.stringify(hk))
+	var nu: float = m.identity.now_unix()
+	res["fling_stamp_survives_the_trip"] = typeof(trip) == TYPE_DICTIONARY and str(Roles.check_hit(trip, "K7M2X9QP4RT8ZB3WN6HD", nu).get("kind", "")) == "fling"
+	if typeof(trip) == TYPE_DICTIONARY:
+		trip["h"]["f"] = [5000, 600, 0]
+	res["changed_fling_fails"] = typeof(trip) == TYPE_DICTIONARY and Roles.check_hit(trip, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
+	# a fling for me: as the OWNER rank, only when KICKABLE (so is a kick)
+	var to_me := r.make_hit(m.identity.id, "fling", {"f": [900, 600, 0]})
+	P.vel = Vector3.ZERO
+	res["owner_not_flung"] = v.receive_hit(to_me) == "" and P.vel == Vector3.ZERO
+	v._load_hall()
+	v.set_kickable(true)
+	res["kickable_button"] = v.kickable and (v.buttons["kickable"]["mesh"] as Node3D).visible \
+		and (v.buttons["kickable"]["label"] as Label3D).text == "KICKABLE: ON"
+	res["kickable_shared"] = bool(net._me_entry().get("kickable", false)) and bool(net._profile_fields().get("kickable", false))
+	res["kickable_flung"] = v.receive_hit(to_me) == "fling" and is_equal_approx(P.vel.x, 9.0) and is_equal_approx(P.vel.y, 6.0) \
+		and not P.hands[0].contact and not P.hands[1].contact
+	var kick_me := r.make_hit(m.identity.id, "kick")
+	res["kickable_kicked"] = v.receive_hit(kick_me) == "kick" and r.quit_at > 0.0
+	r.quit_at = -1.0
+	v.kicked = false
+	# a MODERATOR: no KICKABLE (it goes off, its button hides), the hammer stays
+	r.is_owner = false
+	r.role = {"role": "MODERATOR"}
+	v.update(DT, now + 20.0)
+	res["not_owner_kickable_off"] = not v.kickable and not (v.buttons["kickable"]["mesh"] as Node3D).visible
+	v.press("kickable")
+	res["moderator_cant_turn_it_on"] = not v.kickable
+	res["moderator_keeps_the_hammer"] = v.item == "hammer"
+	# (tidy up)
+	v.set_item("")
+	v._unload_hall()
+	for av in avs:
+		net.avatars.erase((av as RemoteAvatar).slot)
+		(av as Node).queue_free()
+	net.players = was_players
+	net.mode = was_mode
+	r.role = was_role
+	r.is_owner = was_owner
+	Roles.test_owner_id = ""
+	P.vel = Vector3.ZERO
+	g.bot_count_idx = was_idx
+	g.apply_bot_count()
 	return res
 
 
@@ -3938,7 +4115,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check}
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -4051,6 +4228,7 @@ func run(main) -> void:
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 	print("SELFTEST_TUTORIAL ", JSON.stringify(_tutorial_check()))
 	print("SELFTEST_NONSAVER ", JSON.stringify(_nonsaver_check()))
+	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

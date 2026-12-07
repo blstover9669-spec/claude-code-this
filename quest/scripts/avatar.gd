@@ -279,6 +279,8 @@ func set_vent_look(p_death: bool, p_item: String) -> void:
 			item_node = DeathLook.scythe(p_item)
 		elif p_item == "scare":
 			item_node = DeathLook.scare_card()
+		elif p_item == "hammer":
+			item_node = DeathLook.hammer()
 		if item_node:
 			hands[1].add_child(item_node)
 

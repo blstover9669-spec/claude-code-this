@@ -1724,6 +1724,33 @@ func _setup_shot() -> void:
 				_look(Vents.HALL + Vector3(5.2, 1.7, 1.7), Vents.HALL + Vector3(-6.0, 0.8, -0.6))
 			else:
 				_look(Vents.HALL + Vector3(Vents.TV_X, 1.2, 1.3), Vents.HALL + Vector3(Vents.TV_X, 1.4, -2.2))
+		"vents_board":
+			# the MOD BOARD up close, as the OWNER rank: KICKABLE on it, and the FLING HAMMER
+			mode = "freecam"
+			roles.role = {"role": "OWNER"}
+			vents._load_hall()
+			vents.set_kickable(true)
+			vents.set_item("hammer")
+			_look(Vents.HALL + Vector3(0, 1.42, -Vents.HALL_W * 0.5 + 1.3), Vents.HALL + Vector3(0, 1.36, -Vents.HALL_W * 0.5))
+		"hammer":
+			# the FLING HAMMER in someone's hand
+			mode = "freecam"
+			var hav := RemoteAvatar.new()
+			add_child(hav)
+			hav.setup(level.meshes, fonts, level.phys, fx)
+			hav.set_profile("MOD", 4, "", "", false)
+			hav.set_vent_look(false, "hammer")
+			var hh := Vector3(0.5, ground_y(0.5, 15.2) + 0.95, 15.2)
+			var hq := Quaternion(Vector3.UP, PI)
+			var hbb := Basis(hq)
+			var rq := hq * Quaternion(Vector3.RIGHT, 0.7)
+			for k in range(6):
+				hav.push_pose(100.0 + k * 0.066, {"h": hh, "hq": hq, "l": hh + hbb * Vector3(-0.45, -0.3, -0.25), "lq": hq,
+					"r": hh + hbb * Vector3(0.42, -0.05, -0.3), "rq": rq})
+			hav.update(0.016, 100.6)
+			hav.name_tag.visible = false
+			hav.id_tag.visible = false
+			_look(hh + hbb * Vector3(1.6, 0.5, -2.2), hh + hbb * Vector3(0.3, 0.1, -0.4))
 		"tv_cam":
 			# what the vents TV shows, big (the camera at the spawn)
 			mode = "freecam"
@@ -1810,7 +1837,7 @@ func _setup_shot() -> void:
 			game.set_human(true)
 			game.online = true
 			game.humans = 4
-			game.bot_count_idx = 0
+			game.bot_count_idx = 1
 			game.apply_bot_count()
 			var t := 100.0
 			var specs := [["PIP", 3, "cap", Vector3(-1.2, 0.0, 14.2)], ["MOSS", 2, "leaf", Vector3(0.3, 0.0, 13.6)], ["ZUZU", 4, "horns", Vector3(1.6, 0.0, 14.4)]]

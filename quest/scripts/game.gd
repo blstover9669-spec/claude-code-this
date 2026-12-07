@@ -37,7 +37,8 @@ const DIFFICULTY := [{"name": "EASY", "skill": 0.78}, {"name": "NORMAL", "skill"
 const HARD := 2
 const HARD_EXTRA_TIME := 35.0
 const HARD_LAVA := 1.3
-const BOT_COUNTS := [3, 5, 7, 9]
+## (0: no bots; joining or hosting a server starts you at 0)
+const BOT_COUNTS := [0, 3, 5, 7, 9]
 const ORB_COUNT := 16
 
 var player: VRPlayer
@@ -79,7 +80,7 @@ var elapsed := 0.0
 var result_timer := 0.0
 var free_timer := 0.0
 var human_active := false
-var bot_count_idx := 2
+var bot_count_idx := 3
 var difficulty := 1
 var ents: Array = []
 var results: Array = []

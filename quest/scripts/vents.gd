@@ -71,7 +71,14 @@ const DIRT := Color("#5a3d24")
 const MUSIC := "res://data/sfx/death_music.ogg"
 const SCARE_HOLD := 0.35
 const SCARE_FADE := 1.4
-const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "scare": "JUMPSCARE"}
+const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "scare": "JUMPSCARE", "hammer": "FLING HAMMER"}
+## the FLING HAMMER: its head has to be swung at least this fast (m/s), hits
+## anything this close to its middle, and the same one only again after a bit;
+## nobody flies faster than FLING_MAX
+const SWING_MIN := 2.5
+const HAMMER_R := 0.2
+const FLING_COOL := 0.8
+const FLING_MAX := 18.0
 const METAL := Color("#8d939b")
 const MOD_PURPLE := Color("#c59bff")
 const DARK_METAL := Color("#565b63")
@@ -122,6 +129,15 @@ var tint: MeshInstance3D
 var last_good := Vector3.ZERO
 ## the MODMENU from the MOD BOARD: equipped (X opens the Modmenu) or not
 var modmenu_on := false
+## the OWNER rank's KICKABLE switch (on the MOD BOARD): on, mods can kick and
+## fling you too (DEATH, the scythes, the FLING HAMMER); off, you're safe
+var kickable := false
+## the FLING HAMMER's head last frame; flings (bots here, and for the
+## self-test what was sent: [what, which, how fast])
+var hammer_prev := Vector3.ZERO
+var hammer_has_prev := false
+var flings := 0
+var sent_flings: Array = []
 ## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
 var ghost_on := false
 var ghost := false
@@ -379,6 +395,8 @@ func _load_hall() -> void:
 	# MODS (under ENTITIES): the MODMENU, to equip and take off
 	_label(board, "MODS", 0.0011, Vector3(-0.39, -0.06, 0.02), MOD_PURPLE)
 	_btn(board, "modmenu", "MODMENU", Vector2(-0.39, -0.2), Vector2(0.66, 0.12), MOD_PURPLE)
+	# (only the OWNER rank sees it) KICKABLE: let mods kick and fling you too
+	_btn(board, "kickable", "KICKABLE: OFF", Vector2(-0.39, -0.36), Vector2(0.66, 0.12), Color("#ff6b6b"))
 	var y := 0.1
 	for id in ITEMS:
 		_btn(board, id, ITEMS[id], Vector2(0.39, y), Vector2(0.66, 0.12), Color("#f1e8ff"))
@@ -460,8 +478,14 @@ func _unload_hall() -> void:
 		ph.set_box(i, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
 
 
-## The board shows what you've got on (DEATH, a scythe, the JUMPSCARE, the MODMENU).
+## The board shows what you've got on (DEATH, a scythe, the JUMPSCARE, the
+## FLING HAMMER, the MODMENU, KICKABLE).
 func _paint_buttons() -> void:
+	if buttons.has("kickable"):
+		var kb: Dictionary = buttons["kickable"]
+		(kb["mesh"] as Node3D).visible = owner_rank()
+		(kb["label"] as Label3D).text = "KICKABLE: ON" if kickable else "KICKABLE: OFF"
+		(kb["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if kickable else Color("#ff6b6b"))
 	if buttons.has("modmenu"):
 		(buttons["modmenu"]["label"] as Label3D).text = "MODMENU (ON)" if modmenu_on else "MODMENU"
 		(buttons["modmenu"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if modmenu_on else MOD_PURPLE)
@@ -866,6 +890,9 @@ func set_item(id: String) -> void:
 		held = DeathLook.scythe(id)
 	elif id == "scare":
 		held = DeathLook.scare_card()
+	elif id == "hammer":
+		held = DeathLook.hammer()
+	hammer_has_prev = false
 	if held:
 		player.hands[1].node.add_child(held)
 	_paint_buttons()
@@ -883,6 +910,8 @@ func press(id: String) -> void:
 			go_under()
 		"modmenu":
 			set_modmenu(not modmenu_on)
+		"kickable":
+			set_kickable(not kickable)
 		_:
 			if ITEMS.has(id):
 				set_item("" if item == id else id)
@@ -893,6 +922,8 @@ func press(id: String) -> void:
 func update(dt: float, now: float) -> void:
 	clock = now
 	var may := roles.can_vent()
+	if kickable and not owner_rank():
+		set_kickable(false)
 	if not may:
 		if inside:
 			leave()
@@ -925,6 +956,8 @@ func update(dt: float, now: float) -> void:
 		DeathLook.animate(my_death, now)
 	if net.in_room() and (death or item != ""):
 		_hits(now)
+	if item == "hammer":
+		_hammer(dt, now)
 	_rise_step(dt)
 	_scare_step(dt)
 	_snow_step()
@@ -975,6 +1008,9 @@ func _poke_boards(now: float) -> void:
 	for id in buttons:
 		var b: Dictionary = buttons[id]
 		var frame: Node3D = b["frame"]
+		# (a hidden button can't be pressed: KICKABLE for anyone but the OWNER rank)
+		if b["mesh"] != null and not (b["mesh"] as Node3D).visible:
+			continue
 		var inv := frame.global_transform.affine_inverse()
 		for hi in range(2):
 			var lp: Vector3 = inv * _hand(hi)
@@ -1002,7 +1038,7 @@ func _hits(now: float) -> void:
 		var p: Dictionary = net.players.get(s, {})
 		if now < float(hit_cool.get(s, 0.0)):
 			continue
-		var safe: bool = p.get("owner", false) or str(p.get("role", "")) == "OWNER"
+		var safe := _safe(p)
 		var spots := [a.sph_pos[0], a.sph_pos[1]]
 		var kind := ""
 		if death and not safe:
@@ -1039,12 +1075,19 @@ func receive_hit(hk: Dictionary) -> String:
 	var body := Roles.check_hit(hk, main.identity.id, main.identity.now_unix())
 	if body.is_empty():
 		return ""
-	if str(body.get("kind", "")) == "scare":
+	var kind := str(body.get("kind", ""))
+	if kind == "scare":
 		scare()
 		return "scare"
-	# the owner (and OWNERs) can't be kicked
-	if roles.is_owner or str(roles.role.get("role", "")) == "OWNER":
+	# the owner (and OWNERs) can't be kicked or flung, unless they're KICKABLE
+	if owner_rank() and not kickable:
 		return ""
+	if kind == "fling":
+		var f = body.get("f", [])
+		if typeof(f) != TYPE_ARRAY or f.size() != 3:
+			return ""
+		fling_me(Vector3(float(f[0]), float(f[1]), float(f[2])) / 100.0)
+		return "fling"
 	kicked = true
 	print("You were kicked")
 	main.ui.toast("KICKED", DeathLook.EMBER, true, 3.0)
@@ -1052,6 +1095,124 @@ func receive_hit(hk: Dictionary) -> String:
 	# the game closes a moment later (like a ban, but you can come back)
 	roles.quit_at = Time.get_ticks_msec() * 0.001 + 1.2
 	return "kick"
+
+
+# ========================================================== the FLING HAMMER
+
+## The OWNER rank: the owner, and OWNERs (by the owner's stamp).
+func owner_rank() -> bool:
+	return roles.is_owner or str(roles.role.get("role", "")) == "OWNER"
+
+
+## Someone kicks and flings can't get: the OWNER rank, unless they're KICKABLE.
+static func _safe(p: Dictionary) -> bool:
+	return (bool(p.get("owner", false)) or str(p.get("role", "")) == "OWNER") and not bool(p.get("kickable", false))
+
+
+## KICKABLE, the OWNER rank's switch on the MOD BOARD: on, mods can kick and
+## fling you with DEATH, the scythes and the FLING HAMMER; off, you're safe.
+func set_kickable(on: bool) -> void:
+	on = on and owner_rank()
+	if on == kickable:
+		return
+	kickable = on
+	_paint_buttons()
+	net.profile_changed()
+	main.ui.toast("KICKABLE: ON (mods can kick and fling you)" if on else "KICKABLE: OFF (you're safe)", MOD_PURPLE, true)
+
+
+## How a swing flings: the way you swung (flat), harder swings farther, and up.
+static func fling_of(swing: Vector3) -> Vector3:
+	var flat := Vector3(swing.x, 0.0, swing.z)
+	var dir := flat.normalized() if flat.length() > 0.5 else Vector3.ZERO
+	return dir * clampf(swing.length() * 1.6, 7.0, 13.0) + Vector3(0, 6.0, 0)
+
+
+## A fling as it travels: whole cm/s (so its stamp checks out exactly).
+static func fling_cm(v: Vector3) -> Array:
+	return [int(round(v.x * 100.0)), int(round(v.y * 100.0)), int(round(v.z * 100.0))]
+
+
+## The FLING HAMMER: swing its head into a bot or a player and they fly off
+## the way you swung. Bots: ours fly right here (offline, or hosting), the
+## host's through the host. Players get a stamped fling (so only mods can),
+## and not the OWNER rank unless they're KICKABLE.
+func _hammer(dt: float, now: float) -> void:
+	if held == null or not held.has_meta("head"):
+		return
+	var head: Vector3 = held.global_transform * (held.get_meta("head") as Vector3)
+	var swing := Vector3.ZERO
+	# (a jump across the map, like a respawn, isn't a swing)
+	if hammer_has_prev and head.distance_to(hammer_prev) < 1.0:
+		swing = (head - hammer_prev) / maxf(dt, 1e-4)
+	hammer_prev = head
+	hammer_has_prev = true
+	if swing.length() < SWING_MIN:
+		return
+	var fv := fling_of(swing)
+	var bots: Array = main.bots
+	for i in range(bots.size()):
+		var b: Bot = bots[i]
+		var key := "b%d" % i
+		if not b.active or not b.alive or now < float(hit_cool.get(key, 0.0)) or b.pos.distance_to(head) > Bot.BOT_R + HAMMER_R:
+			continue
+		hit_cool[key] = now + FLING_COOL
+		if net.mode == Net.JOINED:
+			net.send_host({"t": "fb", "b": i, "f": fling_cm(fv)})
+			sent_flings.append(["bot", i, fv])
+			main.fx.burst(b.pos, MOD_PURPLE, 18, 3.0, 0.6)
+			sfx.boing(b.pos, 0.8)
+		else:
+			fling_bot(i, fling_cm(fv))
+	if not net.in_room():
+		return
+	for s in net.avatars:
+		var a: RemoteAvatar = net.avatars[s]
+		if not is_instance_valid(a) or not a.visible or a.dissolving >= 0.0 or a.away:
+			continue
+		var key := "p%d" % s
+		var p: Dictionary = net.players.get(s, {})
+		if now < float(hit_cool.get(key, 0.0)) or _safe(p):
+			continue
+		for q in [a.sph_pos[0], a.sph_pos[1]]:
+			if (q as Vector3).distance_to(head) < HIT_NEAR:
+				hit_cool[key] = now + FLING_COOL
+				var hk := roles.make_hit(str(p.get("pid", "")), "fling", {"f": fling_cm(fv)})
+				sent_flings.append(["player", s, fv])
+				net.send_direct(s, {"t": "hit", "k": hk})
+				main.fx.burst(q, MOD_PURPLE, 18, 3.0, 0.6)
+				sfx.boing(q, 0.8)
+				break
+
+
+## A FLING HAMMER hit on one of our bots (we run them: offline, or hosting);
+## f: how fast it flies (cm/s).
+func fling_bot(i: int, f) -> void:
+	var bots: Array = main.bots
+	if i < 0 or i >= bots.size() or typeof(f) != TYPE_ARRAY or f.size() != 3:
+		return
+	var b: Bot = bots[i]
+	if not b.active or not b.alive or b.puppet:
+		return
+	b.vel = (Vector3(float(f[0]), float(f[1]), float(f[2])) / 100.0).limit_length(FLING_MAX)
+	b._start_jump(clock, -1)
+	b.stun_until = clock + 1.2
+	b.replan_at = clock + 1.2
+	main.fx.burst(b.pos, MOD_PURPLE, 18, 3.0, 0.6)
+	sfx.boing(b.pos, 0.8)
+	flings += 1
+
+
+## A FLING HAMMER got you: off you go (not while the wardrobe or the
+## tutorial's elevator holds you).
+func fling_me(v: Vector3) -> void:
+	if player.room_mode or player.pinned:
+		return
+	player.fling(v.limit_length(FLING_MAX), clock)
+	main.fx.burst(player.body_pos, MOD_PURPLE, 24, 3.5, 0.7)
+	sfx.boing(player.body_pos, 1.0)
+	main.ui.toast("FLUNG!", MOD_PURPLE)
+	flings += 1
 
 
 ## The JUMPSCARE: there at once, gone slowly.

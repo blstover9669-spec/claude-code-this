@@ -473,6 +473,16 @@ func _move_head(delta: Vector3) -> void:
 	_update_head()
 
 
+## Flung (a FLING HAMMER got you): let go of everything and fly.
+func fling(v: Vector3, now: float) -> void:
+	vel = v
+	bounce_lock = now + 0.3
+	for h in hands:
+		h.contact = false
+		haptic(h, 1.0, 0.12)
+	hist_n = 0
+
+
 func _bounce(n: Vector3, impact: float, now: float, at: Vector3) -> void:
 	var strength := clampf(2.5 + impact * 0.92, 6.5, 11.5)
 	vel -= n * vel.dot(n)

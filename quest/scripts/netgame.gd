@@ -101,6 +101,9 @@ func is_client() -> bool:
 
 # ================================================================ on / off
 
+## in someone else's server (not hosting)
+var joined := false
+
 ## Into a room (hosting or joined) or back to playing alone.
 func set_online(on: bool) -> void:
 	game.remotes = []
@@ -111,7 +114,10 @@ func set_online(on: bool) -> void:
 	var g: Glowshrooms = main.glowshrooms
 	var mi: Mining = main.mining
 	if on and is_client():
-		# the host runs the rounds now: ours stop, our bots copy theirs
+		# the host runs the rounds now: ours stop, our bots copy theirs (and
+		# your own count is 0 now, and still 0 after you leave)
+		joined = true
+		game.bot_count_idx = 0
 		game.remote = true
 		game.stop_round(true)
 		game.ents = []
@@ -125,6 +131,13 @@ func set_online(on: bool) -> void:
 	for b in bots:
 		if b.puppet:
 			b.unpuppet()
+	if on:
+		# hosting: no bots to start with (BOTS on the console adds some)
+		game.bot_count_idx = 0
+	elif joined:
+		# back from someone else's server: still no bots
+		game.bot_count_idx = 0
+	joined = false
 	if not on:
 		# whatever other people held stays here, on the ground
 		g.regrow_here = true

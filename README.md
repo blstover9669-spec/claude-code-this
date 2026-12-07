@@ -10,6 +10,12 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.3.3 (build 41) — fling hammer:**
+- **Bots:** BOTS on the console now goes 0, 3, 5, 7, 9. Joining or hosting a server sets it to 0 (bots can be annoying), and it stays 0 after you leave; press BOTS to add them back.
+- **FLING HAMMER:** new under COSMETICS on the MOD BOARD in the mod vents, for the OWNER, CO-OWNER and MODERATOR ranks. Swing it into a bot or a player and they fly off the way you swung.
+- **KICKABLE:** a switch under MODS on the MOD BOARD that only the OWNER rank sees. OFF (how every launch starts) keeps you safe, like before. ON lets mods kick and fling you too, with DEATH, the scythes and the hammer.
+- Everyone in a server needs V1.3.3; older versions see "That room has a different version of the game".
+
 **V1.3.2.3 (build 40) — PlayFab names:** a new player gets no PlayFab account until they've typed their name, so there are no more nameless or "YOU-..." players on PlayFab. Until then the SERVERS board says "PlayFab: signs in once you have a name".
 
 **V1.3.2 (build 39) — tutorial:** the first time the game opens (after the rules), you fall into a tutorial room: a grass floor, with walls and a roof of green space, and a voice says hi when you land. Walls stand in your way, one after the other; each shakes a bit and sinks into the grass once you're done with it: NAME (a flat keyboard), PICK YOUR COLOR (pick one, then the green OK), then CONTINUE TUTORIAL or SKIP TUTORIAL (straight to the island). Players who had a name before only get the last wall. Next is a crate with a WARDROBE button: the wardrobe opens with arrows showing what's where (name, color, cosmetics; then the currency, the cosmetics and the HATS, BADGES and NAMETAGS tabs). Close it and the button turns into START: an elevator comes up around you, the wall ahead opens, and it carries you through the dark to the island (the room closes behind you and goes, and the dark slowly turns into the sky). Over the middle of the spawn it stops, its floor opens and you drop in; hold on to it and it lets go of you anyway. The tutorial only happens once.

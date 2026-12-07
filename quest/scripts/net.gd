@@ -20,7 +20,7 @@ signal changed
 
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
-const PROTO := 3
+const PROTO := 4
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -551,6 +551,7 @@ func _me_entry() -> Dictionary:
 		"pass_owner": str(roles.role.get("role", "")) == "OWNER",
 		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
+		"kickable": main.vents != null and main.vents.kickable,
 		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost}
 
 
@@ -579,6 +580,8 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["death"] = may and bool(ev.get("death", p.get("death", false)))
 	var it := str(ev.get("item", p.get("item", "")))
 	p["item"] = it if may and Vents.ITEMS.has(it) else ""
+	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
+	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
 
 
 ## The vents (and DEATH, scythes, the JUMPSCARE): the owner, and people whose
@@ -686,7 +689,7 @@ func _send_roster() -> void:
 		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"],
 			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
 			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", []),
-			"death": bool(p.get("death", false)), "item": str(p.get("item", ""))})
+			"death": bool(p.get("death", false)), "item": str(p.get("item", "")), "kickable": bool(p.get("kickable", false))})
 	for s in players:
 		if s != 0:
 			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
@@ -774,7 +777,8 @@ func _on_peer_connected_client(peer: int) -> void:
 func _profile_fields() -> Dictionary:
 	return {"name": player.pname, "color": player.color_idx, "hat": player.hat, "badge": player.face_badge,
 		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned),
-		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else ""}
+		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
+		"kickable": main.vents != null and main.vents.kickable}
 
 
 ## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the
@@ -940,6 +944,10 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 			"rp", "wd":
 				if s > 0 and players.has(s) and netgame:
 					netgame.host_event(s, ev)
+			"fb":
+				# a mod's FLING HAMMER hit one of our bots (we run the bots here)
+				if s > 0 and players.has(s) and _may_vent(players[s]) and str(players[s].get("item", "")) == "hammer" and main.vents:
+					main.vents.fling_bot(int(ev.get("b", -1)), ev.get("f", []))
 		return
 	if s < 0 or not players.has(s):
 		return
@@ -1001,6 +1009,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					p["tag"] = bool(e.get("tag", false))
 					p["death"] = bool(e.get("death", false))
 					p["item"] = str(e.get("item", ""))
+					p["kickable"] = bool(e.get("kickable", false))
 					var owned = e.get("owned", [])
 					p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 					keep[s] = p
@@ -1394,6 +1403,12 @@ func profile_changed() -> void:
 
 # ============================================================= roles + bans
 
+## Joined: a message for the host (a FLING HAMMER hit on one of its bots).
+func send_host(ev: Dictionary) -> void:
+	if mode == JOINED:
+		_send_event(1, ev)
+
+
 ## Send a role pass or a ban (stamped) to whoever's in slot `to`: straight
 ## there when hosting, through the host when joined.
 func send_direct(to: int, msg: Dictionary) -> void:
@@ -1428,7 +1443,7 @@ func _after_ban(to: int, msg: Dictionary) -> void:
 		var hk = msg.get("k", {})
 		var pp: Dictionary = players[to]
 		if typeof(hk) == TYPE_DICTIONARY and str(Roles.check_hit(hk, str(pp.get("pid", "")), main.identity.now_unix()).get("kind", "")) == "kick" \
-				and not (bool(pp.get("owner", false)) or bool(pp.get("pass_owner", false))):
+				and (not (bool(pp.get("owner", false)) or bool(pp.get("pass_owner", false))) or bool(pp.get("kickable", false))):
 			drop_at[int(pp["peer"])] = clock + 2.0
 		return
 	if str(msg.get("t", "")) != "ban" or not players.has(to):
