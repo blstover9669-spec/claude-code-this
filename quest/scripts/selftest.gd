@@ -3128,6 +3128,9 @@ func _signedin_check() -> Dictionary:
 	res["page_of_8_newest_first"] = v.si_shown.size() == 8 and v.si_shown[0] == "AB12CD34EF56A000" and v.si_shown[7] == "AB12CD34EF56A007"
 	res["ban_buttons_not_for_you"] = v.buttons.has("si_ban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A003")
 	res["day"] = Vents._day("2026-12-06T16:35:12Z") == "Dec 6, 2026"
+	# PlayFab names without the 4 letters the game added to make them unique
+	res["you_is_you"] = PlayFab.shown_name("YOU-NGEW") == "YOU" and PlayFab.shown_name("ENTITYVR-M326") == "ENTITYVR" \
+		and PlayFab.shown_name("DEVELOPER") == "DEVELOPER" and PlayFab.shown_name("AB-K7M2") == "AB" and PlayFab.shown_name("-K7M2") == "-K7M2"
 	v.press("si_next")
 	res["page_2"] = v.si_shown == ["AB12CD34EF56A008", "AB12CD34EF56A009"]
 	v.press("si_prev")

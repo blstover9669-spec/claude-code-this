@@ -244,7 +244,7 @@ func update_leaderboard(post := true) -> void:
 		var top = j.get("top", [])
 		for e in (top if typeof(top) == TYPE_ARRAY else []):
 			var d := _dict(e)
-			var nm := str(d.get("name", ""))
+			var nm := shown_name(str(d.get("name", "")))
 			leaderboard.append({"name": nm if nm != "" else "?", "value": int(d.get("value", 0)), "me": d.get("me", false) == true})
 		lb_state = "ok"
 		lb_problem = ""
@@ -271,7 +271,7 @@ func fetch_players() -> void:
 		var got = j.get("players", [])
 		for e in (got if typeof(got) == TYPE_ARRAY else []):
 			var d := _dict(e)
-			players_list.append({"id": str(d.get("id", "")), "name": str(d.get("name", "?")), "color": int(d.get("color", -1)),
+			players_list.append({"id": str(d.get("id", "")), "name": shown_name(str(d.get("name", "?"))), "color": int(d.get("color", -1)),
 				"first": str(d.get("first", "")), "banned": d.get("banned", false) == true, "until": int(d.get("until", 0)),
 				"me": d.get("me", false) == true})
 		players_state = "ok"
@@ -296,6 +296,16 @@ func ban_player(target: String, hours: int, unban := false) -> void:
 	else:
 		main.ui.toast("Couldn't " + ("unban" if unban else "ban") + ": " + (_why(r) if r.get("net", false) else str(r.get("why", ""))), Color("#ffa94d"), true)
 	fetch_players()
+
+
+## A PlayFab name the way the game shows it: without the "-NGEW" the game
+## added to make it unique on PlayFab (names in the game can't have a "-",
+## so a dash and 4 letters at the end are always ours): "YOU-NGEW" -> "YOU".
+static func shown_name(n: String) -> String:
+	var i := n.rfind("-")
+	if i > 0 and n.length() - i == 5:
+		return n.left(i)
+	return n
 
 
 ## A custom role's name as a tag (capital letters, numbers and _).

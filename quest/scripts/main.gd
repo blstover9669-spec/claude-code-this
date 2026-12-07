@@ -1695,9 +1695,9 @@ func _setup_shot() -> void:
 			playfab.lb_state = "ok"
 			playfab.leaderboard = []
 			var sample := [["SPOREKING", 512], ["MOSS", 377], ["PIP", 260], ["ZUZU", 199], ["FIZZ", 150],
-				["NIB", 98], ["TUMBLE", 64], ["BISCUIT", 42], ["CAPS", 20], ["DOT", 7]]
+				["NIB", 98], ["TUMBLE", 64], ["BISCUIT", 42], ["YOU-K7M2", 20], ["YOU-Q5HW", 7]]
 			for i in range(sample.size()):
-				playfab.leaderboard.append({"name": sample[i][0], "value": sample[i][1], "me": i == 7})
+				playfab.leaderboard.append({"name": PlayFab.shown_name(sample[i][0]), "value": sample[i][1], "me": i == 7})
 			ui.board_view = "candy"
 			ui._lb_button().visible = true
 			ui.labels_dirty = true
