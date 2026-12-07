@@ -78,6 +78,10 @@ const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "sc
 ## Pickles' JAR OF PICKLES, on its own PICKLES BOARD in the vents: only for
 ## the owner and Pickles (their PlayFab ID, kept as a hash), mod rank or not
 const PICKLES := "pickles"
+## the owner's SIGNED IN board: rows a page, and its size
+const SI_ROWS := 8
+const SI_SIZE := Vector2(2.5, 1.55)
+const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 const SWING_MIN := 2.5
 const HAMMER_R := 0.2
 const FLING_COOL := 0.8
@@ -141,6 +145,14 @@ var hammer_prev := Vector3.ZERO
 var hammer_has_prev := false
 var flings := 0
 var sent_flings: Array = []
+## the owner's SIGNED IN board (on the wall behind where you come in): its
+## rows, the list's version it shows, its page, and (for the self-test) the
+## IDs shown
+var si_board: Node3D
+var si_rows: Node3D
+var si_ver := -1
+var si_page := 0
+var si_shown: Array = []
 ## Pickles' PlayFab ID, hashed (a var: the self-test swaps it)
 var pickles_pf := "a5a979faea3a9d27469c2489fabdf4fcf1ab7e2ace208d585324363407b97a1c"
 ## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
@@ -427,6 +439,9 @@ func _load_hall() -> void:
 	_label(down, "UNDERGROUND", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["under"] = {"frame": down, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
+	# (only the owner) every player who's signed in, on the wall behind you
+	if roles.is_owner:
+		_build_signed_in(hw)
 	_add_exit(hl)
 	_paint_buttons()
 
@@ -489,6 +504,8 @@ func _unload_hall() -> void:
 		return
 	hall.queue_free()
 	hall = null
+	si_board = null
+	si_rows = null
 	tv_view = null
 	tv_cam = null
 	tv_screen = null
@@ -941,7 +958,9 @@ func press(id: String) -> void:
 			if pickles_ok():
 				set_item("" if item == PICKLES else PICKLES)
 		_:
-			if ITEMS.has(id):
+			if id.begins_with("si_"):
+				_press_signed_in(id)
+			elif ITEMS.has(id):
 				set_item("" if item == id else id)
 
 
@@ -989,6 +1008,8 @@ func update(dt: float, now: float) -> void:
 		_hits(now)
 	if item == "hammer":
 		_hammer(dt, now)
+	if si_board and main.playfab.players_ver != si_ver:
+		_paint_signed_in()
 	_rise_step(dt)
 	_scare_step(dt)
 	_snow_step()
@@ -1129,6 +1150,130 @@ func receive_hit(hk: Dictionary) -> String:
 	# the game closes a moment later (like a ban, but you can come back)
 	roles.quit_at = Time.get_ticks_msec() * 0.001 + 1.2
 	return "kick"
+
+
+# ================================================ the owner's SIGNED IN board
+
+## Every player who's ever signed in to PlayFab (your Worker keeps the list),
+## even if they're not playing now, newest first, 8 a page: their color,
+## name, BAN (the same "how long?" menu as BAN on the scoreboard) or UNBAN,
+## PlayFab ID and when they first signed in. Only the owner has it, on the
+## wall behind where you come in.
+func _build_signed_in(hw: float) -> void:
+	si_board = _board(Vector3(0, 1.45, hw - 0.02), "SIGNED IN", SI_SIZE)
+	si_board.rotation.y = PI
+	si_page = 0
+	si_ver = -1
+	var y := 0.56
+	for col in [["COLOR", -1.2], ["NAME", -1.0], ["BAN", -0.27], ["PLAYFAB ID", 0.02], ["FIRST SIGNED IN", 0.68]]:
+		var l := _label(si_board, col[0], 0.0008, Vector3(col[1], y, 0.02), Color("#ffd166"))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	main.playfab.fetch_players()
+	_paint_signed_in()
+
+
+## "2026-12-06T..." as "Dec 6, 2026".
+static func _day(iso: String) -> String:
+	if iso.length() < 10:
+		return "?"
+	return "%s %d, %s" % [MONTHS[clampi(int(iso.substr(5, 2)) - 1, 0, 11)], int(iso.substr(8, 2)), iso.substr(0, 4)]
+
+
+func _si_text(text: String, pix: float, x: float, y: float, color: Color) -> void:
+	var l := _label(si_rows, text, pix, Vector3(x, y, 0.02), color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+
+## The board's rows, and its bottom line: pages and REFRESH.
+func _paint_signed_in() -> void:
+	if si_board == null:
+		return
+	var pf: PlayFab = main.playfab
+	si_ver = pf.players_ver
+	if si_rows:
+		si_rows.queue_free()
+	for id in buttons.keys():
+		if str(id).begins_with("si_"):
+			buttons.erase(id)
+	si_rows = Node3D.new()
+	si_board.add_child(si_rows)
+	si_shown = []
+	var list: Array = pf.players_list
+	if list.is_empty() or pf.players_state != "ok":
+		var note := "No players yet"
+		if pf.players_state == "failed":
+			note = "Couldn't get the players: " + pf.players_problem
+		elif pf.players_state != "ok":
+			note = "Getting the players from PlayFab..."
+		var nl := _label(si_rows, note, 0.0011, Vector3(0, 0.1, 0.02), Color("#cbb8f0"))
+		nl.width = 2000
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var pages := maxi(1, ceili(list.size() / float(SI_ROWS)))
+	si_page = clampi(si_page, 0, pages - 1)
+	var white := Color("#fff7ec")
+	var red := Color("#ff6b6b")
+	for i in range(SI_ROWS):
+		var k := si_page * SI_ROWS + i
+		if k >= list.size() or pf.players_state != "ok":
+			break
+		var e: Dictionary = list[k]
+		var y := 0.42 - i * 0.12
+		si_shown.append(e["id"])
+		var sw := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.08, 0.08, 0.012)
+		sw.mesh = sm
+		var c := int(e["color"])
+		sw.material_override = Level.unshaded(VRPlayer.COLORS[c] if c >= 0 and c < VRPlayer.COLORS.size() else Color("#55505f"))
+		sw.position = Vector3(-1.13, y, 0.02)
+		si_rows.add_child(sw)
+		var banned: bool = e["banned"]
+		_si_text(str(e["name"]), 0.0009, -1.0, y, red if banned else white)
+		if e["me"]:
+			_si_text("YOU", 0.0008, -0.27, y, Color("#9f8cc9"))
+		elif banned:
+			_btn(si_rows, "si_unban:" + e["id"], "UNBAN", Vector2(-0.18, y), Vector2(0.26, 0.09), Color("#7bed9f"))
+		else:
+			_btn(si_rows, "si_ban:" + e["id"], "BAN", Vector2(-0.18, y), Vector2(0.26, 0.09), Color("#ff6b6b"))
+		_si_text(str(e["id"]), 0.0008, 0.02, y, Color("#cbb8f0"))
+		_si_text(_day(str(e["first"])), 0.0008, 0.68, y, white)
+	var fy := -0.63
+	_btn(si_rows, "si_prev", "<", Vector2(-1.05, fy), Vector2(0.16, 0.1), Color("#b197fc"))
+	var count := "%d player%s" % [list.size(), "" if list.size() == 1 else "s"]
+	var pl := _label(si_rows, "PAGE %d/%d  ·  %s" % [si_page + 1, pages, count], 0.0009, Vector3(-0.5, fy, 0.02), Color("#e9d9ff"))
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_btn(si_rows, "si_next", ">", Vector2(0.05, fy), Vector2(0.16, 0.1), Color("#b197fc"))
+	_btn(si_rows, "si_refresh", "REFRESH", Vector2(0.85, fy), Vector2(0.42, 0.1), Color("#74c0fc"))
+	# (a new button under your hand waits for it to come off first)
+	for id in buttons:
+		if str(id).begins_with("si_"):
+			buttons[id]["inside"] = [true, true]
+
+
+func _press_signed_in(id: String) -> void:
+	if not roles.is_owner:
+		return
+	var pf: PlayFab = main.playfab
+	if id == "si_prev":
+		si_page -= 1
+	elif id == "si_next":
+		si_page += 1
+	elif id == "si_refresh":
+		pf.fetch_players()
+		return
+	elif id.begins_with("si_ban:"):
+		# the same "how long?" menu as BAN on the scoreboard
+		var pid := id.substr(7)
+		var who := pid
+		for e in pf.players_list:
+			if e["id"] == pid:
+				who = str(e["name"])
+		main.rolegiver.open_pf_ban(pid, who)
+		return
+	elif id.begins_with("si_unban:"):
+		pf.ban_player(id.substr(9), 0, true)
+		return
+	_paint_signed_in()
 
 
 # ========================================================== the FLING HAMMER

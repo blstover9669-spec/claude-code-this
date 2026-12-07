@@ -447,6 +447,14 @@ func receive_ban(bk: Dictionary) -> bool:
 	return true
 
 
+## The owner banned this PlayFab account (the SIGNED IN board): BANNED, and
+## the game closes (every time, until the ban ends or the owner lifts it).
+func playfab_banned() -> void:
+	print("You're banned")
+	main.ui.toast("BANNED", Color("#ff4d4d"), true, 3.0)
+	quit_at = Time.get_ticks_msec() * 0.001 + 1.2
+
+
 ## Seconds of ban left (0: none), by the internet's clock.
 func ban_left() -> float:
 	if ban.is_empty():

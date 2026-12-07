@@ -1724,6 +1724,17 @@ func _setup_shot() -> void:
 				_look(Vents.HALL + Vector3(5.2, 1.7, 1.7), Vents.HALL + Vector3(-6.0, 0.8, -0.6))
 			else:
 				_look(Vents.HALL + Vector3(Vents.TV_X, 1.2, 1.3), Vents.HALL + Vector3(Vents.TV_X, 1.4, -2.2))
+		"signed_in":
+			# the owner's SIGNED IN board (made-up players)
+			mode = "freecam"
+			roles.is_owner = true
+			var st = load("res://scripts/selftest.gd").new()
+			playfab.fake = st._si_worker({"AB12CD34EF56A001": 24})
+			playfab.state = "in"
+			playfab.worker = "https://w.example.workers.dev"
+			vents._load_hall()
+			vents.update(0.016, 1.0)
+			_look(Vents.HALL + Vector3(0, 1.45, Vents.HALL_W * 0.5 - 1.55), Vents.HALL + Vector3(0, 1.38, Vents.HALL_W * 0.5))
 		"pickles_board", "pickles_owner":
 			# the PICKLES BOARD: as Pickles (no mod rank: only it), or as the owner (next to the MOD BOARD)
 			mode = "freecam"

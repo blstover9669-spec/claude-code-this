@@ -34,8 +34,9 @@ const RED := Color("#ff6b6b")
 const GRAY := Color("#adb5bd")
 
 var main
-## "off", "signing_in", "in", "no_connection", "failed"; "disabled" in the
-## NonSaver copy (it never signs in)
+## "off", "signing_in", "in", "no_connection", "failed", "banned" (the owner
+## banned this account: the game closes); "disabled" in the NonSaver copy
+## (it never signs in)
 var state := "off"
 ## what went wrong (for the SERVERS board)
 var problem := ""
@@ -56,6 +57,15 @@ var lb_problem := ""
 var lb_next := 0.0
 var pass_raw := "?"
 var pass_key := ""
+## your color as sent last (with the candy canes; the owner's SIGNED IN board shows it)
+var color_sent := -1
+## the owner's SIGNED IN board: every player on the Worker's list [{id, name,
+## color, first, banned, until, me}], "" / "loading" / "ok" / "failed", why
+## not, and a number that goes up when the list changes
+var players_list: Array = []
+var players_state := ""
+var players_problem := ""
+var players_ver := 0
 ## for the self-test: answers instead of the internet, (url, body) -> {net, code, json};
 ## and every call made, [url, body]
 var fake := Callable()
@@ -100,7 +110,7 @@ func update(now: float) -> void:
 				send_name()
 			elif worker != "" and role_key() != role_sent:
 				send_role()
-			elif worker != "" and now >= lb_next:
+			elif worker != "" and (now >= lb_next or main.player.color_idx != color_sent):
 				update_leaderboard()
 
 
@@ -119,6 +129,14 @@ func sign_in() -> void:
 		retry_at = clock + RETRY
 		return
 	if int(r.get("code", 0)) != 200:
+		var ej := _dict(r.get("json"))
+		if str(ej.get("error", "")) == "AccountBanned" or int(ej.get("errorCode", 0)) == 1002:
+			# the owner banned this account (the SIGNED IN board): the game closes
+			state = "banned"
+			problem = ""
+			print("PlayFab: this account is banned")
+			main.roles.playfab_banned()
+			return
 		state = "failed"
 		problem = _why(r)
 		retry_at = clock + RETRY * 2.0
@@ -209,6 +227,9 @@ func update_leaderboard(post := true) -> void:
 	var body := {"ticket": ticket}
 	if post:
 		body["value"] = int(main.player.shrooms)
+		# (and your color, for the owner's SIGNED IN board)
+		color_sent = main.player.color_idx
+		body["color"] = color_sent
 	var r: Dictionary = await _call(worker.trim_suffix("/") + "/candy", body)
 	busy = false
 	if not _went(r):
@@ -229,6 +250,52 @@ func update_leaderboard(post := true) -> void:
 		lb_problem = ""
 	if main.ui:
 		main.ui.dirty = true
+
+
+## The owner's SIGNED IN board: every player on the list, from the Worker.
+func fetch_players() -> void:
+	if state != "in" or worker == "":
+		players_state = "failed"
+		players_problem = "PlayFab isn't signed in yet" if state != "in" else "the Worker isn't set up"
+		players_ver += 1
+		return
+	players_state = "loading"
+	players_ver += 1
+	var r: Dictionary = await _call(worker.trim_suffix("/") + "/players", {"ticket": ticket})
+	var j := _dict(r.get("json"))
+	if not r.get("net", false) or int(r.get("code", 0)) != 200:
+		players_state = "failed"
+		players_problem = str(r.get("why", "")) if not r.get("net", false) else _why(r)
+	else:
+		players_list.clear()
+		var got = j.get("players", [])
+		for e in (got if typeof(got) == TYPE_ARRAY else []):
+			var d := _dict(e)
+			players_list.append({"id": str(d.get("id", "")), "name": str(d.get("name", "?")), "color": int(d.get("color", -1)),
+				"first": str(d.get("first", "")), "banned": d.get("banned", false) == true, "until": int(d.get("until", 0)),
+				"me": d.get("me", false) == true})
+		players_state = "ok"
+		players_problem = ""
+	players_ver += 1
+
+
+## The owner bans a player's PlayFab account (hours; 0: until UNBAN), or
+## lifts it; then the list again.
+func ban_player(target: String, hours: int, unban := false) -> void:
+	if state != "in" or worker == "":
+		return
+	var body := {"ticket": ticket, "target": target}
+	if unban:
+		body["unban"] = true
+	else:
+		body["hours"] = hours
+	var r: Dictionary = await _call(worker.trim_suffix("/") + "/ban", body)
+	if r.get("net", false) and int(r.get("code", 0)) == 200:
+		if unban:
+			main.ui.toast("UNBANNED", Color("#7bed9f"), true)
+	else:
+		main.ui.toast("Couldn't " + ("unban" if unban else "ban") + ": " + (_why(r) if r.get("net", false) else str(r.get("why", ""))), Color("#ffa94d"), true)
+	fetch_players()
 
 
 ## A custom role's name as a tag (capital letters, numbers and _).
@@ -316,6 +383,8 @@ func board_text() -> String:
 			return "PlayFab: couldn't sign in: " + problem
 		"disabled":
 			return "PlayFab: off in this copy"
+		"banned":
+			return "PlayFab: this account is banned"
 	if not main.has_saved_name:
 		return "PlayFab: signs in once you have a name"
 	return "PlayFab: signing in..."
@@ -325,7 +394,7 @@ func board_color() -> Color:
 	match state:
 		"in":
 			return GREEN if problem == "" else YELLOW
-		"no_connection", "failed":
+		"no_connection", "failed", "banned":
 			return RED
 		"disabled":
 			return GRAY

@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.3.7 (build 45) — SIGNED IN board:** only the owner gets a SIGNED IN board in the mod vents, on the wall behind where you come in. It lists every player who has signed in to PlayFab, even if they're not playing now, newest first, 8 a page: their color, name, BAN (or UNBAN), PlayFab ID, and when they first signed in. BAN opens the same "how long?" menu as BAN on the scoreboard (typed like 7d or 2h 30m; PlayFab counts whole hours), and SUBMIT bans their PlayFab account; UNBAN lifts it. A banned player's game says BANNED and closes when it signs in. It needs the new Worker code: players get on the list the next time they play (any version since V1.3.1), and their colors show once they have V1.3.7. Still multiplayer version 1.76.
+
 **V1.3.6 (build 44) — multiplayer version 1.76:**
 - The JAR OF PICKLES has its pictures now: bumpy pickle skin, and frosted glass.
 - Pickles in the vents (without a mod rank) is hidden from everyone else like the mods are, instead of floating up in the sky. It only works while Pickles is really in the vents room.

@@ -2066,8 +2066,9 @@ func _playfab_check() -> Dictionary:
 	pf.role_sent = "?"
 	pf.pass_raw = "?"
 	pf.retry_at = 0.0
-	# (the leaderboard's turn isn't up in this check)
+	# (the leaderboard's turn isn't up in this check, and our color is sent)
 	pf.lb_next = 1e12
+	pf.color_sent = P.color_idx
 	pf.calls.clear()
 	# a new player with no name yet: no account at all (never a nameless one)
 	var was_named: bool = m.has_saved_name
@@ -3066,6 +3067,126 @@ func _wardrobe_check() -> Dictionary:
 	_tap_key(w, "ENTER")
 	res["tos_then_left_room"] = not w.active
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## A stand-in Worker for the SIGNED IN board: 10 players (the owner one of
+## them), newest first; bans kept in `banned` (id -> hours, -1 forever).
+func _si_worker(banned: Dictionary) -> Callable:
+	var list := []
+	for i in range(10):
+		list.append({"id": "AB12CD34EF56A%03d" % i, "name": "P%d" % i, "color": i % 8 if i != 5 else -1,
+			"first": "2026-12-%02dT10:00:00Z" % (12 - i), "me": i == 3})
+	return func(url: String, body: Dictionary) -> Dictionary:
+		if url.ends_with("/players"):
+			var out := []
+			for e in list:
+				var d: Dictionary = e.duplicate()
+				d["banned"] = banned.has(d["id"])
+				d["until"] = banned.get(d["id"], 0)
+				out.append(d)
+			return {"net": true, "code": 200, "json": {"ok": true, "players": out}}
+		if url.ends_with("/ban"):
+			if body.get("unban", false):
+				banned.erase(body["target"])
+			else:
+				banned[body["target"]] = -1 if int(body.get("hours", 0)) == 0 else int(body["hours"])
+			return {"net": true, "code": 200, "json": {"ok": true}}
+		return {"net": true, "code": 404, "json": {}}
+
+
+## The owner's SIGNED IN board (mod vents, the wall behind where you come
+## in): only the owner; every player from the Worker's list (color, name,
+## BAN, PlayFab ID, first signed in), 8 a page; BAN asks how long, then bans
+## through the Worker; UNBAN; your color goes up with the candy canes; a
+## banned account signing in: BANNED, and the game closes.
+func _signedin_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var pf: PlayFab = m.playfab
+	var was_owner := r.is_owner
+	var was_role: Dictionary = r.role
+	var was := {"state": pf.state, "worker": pf.worker, "ticket": pf.ticket, "fake": pf.fake, "lb": pf.lb_next, "test": pf.test_run}
+	var banned := {}
+	pf.fake = _si_worker(banned)
+	pf.state = "in"
+	pf.worker = "https://w.example.workers.dev"
+	pf.ticket = "T1"
+	# a MODERATOR: no board
+	r.is_owner = false
+	r.role = {"role": "MODERATOR"}
+	v._load_hall()
+	res["not_for_moderators"] = v.si_board == null and not v.buttons.has("si_refresh")
+	v._unload_hall()
+	# the owner: on the wall behind where you come in, facing the room
+	r.is_owner = true
+	v._load_hall()
+	v.update(DT, now)
+	res["owner_board_behind"] = v.si_board != null and v.si_board.position.z > 1.5 \
+		and (v.si_board.global_transform.basis * Vector3(0, 0, 1)).z < -0.9
+	res["page_of_8_newest_first"] = v.si_shown.size() == 8 and v.si_shown[0] == "AB12CD34EF56A000" and v.si_shown[7] == "AB12CD34EF56A007"
+	res["ban_buttons_not_for_you"] = v.buttons.has("si_ban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A003")
+	res["day"] = Vents._day("2026-12-06T16:35:12Z") == "Dec 6, 2026"
+	v.press("si_next")
+	res["page_2"] = v.si_shown == ["AB12CD34EF56A008", "AB12CD34EF56A009"]
+	v.press("si_prev")
+	# BAN: the same "how long?" menu as BAN on the scoreboard; SUBMIT bans
+	# their PlayFab account (through the Worker); then UNBAN
+	var rg: RoleGiver = m.rolegiver
+	v.press("si_ban:AB12CD34EF56A001")
+	res["same_ban_menu"] = rg.open and rg.screen == "ban" and rg.title.text == "BAN P1" and rg.pf_target == "AB12CD34EF56A001"
+	pf.calls.clear()
+	for k in ["B:1", "B:d", "SUBMIT"]:
+		rg.press(k)
+	v.update(DT, now)
+	var bc: Array = pf.calls.filter(func(c): return str(c[0]).ends_with("/ban"))
+	res["ban_sent_1d"] = bc.size() == 1 and bc[0][1].get("target") == "AB12CD34EF56A001" and int(bc[0][1].get("hours", -1)) == 24 \
+		and banned.get("AB12CD34EF56A001", 0) == 24 and not rg.open
+	res["shows_unban"] = v.buttons.has("si_unban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A001")
+	v.press("si_unban:AB12CD34EF56A001")
+	v.update(DT, now)
+	res["unbanned"] = v.buttons.has("si_ban:AB12CD34EF56A001") and not banned.has("AB12CD34EF56A001")
+	# 30 minutes: PlayFab counts whole hours, so 1 hour
+	v.press("si_ban:AB12CD34EF56A002")
+	for k in ["B:3", "B:0", "B:m", "SUBMIT"]:
+		rg.press(k)
+	res["minutes_round_up_to_an_hour"] = banned.get("AB12CD34EF56A002", 0) == 1
+	# CANCEL: nothing happens
+	v.press("si_ban:AB12CD34EF56A004")
+	rg.press("CANCEL")
+	res["cancel"] = not banned.has("AB12CD34EF56A004") and not rg.open and rg.pf_target == ""
+	# (new buttons wait for your hand to come off first)
+	res["new_buttons_wait"] = v.buttons.keys().filter(func(k): return str(k).begins_with("si_")).all(func(k): return v.buttons[k]["inside"] == [true, true])
+	v._unload_hall()
+	res["gone_with_the_room"] = v.si_board == null
+	# your color goes up with the candy canes (the Worker writes it on the list)
+	pf.calls.clear()
+	pf.update_leaderboard()
+	res["color_sent"] = not pf.calls.is_empty() and int(pf.calls[-1][1].get("color", -1)) == P.color_idx
+	# a banned account signing in: BANNED, and the game closes
+	var was_quit: Callable = r.quit_fn
+	var quits := [0]
+	r.quit_fn = func() -> void: quits[0] += 1
+	pf.fake = func(_url: String, _body: Dictionary) -> Dictionary:
+		return {"net": true, "code": 400, "json": {"code": 400, "error": "AccountBanned", "errorCode": 1002,
+			"errorMessage": "The account making this request is currently banned"}}
+	pf.state = "off"
+	pf.sign_in()
+	res["banned_sign_in_closes_game"] = pf.state == "banned" and r.quit_at > 0.0 and pf.board_text() == "PlayFab: this account is banned"
+	r.quit_at = -1.0
+	r.quit_fn = was_quit
+	# (tidy up)
+	pf.state = was["state"]
+	pf.worker = was["worker"]
+	pf.ticket = was["ticket"]
+	pf.fake = was["fake"]
+	pf.lb_next = was["lb"]
+	pf.test_run = was["test"]
+	pf.players_list.clear()
+	pf.players_state = ""
+	r.is_owner = was_owner
+	r.role = was_role
 	return res
 
 
@@ -4343,7 +4464,7 @@ func run(main) -> void:
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check, "pickles": _pickles_check,
-					"mp6host": _mp6_host, "mp6join": _mp6_join}
+					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -4458,6 +4579,7 @@ func run(main) -> void:
 	print("SELFTEST_NONSAVER ", JSON.stringify(_nonsaver_check()))
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
+	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

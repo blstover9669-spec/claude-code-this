@@ -12,11 +12,19 @@
 //                if the role's stamp checks out, the same check the game does
 //                (stamped by the owner, or by an OWNER the owner made, for that
 //                player's ID). pass null: no role, so role tags come off.
-//   POST /candy  {ticket, value}: the candy cane leaderboard. Saves this
+//   POST /candy  {ticket, value, color}: the candy cane leaderboard. Saves this
 //                player's candy canes (with their PlayFab name), then sends
 //                back the top 10 of everyone. No value: just the top 10.
 //                Kept in PlayFab's Title Internal Data ("candy_leaderboard",
-//                the best 100).
+//                the best 100). It also writes them on the list of players
+//                ("player_roster": name, color, first sign-in, ban), which
+//                every game since V1.3.1 calls after signing in.
+//   POST /players {ticket}: that list, for the owner only (the owner's SIGNED
+//                IN board in the mod vents): every player, even offline.
+//   POST /ban    {ticket, target, hours | unban}: the owner bans a player's
+//                PlayFab account for that many hours (from the game's BAN
+//                menu: typed like 7d or 2h 30m), or lifts it (UNBAN). A banned
+//                player's game can't sign in, and closes.
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
@@ -24,6 +32,8 @@ const ROLES = ["OWNER", "CO-OWNER", "MODERATOR"];
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const LB_KEY = "candy_leaderboard";
 const LB_KEEP = 100;
+const ROSTER_KEY = "player_roster";
+const ROSTER_KEEP = 2000;
 // the owner's ID, in pieces like the game has it
 const PIECES = ["A18", "J16", "D12", "Y19", "U8", "H7", "H20", "Y4", "815", "Q1",
   "K10", "N6", "617", "G9", "214", "T3", "T2", "N13", "45", "911"];
@@ -182,11 +192,58 @@ async function signedIn(env, ticket) {
   const auth = await pf(env, "Server/AuthenticateSessionTicket", { SessionTicket: String(ticket || "") });
   const user = auth.data.UserInfo;
   if (!auth.ok || !user || auth.data.IsSessionTicketExpired) return null;
+  const ti = user.TitleInfo || {};
   return {
     pfid: user.PlayFabId,
     gameId: (user.CustomIdInfo && user.CustomIdInfo.CustomId) || "",
-    name: (user.TitleInfo && user.TitleInfo.DisplayName) || "",
+    name: ti.DisplayName || "",
+    first: ti.FirstLogin || ti.Created || user.Created || "",
   };
+}
+
+// ------------------------------------------------- the list of players
+async function readRoster(env) {
+  const got = await pf(env, "Server/GetTitleInternalData", { Keys: [ROSTER_KEY] });
+  if (!got.ok) return null;
+  try {
+    const r = JSON.parse((got.data.Data || {})[ROSTER_KEY] || "{}");
+    return r && typeof r === "object" && !Array.isArray(r) ? r : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+async function saveRoster(env, roster) {
+  const ids = Object.keys(roster);
+  if (ids.length > ROSTER_KEEP) {
+    // (only the newest ones, if it ever gets that long)
+    ids.sort((a, b) => String(roster[b].f || "").localeCompare(String(roster[a].f || "")));
+    for (const id of ids.slice(ROSTER_KEEP)) delete roster[id];
+  }
+  return pf(env, "Server/SetTitleInternalData", { Key: ROSTER_KEY, Value: JSON.stringify(roster) });
+}
+
+// Write a signed-in player on the list: name, color (newer games say it),
+// when they first signed in, and when they were last seen.
+async function remember(env, who, color) {
+  const roster = await readRoster(env);
+  if (!roster) return;
+  const e = roster[who.pfid] || {};
+  e.n = who.name || e.n || "?";
+  const c = Number(color);
+  if (color !== undefined && color !== null && Number.isInteger(c) && c >= 0 && c < 32) e.c = c;
+  e.f = e.f || who.first || new Date().toISOString();
+  e.l = Math.floor(Date.now() / 1000);
+  roster[who.pfid] = e;
+  await saveRoster(env, roster);
+}
+
+// The owner's game? (their own ID, signed in on PlayFab)
+async function owner(env, ticket) {
+  const who = await signedIn(env, ticket);
+  if (!who) return { problem: json({ ok: false, problem: "not signed in" }, 401) };
+  if (who.gameId !== ownerId(env)) return { problem: json({ ok: false, problem: "only the owner" }, 403) };
+  return { who };
 }
 
 async function role(request, env) {
@@ -239,7 +296,54 @@ async function candy(request, env) {
     if (!put.ok) return json({ ok: false, problem: put.error }, 502);
   }
   const top = best(board).slice(0, 10).map(([id, e]) => ({ name: e[0], value: e[1], me: id === who.pfid }));
+  await remember(env, who, b.color);
   return json({ ok: true, top });
+}
+
+// The owner's SIGNED IN board: everyone on the list, newest first.
+async function players(request, env) {
+  const b = await request.json().catch(() => ({}));
+  const o = await owner(env, b.ticket);
+  if (o.problem) return o.problem;
+  const roster = await readRoster(env);
+  if (!roster) return json({ ok: false, problem: "couldn't read the list" }, 502);
+  const now = Math.floor(Date.now() / 1000);
+  const list = Object.entries(roster).map(([id, e]) => {
+    const until = Number(e.b) || 0;
+    return { id, name: String(e.n || "?"), color: Number.isInteger(e.c) ? e.c : -1, first: String(e.f || ""),
+      banned: until === -1 || until > now, until, me: id === o.who.pfid };
+  });
+  list.sort((x, y) => y.first.localeCompare(x.first));
+  return json({ ok: true, players: list.slice(0, 500) });
+}
+
+// The owner bans (for some hours, or 0: until UNBAN) or unbans a player.
+async function ban(request, env) {
+  const b = await request.json().catch(() => ({}));
+  const o = await owner(env, b.ticket);
+  if (o.problem) return o.problem;
+  const target = String(b.target || "");
+  if (!/^[0-9A-F]{8,20}$/.test(target)) return json({ ok: false, problem: "no such player" }, 400);
+  if (target === o.who.pfid) return json({ ok: false, problem: "not yourself" }, 400);
+  let until = 0;
+  if (b.unban) {
+    const r = await pf(env, "Server/RevokeAllBansForUser", { PlayFabId: target });
+    if (!r.ok) return json({ ok: false, problem: r.error }, 502);
+  } else {
+    const hours = Math.max(0, Math.min(24 * 365 * 100, Math.floor(Number(b.hours) || 0)));
+    const one = { PlayFabId: target, Reason: "Banned by the owner" };
+    if (hours > 0) one.DurationInHours = hours;
+    const r = await pf(env, "Server/BanUsers", { Bans: [one] });
+    if (!r.ok) return json({ ok: false, problem: r.error }, 502);
+    until = hours > 0 ? Math.floor(Date.now() / 1000) + hours * 3600 : -1;
+  }
+  const roster = await readRoster(env);
+  if (roster && roster[target]) {
+    if (until) roster[target].b = until;
+    else delete roster[target].b;
+    await saveRoster(env, roster);
+  }
+  return json({ ok: true, until });
 }
 
 export default {
@@ -249,6 +353,8 @@ export default {
     try {
       if (request.method === "POST" && path === "/role") return await role(request, env);
       if (request.method === "POST" && path === "/candy") return await candy(request, env);
+      if (request.method === "POST" && path === "/players") return await players(request, env);
+      if (request.method === "POST" && path === "/ban") return await ban(request, env);
       if (request.method === "GET" && path === "/") return await health(request, env);
       return json({ ok: false, problem: "nothing here" }, 404);
     } catch (e) {
