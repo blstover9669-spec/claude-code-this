@@ -41,8 +41,9 @@ const P17 := "T2"
 const P18 := "N13"
 const P19 := "45"
 const P20 := "911"
-## the owner's name as a fingerprint (the name itself isn't in here)
-const OWNER_NAME_SHA := "88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3"
+## the owner's names as fingerprints (the names themselves aren't in here):
+## the first one, and the one they use now
+const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -104,8 +105,10 @@ static func owner_id() -> String:
 
 ## Is this the owner's name (upper or lower case)?
 static func owner_name(n: String) -> bool:
-	var want := test_owner_name_sha if test_owner_name_sha != "" else OWNER_NAME_SHA
-	return n.strip_edges().to_lower().sha256_text() == want
+	var h := n.strip_edges().to_lower().sha256_text()
+	if test_owner_name_sha != "":
+		return h == test_owner_name_sha
+	return h in OWNER_NAME_SHAS
 
 
 ## Every frame: once the internet's time is known, keep it for offline days.
