@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.3.4 (build 42) — moderators can't kick co-owners:** a MODERATOR's DEATH or scythe no longer kicks a CO-OWNER (their game ignores it, and so does the host). It plays with V1.3.3 in the same servers: nothing about servers changed.
+
 **V1.3.3 (build 41) — fling hammer:**
 - **Bots:** BOTS on the console now goes 0, 3, 5, 7, 9. Joining or hosting a server sets it to 0 (bots can be annoying), and it stays 0 after you leave; press BOTS to add them back.
 - **FLING HAMMER:** new under COSMETICS on the MOD BOARD in the mod vents, for the OWNER, CO-OWNER and MODERATOR ranks. Swing it into a bot or a player and they fly off the way you swung.

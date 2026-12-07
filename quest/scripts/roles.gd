@@ -389,6 +389,16 @@ static func check_hit(hk: Dictionary, my_id: String, now_unix: float) -> Diction
 
 ## The owner or a CO-OWNER bans someone for this many seconds (stamped, with
 ## the CO-OWNER's pass so the other game can check they're allowed).
+## Who stamped a hit (already checked): "OWNER" for the owner, otherwise the
+## role on the pass that rode along ("MODERATOR", "CO-OWNER"...), or "".
+static func hit_role(body: Dictionary) -> String:
+	var who := Identity.id_of(str(body.get("by", "")))
+	if who == owner_id():
+		return "OWNER"
+	var pk = body.get("pass", {})
+	return str(check_pass(pk, who).get("role", "")) if typeof(pk) == TYPE_DICTIONARY else ""
+
+
 func make_ban(target_id: String, seconds: int, p_pass := {}) -> Dictionary:
 	var body := {"v": 1, "id": target_id, "until": int(identity.now_unix()) + seconds, "at": int(identity.now_unix()),
 		"by": identity.pub_pem}

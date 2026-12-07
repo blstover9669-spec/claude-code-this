@@ -1038,7 +1038,7 @@ func _hits(now: float) -> void:
 		var p: Dictionary = net.players.get(s, {})
 		if now < float(hit_cool.get(s, 0.0)):
 			continue
-		var safe := _safe(p)
+		var safe := _safe(p) or _spares(p)
 		var spots := [a.sph_pos[0], a.sph_pos[1]]
 		var kind := ""
 		if death and not safe:
@@ -1088,6 +1088,9 @@ func receive_hit(hk: Dictionary) -> String:
 			return ""
 		fling_me(Vector3(float(f[0]), float(f[1]), float(f[2])) / 100.0)
 		return "fling"
+	# a MODERATOR can't kick a CO-OWNER
+	if not roles.is_owner and str(roles.role.get("role", "")) == "CO-OWNER" and Roles.hit_role(body) == "MODERATOR":
+		return ""
 	kicked = true
 	print("You were kicked")
 	main.ui.toast("KICKED", DeathLook.EMBER, true, 3.0)
@@ -1107,6 +1110,11 @@ func owner_rank() -> bool:
 ## Someone kicks and flings can't get: the OWNER rank, unless they're KICKABLE.
 static func _safe(p: Dictionary) -> bool:
 	return (bool(p.get("owner", false)) or str(p.get("role", "")) == "OWNER") and not bool(p.get("kickable", false))
+
+
+## Kicks you don't send: as a MODERATOR, not to a CO-OWNER.
+func _spares(p: Dictionary) -> bool:
+	return not roles.is_owner and str(roles.role.get("role", "")) == "MODERATOR" and str(p.get("role", "")) == "CO-OWNER"
 
 
 ## KICKABLE, the OWNER rank's switch on the MOD BOARD: on, mods can kick and

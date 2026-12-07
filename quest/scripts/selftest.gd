@@ -1830,6 +1830,39 @@ func _vents_check() -> Dictionary:
 	res["moderator_kick_counts"] = not Roles.check_hit(mod_hit, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
 	var cus_hit: Dictionary = (mk.call(mi, r.make_pass(mi.id, "CUSTOM", "HELPER", {"test": true, "badge": true, "tag": true})) as Roles).make_hit("K7M2X9QP4RT8ZB3WN6HD", "kick")
 	res["custom_role_kick_fails"] = Roles.check_hit(cus_hit, "K7M2X9QP4RT8ZB3WN6HD", nu).is_empty()
+	# a MODERATOR can't kick a CO-OWNER: not sent, not counted by the CO-OWNER's
+	# game, and the host doesn't take them out for it (the owner's kick still does)
+	var mod_kick_me: Dictionary = (mk.call(mi, r.make_pass(mi.id, "MODERATOR")) as Roles).make_hit(m.identity.id, "kick")
+	res["hit_says_moderator"] = Roles.hit_role(Roles.check_hit(mod_hit, "K7M2X9QP4RT8ZB3WN6HD", nu)) == "MODERATOR"
+	net.players[5]["pass_rtype"] = "CO-OWNER"
+	net.players[5]["peer"] = 77
+	net.drop_at.erase(77)
+	net._after_ban(5, {"t": "hit", "k": mod_hit})
+	res["host_keeps_co_owner"] = not net.drop_at.has(77)
+	net._after_ban(5, {"t": "hit", "k": r.make_hit("K7M2X9QP4RT8ZB3WN6HD", "kick")})
+	res["host_drops_co_owner_for_the_owner"] = net.drop_at.has(77)
+	net.drop_at.erase(77)
+	net.players[5]["pass_rtype"] = ""
+	net.players[5]["peer"] = 0
+	r.is_owner = false
+	var was_vrole: Dictionary = r.role
+	r.role = {"role": "MODERATOR"}
+	(avs[0] as RemoteAvatar).sph_pos[0] = hd + Vector3(0.45, 0, -0.1)
+	(avs[0] as RemoteAvatar).sph_pos[1] = hd + Vector3(0.45, -0.3, -0.1)
+	net.players[5]["role"] = "CO-OWNER"
+	v.set_death(true)
+	v.hit_cool.clear()
+	v.sent_hits.clear()
+	v._hits(now)
+	res["moderator_spares_co_owner"] = v.sent_hits.filter(func(e): return e[0] == 5).is_empty()
+	net.players[5]["role"] = "MODERATOR"
+	v.hit_cool.clear()
+	v._hits(now)
+	res["moderator_kicks_moderator"] = not v.sent_hits.filter(func(e): return e[0] == 5).is_empty()
+	v.set_death(false)
+	net.players[5]["role"] = ""
+	r.role = was_vrole
+	r.is_owner = true
 	# the music box: while anyone in the room is DEATH (you or them), just once
 	v.set_death(false)
 	v.update(DT, now)
@@ -1862,6 +1895,13 @@ func _vents_check() -> Dictionary:
 	res["kick_closes_game"] = v.receive_hit(to_me) == "kick" and r.quit_at > 0.0
 	r.quit_at = -1.0
 	v.kicked = false
+	# as a CO-OWNER: a MODERATOR's kick doesn't count, the owner's does
+	r.role = {"role": "CO-OWNER"}
+	res["co_owner_safe_from_moderator"] = v.receive_hit(mod_kick_me) == "" and r.quit_at < 0.0
+	res["co_owner_kicked_by_the_owner"] = v.receive_hit(to_me) == "kick" and r.quit_at > 0.0
+	r.quit_at = -1.0
+	v.kicked = false
+	r.role = {}
 	r.quit_fn = was_quit
 	r.is_owner = true
 	var scare_me := r.make_hit(m.identity.id, "scare")

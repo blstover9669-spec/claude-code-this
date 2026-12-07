@@ -1437,13 +1437,17 @@ func _relay(from: int, to: int, msg) -> void:
 
 
 ## Hosting: a real ban (stamped by someone allowed to) also takes them out
-## of the room, in case their game doesn't close by itself.
+## of the room, in case their game doesn't close by itself. So does a kick
+## (not of the OWNER rank unless they're KICKABLE, nor of a CO-OWNER by a
+## MODERATOR).
 func _after_ban(to: int, msg: Dictionary) -> void:
 	if str(msg.get("t", "")) == "hit" and players.has(to):
 		var hk = msg.get("k", {})
 		var pp: Dictionary = players[to]
-		if typeof(hk) == TYPE_DICTIONARY and str(Roles.check_hit(hk, str(pp.get("pid", "")), main.identity.now_unix()).get("kind", "")) == "kick" \
-				and (not (bool(pp.get("owner", false)) or bool(pp.get("pass_owner", false))) or bool(pp.get("kickable", false))):
+		var hb := Roles.check_hit(hk, str(pp.get("pid", "")), main.identity.now_unix()) if typeof(hk) == TYPE_DICTIONARY else {}
+		if str(hb.get("kind", "")) == "kick" \
+				and (not (bool(pp.get("owner", false)) or bool(pp.get("pass_owner", false))) or bool(pp.get("kickable", false))) \
+				and not (str(pp.get("pass_rtype", "")) == "CO-OWNER" and Roles.hit_role(hb) == "MODERATOR"):
 			drop_at[int(pp["peer"])] = clock + 2.0
 		return
 	if str(msg.get("t", "")) != "ban" or not players.has(to):
