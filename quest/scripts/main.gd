@@ -1724,6 +1724,45 @@ func _setup_shot() -> void:
 				_look(Vents.HALL + Vector3(5.2, 1.7, 1.7), Vents.HALL + Vector3(-6.0, 0.8, -0.6))
 			else:
 				_look(Vents.HALL + Vector3(Vents.TV_X, 1.2, 1.3), Vents.HALL + Vector3(Vents.TV_X, 1.4, -2.2))
+		"pickles_board", "pickles_owner":
+			# the PICKLES BOARD: as Pickles (no mod rank: only it), or as the owner (next to the MOD BOARD)
+			mode = "freecam"
+			if shot_view == "pickles_owner":
+				roles.is_owner = true
+			else:
+				roles.role = {}
+				vents.pickles_pf = "shot".sha256_text()
+				playfab.playfab_id = "shot"
+			vents._load_hall()
+			vents.set_item(Vents.PICKLES)
+			if shot_view == "pickles_owner":
+				_look(Vents.HALL + Vector3(-1.75, 1.5, 1.6), Vents.HALL + Vector3(-1.75, 1.3, -Vents.HALL_W * 0.5))
+			else:
+				_look(Vents.HALL + Vector3(0, 1.45, -Vents.HALL_W * 0.5 + 1.2), Vents.HALL + Vector3(0, 1.36, -Vents.HALL_W * 0.5))
+		"pickles_jar", "pickles_hand":
+			# the JAR OF PICKLES in someone's hand (hand: up close)
+			mode = "freecam"
+			var jav := RemoteAvatar.new()
+			add_child(jav)
+			jav.setup(level.meshes, fonts, level.phys, fx)
+			jav.set_profile("PICKLES", 2, "", "", false)
+			jav.set_vent_look(false, Vents.PICKLES)
+			var jh := Vector3(0.5, ground_y(0.5, 15.2) + 0.95, 15.2)
+			var jq := Quaternion(Vector3.UP, PI)
+			var jb := Basis(jq)
+			# (the hand as you'd hold a cup: little finger down, thumb up)
+			var jrq := jq * Quaternion(Vector3.RIGHT, PI * 0.5)
+			for k in range(6):
+				jav.push_pose(100.0 + k * 0.066, {"h": jh, "hq": jq, "l": jh + jb * Vector3(-0.45, -0.3, -0.25), "lq": jq,
+					"r": jh + jb * Vector3(0.38, -0.2, -0.35), "rq": jrq})
+			jav.update(0.016, 100.6)
+			jav.name_tag.visible = false
+			jav.id_tag.visible = false
+			var rh := jh + jb * Vector3(0.38, -0.2, -0.35)
+			if shot_view == "pickles_hand":
+				_look(rh + jb * Vector3(0.25, 0.08, -0.45), rh)
+			else:
+				_look(jh + jb * Vector3(1.3, 0.35, -2.0), jh + jb * Vector3(0.25, -0.05, -0.3))
 		"vents_board":
 			# the MOD BOARD up close, as the OWNER rank: KICKABLE on it, and the FLING HAMMER
 			mode = "freecam"

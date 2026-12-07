@@ -281,6 +281,8 @@ func set_vent_look(p_death: bool, p_item: String) -> void:
 			item_node = DeathLook.scare_card()
 		elif p_item == "hammer":
 			item_node = DeathLook.hammer()
+		elif p_item == "pickles":
+			item_node = DeathLook.pickle_jar()
 		if item_node:
 			hands[1].add_child(item_node)
 

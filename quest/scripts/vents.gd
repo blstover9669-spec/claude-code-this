@@ -75,6 +75,9 @@ const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "sc
 ## the FLING HAMMER: its head has to be swung at least this fast (m/s), hits
 ## anything this close to its middle, and the same one only again after a bit;
 ## nobody flies faster than FLING_MAX
+## Pickles' JAR OF PICKLES, on its own PICKLES BOARD in the vents: only for
+## the owner and Pickles (their PlayFab ID, kept as a hash), mod rank or not
+const PICKLES := "pickles"
 const SWING_MIN := 2.5
 const HAMMER_R := 0.2
 const FLING_COOL := 0.8
@@ -138,6 +141,8 @@ var hammer_prev := Vector3.ZERO
 var hammer_has_prev := false
 var flings := 0
 var sent_flings: Array = []
+## Pickles' PlayFab ID, hashed (a var: the self-test swaps it)
+var pickles_pf := "a5a979faea3a9d27469c2489fabdf4fcf1ab7e2ace208d585324363407b97a1c"
 ## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
 var ghost_on := false
 var ghost := false
@@ -296,8 +301,9 @@ func _load_hall() -> void:
 	if hall != null:
 		return
 	# anyone else who somehow gets here: nothing (no room, no walls, no buttons)
-	if not roles.can_vent():
+	if not may_enter():
 		return
+	var mod := roles.can_vent()
 	hall = Node3D.new()
 	hall.top_level = true
 	add_child(hall)
@@ -380,6 +386,17 @@ func _load_hall() -> void:
 		strip.material_override = glow
 		strip.position = Vector3(0, HALL_H - 0.06, side * (hw - 0.05))
 		hall.add_child(strip)
+	# the PICKLES BOARD (the owner and Pickles): left of the MOD BOARD (between
+	# the two wall vents), or in its place for Pickles without a mod rank
+	if pickles_ok():
+		var pb := _board(Vector3(-3.5 if mod else 0.0, 1.4, -hw + 0.02), "PICKLES BOARD", Vector2(1.0, 0.62))
+		_btn(pb, "pickles", "JAR OF PICKLES", Vector2(0, -0.04), Vector2(0.72, 0.16), Color("#7ed957"))
+	_build_tv(hw)
+	# (everything else in here is the mods')
+	if not mod:
+		_add_exit(hl)
+		_paint_buttons()
+		return
 	# the MOD BOARD: ENTITIES on the left, COSMETICS on the right
 	var board := _board(Vector3(0, 1.4, -hw + 0.02), "MOD BOARD", Vector2(1.56, 0.98))
 	_label(board, "ENTITIES", 0.0011, Vector3(-0.39, 0.25, 0.02), Color("#ff8a1f"))
@@ -401,7 +418,6 @@ func _load_hall() -> void:
 	for id in ITEMS:
 		_btn(board, id, ITEMS[id], Vector2(0.39, y), Vector2(0.66, 0.12), Color("#f1e8ff"))
 		y -= 0.16
-	_build_tv(hw)
 	# the other end: under the grass and snow
 	var down := Node3D.new()
 	hall.add_child(down)
@@ -411,7 +427,12 @@ func _load_hall() -> void:
 	_label(down, "UNDERGROUND", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["under"] = {"frame": down, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
-	# EXIT: a vent at the end of the room
+	_add_exit(hl)
+	_paint_buttons()
+
+
+## EXIT: a vent at the end of the room.
+func _add_exit(hl: float) -> void:
 	var exit := Node3D.new()
 	hall.add_child(exit)
 	exit.position = Vector3(hl - 0.005, 0.9, 0)
@@ -420,7 +441,6 @@ func _load_hall() -> void:
 	_label(exit, "EXIT", 0.0022, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["exit"] = {"frame": exit, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
-	_paint_buttons()
 
 
 ## The TV: a camera at the spawn draws into it (a few times a second, small,
@@ -481,6 +501,9 @@ func _unload_hall() -> void:
 ## The board shows what you've got on (DEATH, a scythe, the JUMPSCARE, the
 ## FLING HAMMER, the MODMENU, KICKABLE).
 func _paint_buttons() -> void:
+	if buttons.has("pickles"):
+		(buttons["pickles"]["label"] as Label3D).text = "JAR OF PICKLES" + (" (ON)" if item == PICKLES else "")
+		(buttons["pickles"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#ffd166") if item == PICKLES else Color("#7ed957"))
 	if buttons.has("kickable"):
 		var kb: Dictionary = buttons["kickable"]
 		(kb["mesh"] as Node3D).visible = owner_rank()
@@ -601,7 +624,7 @@ func _move_to(head_at: Vector3, face: Vector3) -> void:
 
 ## Into the mod vents, facing the MOD BOARD.
 func enter() -> void:
-	if inside or not roles.can_vent():
+	if inside or not may_enter():
 		return
 	inside = true
 	_load_hall()
@@ -892,6 +915,8 @@ func set_item(id: String) -> void:
 		held = DeathLook.scare_card()
 	elif id == "hammer":
 		held = DeathLook.hammer()
+	elif id == PICKLES:
+		held = DeathLook.pickle_jar()
 	hammer_has_prev = false
 	if held:
 		player.hands[1].node.add_child(held)
@@ -912,6 +937,9 @@ func press(id: String) -> void:
 			set_modmenu(not modmenu_on)
 		"kickable":
 			set_kickable(not kickable)
+		"pickles":
+			if pickles_ok():
+				set_item("" if item == PICKLES else PICKLES)
 		_:
 			if ITEMS.has(id):
 				set_item("" if item == id else id)
@@ -924,20 +952,23 @@ func update(dt: float, now: float) -> void:
 	var may := roles.can_vent()
 	if kickable and not owner_rank():
 		set_kickable(false)
+	# (Pickles and the owner come in for the PICKLES BOARD, mod rank or not)
+	if inside and not may_enter():
+		leave()
+	if item == PICKLES and not pickles_ok():
+		set_item("")
 	if not may:
-		if inside:
-			leave()
 		if under:
 			pop_up()
 		if death:
 			set_death(false)
-		if item != "":
+		if item != "" and item != PICKLES:
 			set_item("")
 		if ghost_on:
 			set_ghost_on(false)
 		if modmenu_on:
 			set_modmenu(false)
-	door.visible = may and not inside and not under and not rising
+	door.visible = may_enter() and not inside and not under and not rising
 	if under:
 		_under_step()
 	_ghost_keys()
@@ -1101,6 +1132,22 @@ func receive_hit(hk: Dictionary) -> String:
 
 
 # ========================================================== the FLING HAMMER
+
+## Pickles' own game: its PlayFab ID (known once it's signed in) is theirs.
+func is_pickles() -> bool:
+	var pf: String = main.playfab.playfab_id if main.playfab else ""
+	return pf != "" and pf.sha256_text() == pickles_pf
+
+
+## The PICKLES BOARD and its jar: the owner and Pickles only.
+func pickles_ok() -> bool:
+	return roles.is_owner or is_pickles()
+
+
+## Into the vents: mod ranks, and Pickles (for the PICKLES BOARD).
+func may_enter() -> bool:
+	return roles.can_vent() or pickles_ok()
+
 
 ## The OWNER rank: the owner, and OWNERs (by the owner's stamp).
 func owner_rank() -> bool:

@@ -551,7 +551,7 @@ func _me_entry() -> Dictionary:
 		"pass_owner": str(roles.role.get("role", "")) == "OWNER",
 		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
-		"kickable": main.vents != null and main.vents.kickable,
+		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
 		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost}
 
 
@@ -579,7 +579,10 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var may := _may_vent(p)
 	p["death"] = may and bool(ev.get("death", p.get("death", false)))
 	var it := str(ev.get("item", p.get("item", "")))
-	p["item"] = it if may and Vents.ITEMS.has(it) else ""
+	# (Pickles' jar: the owner, and Pickles' game, which says it's theirs)
+	p["pickles"] = bool(ev.get("pk", p.get("pickles", false)))
+	var jar: bool = it == Vents.PICKLES and (bool(p["owner"]) or bool(p["pickles"]))
+	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
 
@@ -778,7 +781,7 @@ func _profile_fields() -> Dictionary:
 	return {"name": player.pname, "color": player.color_idx, "hat": player.hat, "badge": player.face_badge,
 		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
-		"kickable": main.vents != null and main.vents.kickable}
+		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles()}
 
 
 ## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the

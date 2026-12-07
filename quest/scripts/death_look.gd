@@ -201,6 +201,37 @@ static func hammer() -> Node3D:
 	return root
 
 
+## Pickles' jar of pickles (made from the model, without its pictures): the
+## glass, four pickles, the lid with its writing, and the bottom.
+const PICKLE_JAR := "res://data/pickles_jar.res"
+const PICKLE_PARTS := {"Glass": "glass", "top": "lid", "under": "bottom"}
+
+
+## Held in the right hand like a cup: standing along the hand's -Z (from the
+## little finger to the thumb), against the palm (the hand's -X), so your hand
+## is on its side; 20 cm tall.
+const JAR_GRIP := 0.085
+static func pickle_jar() -> Node3D:
+	var root := Node3D.new()
+	root.name = "PickleJar"
+	var mi := MeshInstance3D.new()
+	var mesh: ArrayMesh = load(PICKLE_JAR)
+	mi.mesh = mesh
+	var glass := Level.lambert(Color(0.8, 0.96, 0.88, 0.32))
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mats := {"glass": glass, "lid": Level.lambert(Color("#a7adb5")), "bottom": Level.lambert(Color("#7a7529")),
+		"pickle": Level.lambert(Color("#5f9b2f")), "ink": Level.lambert(Color("#2a8c12"))}
+	for i in range(mesh.get_surface_count()):
+		var part := mesh.surface_get_name(i)
+		var kind: String = PICKLE_PARTS.get(part, "pickle" if part.begins_with("Sphere") else ("ink" if part.begins_with("Text") else "lid"))
+		mi.set_surface_override_material(i, mats[kind])
+	# (the jar's up is the hand's -Z)
+	mi.basis = Basis(Vector3.RIGHT, -PI * 0.5)
+	mi.position = Vector3(-JAR_GRIP, 0, 0)
+	root.add_child(mi)
+	return root
+
+
 ## The JUMPSCARE picture, flat on the back of your hand.
 static func scare_card() -> Node3D:
 	var root := Node3D.new()

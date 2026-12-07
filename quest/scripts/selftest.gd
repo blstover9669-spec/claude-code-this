@@ -2970,6 +2970,77 @@ func _wardrobe_check() -> Dictionary:
 	return res
 
 
+## Pickles' JAR OF PICKLES: the model (9 parts, 20 cm tall); only for the owner
+## and Pickles (their PlayFab ID, hashed); Pickles without a mod rank gets into
+## the vents with only the PICKLES BOARD; held like a cup against the palm;
+## the host keeps it on for them (nobody else); other players see it.
+func _pickles_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var pf: PlayFab = m.playfab
+	var net: Net = m.net
+	var was_owner := r.is_owner
+	var was_role: Dictionary = r.role
+	var was_pf := pf.playfab_id
+	var was_hash := v.pickles_pf
+	var mesh: ArrayMesh = load(DeathLook.PICKLE_JAR)
+	var ab := mesh.get_aabb()
+	res["jar_model"] = mesh.get_surface_count() == 9 and absf(ab.size.y - 0.2) < 0.005 and ab.size.x < 0.14
+	# somebody else: no board, no jar, no vents
+	r.is_owner = false
+	r.role = {}
+	v.pickles_pf = "TESTPICKLES".sha256_text()
+	pf.playfab_id = "SOMEONEELSE"
+	res["not_for_others"] = not v.pickles_ok() and not v.may_enter()
+	v.press("pickles")
+	res["others_cant_equip"] = v.item == ""
+	# Pickles (by PlayFab ID), no mod rank: let in, with only the PICKLES BOARD
+	pf.playfab_id = "TESTPICKLES"
+	res["pickles_recognized"] = v.is_pickles() and v.pickles_ok() and v.may_enter()
+	v.enter()
+	res["pickles_let_in"] = v.inside and v.buttons.has("pickles") and not v.buttons.has("death") and not v.buttons.has("under") \
+		and v.buttons.has("exit")
+	v.press("pickles")
+	res["jar_in_hand"] = v.item == Vents.PICKLES and v.held != null and v.held.name == "PickleJar" \
+		and (v.buttons["pickles"]["label"] as Label3D).text == "JAR OF PICKLES (ON)"
+	var jm: MeshInstance3D = v.held.get_child(0) if v.held else null
+	res["held_like_a_cup"] = jm != null and (jm.basis * Vector3.UP).distance_to(Vector3(0, 0, -1)) < 0.01 and jm.position.x < -0.05
+	v.update(DT, now)
+	res["pickles_keeps_it"] = v.item == Vents.PICKLES and v.inside
+	res["profile_says_pickles"] = bool(net._profile_fields().get("pk", false)) and net._profile_fields().get("item") == Vents.PICKLES
+	# not Pickles any more: the jar goes, and so do they (out of the vents)
+	pf.playfab_id = "SOMEONEELSE"
+	v.update(DT, now + 0.1)
+	res["jar_goes_for_others"] = v.item == "" and not v.inside
+	# the owner: both boards
+	r.is_owner = true
+	v._load_hall()
+	res["owner_both_boards"] = v.buttons.has("pickles") and v.buttons.has("death") and v.buttons.has("under")
+	v._unload_hall()
+	# the host: keeps the jar on for Pickles' game, not for anyone else
+	var p := {"name": "PK", "color": 1, "pid": "K7M2X9QP4RT8ZB3WN6HD", "owned": []}
+	net._apply_profile(p, {"name": "PK", "item": Vents.PICKLES, "pk": true})
+	res["host_keeps_pickles_jar"] = p["item"] == Vents.PICKLES
+	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
+	net._apply_profile(q, {"name": "RANDO", "item": Vents.PICKLES})
+	res["host_drops_anyone_elses"] = q["item"] == ""
+	# everyone else sees it in their hand
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_vent_look(false, Vents.PICKLES)
+	res["others_see_it"] = av.item_node != null and av.item_node.name == "PickleJar"
+	av.queue_free()
+	# (tidy up)
+	v.set_item("")
+	r.is_owner = was_owner
+	r.role = was_role
+	pf.playfab_id = was_pf
+	v.pickles_pf = was_hash
+	return res
+
+
 ## V1.3.3: the bots counter (0, 3, 5, 7, 9: joining or hosting a server
 ## starts at 0, and it stays 0 after); the FLING HAMMER (bots fly here, the
 ## host's bots through the host, players get a stamped fling, the OWNER rank
@@ -4155,7 +4226,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check}
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check, "pickles": _pickles_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -4269,6 +4340,7 @@ func run(main) -> void:
 	print("SELFTEST_TUTORIAL ", JSON.stringify(_tutorial_check()))
 	print("SELFTEST_NONSAVER ", JSON.stringify(_nonsaver_check()))
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
+	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game
