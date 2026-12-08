@@ -3634,6 +3634,55 @@ func _nonsaver_check() -> Dictionary:
 	return res
 
 
+## The NonSaver gets into the mod vents with no rank: the MOD BOARD (DEATH,
+## MODMENU, the cosmetics) and the PICKLES BOARD are there, and the jar, the
+## FLING HAMMER and DEATH stay on; the MODMENU works once it's on. No SIGNED IN
+## board, no KICKABLE switch, and it never tells other games it's Pickles.
+## Without the NonSaver (and no rank): no way in.
+func _nsvents_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var was_owner := r.is_owner
+	var was_role: Dictionary = r.role
+	r.is_owner = false
+	r.role = {}
+	v.update(DT, now)
+	res["no_rank_no_way_in"] = not v.may_enter() and not v.mod_ok() and not v.pickles_ok()
+	m.nonsaver = true
+	res["nonsaver_gets_in"] = v.may_enter() and v.mod_ok() and v.pickles_ok() and not r.can_vent() and not r.is_owner
+	v.enter()
+	res["inside"] = v.inside
+	res["mod_board_and_pickles_board"] = ["death", "modmenu", "pickles", "hammer", "scythe_s", "scythe_m", "scare", "under"].all(
+		func(id): return v.buttons.has(id))
+	res["no_signed_in_board"] = v.si_board == null
+	res["no_kickable_switch"] = not (v.buttons["kickable"]["mesh"] as Node3D).visible
+	v.set_item(Vents.PICKLES)
+	v.update(DT, now)
+	res["jar_stays"] = v.item == Vents.PICKLES
+	res["not_pickles_to_others"] = not v.is_pickles()
+	v.set_item("hammer")
+	v.update(DT, now)
+	res["hammer_stays"] = v.item == "hammer"
+	v.set_death(true)
+	v.update(DT, now)
+	res["death_stays"] = v.death
+	v.set_death(false)
+	v.set_modmenu(true)
+	v.update(DT, now)
+	res["modmenu_works"] = v.modmenu_on and m.modmenu.allowed()
+	v.set_modmenu(false)
+	v.set_item("")
+	v.leave()
+	m.nonsaver = false
+	v.update(DT, now)
+	res["back_to_normal"] = not v.may_enter() and not v.inside
+	r.is_owner = was_owner
+	r.role = was_role
+	v.update(DT, now)
+	return res
+
+
 ## The NonSaver's hidden ADVANCED MODS menu (made here by hand: the normal
 ## game never has one). A tap of Y opens it (not Y with A or B: those are
 ## other menus) and another closes it; FLY, FAST FLY (2.5 times as fast), SPEED
@@ -4752,7 +4801,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "hammer": _hammer_check, "pickles": _pickles_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join}
 			# (several, one after the other: --only=vents,roles)
@@ -4868,6 +4917,7 @@ func run(main) -> void:
 	print("SELFTEST_TUTORIAL ", JSON.stringify(_tutorial_check()))
 	print("SELFTEST_NONSAVER ", JSON.stringify(_nonsaver_check()))
 	print("SELFTEST_ADVMENU ", JSON.stringify(_adv_check()))
+	print("SELFTEST_NSVENTS ", JSON.stringify(_nsvents_check()))
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))

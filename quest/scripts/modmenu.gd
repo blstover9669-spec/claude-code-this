@@ -210,7 +210,7 @@ func set_open(v: bool) -> void:
 ## May you use it? (The Modmenu: only those allowed in the vents, and only
 ## once it's equipped there.)
 func allowed() -> bool:
-	return not full or (main.roles.can_vent() and main.vents != null and main.vents.modmenu_on)
+	return not full or (main.vents != null and main.vents.mod_ok() and main.vents.modmenu_on)
 
 
 func _pressed(side: int, action: StringName) -> bool:

@@ -315,7 +315,7 @@ func _load_hall() -> void:
 	# anyone else who somehow gets here: nothing (no room, no walls, no buttons)
 	if not may_enter():
 		return
-	var mod := roles.can_vent()
+	var mod := mod_ok()
 	hall = Node3D.new()
 	hall.top_level = true
 	add_child(hall)
@@ -924,6 +924,9 @@ func set_item(id: String) -> void:
 		return
 	item = id
 	if held:
+		# (out of the hand right away, not at the end of the frame)
+		if held.get_parent():
+			held.get_parent().remove_child(held)
 		held.queue_free()
 		held = null
 	if id.begins_with("scythe"):
@@ -968,7 +971,7 @@ func press(id: String) -> void:
 
 func update(dt: float, now: float) -> void:
 	clock = now
-	var may := roles.can_vent()
+	var may := mod_ok()
 	if kickable and not owner_rank():
 		set_kickable(false)
 	# (Pickles and the owner come in for the PICKLES BOARD, mod rank or not)
@@ -1286,12 +1289,24 @@ func is_pickles() -> bool:
 
 ## The PICKLES BOARD and its jar: the owner and Pickles only.
 func pickles_ok() -> bool:
-	return roles.is_owner or is_pickles()
+	return roles.is_owner or is_pickles() or free_pass()
 
 
 ## Into the vents: mod ranks, and Pickles (for the PICKLES BOARD).
 func may_enter() -> bool:
-	return roles.can_vent() or pickles_ok()
+	return mod_ok() or pickles_ok()
+
+
+## The NonSaver copy: the mod vents and everything on their boards (the JAR
+## OF PICKLES too), with no rank, so bans and kicks still get you. (Other
+## games only show mod things on real mods: these show on your own screen.)
+func free_pass() -> bool:
+	return main != null and main.nonsaver
+
+
+## The MOD BOARD's things: a mod rank, or the NonSaver.
+func mod_ok() -> bool:
+	return roles.can_vent() or free_pass()
 
 
 ## The OWNER rank: the owner, and OWNERs (by the owner's stamp).
