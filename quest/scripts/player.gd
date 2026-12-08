@@ -114,6 +114,10 @@ const FLY_SPEED := 10.0
 var noclip := false
 ## the Modmenu's FLY on a computer: no falling, fly the way you look
 var desk_fly := false
+## the NonSaver's hidden menu: FAST FLY flies this many times faster, SPEED
+## BOOST throws you this many times harder (1: normal, as everywhere else)
+var fly_mult := 1.0
+var mod_boost := 1.0
 ## counters for the self-test (touches started, tap sounds, dust bursts)
 var stat_contacts := 0
 var stat_taps := 0
@@ -605,7 +609,7 @@ func update_vr(dt: float, now: float) -> void:
 		any_prev = false
 		hist_n = 0
 		bounce_lock = now + 0.05
-		vel = vel.lerp(fly_dir.normalized() * FLY_SPEED, 1.0 - exp(-5.0 * dt))
+		vel = vel.lerp(fly_dir.normalized() * FLY_SPEED * fly_mult, 1.0 - exp(-5.0 * dt))
 		rig_pos += vel * dt
 		_update_head()
 
@@ -755,15 +759,16 @@ func update_vr(dt: float, now: float) -> void:
 	elif any_prev and not bounced:
 		var v := _estimate_vel(now)
 		if v.length() > VEL_LIMIT:
-			vel = v * JUMP_MULT * speed_mult
-			var mx := MAX_JUMP * speed_mult
+			vel = v * JUMP_MULT * speed_mult * mod_boost
+			var mx := MAX_JUMP * speed_mult * mod_boost
 			if vel.length() > mx:
 				vel = vel.normalized() * mx
 		else:
 			vel = Vector3.ZERO
 		hist_n = 0
-	if vel.length_squared() > MAX_SPEED * MAX_SPEED:
-		vel = vel.normalized() * MAX_SPEED
+	var cap := MAX_SPEED * maxf(mod_boost, fly_mult)
+	if vel.length_squared() > cap * cap:
+		vel = vel.normalized() * cap
 
 	_finish_frame(dt)
 
@@ -980,7 +985,7 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 		wish.y += (1.0 if bool(inp["jump"]) else 0.0) - (1.0 if bool(inp.get("down", false)) else 0.0)
 		if wish.length() > 1.0:
 			wish = wish.normalized()
-		vel = vel.lerp(wish * FLY_SPEED * (1.6 if bool(inp["sprint"]) else 1.0), 1.0 - exp(-6.0 * dt))
+		vel = vel.lerp(wish * FLY_SPEED * fly_mult * (1.6 if bool(inp["sprint"]) else 1.0), 1.0 - exp(-6.0 * dt))
 		desk_body += vel * dt
 		desk_wall = false
 		if not noclip:
@@ -989,7 +994,7 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 				desk_body = phys.rs_pos
 				vel = phys.rs_vel
 		return
-	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult
+	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult * mod_boost
 	var grounded := now - desk_ground_t < 0.12
 	var accel := (38.0 if grounded else 9.0) * dt
 	var ax := wx * top - vel.x

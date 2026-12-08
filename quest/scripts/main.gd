@@ -41,6 +41,8 @@ const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
 var modmenu: ModMenu
+## the NonSaver's hidden ADVANCED MODS menu (null everywhere else)
+var advmenu: HiddenMenu
 var console: InGameConsole
 var budget: BudgetMenu
 var testing: TestingMenu
@@ -368,6 +370,8 @@ func _desk_input() -> void:
 		testing.fake = {"0:by_button": false, "1:by_button": false, "trigger": 0.0}
 		mining.fake = {"0:grip": 0.0, "1:grip": 0.0}
 		modmenu.fake = _modmenu_keys(false, false)
+		if advmenu:
+			advmenu.fake = {"0:primary_click": false, "1:primary_click": false, "0:trigger": 0.0, "1:trigger": 0.0}
 		desk["down"] = false
 		if tutorial.typing():
 			# (the NAME wall: the letters type, the arrow keys still walk, a click still pokes)
@@ -395,6 +399,11 @@ func _desk_input() -> void:
 	# the Modmenu: X opens it (click its toggles), the right mouse button is a platform
 	var typing_name := wardrobe.active and wardrobe.view == "name"
 	modmenu.fake = _modmenu_keys(Input.is_key_pressed(KEY_X) and not typing_name, looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	if advmenu:
+		# (NonSaver) F9 three times opens the hidden menu; the right mouse button is the right trigger
+		var f9 := Input.is_key_pressed(KEY_F9)
+		advmenu.fake = {"0:primary_click": f9, "1:primary_click": f9, "0:trigger": 0.0,
+			"1:trigger": 1.0 if looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 0.0}
 
 
 ## The Modmenu's controls on a computer.
@@ -763,6 +772,14 @@ func _build() -> void:
 	budget.others = [console, testing, modmenu]
 	testing.others = [console, budget, modmenu]
 	modmenu.others = [console, budget, testing]
+	if nonsaver:
+		# the hidden ADVANCED MODS menu (both thumbsticks in, 3 times)
+		advmenu = HiddenMenu.new()
+		add_child(advmenu)
+		advmenu.setup(self)
+		advmenu.others = [console, budget, testing, modmenu]
+		for o in [console, budget, testing, modmenu]:
+			o.others.append(advmenu)
 	_make_blink()
 	net = Net.new()
 	add_child(net)
@@ -812,11 +829,11 @@ func _build() -> void:
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 
-## The NonSaver copy: this launch's save is thrown away at the next start.
+## The NonSaver copy: it never signs in to PlayFab, but it keeps its own save
+## (in its own file) like the normal game.
 func nonsaver_start() -> void:
 	nonsaver = true
 	profile_path = "user://nonsaver_session.cfg"
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(profile_path))
 	profile = ConfigFile.new()
 
 
@@ -1000,6 +1017,8 @@ func step(dt: float, now: float) -> void:
 			player.reset_hands()
 		if modmenu:
 			modmenu.update(dt, now)
+		if advmenu:
+			advmenu.update(dt, now)
 		console.update(dt, now)
 		budget.update(dt, now)
 		testing.update(dt, now)
@@ -1020,6 +1039,8 @@ func step(dt: float, now: float) -> void:
 			sim_step.call(now, dt)
 		if modmenu:
 			modmenu.update(dt, now)
+		if advmenu:
+			advmenu.update(dt, now)
 		console.update(dt, now)
 		budget.update(dt, now)
 		testing.update(dt, now)
@@ -1041,7 +1062,9 @@ func step(dt: float, now: float) -> void:
 		budget.update(dt, now)
 		testing.update(dt, now)
 		modmenu.update(dt, now)
-		player.desk_panel = console.open or budget.open or testing.open or modmenu.open
+		if advmenu:
+			advmenu.update(dt, now)
+		player.desk_panel = console.open or budget.open or testing.open or modmenu.open or (advmenu != null and advmenu.open)
 		var wview: String = wardrobe.view if player.room_mode and wardrobe.active else ""
 		if player.room_mode and wardrobe.active and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
 			# the dark room's keys are straight ahead (look a bit lower at the rules)

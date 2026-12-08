@@ -2575,6 +2575,125 @@ func _mp6_join() -> Dictionary:
 	return res
 
 
+## The NonSaver's hidden menu live, between two copies over a local message
+## board: the host is a NonSaver, the joiner the normal game. With GHOST MONKE
+## on, the joiner keeps seeing the host where it turned it on while the host
+## goes somewhere else, then sees it jump there once it's off. Then the host
+## kicks the joiner from the KICK page: the joiner's game says "You were
+## kicked from the room", and trying again it's turned away ("You were kicked
+## from this room"). (The two copies take turns through a file and its ".j".)
+##   -- --selftest --only=mp7host --nonsaver --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp7_host.pem --ownerfile=PATH
+##   -- --selftest --only=mp7join --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp7_join.pem --ownerfile=PATH
+func _mp7_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var hm: HiddenMenu = m.advmenu
+	res["nonsaver_with_menu"] = m.nonsaver and hm != null
+	if hm == null:
+		return res
+	var path := _mp_arg("--ownerfile=")
+	var say := func(t: String) -> void:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string(t)
+		f.close()
+	var heard := func(t: String) -> bool:
+		var f := FileAccess.open(path + ".j", FileAccess.READ)
+		return f != null and f.get_as_text().strip_edges() == t
+	say.call("0")
+	_mp2_setup("HACKER", Vector3(0.0, 1.5, 15.0))
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	_mp2_run(4.0)
+	# GHOST MONKE on, then off somewhere else
+	hm.set_mod("ghost", true)
+	var frozen: Vector3 = net.ghost_pose["h"]
+	_place(Vector3(2.0, 1.0, 9.0), 0.0)
+	_mp2_run(1.0)
+	res["really_moved"] = P.head.distance_to(frozen) > 4.0
+	say.call("1")
+	res["joiner_saw_frozen"] = _mp2_run(40.0, func() -> bool: return heard.call("2"))
+	hm.set_mod("ghost", false)
+	say.call("3")
+	res["joiner_saw_real_spot"] = _mp2_run(40.0, func() -> bool: return heard.call("4"))
+	# KICK > on the menu: their name, poke it
+	hm.set_open(true)
+	hm.press({"id": "kick"})
+	var b := {}
+	for x in hm.buttons:
+		if x["id"] == "kickp" and int(x["slot"]) == s:
+			b = x
+	res["kick_page_lists_them"] = not b.is_empty() and (b["label"] as Label3D).text == "KICK\nTARGET"
+	if b.is_empty():
+		return res
+	var k0 := net.kicks
+	hm.press(b)
+	res["kicked_out"] = net.players.size() == 1 and not net.players.has(s) and net.kicked_ids.size() == 1
+	# they try again: turned away
+	res["turned_away_after"] = _mp2_run(60.0, func() -> bool: return net.kicks >= k0 + 2) and net.players.size() == 1
+	_mp2_run(3.0)
+	hm.set_open(false)
+	net.leave("")
+	_mp2_run(1.0)
+	return res
+
+
+func _mp7_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var path := _mp_arg("--ownerfile=")
+	var said := func(t: String) -> bool:
+		var f := FileAccess.open(path, FileAccess.READ)
+		return f != null and f.get_as_text().strip_edges() == t
+	var reply := func(t: String) -> void:
+		var f := FileAccess.open(path + ".j", FileAccess.WRITE)
+		f.store_string(t)
+		f.close()
+	reply.call("0")
+	res["normal_game"] = not m.nonsaver and m.advmenu == null
+	_mp2_setup("TARGET", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HACKER's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	# GHOST MONKE: the host stays put for us while it's on
+	var host_at := func() -> Vector3:
+		var av: RemoteAvatar = net.avatars.get(0)
+		return av.cur.get("h", Vector3.ZERO) if av != null and not av.cur.is_empty() else Vector3.ZERO
+	res["host_ghosted"] = _mp2_run(40.0, func() -> bool: return said.call("1"))
+	_mp2_run(1.0)
+	var a0: Vector3 = host_at.call()
+	var drift := [0.0]
+	_mp2_run(5.0, func() -> bool:
+		drift[0] = maxf(drift[0], (host_at.call() as Vector3).distance_to(a0))
+		return false)
+	res["host_looks_frozen"] = a0 != Vector3.ZERO and drift[0] < 0.5
+	reply.call("2")
+	res["host_unghosted"] = _mp2_run(40.0, func() -> bool: return said.call("3"))
+	res["host_jumps_to_real_spot"] = _mp2_run(20.0, func() -> bool: return (host_at.call() as Vector3).distance_to(a0) > 4.0)
+	reply.call("4")
+	# kicked
+	res["got_kicked"] = _mp2_run(40.0, func() -> bool: return m.ui.toast_text == "You were kicked from the room")
+	res["offline_after"] = _mp2_run(5.0, func() -> bool: return net.mode == Net.OFFLINE)
+	# trying again: turned away
+	_mp2_run(3.0)
+	net.join_room(box["id"])
+	res["cant_come_back"] = _mp2_run(40.0, func() -> bool: return m.ui.toast_text == "You were kicked from this room") \
+		and net.mode != Net.JOINED
+	_mp2_run(2.0)
+	return res
+
+
 ## Voice chat live, between two copies (each "talks" a made-up sound instead
 ## of using a microphone) and checks it hears the other:
 ##   -- --selftest --only=mp4host --brokers=ws://127.0.0.1:8883/mqtt
@@ -3454,8 +3573,9 @@ func _hammer_check() -> Dictionary:
 	return res
 
 
-## The NonSaver copy: the last launch's save is thrown away (so the tutorial
-## comes back), and PlayFab never signs in (nothing sent, the board says so).
+## The NonSaver copy: it keeps its own save now (its own file: a restart
+## remembers you, the tutorial is only the first time), and PlayFab never
+## signs in (nothing sent, the board says so).
 func _nonsaver_check() -> Dictionary:
 	var res := {}
 	var pf: PlayFab = m.playfab
@@ -3466,15 +3586,19 @@ func _nonsaver_check() -> Dictionary:
 	var was_state := pf.state
 	var was_fake := pf.fake
 	var was_test := pf.test_run
+	# (loading the NonSaver's save fills in the shop too: put it all back after)
+	var keep := {"shrooms": P.shrooms, "owned": P.owned.duplicate(), "badge": P.badge, "badge_on": P.badge_on,
+		"tag": P.tag_progress, "spore": P.spore_progress, "hat": P.hat, "face": P.face_badge, "tag_on": P.nametag_on,
+		"color": P.color_idx, "voice": m.voice.on if m.voice else true}
 	var last := ConfigFile.new()
 	last.set_value("tutorial", "done", true)
 	last.set_value("player", "name", "OLDNAME")
 	last.save("user://nonsaver_session.cfg")
 	m.nonsaver_start()
-	res["last_save_thrown_away"] = m.nonsaver and m.profile_path == "user://nonsaver_session.cfg" \
-		and not FileAccess.file_exists("user://nonsaver_session.cfg")
+	res["save_kept"] = m.nonsaver and m.profile_path == "user://nonsaver_session.cfg" \
+		and FileAccess.file_exists("user://nonsaver_session.cfg")
 	m.load_profile()
-	res["tutorial_again"] = m.tutorial_needed() and not m.has_saved_name and P.pname != "OLDNAME"
+	res["remembers_you"] = not m.tutorial_needed() and m.has_saved_name and P.pname == "OLDNAME"
 	pf.setup(m)
 	var calls := {"n": 0}
 	pf.fake = func(_url: String, _body: Dictionary) -> Dictionary:
@@ -3492,9 +3616,174 @@ func _nonsaver_check() -> Dictionary:
 	m.profile = was_profile
 	m.has_saved_name = was_named
 	P.pname = was_name
+	P.shrooms = keep["shrooms"]
+	P.owned = keep["owned"]
+	P.badge = keep["badge"]
+	P.badge_on = keep["badge_on"]
+	P.tag_progress = keep["tag"]
+	P.spore_progress = keep["spore"]
+	P.set_hat(keep["hat"])
+	P.set_face_badge(keep["face"])
+	P.nametag_on = keep["tag_on"]
+	P.set_color(keep["color"])
+	if m.voice:
+		m.voice.on = keep["voice"]
 	pf.state = was_state
 	pf.fake = was_fake
 	pf.test_run = was_test
+	return res
+
+
+## The NonSaver's hidden ADVANCED MODS menu (made here by hand: the normal
+## game never has one). Both thumbsticks in, 3 times, opens it (twice isn't
+## enough) and 3 more close it; FLY, FAST FLY (2.5 times as fast), SPEED
+## BOOST, GHOST MONKE (what everyone else gets stays frozen), RIG SPAM
+## (copies of you, only on your screen, 12 at most, gone when it's off),
+## TELE POINTER (the white ball where you point; the trigger takes you
+## there), UNBAN, and KICK > (only in a room you host).
+func _adv_check() -> Dictionary:
+	var res := {}
+	res["normal_game_has_none"] = m.advmenu == null
+	var hm := HiddenMenu.new()
+	m.add_child(hm)
+	hm.setup(m)
+	var mm: ModMenu = m.modmenu
+	var run := func(frames: int, each := Callable()) -> void:
+		for i in range(frames):
+			if each.is_valid():
+				each.call()
+			# (the real order: the Modmenu first, which turns its own fly off every frame)
+			mm.update(DT, now)
+			hm.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+	var ids := func() -> Array:
+		return hm.buttons.map(func(b): return b["id"])
+	var poke := func(id: String) -> void:
+		run.call(30) # (a button waits 0.3 s before it can be poked again)
+		var b: MeshInstance3D = hm.buttons[ids.call().find(id)]["mesh"]
+		var aim_at := func() -> void:
+			var face: Vector3 = b.global_position + hm.panel.global_transform.basis.z * (HiddenMenu.BTN_D * 0.5 + 0.02)
+			P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
+		run.call(4, aim_at)
+		P.hands[1].local = P.head_local + Vector3(0.3, -0.5, 0.05)
+		run.call(4)
+	var combo := func(times: int) -> void:
+		for i in range(times):
+			hm.fake = {"0:primary_click": true, "1:primary_click": true}
+			run.call(3)
+			hm.fake = {}
+			run.call(3)
+	var home := Vector3(2, 0.9, 9)
+	_place(home, 0.0)
+	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
+	run.call(60)
+	res["closed_at_first"] = not hm.open and not hm.panel.visible
+	# one thumbstick isn't it
+	for i in range(3):
+		hm.fake = {"0:primary_click": true}
+		run.call(3)
+		hm.fake = {}
+		run.call(3)
+	res["one_stick_isnt_it"] = not hm.open
+	combo.call(2)
+	res["twice_isnt_enough"] = not hm.open
+	combo.call(1)
+	res["three_times_opens_it"] = hm.open and hm.panel.visible and m.ui.hide_watch
+	res["the_buttons"] = ids.call() == ["fly", "fast", "speed", "ghost", "rig", "tele", "unban", "kick"]
+	# FLY: the right trigger, pointing straight up
+	poke.call("fly")
+	res["fly_on"] = hm.on["fly"] and hm.buttons[ids.call().find("fly")]["label"].text == "FLY\nON"
+	hm.test_aim = Vector3.UP
+	var top := [0.0]
+	var y0 := P.head.y
+	hm.fake = {"1:trigger": 1.0}
+	run.call(90, func() -> void: top[0] = maxf(top[0], P.vel.length()))
+	hm.fake = {}
+	res["fly_goes_where_you_point"] = P.head.y - y0 > 5.0 and top[0] < VRPlayer.FLY_SPEED * 1.1
+	poke.call("fly")
+	res["fly_off"] = not hm.on["fly"] and P.fly_dir == Vector3.ZERO
+	# FAST FLY: the same, 2.5 times as fast
+	_place(home, 0.0)
+	run.call(20)
+	poke.call("fast")
+	top[0] = 0.0
+	hm.fake = {"1:trigger": 1.0}
+	run.call(90, func() -> void: top[0] = maxf(top[0], P.vel.length()))
+	hm.fake = {}
+	res["fast_fly_faster"] = P.fly_mult == HiddenMenu.FAST and top[0] > VRPlayer.FLY_SPEED * 2.0
+	poke.call("fast")
+	res["fast_fly_off"] = P.fly_mult == 1.0 and P.fly_dir == Vector3.ZERO
+	hm.test_aim = Vector3.ZERO
+	# SPEED BOOST: throws (and the speed limit) 1.6 times
+	_place(home, 0.0)
+	run.call(30)
+	poke.call("speed")
+	res["speed_boost_on"] = hm.on["speed"] and P.mod_boost == HiddenMenu.BOOST
+	poke.call("speed")
+	res["speed_boost_off"] = P.mod_boost == 1.0
+	# GHOST MONKE: everyone else keeps getting the pose from when it went on
+	poke.call("ghost")
+	var frozen: Dictionary = m.net.my_pose()
+	_place(home + Vector3(0, 0, -5), 0.0)
+	run.call(10)
+	res["ghost_monke_freezes_you"] = hm.on["ghost"] and (m.net.my_pose()["h"] as Vector3).distance_to(frozen["h"]) < 0.01 \
+		and P.head.distance_to(frozen["h"]) > 3.0
+	poke.call("ghost")
+	res["ghost_monke_off"] = m.net.ghost_pose.is_empty() and (m.net.my_pose()["h"] as Vector3).distance_to(P.head) < 0.05
+	# RIG SPAM: copies of you (only here), 12 at most, gone when it's off
+	_place(home, 0.0)
+	run.call(20)
+	poke.call("rig")
+	run.call(150)
+	var n1 := hm.rigs.size()
+	run.call(300)
+	res["rig_spam_copies"] = n1 >= 5 and hm.rigs.size() == HiddenMenu.RIG_MAX \
+		and hm.rigs.all(func(a) -> bool: return is_instance_valid(a) and (a as RemoteAvatar).pname == P.pname)
+	res["rig_spam_only_here"] = m.net.avatars.is_empty() and hm.rigs.all(func(a) -> bool: return (a as Node).get_parent() == hm)
+	poke.call("rig")
+	res["rig_spam_off_clears"] = hm.rigs.is_empty()
+	# TELE POINTER: the white ball where the right hand points, the trigger takes you there
+	_place(home, 0.0)
+	run.call(30)
+	poke.call("tele")
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.1, -0.3)
+	hm.test_aim = Vector3(0, -0.3, -1).normalized()
+	run.call(3)
+	res["tele_ball_shows"] = hm.ball.visible and not hm.tele_hit.is_empty()
+	var target: Vector3 = hm.tele_hit.get("p", P.head)
+	var before := P.head
+	hm.fake = {"1:trigger": 1.0}
+	run.call(2)
+	hm.fake = {}
+	run.call(20)
+	res["tele_takes_you_there"] = Vector2(P.head.x, P.head.z).distance_to(Vector2(target.x, target.z)) < 0.6 \
+		and Vector2(before.x, before.z).distance_to(Vector2(target.x, target.z)) > 1.5
+	hm.test_aim = Vector3.ZERO
+	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
+	poke.call("tele")
+	res["tele_off"] = not hm.ball.visible
+	# UNBAN (a button)
+	m.roles.ban = {"until": m.identity.now_unix() + 3600.0}
+	poke.call("unban")
+	res["unban_lifts_it"] = m.roles.ban.is_empty() and m.roles.ban_left() == 0.0 and not hm.on.values().has(true)
+	# KICK >: not hosting, it says so; < BACK
+	poke.call("kick")
+	res["kick_needs_your_room"] = hm.page == "kick" and hm.note.visible and hm.note.text.begins_with("Host a room") \
+		and ids.call() == ["back"]
+	poke.call("back")
+	res["back_to_mods"] = hm.page == "mods" and ids.call().size() == 8
+	combo.call(3)
+	res["three_more_close_it"] = not hm.open and not hm.panel.visible and not m.ui.hide_watch
+	# tidy up
+	hm.panel.queue_free()
+	hm.queue_free()
+	P.fly_mult = 1.0
+	P.mod_boost = 1.0
+	P.fly_dir = Vector3.ZERO
+	_place(home, 0.0)
+	run.call(2)
 	return res
 
 
@@ -4467,8 +4756,9 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "hammer": _hammer_check, "pickles": _pickles_check,
-					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check}
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "hammer": _hammer_check, "pickles": _pickles_check,
+					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
+					"mp7host": _mp7_host, "mp7join": _mp7_join}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -4581,6 +4871,7 @@ func run(main) -> void:
 	print("SELFTEST_ROLES ", JSON.stringify(_roles_check()))
 	print("SELFTEST_TUTORIAL ", JSON.stringify(_tutorial_check()))
 	print("SELFTEST_NONSAVER ", JSON.stringify(_nonsaver_check()))
+	print("SELFTEST_ADVMENU ", JSON.stringify(_adv_check()))
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))

@@ -76,6 +76,11 @@ var test_mute := false
 var test_bad_stamp := false
 ## hosting: how many joiners were turned away (their stamp didn't check out)
 var kicks := 0
+## hosting (the NonSaver's hidden menu): the IDs kicked from this room, kept
+## out until it closes
+var kicked_ids := {}
+## the NonSaver's GHOST MONKE: everyone else keeps seeing this pose (empty: off)
+var ghost_pose := {}
 ## hosting: peers to hang up on a moment from now (after their last message),
 ## and who's connected right now
 var drop_at := {}
@@ -261,6 +266,7 @@ func host_room(priv: bool) -> void:
 	private_room = priv
 	code = "%04d" % (randi() % 10000) if priv else ""
 	room_name = clean_name(player.pname) + "'s room"
+	kicked_ids = {}
 	mode = HOSTING
 	status = "Starting your room..."
 	_stun_begin("host")
@@ -694,6 +700,28 @@ func _remove_player(s: int, how: String) -> void:
 	changed.emit()
 
 
+## The NonSaver's hidden menu: the host kicks someone out of its room with
+## the room's own "kick" message (every version understands it), and keeps
+## them out until the room closes. An owner (or an OWNER) who isn't KICKABLE
+## stays. True if they're gone.
+func host_kick(s: int) -> bool:
+	if mode != HOSTING or s <= 0 or not players.has(s):
+		return false
+	var p: Dictionary = players[s]
+	if (bool(p.get("owner", false)) or bool(p.get("pass_owner", false))) and not bool(p.get("kickable", false)):
+		return false
+	kicked_ids[str(p.get("pid", ""))] = true
+	var peer := int(p["peer"])
+	print(Net.who_line("Player kicked", str(p.get("name", "?")), int(p.get("color", 0)), str(p.get("pid", "")), false))
+	kicks += 1
+	_send_event(peer, {"t": "kick", "why": "You were kicked from the room"})
+	enet.poll()
+	drop_at[peer] = _now() + 0.5
+	p["leaving"] = "poof"
+	_remove_player(s, "poof")
+	return true
+
+
 func _send_roster() -> void:
 	var list := []
 	for s in players:
@@ -919,6 +947,14 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 					enet.poll()
 					drop_at[peer] = now + 0.5
 					return
+				if kicked_ids.has(pid):
+					# kicked from this room (the NonSaver's hidden menu): not back in
+					print("Player kicked: kicked from this room before")
+					kicks += 1
+					_send_event(peer, {"t": "kick", "why": "You were kicked from this room"})
+					enet.poll()
+					drop_at[peer] = now + 0.5
+					return
 				var old := _slot_of_id(id)
 				if old > 0:
 					s = old # back after a drop-out
@@ -1107,6 +1143,9 @@ const POSE_BYTES := 64
 
 
 func my_pose() -> Dictionary:
+	# GHOST MONKE (NonSaver): everyone else sees you frozen where you turned it on
+	if not ghost_pose.is_empty():
+		return ghost_pose
 	# in the wardrobe: everyone else sees you where you left (sat on a chair)
 	if main.wardrobe.active and not world_pose.is_empty():
 		return world_pose
