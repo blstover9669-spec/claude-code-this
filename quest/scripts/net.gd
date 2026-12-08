@@ -700,16 +700,14 @@ func _remove_player(s: int, how: String) -> void:
 	changed.emit()
 
 
-## The NonSaver's hidden menu: the host kicks someone out of its room with
-## the room's own "kick" message (every version understands it), and keeps
-## them out until the room closes. An owner (or an OWNER) who isn't KICKABLE
-## stays. True if they're gone.
+## The NonSaver's hidden menu: the host kicks anyone out of its room (owners
+## too, KICKABLE or not: it's the host's room) with the room's own "kick"
+## message (every version understands it), and keeps them out until the room
+## closes. True if they're gone.
 func host_kick(s: int) -> bool:
 	if mode != HOSTING or s <= 0 or not players.has(s):
 		return false
 	var p: Dictionary = players[s]
-	if (bool(p.get("owner", false)) or bool(p.get("pass_owner", false))) and not bool(p.get("kickable", false)):
-		return false
 	kicked_ids[str(p.get("pid", ""))] = true
 	var peer := int(p["peer"])
 	print(Net.who_line("Player kicked", str(p.get("name", "?")), int(p.get("color", 0)), str(p.get("pid", "")), false))

@@ -2576,12 +2576,13 @@ func _mp6_join() -> Dictionary:
 
 
 ## The NonSaver's hidden menu live, between two copies over a local message
-## board: the host is a NonSaver, the joiner the normal game. With GHOST MONKE
-## on, the joiner keeps seeing the host where it turned it on while the host
-## goes somewhere else, then sees it jump there once it's off. Then the host
-## kicks the joiner from the KICK page: the joiner's game says "You were
-## kicked from the room", and trying again it's turned away ("You were kicked
-## from this room"). (The two copies take turns through a file and its ".j".)
+## board: the host is a NonSaver, the joiner the normal game (and the owner,
+## KICKABLE off). With GHOST MONKE on, the joiner keeps seeing the host where
+## it turned it on while the host goes somewhere else, then sees it jump there
+## once it's off. Then the host kicks the joiner (owner or not) from the KICK
+## page: the joiner's game says "You were kicked from the room", and trying
+## again it's turned away ("You were kicked from this room"). (The two copies
+## take turns through a file and its ".j"; the joiner's ID is in its ".id".)
 ##   -- --selftest --only=mp7host --nonsaver --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp7_host.pem --ownerfile=PATH
 ##   -- --selftest --only=mp7join --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp7_join.pem --ownerfile=PATH
 func _mp7_host() -> Dictionary:
@@ -2601,6 +2602,15 @@ func _mp7_host() -> Dictionary:
 		return f != null and f.get_as_text().strip_edges() == t
 	say.call("0")
 	_mp2_setup("HACKER", Vector3(0.0, 1.5, 15.0))
+	# the joiner is the owner (by its ID and the name TARGET)
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(path + ".id", FileAccess.READ)
+		if f:
+			box["id"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box["id"])))
+	Roles.test_owner_id = str(box["id"])
+	Roles.test_owner_name_sha = "target".sha256_text()
 	net.host_room(false)
 	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
 	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
@@ -2608,6 +2618,7 @@ func _mp7_host() -> Dictionary:
 		return res
 	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
 	_mp2_run(4.0)
+	res["they_are_owner_not_kickable"] = bool(net.players[s].get("owner", false)) and not bool(net.players[s].get("kickable", true))
 	# GHOST MONKE on, then off somewhere else
 	hm.set_mod("ghost", true)
 	var frozen: Vector3 = net.ghost_pose["h"]
@@ -2638,6 +2649,8 @@ func _mp7_host() -> Dictionary:
 	hm.set_open(false)
 	net.leave("")
 	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -2655,6 +2668,17 @@ func _mp7_join() -> Dictionary:
 	reply.call("0")
 	res["normal_game"] = not m.nonsaver and m.advmenu == null
 	_mp2_setup("TARGET", Vector3(3.0, 1.5, 12.0))
+	# we're the owner here (KICKABLE off), and the host gets our ID
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "target".sha256_text()
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	m.roles.load_saved()
+	m.vents.set_kickable(false)
+	res["i_am_owner_not_kickable"] = m.roles.is_owner and not m.vents.kickable
+	var idf := FileAccess.open(path + ".id", FileAccess.WRITE)
+	idf.store_string(m.identity.id)
+	idf.close()
 	var box := {"id": ""}
 	res["sees_room"] = _mp2_run(40.0, func() -> bool:
 		for e in net.room_list():
@@ -2691,6 +2715,9 @@ func _mp7_join() -> Dictionary:
 	res["cant_come_back"] = _mp2_run(40.0, func() -> bool: return m.ui.toast_text == "You were kicked from this room") \
 		and net.mode != Net.JOINED
 	_mp2_run(2.0)
+	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
 	return res
 
 

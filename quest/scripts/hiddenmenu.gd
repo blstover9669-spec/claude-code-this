@@ -14,9 +14,8 @@ extends Node3D
 ##   TELE POINTER  a white ball where your right hand points: pull the right
 ##                 trigger and you're there
 ##   UNBAN         lifts your ban (a button, not a toggle)
-##   KICK >        everyone in a room you host: poke a name to kick them (they
-##                 can't come back until the room closes; an owner who isn't
-##                 KICKABLE stays)
+##   KICK >        everyone in a room you host: poke a name to kick them, owners
+##                 too (they can't come back until the room closes)
 ## Nothing here changes what other games understand: a kick is the room's own
 ## "kick" message, and GHOST MONKE just keeps sending the same pose.
 
