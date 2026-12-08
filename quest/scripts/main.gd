@@ -371,7 +371,7 @@ func _desk_input() -> void:
 		mining.fake = {"0:grip": 0.0, "1:grip": 0.0}
 		modmenu.fake = _modmenu_keys(false, false)
 		if advmenu:
-			advmenu.fake = {"0:primary_click": false, "1:primary_click": false, "0:trigger": 0.0, "1:trigger": 0.0}
+			advmenu.fake = {"0:by_button": false, "1:ax_button": false, "1:by_button": false, "0:trigger": 0.0, "1:trigger": 0.0}
 		desk["down"] = false
 		if tutorial.typing():
 			# (the NAME wall: the letters type, the arrow keys still walk, a click still pokes)
@@ -400,9 +400,9 @@ func _desk_input() -> void:
 	var typing_name := wardrobe.active and wardrobe.view == "name"
 	modmenu.fake = _modmenu_keys(Input.is_key_pressed(KEY_X) and not typing_name, looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
 	if advmenu:
-		# (NonSaver) F9 three times opens the hidden menu; the right mouse button is the right trigger
+		# (NonSaver) F9 is Y: it opens the hidden menu; the right mouse button is the right trigger
 		var f9 := Input.is_key_pressed(KEY_F9)
-		advmenu.fake = {"0:primary_click": f9, "1:primary_click": f9, "0:trigger": 0.0,
+		advmenu.fake = {"0:by_button": f9, "1:ax_button": false, "1:by_button": false, "0:trigger": 0.0,
 			"1:trigger": 1.0 if looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 0.0}
 
 
@@ -773,7 +773,7 @@ func _build() -> void:
 	testing.others = [console, budget, modmenu]
 	modmenu.others = [console, budget, testing]
 	if nonsaver:
-		# the hidden ADVANCED MODS menu (both thumbsticks in, 3 times)
+		# the hidden ADVANCED MODS menu (a tap of Y)
 		advmenu = HiddenMenu.new()
 		add_child(advmenu)
 		advmenu.setup(self)

@@ -1,9 +1,9 @@
 class_name HiddenMenu
 extends Node3D
 ## The NonSaver copy's hidden ADVANCED MODS menu (only there: the normal game
-## never makes one). Click both thumbsticks in together 3 times (within 3
-## seconds) and it opens on your left hand; 3 times again closes it. Poke its
-## buttons with your right hand:
+## never makes one). Tap Y on the left controller and it opens on your left
+## hand; tap Y again to close it (Y together with A or B does nothing here:
+## those open other menus). Poke its buttons with your right hand:
 ##   FLY           hold a trigger to fly the way that hand points
 ##   FAST FLY      the same, 2.5 times faster
 ##   SPEED BOOST   your arms throw you 1.6 times harder
@@ -27,9 +27,6 @@ const BTN_H := 0.05
 const COLS := [-0.08, 0.08]
 const ROWS := [0.035, -0.025, -0.085, -0.145]
 const BACK_Y := -0.205
-## both thumbsticks clicked in together this many times, this quickly
-const COMBO := 3
-const COMBO_WINDOW := 3.0
 const FAST := 2.5
 const BOOST := 1.6
 ## RIG SPAM: a copy this often, this many at most (the oldest goes)
@@ -62,8 +59,9 @@ var presses := 0
 var fake := {}
 ## for the self-test: point the right hand this way (zero: the controller's own aim)
 var test_aim := Vector3.ZERO
-var both_was := false
-var clicks: Array = []
+var y_was := false
+## Y went down together with A or B (a menu combo, not this menu)
+var y_combo := false
 var trig_was := false
 ## TELE POINTER: the white ball, and where it is ({"p", "n"}, or empty: nothing there)
 var ball: MeshInstance3D
@@ -329,16 +327,15 @@ func _aim(side: int) -> Vector3:
 
 
 func update(_dt: float, now: float) -> void:
-	# the secret: both thumbsticks clicked in together, 3 times
-	var both := _pressed(0, &"primary_click") and _pressed(1, &"primary_click")
-	if both and not both_was:
-		clicks.append(now)
-		while not clicks.is_empty() and now - float(clicks[0]) > COMBO_WINDOW:
-			clicks.pop_front()
-		if clicks.size() >= COMBO:
-			clicks.clear()
+	# a tap of Y opens or closes it (not Y with A or B: those are other menus)
+	var y := _pressed(0, &"by_button")
+	if y and (_pressed(1, &"ax_button") or _pressed(1, &"by_button")):
+		y_combo = true
+	if not y and y_was:
+		if not y_combo:
 			set_open(not open)
-	both_was = both
+		y_combo = false
+	y_was = y
 	if open:
 		_poke(now)
 		if page == "kick" and now >= kick_check:

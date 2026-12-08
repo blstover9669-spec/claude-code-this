@@ -3635,8 +3635,8 @@ func _nonsaver_check() -> Dictionary:
 
 
 ## The NonSaver's hidden ADVANCED MODS menu (made here by hand: the normal
-## game never has one). Both thumbsticks in, 3 times, opens it (twice isn't
-## enough) and 3 more close it; FLY, FAST FLY (2.5 times as fast), SPEED
+## game never has one). A tap of Y opens it (not Y with A or B: those are
+## other menus) and another closes it; FLY, FAST FLY (2.5 times as fast), SPEED
 ## BOOST, GHOST MONKE (what everyone else gets stays frozen), RIG SPAM
 ## (copies of you, only on your screen, 12 at most, gone when it's off),
 ## TELE POINTER (the white ball where you point; the trigger takes you
@@ -3668,29 +3668,25 @@ func _adv_check() -> Dictionary:
 		run.call(4, aim_at)
 		P.hands[1].local = P.head_local + Vector3(0.3, -0.5, 0.05)
 		run.call(4)
-	var combo := func(times: int) -> void:
-		for i in range(times):
-			hm.fake = {"0:primary_click": true, "1:primary_click": true}
-			run.call(3)
-			hm.fake = {}
-			run.call(3)
+	var tap := func(keys: Dictionary) -> void:
+		hm.fake = keys
+		run.call(3)
+		hm.fake = {}
+		run.call(3)
 	var home := Vector3(2, 0.9, 9)
 	_place(home, 0.0)
 	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
 	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
 	run.call(60)
 	res["closed_at_first"] = not hm.open and not hm.panel.visible
-	# one thumbstick isn't it
-	for i in range(3):
-		hm.fake = {"0:primary_click": true}
-		run.call(3)
-		hm.fake = {}
-		run.call(3)
-	res["one_stick_isnt_it"] = not hm.open
-	combo.call(2)
-	res["twice_isnt_enough"] = not hm.open
-	combo.call(1)
-	res["three_times_opens_it"] = hm.open and hm.panel.visible and m.ui.hide_watch
+	tap.call({"0:by_button": true, "1:ax_button": true})
+	res["y_with_a_isnt_it"] = not hm.open
+	tap.call({"0:by_button": true, "1:by_button": true})
+	res["y_with_b_isnt_it"] = not hm.open
+	tap.call({"0:ax_button": true})
+	res["x_isnt_it"] = not hm.open
+	tap.call({"0:by_button": true})
+	res["y_tap_opens_it"] = hm.open and hm.panel.visible and m.ui.hide_watch
 	res["the_buttons"] = ids.call() == ["fly", "fast", "speed", "ghost", "rig", "tele", "unban", "kick"]
 	# FLY: the right trigger, pointing straight up
 	poke.call("fly")
@@ -3774,8 +3770,8 @@ func _adv_check() -> Dictionary:
 		and ids.call() == ["back"]
 	poke.call("back")
 	res["back_to_mods"] = hm.page == "mods" and ids.call().size() == 8
-	combo.call(3)
-	res["three_more_close_it"] = not hm.open and not hm.panel.visible and not m.ui.hide_watch
+	tap.call({"0:by_button": true})
+	res["y_tap_again_closes_it"] = not hm.open and not hm.panel.visible and not m.ui.hide_watch
 	# tidy up
 	hm.panel.queue_free()
 	hm.queue_free()
