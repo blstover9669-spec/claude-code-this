@@ -590,7 +590,7 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	# (Pickles' jar: the owner, and Pickles' game, which says it's theirs;
 	# spiritB's bananas the same: the owner, and spiritB's game)
 	p["pickles"] = bool(ev.get("pk", p.get("pickles", false)))
-	p["spirit"] = bool(ev.get("sb", p.get("spirit", false)))
+	p["spirit"] = bool(ev.get("sb", p.get("spirit", false))) or (main.vents != null and main.vents.is_spirit_pid(pid))
 	var jar: bool = it == Vents.PICKLES and (bool(p["owner"]) or bool(p["pickles"]))
 	var banana: bool = Vents.BANANAS.has(it) and (bool(p["owner"]) or bool(p["spirit"]))
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""

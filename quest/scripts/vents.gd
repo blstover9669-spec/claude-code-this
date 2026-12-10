@@ -160,8 +160,9 @@ var si_page := 0
 var si_shown: Array = []
 ## Pickles' PlayFab ID, hashed (a var: the self-test swaps it)
 var pickles_pf := "a5a979faea3a9d27469c2489fabdf4fcf1ab7e2ace208d585324363407b97a1c"
-## spiritB's PlayFab ID, hashed (a var: the self-test swaps it)
+## spiritB's PlayFab ID and in-game ID, hashed (vars: the self-test swaps them)
 var spirit_pf := "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a"
+var spirit_id := "7e9af11dd885543d8b6787264d4d8ca6cfc78eccffcd138297a8ebcf74fd39af"
 ## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
 var ghost_on := false
 var ghost := false
@@ -1313,10 +1314,19 @@ func is_pickles() -> bool:
 	return pf != "" and pf.sha256_text() == pickles_pf
 
 
-## spiritB's own game: its PlayFab ID (known once it's signed in) is theirs.
+## spiritB's own game: its in-game ID is theirs, or its PlayFab ID (known
+## once it's signed in) is.
 func is_spirit() -> bool:
+	if main.identity != null and is_spirit_pid(str(main.identity.id)):
+		return true
 	var pf: String = main.playfab.playfab_id if main.playfab else ""
 	return pf != "" and pf.sha256_text() == spirit_pf
+
+
+## Is that someone's checked in-game ID spiritB's? (The host checks everyone's
+## ID when they join, so nobody else can say it's them.)
+func is_spirit_pid(pid: String) -> bool:
+	return pid != "" and pid.sha256_text() == spirit_id
 
 
 ## The SPIRITB BOARD and its bananas: the owner and spiritB only (and the

@@ -2638,9 +2638,9 @@ func _mp8_join() -> Dictionary:
 	_mp3_owner_setup(str(box.get("owner", "")))
 	m.profile.set_value("roles", "pass", "")
 	m.roles.load_saved()
-	# we're spiritB (a stand-in PlayFab ID), with no mod rank
-	v.spirit_pf = "TESTSPIRIT".sha256_text()
-	m.playfab.playfab_id = "TESTSPIRIT"
+	# we're spiritB by our in-game ID (no PlayFab sign-in), with no mod rank
+	v.spirit_id = m.identity.id.sha256_text()
+	m.playfab.playfab_id = ""
 	res["i_am_spirit"] = v.is_spirit() and not m.roles.can_vent() and not m.roles.is_owner
 	res["sees_room"] = _mp2_run(40.0, func() -> bool:
 		for e in net.room_list():
@@ -3543,6 +3543,7 @@ func _spirit_check() -> Dictionary:
 	var was_role: Dictionary = r.role
 	var was_pf := pf.playfab_id
 	var was_hash := v.spirit_pf
+	var was_sid := v.spirit_id
 	var ok_models := true
 	for id in Vents.BANANAS:
 		var mesh: ArrayMesh = load(DeathLook.BANANA_MODELS[id])
@@ -3551,11 +3552,13 @@ func _spirit_check() -> Dictionary:
 		ok_models = ok_models and names == ["dark", "yellow", "red", "white", "stem"] and absf(ab.size.y - 0.22) < 0.005 \
 			and ab.size.x < 0.24 and ab.size.z < 0.1
 	res["banana_models"] = ok_models and Vents.BANANAS.size() == 2
-	res["real_spiritb_id_hashed"] = v.spirit_pf == "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a"
+	res["real_spiritb_id_hashed"] = v.spirit_pf == "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a" \
+		and v.spirit_id == "7e9af11dd885543d8b6787264d4d8ca6cfc78eccffcd138297a8ebcf74fd39af"
 	# somebody else: no board, no bananas, no vents
 	r.is_owner = false
 	r.role = {}
 	v.spirit_pf = "TESTSPIRIT".sha256_text()
+	v.spirit_id = "W6HD9QP4RT8ZB3NK7M2X".sha256_text()
 	pf.playfab_id = "SOMEONEELSE"
 	res["not_for_others"] = not v.spirit_ok() and not v.may_enter()
 	v.press("banana")
@@ -3605,6 +3608,16 @@ func _spirit_check() -> Dictionary:
 	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
 	net._apply_profile(q, {"name": "RANDO", "item": "banana"})
 	res["host_drops_anyone_elses"] = q["item"] == ""
+	# (spiritB by their checked in-game ID, even without saying so)
+	var sid := {"name": "SB2", "color": 1, "pid": "W6HD9QP4RT8ZB3NK7M2X", "owned": []}
+	net._apply_profile(sid, {"name": "SB2", "item": "banana"})
+	res["host_knows_spirit_by_game_id"] = sid["item"] == "banana" and bool(sid["spirit"])
+	# spiritB's own game by its in-game ID (no PlayFab sign-in)
+	pf.playfab_id = ""
+	v.spirit_id = m.identity.id.sha256_text()
+	res["spirit_by_game_id"] = v.is_spirit() and v.spirit_ok() and bool(net._profile_fields().get("sb", false))
+	v.spirit_id = "W6HD9QP4RT8ZB3NK7M2X".sha256_text()
+	res["not_spirit_otherwise"] = not v.is_spirit()
 	var pk := {"name": "PK", "color": 1, "pid": "Z9QP4RT8ZB3WN6HDK7M2", "owned": []}
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
@@ -3627,6 +3640,7 @@ func _spirit_check() -> Dictionary:
 	r.role = was_role
 	pf.playfab_id = was_pf
 	v.spirit_pf = was_hash
+	v.spirit_id = was_sid
 	return res
 
 
