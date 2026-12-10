@@ -1797,6 +1797,47 @@ func _setup_shot() -> void:
 				_look(rh + jb * Vector3(0.25, 0.08, -0.45), rh)
 			else:
 				_look(jh + jb * Vector3(1.3, 0.35, -2.0), jh + jb * Vector3(0.25, -0.05, -0.3))
+		"spirit_board", "spirit_owner":
+			# the SPIRITB BOARD: as spiritB (no mod rank: only it), or as the owner (right of the MOD BOARD)
+			mode = "freecam"
+			if shot_view == "spirit_owner":
+				roles.is_owner = true
+			else:
+				roles.role = {}
+				vents.spirit_pf = "shot".sha256_text()
+				playfab.playfab_id = "shot"
+			vents._load_hall()
+			vents.set_item("banana_smile")
+			if shot_view == "spirit_owner":
+				_look(Vents.HALL + Vector3(1.0, 1.5, 1.6), Vents.HALL + Vector3(1.0, 1.3, -Vents.HALL_W * 0.5))
+			else:
+				_look(Vents.HALL + Vector3(0, 1.45, -Vents.HALL_W * 0.5 + 1.2), Vents.HALL + Vector3(0, 1.36, -Vents.HALL_W * 0.5))
+		"banana_held", "banana_hand", "banana_hand2":
+			# a banana in someone's hand (hand: up close; hand2: the plain one, from the other side)
+			mode = "freecam"
+			var bav := RemoteAvatar.new()
+			add_child(bav)
+			bav.setup(level.meshes, fonts, level.phys, fx)
+			bav.set_profile("SPIRITB", 4, "", "", false)
+			bav.set_vent_look(false, "banana" if shot_view == "banana_hand2" else "banana_smile")
+			var bh := Vector3(0.5, ground_y(0.5, 15.2) + 0.95, 15.2)
+			var bq := Quaternion(Vector3.UP, PI)
+			var bb := Basis(bq)
+			# (the hand as you'd hold a cup: little finger down, thumb up)
+			var brq := bq * Quaternion(Vector3.RIGHT, PI * 0.5)
+			for k in range(6):
+				bav.push_pose(100.0 + k * 0.066, {"h": bh, "hq": bq, "l": bh + bb * Vector3(-0.45, -0.3, -0.25), "lq": bq,
+					"r": bh + bb * Vector3(0.38, -0.2, -0.35), "rq": brq})
+			bav.update(0.016, 100.6)
+			bav.name_tag.visible = false
+			bav.id_tag.visible = false
+			var brh := bh + bb * Vector3(0.38, -0.2, -0.35)
+			if shot_view == "banana_hand":
+				_look(brh + bb * Vector3(0.25, 0.08, -0.45), brh)
+			elif shot_view == "banana_hand2":
+				_look(brh + bb * Vector3(-0.3, 0.1, -0.5), brh)
+			else:
+				_look(bh + bb * Vector3(1.3, 0.35, -2.0), bh + bb * Vector3(0.25, -0.05, -0.3))
 		"vents_board":
 			# the MOD BOARD up close, as the OWNER rank: KICKABLE on it, and the FLING HAMMER
 			mode = "freecam"

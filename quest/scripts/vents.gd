@@ -78,6 +78,11 @@ const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "sc
 ## Pickles' JAR OF PICKLES, on its own PICKLES BOARD in the vents: only for
 ## the owner and Pickles (their PlayFab ID, kept as a hash), mod rank or not
 const PICKLES := "pickles"
+## spiritB's two bananas (made in Prisma3D), on their own SPIRITB BOARD in the
+## vents: only for the owner and spiritB (their PlayFab ID, kept as a hash),
+## mod rank or not
+const BANANAS := {"banana": "THE BANANA", "banana_smile": "SMILING BANANA"}
+const BANANA_YELLOW := Color("#ffd23f")
 ## the owner's SIGNED IN board: rows a page, and its size
 const SI_ROWS := 8
 const SI_SIZE := Vector2(2.5, 1.55)
@@ -155,6 +160,8 @@ var si_page := 0
 var si_shown: Array = []
 ## Pickles' PlayFab ID, hashed (a var: the self-test swaps it)
 var pickles_pf := "a5a979faea3a9d27469c2489fabdf4fcf1ab7e2ace208d585324363407b97a1c"
+## spiritB's PlayFab ID, hashed (a var: the self-test swaps it)
+var spirit_pf := "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a"
 ## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
 var ghost_on := false
 var ghost := false
@@ -403,6 +410,14 @@ func _load_hall() -> void:
 	if pickles_ok():
 		var pb := _board(Vector3(-3.5 if mod else 0.0, 1.4, -hw + 0.02), "PICKLES BOARD", Vector2(1.0, 0.62))
 		_btn(pb, "pickles", "JAR OF PICKLES", Vector2(0, -0.04), Vector2(0.72, 0.16), Color("#7ed957"))
+	# the SPIRITB BOARD (the owner and spiritB): right of the MOD BOARD (before
+	# the TV), or in its place for spiritB without a mod rank
+	if spirit_ok():
+		var sb := _board(Vector3(1.62 if mod else 0.0, 1.4, -hw + 0.02), "SPIRITB BOARD", Vector2(1.0, 0.8))
+		var by := 0.06
+		for id in BANANAS:
+			_btn(sb, id, BANANAS[id], Vector2(0, by), Vector2(0.78, 0.16), BANANA_YELLOW)
+			by -= 0.22
 	_build_tv(hw)
 	# (everything else in here is the mods')
 	if not mod:
@@ -518,6 +533,10 @@ func _unload_hall() -> void:
 ## The board shows what you've got on (DEATH, a scythe, the JUMPSCARE, the
 ## FLING HAMMER, the MODMENU, KICKABLE).
 func _paint_buttons() -> void:
+	for id in BANANAS:
+		if buttons.has(id):
+			(buttons[id]["label"] as Label3D).text = BANANAS[id] + (" (ON)" if item == id else "")
+			(buttons[id]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if item == id else BANANA_YELLOW)
 	if buttons.has("pickles"):
 		(buttons["pickles"]["label"] as Label3D).text = "JAR OF PICKLES" + (" (ON)" if item == PICKLES else "")
 		(buttons["pickles"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#ffd166") if item == PICKLES else Color("#7ed957"))
@@ -937,6 +956,8 @@ func set_item(id: String) -> void:
 		held = DeathLook.hammer()
 	elif id == PICKLES:
 		held = DeathLook.pickle_jar()
+	elif BANANAS.has(id):
+		held = DeathLook.banana(id)
 	hammer_has_prev = false
 	if held:
 		player.hands[1].node.add_child(held)
@@ -960,6 +981,9 @@ func press(id: String) -> void:
 		"pickles":
 			if pickles_ok():
 				set_item("" if item == PICKLES else PICKLES)
+		"banana", "banana_smile":
+			if spirit_ok():
+				set_item("" if item == id else id)
 		_:
 			if id.begins_with("si_"):
 				_press_signed_in(id)
@@ -974,17 +998,19 @@ func update(dt: float, now: float) -> void:
 	var may := mod_ok()
 	if kickable and not owner_rank():
 		set_kickable(false)
-	# (Pickles and the owner come in for the PICKLES BOARD, mod rank or not)
+	# (Pickles, spiritB and the owner come in for their boards, mod rank or not)
 	if inside and not may_enter():
 		leave()
 	if item == PICKLES and not pickles_ok():
+		set_item("")
+	if BANANAS.has(item) and not spirit_ok():
 		set_item("")
 	if not may:
 		if under:
 			pop_up()
 		if death:
 			set_death(false)
-		if item != "" and item != PICKLES:
+		if item != "" and item != PICKLES and not BANANAS.has(item):
 			set_item("")
 		if ghost_on:
 			set_ghost_on(false)
@@ -1287,14 +1313,26 @@ func is_pickles() -> bool:
 	return pf != "" and pf.sha256_text() == pickles_pf
 
 
+## spiritB's own game: its PlayFab ID (known once it's signed in) is theirs.
+func is_spirit() -> bool:
+	var pf: String = main.playfab.playfab_id if main.playfab else ""
+	return pf != "" and pf.sha256_text() == spirit_pf
+
+
+## The SPIRITB BOARD and its bananas: the owner and spiritB only (and the
+## NonSaver, which gets everything in the vents).
+func spirit_ok() -> bool:
+	return roles.is_owner or is_spirit() or free_pass()
+
+
 ## The PICKLES BOARD and its jar: the owner and Pickles only.
 func pickles_ok() -> bool:
 	return roles.is_owner or is_pickles() or free_pass()
 
 
-## Into the vents: mod ranks, and Pickles (for the PICKLES BOARD).
+## Into the vents: mod ranks, Pickles (for the PICKLES BOARD) and spiritB (the SPIRITB BOARD).
 func may_enter() -> bool:
-	return mod_ok() or pickles_ok()
+	return mod_ok() or pickles_ok() or spirit_ok()
 
 
 ## The NonSaver copy: the mod vents and everything on their boards (the JAR

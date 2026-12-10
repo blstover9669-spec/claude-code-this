@@ -2575,6 +2575,106 @@ func _mp6_join() -> Dictionary:
 	return res
 
 
+## spiritB's bananas live, between two copies over a local message board:
+## spiritB (the joiner, no mod rank) holds the SMILING BANANA and the host
+## (the owner) sees it in their hand; spiritB goes into the vents (only the
+## SPIRITB BOARD there) and vanishes for the host, then shows again; the host
+## holds THE BANANA and spiritB sees it (and says so by putting theirs away).
+##   -- --selftest --only=mp8host --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp8_host.pem --ownerfile=PATH
+##   -- --selftest --only=mp8join --brokers=ws://127.0.0.1:8883/mqtt --idkey=user://mp8_join.pem --ownerfile=PATH
+func _mp8_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	_mp3_owner_setup(m.identity.id)
+	P.owned.append("owner_badge")
+	m.roles.load_saved()
+	res["i_am_owner"] = m.roles.is_owner
+	var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.WRITE)
+	f.store_string(m.identity.id)
+	f.close()
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	var banana_on := func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and av.visible and av.item_node != null and av.item_node.name == "Banana" \
+			and (av.item_node.get_child(0) as MeshInstance3D).mesh.resource_path == DeathLook.BANANA_MODELS["banana_smile"]
+	res["see_spirits_banana"] = _mp2_run(30.0, banana_on)
+	res["host_kept_it_for_spirit"] = str(net.players[s].get("item", "")) == "banana_smile" and bool(net.players[s].get("spirit", false))
+	res["spirit_vanishes_in_vents"] = _mp2_run(30.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and not av.visible and bool(net.players[s].get("vents", false)))
+	res["spirit_back_with_banana"] = _mp2_run(30.0, banana_on)
+	v.set_item("banana")
+	res["host_banana_on"] = v.item == "banana"
+	res["spirit_saw_ours"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and av.item_node == null)
+	v.set_item("")
+	_mp2_run(3.0)
+	net.leave("")
+	_mp2_run(1.0)
+	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp8_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	_mp2_setup("SPIRITB", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.READ)
+		if f:
+			box["owner"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box.get("owner", ""))))
+	_mp3_owner_setup(str(box.get("owner", "")))
+	m.profile.set_value("roles", "pass", "")
+	m.roles.load_saved()
+	# we're spiritB (a stand-in PlayFab ID), with no mod rank
+	v.spirit_pf = "TESTSPIRIT".sha256_text()
+	m.playfab.playfab_id = "TESTSPIRIT"
+	res["i_am_spirit"] = v.is_spirit() and not m.roles.can_vent() and not m.roles.is_owner
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(3.0)
+	# 1. the SMILING BANANA in our hand
+	v.set_item("banana_smile")
+	_mp2_run(8.0)
+	# 2. into the vents (only the SPIRITB BOARD in there), and back out
+	v.enter()
+	res["in_vents_spirit_board_only"] = v.inside and v.buttons.has("banana") and not v.buttons.has("death") and not v.buttons.has("pickles")
+	_mp2_run(8.0)
+	v.leave()
+	_mp2_run(6.0)
+	res["still_holding_it"] = v.item == "banana_smile"
+	# 3. the host's banana (the plain one): we see it, then put ours away (so the host knows)
+	res["see_host_banana"] = _mp2_run(40.0, func() -> bool:
+		return net.avatars.has(0) and net.avatars[0].item_node != null and net.avatars[0].item_node.name == "Banana" \
+			and (net.avatars[0].item_node.get_child(0) as MeshInstance3D).mesh.resource_path == DeathLook.BANANA_MODELS["banana"])
+	v.set_item("")
+	_mp2_run(10.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	return res
+
+
 ## The NonSaver's hidden menu live, between two copies over a local message
 ## board: the host is a NonSaver, the joiner the normal game (and the owner,
 ## KICKABLE off). With GHOST MONKE on, the joiner keeps seeing the host where
@@ -3428,6 +3528,108 @@ func _pickles_check() -> Dictionary:
 	return res
 
 
+## spiritB's two bananas (THE BANANA, the SMILING BANANA, from the Prisma3D
+## models: boxes in 5 colors, 22 cm tall); only for the owner and spiritB
+## (their PlayFab ID, hashed); spiritB without a mod rank gets into the vents
+## with only the SPIRITB BOARD; held like the jar; the host keeps it on for
+## them (nobody else); other players see it.
+func _spirit_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var pf: PlayFab = m.playfab
+	var net: Net = m.net
+	var was_owner := r.is_owner
+	var was_role: Dictionary = r.role
+	var was_pf := pf.playfab_id
+	var was_hash := v.spirit_pf
+	var ok_models := true
+	for id in Vents.BANANAS:
+		var mesh: ArrayMesh = load(DeathLook.BANANA_MODELS[id])
+		var ab := mesh.get_aabb()
+		var names := range(mesh.get_surface_count()).map(func(i): return mesh.surface_get_name(i))
+		ok_models = ok_models and names == ["dark", "yellow", "red", "white", "stem"] and absf(ab.size.y - 0.22) < 0.005 \
+			and ab.size.x < 0.24 and ab.size.z < 0.1
+	res["banana_models"] = ok_models and Vents.BANANAS.size() == 2
+	res["real_spiritb_id_hashed"] = v.spirit_pf == "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a"
+	# somebody else: no board, no bananas, no vents
+	r.is_owner = false
+	r.role = {}
+	v.spirit_pf = "TESTSPIRIT".sha256_text()
+	pf.playfab_id = "SOMEONEELSE"
+	res["not_for_others"] = not v.spirit_ok() and not v.may_enter()
+	v.press("banana")
+	res["others_cant_equip"] = v.item == ""
+	# spiritB (by PlayFab ID), no mod rank: let in, with only the SPIRITB BOARD
+	pf.playfab_id = "TESTSPIRIT"
+	res["spirit_recognized"] = v.is_spirit() and v.spirit_ok() and v.may_enter() and not v.is_pickles()
+	v.enter()
+	res["spirit_let_in"] = v.inside and v.buttons.has("banana") and v.buttons.has("banana_smile") and not v.buttons.has("death") \
+		and not v.buttons.has("pickles") and not v.buttons.has("under") and v.buttons.has("exit")
+	v.press("banana_smile")
+	res["banana_in_hand"] = v.item == "banana_smile" and v.held != null and v.held.name == "Banana" \
+		and (v.buttons["banana_smile"]["label"] as Label3D).text == "SMILING BANANA (ON)" \
+		and (v.buttons["banana"]["label"] as Label3D).text == "THE BANANA"
+	var bm: MeshInstance3D = v.held.get_child(0) if v.held else null
+	res["held_like_the_jar"] = bm != null and (bm.basis * Vector3.UP).distance_to(Vector3(0, 0, -1)) < 0.01 and bm.position.x < -0.03 \
+		and bm.mesh.resource_path == DeathLook.BANANA_MODELS["banana_smile"]
+	var cols := []
+	if bm:
+		for i in range(bm.mesh.get_surface_count()):
+			cols.append((bm.get_surface_override_material(i) as StandardMaterial3D).albedo_color.to_html(false))
+	res["banana_colors"] = cols.size() == 5 and cols[1] == DeathLook.BANANA_COLORS["yellow"].to_html(false) \
+		and cols[2] == DeathLook.BANANA_COLORS["red"].to_html(false)
+	v.press("banana")
+	res["swap_to_the_other"] = v.item == "banana" and v.held != null and (v.held.get_child(0) as MeshInstance3D).mesh.resource_path == DeathLook.BANANA_MODELS["banana"]
+	v.update(DT, now)
+	res["spirit_keeps_it"] = v.item == "banana" and v.inside
+	res["profile_says_spirit"] = bool(net._profile_fields().get("sb", false)) and not bool(net._profile_fields().get("pk", true)) \
+		and net._profile_fields().get("item") == "banana"
+	v.press("banana")
+	res["press_again_takes_it_off"] = v.item == "" and v.held == null
+	v.press("banana")
+	# not spiritB any more: the banana goes, and so do they (out of the vents)
+	pf.playfab_id = "SOMEONEELSE"
+	v.update(DT, now + 0.1)
+	res["banana_goes_for_others"] = v.item == "" and not v.inside
+	# the owner: all three boards
+	r.is_owner = true
+	v._load_hall()
+	res["owner_all_boards"] = v.buttons.has("banana") and v.buttons.has("banana_smile") and v.buttons.has("pickles") \
+		and v.buttons.has("death") and v.buttons.has("under")
+	v._unload_hall()
+	# the host: keeps a banana on for spiritB's game and the owner's, not for anyone else
+	var p := {"name": "SB", "color": 1, "pid": "K7M2X9QP4RT8ZB3WN6HD", "owned": []}
+	net._apply_profile(p, {"name": "SB", "item": "banana_smile", "sb": true})
+	res["host_keeps_spirit_banana"] = p["item"] == "banana_smile" and bool(p["spirit"])
+	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
+	net._apply_profile(q, {"name": "RANDO", "item": "banana"})
+	res["host_drops_anyone_elses"] = q["item"] == ""
+	var pk := {"name": "PK", "color": 1, "pid": "Z9QP4RT8ZB3WN6HDK7M2", "owned": []}
+	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
+	res["pickles_cant_have_it"] = pk["item"] == ""
+	# still multiplayer version 1.76 (older games just don't show it)
+	res["multiplayer_version"] = Net.PROTO == "1.76"
+	# the host hides spiritB (no mod rank) only while they're really in the vents room
+	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
+	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
+	res["spirit_hidden_in_vents"] = Net._pickles_in_hall(in_room) and not Net._pickles_in_hall(on_island)
+	# everyone else sees it in their hand
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_vent_look(false, "banana_smile")
+	res["others_see_it"] = av.item_node != null and av.item_node.name == "Banana"
+	av.queue_free()
+	# (tidy up)
+	v.set_item("")
+	r.is_owner = was_owner
+	r.role = was_role
+	pf.playfab_id = was_pf
+	v.spirit_pf = was_hash
+	return res
+
+
 ## V1.3.3: the bots counter (0, 3, 5, 7, 9: joining or hosting a server
 ## starts at 0, and it stays 0 after); the FLING HAMMER (bots fly here, the
 ## host's bots through the host, players get a stamped fling, the OWNER rank
@@ -3680,8 +3882,8 @@ func _nsvents_check() -> Dictionary:
 	res["nonsaver_gets_in"] = v.may_enter() and v.mod_ok() and v.pickles_ok() and not r.can_vent() and not r.is_owner
 	v.enter()
 	res["inside"] = v.inside
-	res["mod_board_and_pickles_board"] = ["death", "modmenu", "pickles", "hammer", "scythe_s", "scythe_m", "scare", "under"].all(
-		func(id): return v.buttons.has(id))
+	res["mod_board_and_pickles_board"] = ["death", "modmenu", "pickles", "hammer", "scythe_s", "scythe_m", "scare", "under",
+		"banana", "banana_smile"].all(func(id): return v.buttons.has(id))
 	res["no_signed_in_board"] = v.si_board == null
 	res["no_kickable_switch"] = not (v.buttons["kickable"]["mesh"] as Node3D).visible
 	v.set_item(Vents.PICKLES)
@@ -4828,9 +5030,9 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
-					"mp7host": _mp7_host, "mp7join": _mp7_join}
+					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -4947,6 +5149,7 @@ func run(main) -> void:
 	print("SELFTEST_NSVENTS ", JSON.stringify(_nsvents_check()))
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
+	print("SELFTEST_SPIRIT ", JSON.stringify(_spirit_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
 
 	# 8. bot-only rounds of every mode

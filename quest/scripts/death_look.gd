@@ -239,6 +239,29 @@ static func pickle_jar() -> Node3D:
 	return root
 
 
+## spiritB's bananas (from the two Prisma3D models: boxes, one surface per
+## color). THE BANANA, and the SMILING BANANA (with a zigzag mouth).
+const BANANA_MODELS := {"banana": "res://data/banana.res", "banana_smile": "res://data/banana_smile.res"}
+const BANANA_COLORS := {"dark": Color(0.21, 0.21, 0.21), "yellow": Color(0.945, 0.769, 0.055),
+	"red": Color(0.906, 0.298, 0.235), "white": Color(0.925, 0.941, 0.945), "stem": Color(0.6, 0.253, 0.0)}
+## Held in the right hand like the jar: standing along the hand's -Z, against
+## the palm, looking the way you face; 22 cm tall.
+const BANANA_GRIP := 0.06
+static func banana(id: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Banana"
+	var mi := MeshInstance3D.new()
+	var mesh: ArrayMesh = load(BANANA_MODELS.get(id, BANANA_MODELS["banana"]))
+	mi.mesh = mesh
+	for i in range(mesh.get_surface_count()):
+		mi.set_surface_override_material(i, Level.lambert(BANANA_COLORS.get(mesh.surface_get_name(i), Color.WHITE)))
+	# (its up is the hand's -Z, like the jar)
+	mi.basis = Basis(Vector3.RIGHT, -PI * 0.5)
+	mi.position = Vector3(-BANANA_GRIP, 0, 0)
+	root.add_child(mi)
+	return root
+
+
 ## The JUMPSCARE picture, flat on the back of your hand.
 static func scare_card() -> Node3D:
 	var root := Node3D.new()

@@ -10,6 +10,8 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 
 [Download ShroomScramble-quest.apk](https://github.com/blstover9669-spec/claude-code-this/raw/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk) (35 MB). It's a standalone native build: Godot 4.4 with OpenXR. It launches straight into VR, needs no browser and works offline. Your hands follow the Touch controllers' grip pose.
 
+**V1.4.0 (build 48) — spiritB's bananas:** a SPIRITB BOARD in the mod vents (right of the MOD BOARD, before the TV) with two cosmetics made from spiritB's Prisma3D models: THE BANANA and the SMILING BANANA (with a zigzag mouth). Only the owner and spiritB get them (spiritB by their PlayFab ID, kept as a fingerprint). spiritB gets into the vents without a mod rank and sees only that board, like Pickles. You hold one in your right hand like the jar (22 cm tall), and everyone in the room sees it once they have V1.4.0. Still multiplayer version 1.76.
+
 **V1.3.9 (build 47) — owner stays:** the owner keeps the OWNER rank under their new name too, not only the old one (the game checks both names as fingerprints, together with the owner's ID, so nobody else gets it by copying the name). Other players' games need V1.3.9 to show the owner's badge under the new name. Still multiplayer version 1.76.
 
 **V1.3.8 (build 46) — YOU is YOU:** the candy cane leaderboard and the SIGNED IN board show names without the 4 letters the game adds to make a name unique on PlayFab: "YOU-NGEW" shows as "YOU". Still multiplayer version 1.76.

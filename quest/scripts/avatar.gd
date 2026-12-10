@@ -283,6 +283,8 @@ func set_vent_look(p_death: bool, p_item: String) -> void:
 			item_node = DeathLook.hammer()
 		elif p_item == "pickles":
 			item_node = DeathLook.pickle_jar()
+		elif Vents.BANANAS.has(p_item):
+			item_node = DeathLook.banana(p_item)
 		if item_node:
 			hands[1].add_child(item_node)
 
