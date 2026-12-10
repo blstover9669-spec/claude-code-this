@@ -12,6 +12,9 @@ uniform vec3 bottom_col : source_color = vec3(0.851, 0.608, 0.776);
 uniform vec3 sun_col : source_color = vec3(1.0, 0.941, 0.784);
 uniform vec3 sun_dir = vec3(-0.62, 0.42, 0.66);
 uniform float night = 0.0;
+// V2.0: soft high clouds drifting across (from the world's detail picture)
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform float clouds = 1.0;
 varying vec3 dir;
 void vertex() { dir = VERTEX; }
 void fragment() {
@@ -19,7 +22,14 @@ void fragment() {
 	float h = d.y;
 	vec3 c = h > 0.0 ? mix(horizon_col, top_col, pow(min(h * 1.4, 1.0), 0.55)) : mix(horizon_col, bottom_col, pow(min(-h * 2.0, 1.0), 0.6));
 	float s = max(dot(d, normalize(sun_dir)), 0.0);
-	c += sun_col * (pow(s, 900.0) * 4.0 + pow(s, 24.0) * 0.45 + pow(s, 4.0) * 0.12);
+	if (h > 0.02 && clouds > 0.0) {
+		vec2 cuv = d.xz / (h + 0.2) * 0.16 + vec2(TIME * 0.004, TIME * 0.0016);
+		float cl = texture(detail, cuv).r * 0.72 + texture(detail, cuv * 2.6).g * 0.28;
+		float a = smoothstep(0.5, 0.76, cl) * smoothstep(0.02, 0.3, h) * (1.0 - night) * 0.6 * clouds;
+		vec3 lit = mix(vec3(1.0, 0.97, 0.96), sun_col, 0.25) + sun_col * pow(s, 8.0) * 0.35;
+		c = mix(c, lit, a);
+	}
+	c += sun_col * (pow(s, 900.0) * 4.0 + pow(s, 24.0) * 0.5 + pow(s, 4.0) * 0.14);
 	if (night > 0.0) {
 		// night: deep blue, twinkling stars and a moon
 		vec3 nc = h > 0.0 ? mix(vec3(0.07, 0.08, 0.2), vec3(0.012, 0.018, 0.06), pow(min(h * 1.4, 1.0), 0.55)) : mix(vec3(0.07, 0.08, 0.2), vec3(0.03, 0.025, 0.07), min(-h * 2.0, 1.0));
@@ -104,13 +114,56 @@ void fragment() {
 """
 ## Fireflies: one multimesh of tiny glowing dots that drift, blink and wrap
 ## around wherever you are, so there are always some near you at night.
+## V2.0: world-space detail on everything (from data/detail.png): bigger soft
+## patches, fine grain, and little flowers dotted in the grass
+const DETAIL_PIC := "res://data/detail.png"
+const DETAIL_FN := """// V2.0: patches, grain and meadow flowers, in world space
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform float detail_k = 1.0;
+vec2 detail_uv(vec3 wp, vec3 wn) {
+	vec3 a = abs(wn);
+	return a.y > 0.6 ? wp.xz : (a.x > a.z ? wp.zy : wp.xy);
+}
+vec3 detailed(vec3 c, vec3 wn, vec3 wp, bool flowers) {
+	vec2 uv = detail_uv(wp, wn);
+	float big = texture(detail, uv * 0.045).r;
+	float fine = texture(detail, uv * 0.55).g;
+	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
+	float k = (green ? 0.34 : 0.17) * detail_k;
+	c *= 1.0 + (big - 0.5) * k * 1.4 + (fine - 0.5) * k;
+	if (flowers && green && wn.y > 0.75) {
+		float f = texture(detail, uv * 0.2).b;
+		float pick = texture(detail, uv * 0.013 + vec2(0.37, 0.71)).g;
+		vec3 petal = pick > 0.56 ? vec3(1.0, 0.93, 0.45) : (pick > 0.46 ? vec3(1.0, 0.68, 0.86) : vec3(0.98, 0.98, 1.0));
+		c = mix(c, petal, smoothstep(0.5, 0.68, f) * detail_k);
+	}
+	return c;
+}
+"""
+const WORLD_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+varying vec3 wpos;
+varying vec3 wnorm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+%s
+void fragment() {
+	ALBEDO = detailed(COLOR.rgb, normalize(wnorm), wpos, true);
+	ROUGHNESS = 1.0;
+}
+"""
+var detail_tex: Texture2D
+var world_mat: ShaderMaterial
 ## Christmas season: the whole map under snow
 const SNOW_FN := """// Christmas: grass and leaves turn white, and snow sits on whatever faces up
 vec3 snowy(vec3 c, vec3 wn, vec3 wp) {
 	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
 	float n = fract(sin(dot(floor(wp * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 	float up = smoothstep(0.5, 0.75, wn.y + (n - 0.5) * 0.2);
-	vec3 flake = vec3(0.9, 0.94, 1.0) * (0.93 + 0.07 * n);
+	vec3 flake = vec3(0.86, 0.9, 0.97) * (0.92 + 0.08 * n);
 	return mix(c, flake, green ? 1.0 : up);
 }
 """
@@ -124,8 +177,19 @@ void vertex() {
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 %s
+%s
 void fragment() {
-	ALBEDO = snowy(COLOR.rgb, normalize(wnorm), wpos);
+	vec3 n = normalize(wnorm);
+	vec3 base = detailed(COLOR.rgb, n, wpos, false);
+	vec3 c = snowy(base, n, wpos);
+	// V2.0: the snow sparkles (the glints move as you do)
+	float on_snow = smoothstep(0.74, 0.82, min(c.r, min(c.g, c.b)));
+	vec2 suv = detail_uv(wpos, n);
+	// soft drifts in the snow, and glints that twinkle as you move
+	c *= 1.0 + (texture(detail, suv * 0.05).r - 0.5) * 0.12 * on_snow * detail_k;
+	float tw = texture(detail, suv * 0.3 + CAMERA_POSITION_WORLD.xz * 0.06).b;
+	c = mix(c, vec3(1.3, 1.3, 1.35), smoothstep(0.62, 0.85, tw) * on_snow * detail_k);
+	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }
 """
@@ -380,7 +444,13 @@ static func unshaded(color: Color) -> StandardMaterial3D:
 
 
 func _build_static() -> void:
-	var solid := lambert(Color.WHITE, true)
+	detail_tex = load(DETAIL_PIC)
+	world_mat = ShaderMaterial.new()
+	var wsh := Shader.new()
+	wsh.code = WORLD_SHADER % DETAIL_FN
+	world_mat.shader = wsh
+	world_mat.set_shader_parameter("detail", detail_tex)
+	var solid: Material = world_mat
 	glow_mat = ShaderMaterial.new()
 	var gsh := Shader.new()
 	gsh.code = GLOW_SHADER
@@ -487,6 +557,7 @@ func _build_environment() -> void:
 	sh.code = SKY_SHADER
 	skym.shader = sh
 	skym.set_shader_parameter("sun_dir", sun_dir)
+	skym.set_shader_parameter("detail", detail_tex)
 	skym.render_priority = -100
 	sky_mat = skym
 	sky.material_override = skym
@@ -549,8 +620,10 @@ func _build_environment() -> void:
 func _make_christmas() -> void:
 	var sm := ShaderMaterial.new()
 	var sh := Shader.new()
-	sh.code = SNOW_WORLD_SHADER % SNOW_FN
+	sh.code = SNOW_WORLD_SHADER % [SNOW_FN, DETAIL_FN]
 	sm.shader = sh
+	sm.set_shader_parameter("detail", detail_tex)
+	world_mat = sm
 	(get_node("world_solid") as MeshInstance3D).material_override = sm
 	snowfall = MultiMeshInstance3D.new()
 	var mm := MultiMesh.new()

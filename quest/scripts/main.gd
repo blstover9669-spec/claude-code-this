@@ -136,7 +136,7 @@ func _ready() -> void:
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
 	headset = "" if web or pc else OS.get_model_name()
-	xmas = is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args
+	xmas = (is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args) and not "--no-xmas" in args
 	if xr_on or "--view=loading" in args:
 		_show_loading()
 		for i in range(4):
