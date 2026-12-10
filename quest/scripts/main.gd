@@ -1100,6 +1100,7 @@ func step(dt: float, now: float) -> void:
 		server_board.update(dt, now)
 		rolegiver.update(dt, now)
 		voice.update(dt, now)
+		player.talk = voice.talk_open()
 		# MUTE (and BAN, for those who can) on other players' scoreboard rows
 		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
 		notalone.update(dt, now)
@@ -1456,7 +1457,7 @@ func _setup_shot() -> void:
 		"map":
 			mode = "freecam"
 			_look(Vector3(-20.0, 55.0, 80.0), Vector3(-2.0, 0.0, 0.0))
-		"bots":
+		"bots", "bots_close":
 			mode = "freecam"
 			game.mode_idx = 0
 			game.start_countdown()
@@ -1465,7 +1466,10 @@ func _setup_shot() -> void:
 			for b in bots:
 				if b.it:
 					it_bot = b
-			_look(it_bot.pos + Vector3(3.2, 1.1, 3.2), it_bot.pos + Vector3(0, 0.2, 0))
+			if shot_view == "bots_close":
+				_look(it_bot.pos + Vector3(1.0, 0.35, 1.25), it_bot.pos + Vector3(0, 0.05, 0))
+			else:
+				_look(it_bot.pos + Vector3(3.2, 1.1, 3.2), it_bot.pos + Vector3(0, 0.2, 0))
 		"lava":
 			mode = "freecam"
 			game.mode_idx = 3
@@ -1797,6 +1801,46 @@ func _setup_shot() -> void:
 				_look(rh + jb * Vector3(0.25, 0.08, -0.45), rh)
 			else:
 				_look(jh + jb * Vector3(1.3, 0.35, -2.0), jh + jb * Vector3(0.25, -0.05, -0.3))
+		"fuzz", "fuzz_close":
+			# V2.0's fuzz up close: four players in a row (one talking), waving,
+			# reaching and resting (close: just the first two, nearer)
+			mode = "freecam"
+			var looks := [[0, "cap", 1.0], [3, "bow", 0.0], [2, "horns", 0.0], [4, "santa", 0.0]]
+			var fq := Quaternion(Vector3.UP, PI)
+			var fb := Basis(fq)
+			var base := Vector3(-1.35, ground_y(0.0, 15.2) + 0.9, 15.2)
+			for k in range(looks.size()):
+				var fav := RemoteAvatar.new()
+				add_child(fav)
+				fav.setup(level.meshes, fonts, level.phys, fx)
+				fav.set_profile(["SKY", "ROSE", "MINT", "PLUM"][k], looks[k][0], looks[k][1], "", false)
+				var fh := base + Vector3(k * 0.9, 0.0, 0.0)
+				var pl: Vector3
+				var pr: Vector3
+				match k:
+					0:
+						pl = fh + fb * Vector3(-0.42, 0.25, -0.12)
+						pr = fh + fb * Vector3(0.45, 0.32, -0.1)
+					1:
+						pl = fh + fb * Vector3(-0.25, -0.15, -0.55)
+						pr = fh + fb * Vector3(0.25, -0.12, -0.55)
+					2:
+						pl = fh + fb * Vector3(-0.38, -0.62, -0.15)
+						pr = fh + fb * Vector3(0.35, 0.35, -0.3)
+					_:
+						pl = fh + fb * Vector3(-0.5, -0.45, 0.0)
+						pr = fh + fb * Vector3(0.5, -0.45, 0.0)
+				for t in range(6):
+					fav.push_pose(100.0 + t * 0.066, {"h": fh, "hq": fq, "l": pl, "lq": fq, "r": pr, "rq": fq})
+				if looks[k][2] > 0.0:
+					fav.set_talk(1.0, 100.5)
+				fav.blink_at = 1e9
+				fav.update(0.016, 100.6)
+				fav.id_tag.visible = false
+			if shot_view == "fuzz_close":
+				_look(base + Vector3(0.45, 0.12, 1.45), base + Vector3(0.45, -0.08, 0.0))
+			else:
+				_look(base + Vector3(1.35, 0.25, 2.7), base + Vector3(1.35, -0.12, 0.0))
 		"spirit_board", "spirit_owner":
 			# the SPIRITB BOARD: as spiritB (no mod rank: only it), or as the owner (right of the MOD BOARD)
 			mode = "freecam"

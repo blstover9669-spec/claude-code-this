@@ -78,6 +78,10 @@ var free_after := false
 var dissolve_mat: ShaderMaterial
 var blink_at := 2.0
 var blink_end := 0.0
+## the mouth, and how wide it's open while they talk (from their voice)
+var mouth_node: MeshInstance3D
+var talk_amp := 0.0
+var talk_until := 0.0
 ## in the wardrobe (shown as "(In wardrobe)" instead of "(away)")
 var in_wardrobe := false
 ## their player ID ("" for the owner: hidden), and their role
@@ -141,21 +145,23 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 	badge_font = fonts["bold"]
 	hand_mat = Level.lambert(Color.WHITE)
 	arm_mat = Level.lambert(Color.WHITE)
-	body_mat = Level.lambert(Color.WHITE)
+	body_mat = Level.fur(Color.WHITE)
 	vc_mat = Level.lambert(Color.WHITE, true)
 	eye_mat = Level.lambert(Color.WHITE, true)
 	for side in range(2):
 		var n := Node3D.new()
 		n.top_level = true
 		var mitt := MeshInstance3D.new()
-		mitt.mesh = meshes["player_mitt"]
+		mitt.mesh = meshes.get("player_mitt_r" if side == 1 else "player_mitt_l", meshes["player_mitt"])
 		mitt.material_override = hand_mat
 		n.add_child(mitt)
-		var thumb := MeshInstance3D.new()
-		thumb.mesh = meshes["player_thumb"]
-		thumb.material_override = hand_mat
-		thumb.position = Vector3(-0.035 if side == 1 else 0.035, 0.0, -0.04)
-		n.add_child(thumb)
+		# (the old mitt had a thumb; V2.0's paws have just three fingers)
+		if not meshes.has("player_mitt_r"):
+			var thumb := MeshInstance3D.new()
+			thumb.mesh = meshes["player_thumb"]
+			thumb.material_override = hand_mat
+			thumb.position = Vector3(-0.035 if side == 1 else 0.035, 0.0, -0.04)
+			n.add_child(thumb)
 		add_child(n)
 		hands.append(n)
 		var arm := MeshInstance3D.new()
@@ -163,6 +169,8 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 		arm.material_override = arm_mat
 		arm.top_level = true
 		add_child(arm)
+		if meshes.has("fuzz_joint"):
+			FuzzModel.add_elbow(arm, meshes, arm_mat)
 		arms.append(arm)
 	body_root = Node3D.new()
 	body_root.top_level = true
@@ -176,11 +184,14 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 	eyes.material_override = eye_mat
 	eyes.position = Vector3(0, 0.08, 0)
 	body_root.add_child(eyes)
-	if meshes.has("mouth"):
-		var mouth := MeshInstance3D.new()
-		mouth.mesh = meshes["mouth"]
-		mouth.material_override = vc_mat
-		body_mesh.add_child(mouth)
+	# the mouth (it opens wider while they talk)
+	if meshes.has("fuzz_mouth") or meshes.has("mouth"):
+		mouth_node = MeshInstance3D.new()
+		mouth_node.mesh = meshes.get("fuzz_mouth", meshes.get("mouth"))
+		mouth_node.material_override = vc_mat
+		if meshes.has("fuzz_mouth"):
+			mouth_node.position = FuzzModel.MOUTH_AT
+		body_mesh.add_child(mouth_node)
 	hat_mesh = MeshInstance3D.new()
 	hat_mesh.material_override = vc_mat
 	hat_mesh.visible = false
@@ -418,8 +429,11 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 		var hq: Quaternion = pose["lq"] if i == 0 else pose["rq"]
 		hands[i].visible = true
 		hands[i].global_transform = Transform3D(Basis(hq), hp)
-		var shoulder := body_c + side_x * ((1.0 if i == 1 else -1.0) * 0.25) + Vector3(0, 0.02, 0)
-		_arm(i, shoulder, hp)
+		var out := side_x * (1.0 if i == 1 else -1.0)
+		var shoulder := body_c + out * 0.25 + Vector3(0, 0.02, 0)
+		# (the elbow bends down, out to the side, and a little back)
+		_arm(i, shoulder, hp, Vector3.DOWN + out * 0.6 - bb.z * 0.3)
+	_talk_step(now)
 	# where they are, for rounds (the same spheres your own fuzz uses)
 	_track(head, pose["l"], pose["r"], now)
 
@@ -444,12 +458,27 @@ func _track(head: Vector3, l: Vector3, r: Vector3, now: float) -> void:
 	sph_pos[3] = r
 
 
-func _arm(i: int, from: Vector3, to: Vector3) -> void:
+func _arm(i: int, from: Vector3, to: Vector3, hint := Vector3.DOWN) -> void:
 	var dv := to - from
 	var dl := dv.length()
 	arms[i].visible = dl > 0.08
 	if dl > 1e-4:
-		arms[i].global_transform = Transform3D(Basis(Quaternion(Vector3.UP, dv / dl)) * Basis.from_scale(Vector3(1.0, maxf(0.01, dl - 0.04), 1.0)), from)
+		FuzzModel.place_arm(arms[i], from, to, hint, 1.0, 0.04)
+
+
+## Their voice: how loud (0..1) the last bit was.
+func set_talk(amp: float, now: float) -> void:
+	talk_amp = maxf(talk_amp * 0.5, amp)
+	talk_until = now + 0.18
+
+
+func _talk_step(now: float) -> void:
+	if mouth_node == null:
+		return
+	var open := clampf(talk_amp, 0.0, 1.0) if now < talk_until else 0.0
+	if now >= talk_until:
+		talk_amp = 0.0
+	mouth_node.scale = Vector3(1.0 + open * 0.15, lerpf(mouth_node.scale.y, 1.0 + open * 1.6, 0.4), 1.0)
 
 
 func _blink(now: float) -> void:

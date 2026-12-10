@@ -231,6 +231,12 @@ func _load_meshes() -> void:
 			solid_cols = cols
 		elif String(h["name"]).begins_with("hat_"):
 			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
+	# V2.0: the new fuzz (body, eyes, mouth, paws, arms with elbows) over the
+	# old web models (the old "mouth" stays: it's not used for the fuzz any more)
+	var fm := FuzzModel.meshes()
+	for k in fm:
+		meshes[k] = fm[k]
+	meshes["player_mitt"] = fm["player_mitt_r"]
 
 
 ## Christmas cosmetics (built every time, so owned ones work all year): a
@@ -319,6 +325,16 @@ func _split_hat(id: String, verts: PackedVector3Array, norms: PackedVector3Array
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes["hatonly_" + id if i == 0 else "mouth"] = am
+
+
+## The fuzz's fur: lambert with the fur's light and dark (vertex colors),
+## and soft, lighter edges.
+static func fur(color := Color.WHITE) -> StandardMaterial3D:
+	var m := lambert(color, true)
+	m.rim_enabled = true
+	m.rim = 0.22
+	m.rim_tint = 0.8
+	return m
 
 
 static func lambert(color := Color.WHITE, vertex_colors := false) -> StandardMaterial3D:

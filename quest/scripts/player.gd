@@ -190,6 +190,9 @@ var nametag_on := false
 var tag_basis := Basis.IDENTITY
 var blink_at := 2.0
 var blink_end := 0.0
+## the mouth, and how wide your voice opens it (0..1, set by the game each frame)
+var mouth_node: MeshInstance3D
+var talk := 0.0
 
 
 func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: XRCamera3D, ctrl: Array, meshes: Dictionary) -> void:
@@ -209,14 +212,16 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 		h.controller = ctrl[side]
 		h.node = Node3D.new()
 		var mitt := MeshInstance3D.new()
-		mitt.mesh = meshes["player_mitt"]
+		mitt.mesh = meshes.get("player_mitt_r" if side == 1 else "player_mitt_l", meshes["player_mitt"])
 		mitt.material_override = hand_mat
 		h.node.add_child(mitt)
-		var thumb := MeshInstance3D.new()
-		thumb.mesh = meshes["player_thumb"]
-		thumb.material_override = hand_mat
-		thumb.position = Vector3(-0.035 if side == 1 else 0.035, 0.0, -0.04)
-		h.node.add_child(thumb)
+		# (the old mitt had a thumb; V2.0's paws have just three fingers)
+		if not meshes.has("player_mitt_r"):
+			var thumb := MeshInstance3D.new()
+			thumb.mesh = meshes["player_thumb"]
+			thumb.material_override = hand_mat
+			thumb.position = Vector3(-0.035 if side == 1 else 0.035, 0.0, -0.04)
+			h.node.add_child(thumb)
 		h.arm = MeshInstance3D.new()
 		h.arm.mesh = meshes["player_arm"]
 		h.arm.material_override = arm_mat
@@ -229,10 +234,12 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 		ma.material_override = arm_mat
 		ma.layers = BODY_LAYER
 		add_child(ma)
+		if meshes.has("fuzz_joint"):
+			FuzzModel.add_elbow(ma, meshes, arm_mat, BODY_LAYER)
 		mirror_arms.append(ma)
 	body_root = Node3D.new()
 	add_child(body_root)
-	body_mat = Level.lambert(color)
+	body_mat = Level.fur(color)
 	body_mesh = MeshInstance3D.new()
 	body_mesh.mesh = meshes["bot_body"]
 	body_mesh.material_override = body_mat
@@ -280,12 +287,15 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 	hat_mesh.layers = BODY_LAYER
 	hat_mesh.visible = false
 	body_mesh.add_child(hat_mesh)
-	if meshes.has("mouth"):
-		var mouth := MeshInstance3D.new()
-		mouth.mesh = meshes["mouth"]
-		mouth.material_override = vc
-		mouth.layers = BODY_LAYER
-		body_mesh.add_child(mouth)
+	# the mouth (in the mirror it opens wider while you talk)
+	if meshes.has("fuzz_mouth") or meshes.has("mouth"):
+		mouth_node = MeshInstance3D.new()
+		mouth_node.mesh = meshes.get("fuzz_mouth", meshes.get("mouth"))
+		mouth_node.material_override = vc
+		mouth_node.layers = BODY_LAYER
+		if meshes.has("fuzz_mouth"):
+			mouth_node.position = FuzzModel.MOUTH_AT
+		body_mesh.add_child(mouth_node)
 
 
 func set_name_font(f: Font) -> void:
@@ -853,6 +863,9 @@ func update_visuals() -> void:
 		blink_end = now + 0.12
 		blink_at = now + randf_range(2.0, 6.0)
 	body_eyes.scale.y = 0.12 if now < blink_end else 1.0
+	if mouth_node:
+		var open := clampf(talk, 0.0, 1.0)
+		mouth_node.scale = Vector3(1.0 + open * 0.15, lerpf(mouth_node.scale.y, 1.0 + open * 1.6, 0.4), 1.0)
 	if name_tag.text != pname:
 		name_tag.text = pname
 	name_tag.global_transform = Transform3D(tag_basis, body_c + Vector3(0, 0.82, 0))
@@ -866,7 +879,8 @@ func update_visuals() -> void:
 		var dl := dv.length()
 		mirror_arms[i].visible = dl > 0.08
 		if dl > 1e-4:
-			mirror_arms[i].global_transform = Transform3D(Basis(Quaternion(Vector3.UP, dv / dl)) * Basis.from_scale(Vector3(1.0, maxf(0.01, dl - 0.04), 1.0)), shoulder)
+			# (the elbow bends down, out to the side, and a little back)
+			FuzzModel.place_arm(mirror_arms[i], shoulder, hands[i].pos, Vector3.DOWN + side_x * (sg * 0.6) - bb.z * 0.3, 1.0, 0.04)
 	for h in hands:
 		h.node.global_transform = Transform3D(h.world_basis.orthonormalized(), h.pos)
 		var s := 1.0 if h.side == 1 else -1.0

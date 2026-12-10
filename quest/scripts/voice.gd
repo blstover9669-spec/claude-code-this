@@ -181,6 +181,16 @@ func _read_mic(now: float) -> void:
 
 ## How loud you are: talking is well over the room's hum (which it follows
 ## slowly), and keeps going a moment after.
+## How wide a mouth opens for this loudness (0 quiet .. 1 loud).
+static func talk_open_of(rms: float) -> float:
+	return clampf((rms - TALK_MIN) / (TALK_MIN * 4.0), 0.0, 1.0)
+
+
+## Yours, while you talk (for your mirror self's mouth).
+func talk_open() -> float:
+	return talk_open_of(level) if speaking else 0.0
+
+
 func hear_level(rms: float, now: float) -> void:
 	level = rms
 	hum = lerpf(hum, rms, 0.25 if rms < hum else 0.004)
@@ -239,10 +249,16 @@ func hear(s: int, pkt: PackedByteArray) -> void:
 		return # we're behind: skip a bit
 	var frames := PackedVector2Array()
 	frames.resize(n)
+	var sq := 0.0
 	for i in range(n):
 		var x := unsqueeze(pkt[3 + i])
 		frames[i] = Vector2(x, x)
+		sq += x * x
 	pb.push_buffer(frames)
+	# their fuzz's mouth opens with how loud this bit was
+	var a = v.get("av")
+	if a != null and is_instance_valid(a) and a.has_method("set_talk"):
+		a.set_talk(talk_open_of(sqrt(sq / maxf(n, 1))), clock)
 
 
 ## How loud someone's voice is from where you are: full within 3 m.

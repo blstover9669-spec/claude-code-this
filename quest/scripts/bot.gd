@@ -117,13 +117,9 @@ var hat_node: MeshInstance3D
 
 
 ## Christmas season: a Santa hat or a candy cane instead of the usual hat
-## (that hat carried the mouth, so the mouth goes on by itself).
-func wear_christmas(hat_mesh: Mesh, mouth_mesh: Mesh) -> void:
+## (the mouth is its own part now, so it stays).
+func wear_christmas(hat_mesh: Mesh, _mouth_mesh: Mesh) -> void:
 	hat_node.mesh = hat_mesh
-	var mouth := MeshInstance3D.new()
-	mouth.mesh = mouth_mesh
-	mouth.material_override = hat_node.material_override
-	body.add_child(mouth)
 var shadow_at := 0.0
 var shadow_y := -100.0
 var last_chirp := 0.0
@@ -153,7 +149,7 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	shadow_at = randf() * 0.08
 	anim_phase = randf() * 6.0
 	blink_at = randf_range(1.0, 4.0)
-	body_mat = Level.lambert(color)
+	body_mat = Level.fur(color)
 	body = MeshInstance3D.new()
 	body.mesh = shared["bot_body"]
 	body.material_override = body_mat
@@ -164,9 +160,16 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	eyes.position = Vector3(0, 0.08, 0)
 	body.add_child(eyes)
 	hat_node = MeshInstance3D.new()
-	hat_node.mesh = shared["hat_" + hat]
+	# (the hat alone: the new fuzz has its own mouth)
+	hat_node.mesh = shared["hatonly_" + hat] if shared.has("hatonly_" + hat) and shared.has("fuzz_mouth") else shared["hat_" + hat]
 	hat_node.material_override = shared["vc_mat"]
 	body.add_child(hat_node)
+	if shared.has("fuzz_mouth"):
+		var mouth := MeshInstance3D.new()
+		mouth.mesh = shared["fuzz_mouth"]
+		mouth.material_override = shared["vc_mat"]
+		mouth.position = FuzzModel.MOUTH_AT
+		body.add_child(mouth)
 	ring_mat = Level.unshaded(Color8(0xff, 0x8a, 0x2a))
 	ring = MeshInstance3D.new()
 	ring.mesh = shared["bot_ring"]
@@ -207,6 +210,8 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 		a.mesh = shared["bot_arm"]
 		a.material_override = hm
 		world.add_child(a)
+		if shared.has("fuzz_joint"):
+			FuzzModel.add_elbow(a, shared, hm)
 		arm_nodes.append(a)
 	sword = Level.make_sword()
 	sword.rotation.y = PI # bots' hands face +Z
@@ -828,9 +833,8 @@ func _animate(dt: float, now: float) -> void:
 		hand_pos[i] = hp
 		hand_nodes[i].global_transform = Transform3D(Basis(Vector3.UP, facing), hp)
 		var sh := Vector3(pos.x + sx * sg * 0.25, pos.y + 0.02, pos.z + sz * sg * 0.25)
-		var d := hp - sh
-		var l := maxf(d.length(), 1e-4)
-		arm_nodes[i].global_transform = Transform3D(Basis(Quaternion(Vector3.UP, d / l)) * Basis.from_scale(Vector3(1, maxf(0.01, l - 0.05), 1)), sh)
+		# (the elbow bends down, out to the side, and a little back)
+		FuzzModel.place_arm(arm_nodes[i], sh, hp, Vector3(sx * sg * 0.6, -1.0, sz * sg * 0.6) - Vector3(fx_, 0, fz) * 0.3, 1.0, 0.05)
 	sph_pos[0] = pos
 	sph_pos[1] = hand_pos[0]
 	sph_pos[2] = hand_pos[1]

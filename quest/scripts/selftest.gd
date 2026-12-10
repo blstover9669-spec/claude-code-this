@@ -3528,6 +3528,74 @@ func _pickles_check() -> Dictionary:
 	return res
 
 
+## V2.0's fuzz: the new body (same size, fluffy), eyes centered for blinks,
+## left and right paws (mirrors of each other, fingers below the palm), arms
+## with elbows (bent when the hand is near, straight when far), and mouths
+## that open while someone talks (others by their voice, yours in the mirror).
+func _fuzz_check() -> Dictionary:
+	var res := {}
+	var ms: Dictionary = m.level.meshes
+	res["new_meshes"] = ["bot_body", "bot_eyes", "fuzz_mouth", "player_mitt_r", "player_mitt_l", "player_thumb",
+		"player_arm", "fuzz_joint", "bot_hand"].all(func(k): return ms.has(k))
+	var body: ArrayMesh = ms["bot_body"]
+	var ab := body.get_aabb()
+	res["same_size_fluffy_body"] = absf(ab.size.y - 0.72) < 0.08 and ab.size.x < 0.82 and body.get_faces().size() / 3 >= 1000
+	var eb := (ms["bot_eyes"] as ArrayMesh).get_aabb()
+	res["eyes_centered_for_blinks"] = absf(eb.get_center().y) < 0.03 and eb.position.z > 0.2 and eb.size.x > 0.3
+	var rb := (ms["player_mitt_r"] as ArrayMesh).get_aabb()
+	var lb := (ms["player_mitt_l"] as ArrayMesh).get_aabb()
+	res["paws_mirror_each_other"] = absf(rb.position.x + lb.end.x) < 0.002 and absf(rb.size.y - lb.size.y) < 0.002
+	res["fingers_below_the_palm"] = rb.position.y < -0.08 and rb.end.y < 0.07
+	# elbows
+	var sh := Vector3(0, 1, 0)
+	var near := Vector3(0.0, 0.75, 0.3)
+	var e := FuzzModel.elbow(sh, near, Vector3.DOWN)
+	res["elbow_bends_when_near"] = e.y < (sh.y + near.y) * 0.5 - 0.05
+	var far := Vector3(0, 1, 0.95)
+	res["straight_when_far"] = FuzzModel.elbow(sh, far, Vector3.DOWN).distance_to((sh + far) * 0.5) < 0.001
+	# someone else's fuzz: an elbow on each arm, and a mouth that talks
+	var av := RemoteAvatar.new()
+	m.net.avatars_root.add_child(av)
+	av.setup(ms, m.fonts, m.level.phys, null)
+	res["arms_have_elbows"] = av.arms.all(func(a): return a.get_node_or_null("Forearm") != null and a.get_node_or_null("Elbow") != null)
+	# three fingers in all: the paw, and no thumb
+	var no_thumb := func(n: Node) -> bool:
+		return not n.get_children().any(func(c): return c is MeshInstance3D and (c as MeshInstance3D).mesh == ms["player_thumb"])
+	res["three_fingers_no_thumb"] = no_thumb.call(av.hands[0]) and no_thumb.call(av.hands[1]) and no_thumb.call(P.hands[0].node) \
+		and no_thumb.call(P.hands[1].node) and (av.hands[0].get_child(0) as MeshInstance3D).mesh == ms["player_mitt_l"]
+	var hd := Vector3(0, 1.4, 0)
+	for k in range(4):
+		av.push_pose(100.0 + k * 0.05, {"h": hd, "hq": Quaternion.IDENTITY, "l": hd + Vector3(-0.3, -0.35, -0.2),
+			"lq": Quaternion.IDENTITY, "r": hd + Vector3(0.3, -0.35, -0.2), "rq": Quaternion.IDENTITY})
+	av.update(0.016, 100.3)
+	var ball := av.arms[1].get_node("Elbow") as Node3D
+	var fore := av.arms[1].get_node("Forearm") as Node3D
+	res["elbow_between_shoulder_and_hand"] = ball.global_position.y < hd.y - 0.1 and fore.global_position.distance_to(ball.global_position) < 0.001
+	res["mouth_shut_quiet"] = av.mouth_node != null and absf(av.mouth_node.scale.y - 1.0) < 0.05 and av.mouth_node.position == FuzzModel.MOUTH_AT
+	av.set_talk(VoiceChat.talk_open_of(0.1), 100.31)
+	for k in range(4):
+		av.update(0.016, 100.32 + k * 0.01)
+	res["mouth_opens_talking"] = av.mouth_node.scale.y > 1.4
+	for k in range(10):
+		av.update(0.016, 101.0 + k * 0.02)
+	res["mouth_closes_after"] = av.mouth_node.scale.y < 1.05
+	res["voice_to_mouth"] = VoiceChat.talk_open_of(0.0) == 0.0 and VoiceChat.talk_open_of(0.1) == 1.0 and VoiceChat.talk_open_of(0.03) > 0.0
+	av.queue_free()
+	# your mirror self: your voice opens your mouth
+	P.talk = 1.0
+	for k in range(4):
+		P.update_visuals()
+	res["mirror_mouth_talks"] = P.mouth_node != null and P.mouth_node.scale.y > 1.4
+	P.talk = 0.0
+	for k in range(10):
+		P.update_visuals()
+	res["mirror_mouth_shuts"] = P.mouth_node.scale.y < 1.05
+	# the fur: soft edges and the fur's light and dark
+	var fm := Level.fur(Color.RED)
+	res["fur_material"] = fm.rim_enabled and fm.vertex_color_use_as_albedo and fm.albedo_color == Color.RED
+	return res
+
+
 ## spiritB's two bananas (THE BANANA, the SMILING BANANA, from the Prisma3D
 ## models: boxes in 5 colors, 22 cm tall); only for the owner and spiritB
 ## (their PlayFab ID, hashed); spiritB without a mod rank gets into the vents
@@ -5044,7 +5112,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join}
 			# (several, one after the other: --only=vents,roles)
@@ -5164,6 +5232,7 @@ func run(main) -> void:
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 	print("SELFTEST_SPIRIT ", JSON.stringify(_spirit_check()))
+	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
 
 	# 8. bot-only rounds of every mode
