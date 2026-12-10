@@ -22,7 +22,7 @@ var font: Font
 var btn_shader: Shader
 var face: Node3D
 var title: Label3D
-var face_mat: StandardMaterial3D
+var face_mat: ShaderMaterial
 var status_label: Label3D
 var info_label: Label3D
 var net_label: Label3D
@@ -54,7 +54,13 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	face.position = Vector3(0, FACE_Y, 0)
 	add_child(face)
 	_box(face, Vector3(W + 0.1, H + 0.1, 0.05), Vector3(0, 0, -0.06), wood)
-	face_mat = Level.unshaded(Color("#1c1034"))
+	# V2.0: the board's face glows a little lighter at the top, with a rim
+	face_mat = ShaderMaterial.new()
+	var fsh := Shader.new()
+	fsh.code = GameUI.PANEL_SHADER
+	face_mat.shader = fsh
+	face_mat.set_shader_parameter("color", Color("#1c1034"))
+	face_mat.set_shader_parameter("size", Vector2(W, H))
 	_box(face, Vector3(W, H, 0.04), Vector3(0, 0, -0.02), face_mat)
 	title = _label(face, "SERVERS", 0.0042, Vector3(0, H * 0.5 - 0.1, 0.005), Color("#ffd166"))
 	status_label = _label(face, "", 0.00105, Vector3(0, H * 0.5 - 0.19, 0.005), Color("#e9d9ff"))
@@ -144,7 +150,7 @@ func refresh() -> void:
 	# banned: a red screen with the time left (counting down), and nothing else
 	var roles: Roles = net.main.roles
 	var left := roles.ban_left()
-	face_mat.albedo_color = Color("#4a0b10") if left > 0.0 else Color("#1c1034")
+	face_mat.set_shader_parameter("color", Color("#4a0b10") if left > 0.0 else Color("#1c1034"))
 	if left > 0.0:
 		for id in buttons:
 			_show(id, false)
@@ -273,6 +279,7 @@ func update(dt: float, now: float) -> void:
 	for id in buttons:
 		var b: Dictionary = buttons[id]
 		var mesh: MeshInstance3D = b["mesh"]
+		GameUI.light(b, now < b["down_until"])
 		var target: float = b["z"] - 0.025 if now < b["down_until"] else b["z"]
 		mesh.position.z += (target - mesh.position.z) * (1.0 - exp(-30.0 * dt))
 

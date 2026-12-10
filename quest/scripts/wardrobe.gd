@@ -840,6 +840,7 @@ func update(dt: float, t: float) -> void:
 			k["inside"][hi] = inside
 	for k in keys:
 		var mesh: MeshInstance3D = k["mesh"]
+		GameUI.light(k, t < k["down_until"])
 		var target := KEY_D / 2.0 - (0.012 if t < k["down_until"] else 0.0)
 		mesh.position.z += (target - mesh.position.z) * (1.0 - exp(-30.0 * dt))
 	if view == "tos":

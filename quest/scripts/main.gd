@@ -1801,6 +1801,11 @@ func _setup_shot() -> void:
 				_look(rh + jb * Vector3(0.25, 0.08, -0.45), rh)
 			else:
 				_look(jh + jb * Vector3(1.3, 0.35, -2.0), jh + jb * Vector3(0.25, -0.05, -0.3))
+		"board_front":
+			# the main board and its buttons, straight on
+			mode = "freecam"
+			var bp: Transform3D = ui.panel.global_transform
+			_look(bp.origin + bp.basis.z * 2.5 + Vector3(0, 0.55, 0), bp.origin + Vector3(0, 0.42, 0))
 		"fuzz", "fuzz_close":
 			# V2.0's fuzz up close: four players in a row (one talking), waving,
 			# reaching and resting (close: just the first two, nearer)

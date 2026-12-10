@@ -31,19 +31,63 @@ vec3 to_srgb(vec3 c) {
 vec3 to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 }
+// V2.0: candy buttons: a rounded face, lighter on top with a glossy band,
+// a soft rim, and a bright flash while pressed
+uniform float pressed = 0.0;
 void fragment() {
-	vec3 c = to_srgb(color.rgb);
+	vec3 base = to_srgb(color.rgb);
+	vec3 c = base * 0.55;
+	if (lnor.z > 0.5) {
+		vec2 hs = size * 0.5;
+		float edge = size.x * 8.0 / 256.0;
+		float r = min(hs.x, hs.y) * 0.5;
+		vec2 q = abs(lpos.xy) - (hs - vec2(r + edge * 0.5));
+		float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+		float fw = max(fwidth(sd), 1e-5);
+		float face = 1.0 - smoothstep(-fw, fw, sd);
+		float v = clamp(0.5 - lpos.y / size.y, 0.0, 1.0);
+		vec3 top = mix(base, vec3(1.0), 0.26);
+		vec3 bot = base * 0.8;
+		vec3 f = mix(top, bot, smoothstep(0.05, 1.0, v));
+		f = mix(f, vec3(1.0), smoothstep(0.42, 0.18, v) * smoothstep(0.03, 0.14, v) * 0.32);
+		f = mix(f, base * 0.62, smoothstep(-edge * 1.6, -edge * 0.2, sd) * 0.55);
+		c = mix(vec3(40.0, 20.0, 60.0) / 255.0, f, face);
+		c = mix(c, mix(c, vec3(1.0), 0.45), pressed * face);
+	}
+	ALBEDO = to_linear(c);
+}
+"""
+## V2.0's 3D board face: lighter at the top, a soft glowing rim in from the
+## edge (its color is the uniform; the SERVERS board turns it red when banned).
+const PANEL_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+uniform vec4 color : source_color = vec4(0.11, 0.063, 0.2, 1.0);
+uniform vec2 size = vec2(1.7, 1.3);
+varying vec3 lpos;
+varying vec3 lnor;
+void vertex() {
+	lpos = VERTEX;
+	lnor = NORMAL;
+}
+vec3 to_srgb(vec3 c) {
+	return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+vec3 to_linear(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+void fragment() {
+	vec3 base = to_srgb(color.rgb);
+	vec3 c = base;
 	if (lnor.z > 0.5) {
 		float v = clamp(0.5 - lpos.y / size.y, 0.0, 1.0);
-		vec4 shine = v < 0.5 ? vec4(1.0, 1.0, 1.0, 0.35 * (1.0 - v * 2.0)) : vec4(0.0, 0.0, 0.0, 0.18 * (v * 2.0 - 1.0));
-		c = mix(c, shine.rgb, shine.a);
-		float edge = size.x * 8.0 / 256.0;
-		float d = min(size.x * 0.5 - abs(lpos.x), size.y * 0.5 - abs(lpos.y));
-		float fw = max(fwidth(d), 1e-5);
-		float e = 1.0 - smoothstep(edge - fw, edge + fw, d);
-		c = mix(c, vec3(40.0, 20.0, 60.0) / 255.0, 0.35 * e);
-	} else {
-		c *= 0.6;
+		c = mix(base * 1.25 + vec3(0.02, 0.012, 0.04), base * 0.85, smoothstep(0.0, 1.0, v));
+		vec2 hs = size * 0.5;
+		float r = 0.06;
+		vec2 q = abs(lpos.xy) - (hs - vec2(r + 0.03));
+		float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+		float fw = max(fwidth(sd), 1e-5);
+		c = mix(c, vec3(0.62, 0.48, 1.0), (1.0 - smoothstep(0.006, 0.006 + fw * 1.5, abs(sd))) * 0.75);
 	}
 	ALBEDO = to_linear(c);
 }
@@ -174,6 +218,7 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 		mat.set_shader_parameter("size", Vector2(b["w"], b["h"]))
 		mat.set_shader_parameter("color", b["color"])
 		mesh.material_override = mat
+		b["mat"] = mat
 		mesh.position = Vector3(b["x"], b["y"], b["z"])
 		panel.add_child(mesh)
 		var label := Label3D.new()
@@ -299,6 +344,30 @@ func _redraw(vp: SubViewport, c: Canvas) -> void:
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
+## V2.0: a pressed button lights up for a moment (only set when it changes).
+static func light(b: Dictionary, on: bool) -> void:
+	if bool(b.get("lit", false)) == on:
+		return
+	b["lit"] = on
+	var m = b.get("mat")
+	if m is ShaderMaterial:
+		(m as ShaderMaterial).set_shader_parameter("pressed", 1.0 if on else 0.0)
+
+
+## V2.0's board panel: a deep purple glow from top to bottom, a soft glowing
+## rim, and a faint shine along the top.
+static func board_panel(c: Control, rect: Rect2, radius: float, top := Color("#2f1d57"), bottom := Color("#170c2e")) -> void:
+	rr(c, rect, radius, bottom)
+	# the glow from the top: stacked bands, each a little lighter
+	var steps := 10
+	for i in range(steps):
+		var k := float(i) / steps
+		var h := rect.size.y * (1.0 - k)
+		rr(c, Rect2(rect.position, Vector2(rect.size.x, h)), radius, Color(top, 0.16))
+	rr(c, rect.grow(-3.0), radius - 3.0, Color.TRANSPARENT, 3.0, Color(0.62, 0.48, 1.0, 0.55))
+	rr(c, Rect2(rect.position + Vector2(radius, 7), Vector2(rect.size.x - radius * 2.0, 3)), 2, Color(1, 1, 1, 0.12))
+
+
 static func rr(c: Control, rect: Rect2, radius: float, color: Color, border := 0.0, border_color := Color.TRANSPARENT) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
@@ -336,7 +405,10 @@ func _paint_toast(c: Control) -> void:
 	var rect := Rect2((1024.0 - bw) / 2.0, (256.0 - bh) / 2.0, bw, bh)
 	var edge := toast_color
 	edge.a = 0.6
-	rr(c, rect, bh / 2.0, Color(0.11, 0.063, 0.2, 0.8), 6, edge)
+	# V2.0: a soft glow around it in its color, a lighter top, a shine
+	rr(c, rect.grow(8.0), bh / 2.0 + 8.0, Color(toast_color, 0.16))
+	rr(c, rect, bh / 2.0, Color(0.11, 0.063, 0.2, 0.86), 6, edge)
+	rr(c, Rect2(rect.position + Vector2(6, 6), Vector2(rect.size.x - 12, rect.size.y * 0.45)), bh / 2.0 - 6.0, Color(1, 1, 1, 0.07))
 	var base := 128.0 + size * 0.36
 	c.draw_string_outline(font_bold, Vector2(0, base), toast_text, HORIZONTAL_ALIGNMENT_CENTER, 1024, size, 10, Color(0.08, 0.04, 0.16, 0.9))
 	c.draw_string(font_bold, Vector2(0, base), toast_text, HORIZONTAL_ALIGNMENT_CENTER, 1024, size, toast_color)
@@ -510,8 +582,7 @@ func _paint_board(c: Control) -> void:
 		c.draw_string(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, Color("#ff2a2a"))
 		return
 	c.draw_rect(Rect2(0, 0, W, H), Color("#5e3a22"))
-	rr(c, Rect2(12, 12, W - 24, H - 24), 26, Color("#22143d"))
-	rr(c, Rect2(12, 12, W - 24, (H - 24) * 0.55), 26, Color(0.21, 0.13, 0.35, 0.55))
+	board_panel(c, Rect2(12, 12, W - 24, H - 24), 26)
 	if board_view == "candy":
 		_paint_leaderboard(c, W)
 		return
@@ -773,6 +844,7 @@ func update(dt: float, t: float, vr_active: bool, view_pos: Vector3, view_basis:
 			b["inside"][hi] = inside
 	for b in buttons:
 		var mesh: MeshInstance3D = b["mesh"]
+		GameUI.light(b, t < b["down_until"])
 		var target: float = b["z"] - 0.03 if t < b["down_until"] else b["z"]
 		mesh.position.z += (target - mesh.position.z) * (1.0 - exp(-30.0 * dt))
 	# CLOSE shows up a second after LEADERBOARDS
