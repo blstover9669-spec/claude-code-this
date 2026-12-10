@@ -166,11 +166,13 @@ func _deck(info: Array, s0: int, sn: int) -> void:
 	_move_split(s0, sn, center, ax, ts[0], ts[1])
 
 
-## Torn off the Great Shroom's stem and dropped on the ground below, tilted.
+## Torn off its stem (the Great Shroom's, or since V2.0 any: info says where
+## it is) and dropped on the ground below, tilted.
 func _shelf(info: Array, s0: int, sn: int) -> void:
 	var c := Vector3(info[0], info[1], info[2])
 	var gy: float = info[3]
-	var out := Vector3(c.x, 0.0, c.z + 3.0)
+	var stem := Vector2(info[4], info[5]) if info.size() >= 6 else Vector2(0.0, -3.0)
+	var out := Vector3(c.x - stem.x, 0.0, c.z - stem.y)
 	out = out.normalized() if out.length() > 0.01 else Vector3.RIGHT
 	var dest := Vector3(c.x, gy + 0.15, c.z) + out * (1.2 + 1.5 * _h(c.x, c.z, 4.0))
 	var tilt := Basis(Vector3.UP.cross(out).normalized(), 0.3 + 0.4 * _h(c.x, c.z, 5.0))

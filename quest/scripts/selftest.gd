@@ -4604,6 +4604,8 @@ func _mirror_check() -> Dictionary:
 ## spam and records how far/fast the body gets thrown.
 func _under_cap_check(hand_i: int) -> Dictionary:
 	var res := {}
+	VIOLET_CAP = _violet_cap()
+	res["violet_cap_found"] = VIOLET_CAP >= 0
 	var side := 1.0 if hand_i == 1 else -1.0
 	var cx := 7.6
 	var cz := -4.0
@@ -4665,7 +4667,17 @@ func _under_cap_check(hand_i: int) -> Dictionary:
 	return res
 
 
-const VIOLET_CAP := 15
+## the violet step shroom's cap (found by where it is: the map's colliders
+## changed in V2.0)
+var VIOLET_CAP := -1
+
+
+func _violet_cap() -> int:
+	var ph: Phys = m.level.phys
+	for i in range(ph.count):
+		if ph.ctype[i] == Phys.ELLIPSOID and Vector3(ph.cx[i], ph.cy[i], ph.cz[i]).distance_to(Vector3(7.6, 4.2, -4.0)) < 0.05:
+			return i
+	return -1
 
 
 ## Falling into the void: harmless in free play; during a round it knocks you

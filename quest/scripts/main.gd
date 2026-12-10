@@ -1341,6 +1341,20 @@ func _setup_shot() -> void:
 		"spawn":
 			mode = "freecam"
 			_look(Vector3(1.5, 2.2, 19.0), Vector3(-1.0, 3.0, 4.0))
+		"cam":
+			# from anywhere: --cam=x,y,z --at=x,y,z
+			mode = "freecam"
+			var cf := Vector3(0, 40, 40)
+			var ca := Vector3.ZERO
+			for a in args:
+				var nums := (a.substr(a.find("=") + 1)).split(",")
+				if nums.size() == 3 and (a.begins_with("--cam=") or a.begins_with("--at=")):
+					var v := Vector3(float(nums[0]), float(nums[1]), float(nums[2]))
+					if a.begins_with("--cam="):
+						cf = v
+					else:
+						ca = v
+			_look(cf, ca)
 		"dream":
 			mode = "vrsim"
 			player.visible = true

@@ -73,6 +73,7 @@ void fragment() {
 var data: Dictionary
 ## Christmas season look (snow) and a lighter version for the Quest 2
 var xmas := false
+var water_mat: ShaderMaterial
 var low_end := false
 var meshes := {}
 ## world_solid's triangles (3 verts each), kept for the pickaxe's rock lookups
@@ -158,6 +159,31 @@ void fragment() {
 var detail_tex: Texture2D
 var world_mat: ShaderMaterial
 ## Christmas season: the whole map under snow
+## V2.0: the Meadow's pond. Ripples glint with the sky; at Christmas it's ice.
+const WATER_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+uniform float ice = 0.0;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec3 c = COLOR.rgb;
+	float t = TIME * (1.0 - ice);
+	float r1 = sin(wpos.x * 5.0 + t * 1.3) * sin(wpos.z * 4.3 - t * 1.1);
+	float r2 = sin((wpos.x + wpos.z) * 7.1 - t * 1.7);
+	float rip = r1 * 0.5 + r2 * 0.5;
+	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
+	float fres = pow(1.0 - clamp(v.y, 0.0, 1.0), 3.0);
+	c = mix(c, vec3(0.78, 0.9, 1.0), fres * 0.55 + smoothstep(0.7, 1.0, rip) * 0.3 * (1.0 - ice));
+	// ice: pale, with white cracks
+	float crack = smoothstep(0.92, 0.99, abs(sin(wpos.x * 3.1 + sin(wpos.z * 2.3) * 2.0)));
+	c = mix(c, mix(vec3(0.82, 0.92, 1.0), vec3(1.0), crack), ice * 0.85);
+	ALBEDO = c;
+	EMISSION = c * 0.22;
+}
+"""
 const SNOW_FN := """// Christmas: grass and leaves turn white, and snow sits on whatever faces up
 vec3 snowy(vec3 c, vec3 wn, vec3 wp) {
 	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
@@ -460,7 +486,11 @@ func _build_static() -> void:
 	cloud.emission_enabled = true
 	cloud.emission = Color8(0x6a, 0x5a, 0x78)
 	cloud_mat = cloud
-	for pair in [["world_solid", solid], ["world_glow", glow], ["world_cloud", cloud], ["world_hardcloud", cloud]]:
+	water_mat = ShaderMaterial.new()
+	var wash := Shader.new()
+	wash.code = WATER_SHADER
+	water_mat.shader = wash
+	for pair in [["world_solid", solid], ["world_glow", glow], ["world_cloud", cloud], ["world_hardcloud", cloud], ["world_water", water_mat]]:
 		if not meshes.has(pair[0]):
 			continue
 		var mi := MeshInstance3D.new()
@@ -618,6 +648,8 @@ func _build_environment() -> void:
 
 ## December 1-24: snow on everything, snow falling, and the lava turns to ice.
 func _make_christmas() -> void:
+	if water_mat:
+		water_mat.set_shader_parameter("ice", 1.0)
 	var sm := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = SNOW_WORLD_SHADER % [SNOW_FN, DETAIL_FN]

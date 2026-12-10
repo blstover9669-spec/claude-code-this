@@ -75,6 +75,35 @@ func load_level(level: Dictionary) -> void:
 		var p: Array = c["p"]
 		for k in range(13):
 			cp[i * 13 + k] = float(p[k]) if k < p.size() else 0.0
+	_build_grid()
+
+
+## V2.0: the map has hundreds of colliders, so gather() looks them up in a grid
+## of 4 m columns instead of checking every one. The level's own colliders are
+## filed where they were loaded; any added later are always checked one by one
+## (so those can move freely). A level collider only ever moves away from where
+## it was filed (wrecked, a HARD cloud switched off) and back, and every one
+## found is still checked exactly, so nothing is ever missed.
+const CELL := 4.0
+var grid := {}
+var grid_n := 0
+var _seen := PackedInt32Array()
+var _seen_k := 0
+
+
+func _build_grid() -> void:
+	grid = {}
+	grid_n = count
+	for i in range(count):
+		var r := cbr[i]
+		for gx in range(floori((cx[i] - r) / CELL), floori((cx[i] + r) / CELL) + 1):
+			for gz in range(floori((cz[i] - r) / CELL), floori((cz[i] + r) / CELL) + 1):
+				var key := Vector2i(gx, gz)
+				var lst: PackedInt32Array = grid.get(key, PackedInt32Array())
+				lst.append(i)
+				grid[key] = lst
+	_seen.resize(count)
+	_seen.fill(0)
 
 
 func sdf_one(i: int, x: float, y: float, z: float) -> float:
@@ -215,14 +244,41 @@ func set_box(i: int, center: Vector3, half: Vector3, basis: Basis, round := 0.02
 ## Indices of colliders whose bounds come within `radius` of a point.
 func gather(x: float, y: float, z: float, radius: float) -> PackedInt32Array:
 	var out := PackedInt32Array()
-	for i in range(count):
-		var dx := x - cx[i]
-		var dy := y - cy[i]
-		var dz := z - cz[i]
-		var rr := radius + cbr[i]
-		if dx * dx + dy * dy + dz * dz < rr * rr:
+	var x0 := floori((x - radius) / CELL)
+	var x1 := floori((x + radius) / CELL)
+	var z0 := floori((z - radius) / CELL)
+	var z1 := floori((z + radius) / CELL)
+	if grid_n == 0 or (x1 - x0 + 1) * (z1 - z0 + 1) > 49:
+		# (no grid yet, or a huge search: check them all)
+		for i in range(count):
+			if _near(i, x, y, z, radius):
+				out.append(i)
+		return out
+	_seen_k += 1
+	for gx in range(x0, x1 + 1):
+		for gz in range(z0, z1 + 1):
+			var lst = grid.get(Vector2i(gx, gz))
+			if lst == null:
+				continue
+			for i in lst:
+				if _seen[i] == _seen_k:
+					continue
+				_seen[i] = _seen_k
+				if _near(i, x, y, z, radius):
+					out.append(i)
+	out.sort()
+	for i in range(grid_n, count):
+		if _near(i, x, y, z, radius):
 			out.append(i)
 	return out
+
+
+func _near(i: int, x: float, y: float, z: float, radius: float) -> bool:
+	var dx := x - cx[i]
+	var dy := y - cy[i]
+	var dz := z - cz[i]
+	var rr := radius + cbr[i]
+	return dx * dx + dy * dy + dz * dz < rr * rr
 
 
 func sdf(x: float, y: float, z: float, lst: PackedInt32Array) -> float:

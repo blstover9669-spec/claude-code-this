@@ -123,6 +123,8 @@ const OUT = process.argv[3] || 'quest/data';
     add('world_cloud', bake(g.scene.getObjectByName('world-cloud').geometry, null));
     const hard = g.scene.getObjectByName('world-hardcloud');
     if (hard) add('world_hardcloud', bake(hard.geometry, null));
+    const water = g.scene.getObjectByName('world-water');
+    if (water) add('world_water', bake(water.geometry, null));
 
     // bot parts (local space)
     const bot = g.bots[0];
