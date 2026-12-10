@@ -16,7 +16,7 @@ You have no legs, only hands. Your hands are solid: push against the ground, tru
 - **New boards and buttons:** every button is a shiny candy button that flashes when you press it, and every board has a soft glow and shine.
 - **New sounds and music:** every sound effect is new, and a new song, "Shroom Hop", plays instead of the wind. At Christmas its sleigh-bell version (music box and bells) replaces Jingle Bells.
 - **Smoother moves:** when both hands are stuck and you let go with one, you glide over to the other hand instead of jerking (and you don't get flung sideways out of nowhere). Grabbing a rope or switching hands on it never jumps you. Pull the rope toward you as you swing (like rowing) to swing higher, and pull as you let go to fly farther.
-- Still multiplayer version 1.76: it plays with V1.3.6 and newer in the same servers.
+- Still multiplayer version 1.76: it plays with V1.3.6 and newer in the same servers. Friends on older versions don't have the new map, though, so to them someone up the lookout tower seems to float: everyone should update.
 
 **V1.4.1 (build 49) — spiritB fix:** the game now also knows spiritB by their in-game ID (the one under their name on the scoreboard), not only by their PlayFab account, so spiritB gets the SPIRITB BOARD and the bananas even if their game signs in to PlayFab with a different account. Other players' games check that ID when spiritB joins, so nobody else can say it's them. Still multiplayer version 1.76.
 
