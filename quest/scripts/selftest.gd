@@ -3528,6 +3528,23 @@ func _pickles_check() -> Dictionary:
 	return res
 
 
+## V2.0's sounds: the new main song plays in place of the wind (its
+## Christmas version at Christmas), it loops, both versions match, and every
+## sound effect is there.
+func _audio_check() -> Dictionary:
+	var res := {}
+	var music: AudioStream = m.sfx.wind.stream
+	res["song_plays_and_loops"] = music is AudioStreamOggVorbis and (music as AudioStreamOggVorbis).loop \
+		and absf(music.get_length() - 60.0) < 0.5
+	var ms: AudioStream = load("res://data/sfx/main_music.ogg")
+	var xs: AudioStream = load("res://data/sfx/xmas_music.ogg")
+	res["both_versions"] = ms != null and xs != null and absf(ms.get_length() - xs.get_length()) < 0.1
+	res["all_sounds_there"] = Sfx.NAMES.all(func(n): return m.sfx.streams.has(n))
+	res["new_sounds"] = absf((m.sfx.streams["tap_crystal"] as AudioStream).get_length() - 0.55) < 0.05 \
+		and absf((m.sfx.streams["fanfare_win"] as AudioStream).get_length() - 2.0) < 0.05
+	return res
+
+
 ## V2.0's fuzz: the new body (same size, fluffy), eyes centered for blinks,
 ## left and right paws (mirrors of each other, fingers below the palm), arms
 ## with elbows (bent when the hand is near, straight when far), and mouths
@@ -5112,7 +5129,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join}
 			# (several, one after the other: --only=vents,roles)
@@ -5233,6 +5250,7 @@ func run(main) -> void:
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 	print("SELFTEST_SPIRIT ", JSON.stringify(_spirit_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
+	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
 
 	# 8. bot-only rounds of every mode

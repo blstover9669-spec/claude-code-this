@@ -656,8 +656,12 @@ func _build() -> void:
 	fx = FX.new()
 	add_child(fx)
 	fx.setup()
+	# V2.0: the main song ("Shroom Hop", made by tools/make_v2_audio.py) in
+	# place of the wind; at Christmas its version with sleigh bells
 	if xmas:
-		sfx.set_music(load("res://data/sfx/xmas_music.ogg"), -13.0)
+		sfx.set_music(load("res://data/sfx/xmas_music.ogg"), -19.0)
+	else:
+		sfx.set_music(load("res://data/sfx/main_music.ogg"), -20.0)
 	player = VRPlayer.new()
 	add_child(player)
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)
