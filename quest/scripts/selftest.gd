@@ -584,7 +584,14 @@ func _rope_check() -> Dictionary:
 	P.update_vr(DT, now)
 	now += DT
 	rp.fake["1:grip"] = 1.0
-	step.call(2)
+	# (the rope is still bent from swinging: you drop onto it smoothly until it
+	# goes tight, no jump)
+	var cst := {"step": 0.0, "last": P.head}
+	for i in range(int(0.3 / DT)):
+		step.call(1)
+		cst["step"] = maxf(cst["step"], P.head.distance_to(cst["last"]))
+		cst["last"] = P.head
+	res["bent_rope_grab_max_step_cm"] = snappedf(cst["step"] * 100.0, 0.1)
 	var s_low: float = rp.swing_s
 	P.hands[0].local = P.hands[1].local + Vector3(0, 0.35, 0)
 	step.call(2)
@@ -607,6 +614,148 @@ func _rope_check() -> Dictionary:
 	res["rope_follows_their_hand"] = pinned.distance_to(held_at) < 0.01
 	rp.others = []
 	return res
+
+
+## V2.0's smoother moves. Letting go with one of two stuck hands eases you over
+## to the other one (no jump, no fling sideways out of nowhere; the old way is
+## run too, to compare). On a rope you hang from right where you grab,
+## switching hands doesn't drop you, pulling the rope as you swing pumps it
+## higher (holding still or slow moves don't), and pulling as you let go
+## throws you farther.
+func _moves_check() -> Dictionary:
+	var res := {}
+	for ease in [VRPlayer.HANDOFF_EASE, 0.0]:
+		P.handoff_ease = ease
+		_reset(Vector3(2, 1.5, 9))
+		_steps(1.0, func(_t): pass)
+		var both_down := P.hands[0].contact and P.hands[1].contact
+		# pull the hands apart along the ground: the body stays between them
+		_steps(0.3, func(t):
+			var k := minf(1.0, t / 0.3)
+			P.hands[0].local.x = -0.2 - 0.3 * k
+			P.hands[1].local.x = 0.2 + 0.3 * k)
+		var x0 := P.head.x
+		var st := {"step": 0.0, "last": P.head}
+		# lift the right hand: the left one was holding you 0.3 m off its spot
+		P.hands[1].local.y = 1.5
+		_steps(0.06, func(_t):
+			st["step"] = maxf(st["step"], P.head.distance_to(st["last"]))
+			st["last"] = P.head)
+		# ...and let go with the left one too, right away
+		P.hands[0].local.y = 1.5
+		_steps(DT * 2.0, func(_t): pass)
+		var fling := Vector2(P.vel.x, P.vel.z).length()
+		res["new" if ease > 0.0 else "old"] = {"both_down": both_down, "moved_cm": snappedf((st["last"].x - x0) * 100.0, 0.1),
+			"max_step_cm": snappedf(st["step"] * 100.0, 0.1), "sideways_fling": snappedf(fling, 0.01)}
+	P.handoff_ease = VRPlayer.HANDOFF_EASE
+	res["handoff_smooth"] = res["new"]["max_step_cm"] < 5.0 and res["old"]["max_step_cm"] > 10.0
+	res["no_fling_from_it"] = res["new"]["sideways_fling"] < 0.6 and res["old"]["sideways_fling"] > 2.0
+
+	# -- ropes
+	var rp: Ropes = m.ropes
+	var a0: Vector3 = Ropes.ROPES[0][0]
+	_rope_straight(rp, 0)
+	var step := func(n: int, fn: Callable) -> void:
+		for i in range(n):
+			fn.call(i * DT)
+			rp.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+	var idle := func(_t): pass
+	# hang from rope 0 with the right hand, still; returns where the rope was
+	var hang := func() -> void:
+		rp._let_go_all(false)
+		P.rope_on = false
+		rp.fake = {"0:grip": 0.0, "1:grip": 0.0}
+		P.head_local = Vector3(0, 1.6, 0)
+		P.hands[0].local = P.head_local + Vector3(-0.25, -0.6, -0.1)
+		P.hands[1].local = P.head_local + Vector3(0.0, 0.45, -0.3)
+		var q: PackedVector3Array = rp.pts[0]
+		# 12 cm beside the rope, near its bottom
+		_place(q[Ropes.SEGS - 2] + Vector3(0.12, 0, 0) - (P.hands[1].local - P.head_local), 0.0)
+		P.update_vr(DT, now)
+		now += DT
+		rp.fake["1:grip"] = 1.0
+	hang.call()
+	var head_before := P.head
+	step.call(1, idle)
+	res["rope_grabbed"] = rp.swing_rope == 0 and rp.swing_hand == 1
+	res["grab_jump_cm"] = snappedf(P.head.distance_to(head_before) * 100.0, 0.1)
+	# grab 30 cm lower with the left hand (you still hang from the right), move
+	# that hand up 20 cm, then let go with the right: you hang from the left
+	# from where it is now
+	var rh: Vector3 = P.hands[1].pos
+	P.hands[0].local = P.hands[1].local + Vector3(0, -0.3, 0)
+	step.call(2, idle)
+	rp.fake["0:grip"] = 1.0
+	step.call(1, idle)
+	var left_holds: bool = rp.held[0] == 0 and rp.swing_hand == 1
+	P.hands[0].local += Vector3(0, 0.2, 0)
+	step.call(2, idle)
+	head_before = P.head
+	rp.fake["1:grip"] = 0.0
+	step.call(1, idle)
+	res["switched_hands"] = left_holds and rp.swing_hand == 0 and P.rope_on
+	res["switch_jump_cm"] = snappedf(P.head.distance_to(head_before) * 100.0, 0.1)
+	res["hang_smooth"] = res["grab_jump_cm"] < 1.0 and res["switch_jump_cm"] < 2.0
+	# pumping: three ways of hanging on for 10 s, from still
+	var pumps := {}
+	for how in ["still", "slow", "pump"]:
+		hang.call()
+		step.call(1, idle)
+		# (start hanging straight down, still)
+		rp.swing_p = a0 + Vector3(0, -rp.swing_s, 0)
+		rp.swing_v = Vector3.ZERO
+		var base: Vector3 = P.hands[1].local
+		var ps := {"x": 0.0, "reach": 0.0, "dir": 1.0}
+		step.call(int(10.0 / DT), func(t):
+			if how == "slow":
+				# drifting the hand around slowly (0.3 m/s): not a pump
+				ps["x"] = 0.3 * sin(t * 1.0)
+			elif how == "pump":
+				# row: move the hand the opposite way to the swing, 1.4 m/s
+				if absf(rp.swing_v.x) > 0.05:
+					ps["dir"] = -signf(rp.swing_v.x)
+				ps["x"] = clampf(ps["x"] + ps["dir"] * 1.4 * DT, -0.35, 0.35)
+			P.hands[1].local = base + Vector3(ps["x"], 0, 0)
+			var d: Vector3 = rp.swing_p - a0
+			ps["reach"] = maxf(ps["reach"], Vector2(d.x, d.z).length()))
+		pumps[how] = snappedf(ps["reach"], 0.01)
+	res["swing_reach_m"] = pumps
+	res["pumping_works"] = pumps["pump"] > 1.2 and pumps["still"] < 0.1 and pumps["slow"] < 0.1
+	# pull-fling: hang still, then let go either holding still or at the end of
+	# a quick pull (hand 45 cm toward you in 0.15 s)
+	var flings := {}
+	for how in ["still", "pull"]:
+		hang.call()
+		step.call(20, idle)
+		rp.swing_v = Vector3.ZERO
+		var base: Vector3 = P.hands[1].local
+		if how == "pull":
+			step.call(int(0.15 / DT), func(t):
+				P.hands[1].local = base + Vector3(0, 0, 0.45 * minf(1.0, (t + DT) / 0.15)))
+		rp.fake["1:grip"] = 0.0
+		step.call(1, idle)
+		flings[how] = {"speed": snappedf(P.vel.length(), 0.01), "forward": snappedf(-P.vel.z, 0.01)}
+	res["fling"] = flings
+	res["pull_fling_works"] = flings["pull"]["forward"] > 3.0 and flings["still"]["speed"] < 1.0 \
+		and flings["pull"]["speed"] <= VRPlayer.MAX_JUMP * 1.25 + 0.01
+	rp.fake = {}
+	rp._let_go_all(false)
+	P.rope_on = false
+	_rope_straight(rp, 0)
+	return res
+
+
+## A rope hanging straight down and still again (after a test swung it).
+func _rope_straight(rp: Ropes, r: int) -> void:
+	var a: Vector3 = Ropes.ROPES[r][0]
+	var l: float = Ropes.ROPES[r][1]
+	var p := PackedVector3Array()
+	for i in range(Ropes.SEGS + 1):
+		p.append(a + Vector3(0, -l * i / Ropes.SEGS, 0))
+	rp.pts[r] = p
+	rp.old[r] = p.duplicate()
 
 
 ## Ingame console: owners only, X + A opens it on the left hand, and it shows
@@ -5129,7 +5278,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join}
 			# (several, one after the other: --only=vents,roles)
@@ -5230,6 +5379,7 @@ func run(main) -> void:
 	print("SELFTEST_SWORD ", JSON.stringify(_sword_check()))
 	print("SELFTEST_XMAS ", JSON.stringify(_xmas_check()))
 	print("SELFTEST_ROPE ", JSON.stringify(_rope_check()))
+	print("SELFTEST_MOVES ", JSON.stringify(_moves_check()))
 	print("SELFTEST_CONSOLE ", JSON.stringify(_console_check()))
 	print("SELFTEST_BUDGET ", JSON.stringify(_budget_check()))
 	print("SELFTEST_TESTING ", JSON.stringify(_testing_check()))

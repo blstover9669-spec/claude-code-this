@@ -15,6 +15,10 @@ const RELEASE := 0.012
 const MAX_CORR := 0.15
 ## no real hand moves faster than this (m/s) when it slaps something
 const MAX_IMPACT := 12.0
+## V2.0: letting go with one of two stuck hands. The other one was holding you
+## a little off its spot (the two pulled different ways); that gap now closes
+## smoothly over about this long (seconds) instead of jumping in one frame
+const HANDOFF_EASE := 0.09
 const VEL_WINDOW := 0.085
 const VEL_LIMIT := 0.45
 const JUMP_MULT := 1.15
@@ -51,6 +55,8 @@ class Hand:
 	var last_t := Vector3.ZERO
 	var vel := Vector3.ZERO
 	var slide_v := Vector3.ZERO
+	## (both hands stuck) the part of this hand's pull you didn't get
+	var leftover := Vector3.ZERO
 	var pose_name := &""
 	var node: Node3D
 	var arm: MeshInstance3D
@@ -84,6 +90,14 @@ var hist_n := 0
 var hist_i := 0
 var bounce_lock := 0.0
 var last_land := 0.0
+## (soft hand-off) both hands were stuck last frame; what's still to ease in
+var both_stuck := false
+var owed := Vector3.ZERO
+## (the self-test sets 0 to compare with the old jump)
+var handoff_ease := HANDOFF_EASE
+## how far that gap-closing has moved you in all (it isn't a push of yours, so
+## the momentum you let go with leaves it out)
+var hist_off := Vector3.ZERO
 var snap_turn := true
 var stick_ready := true
 var needs_spawn := true
@@ -403,9 +417,11 @@ func _target(h: Hand) -> Vector3:
 
 
 func _push_hist(now: float) -> void:
+	if hist_n == 0:
+		hist_off = Vector3.ZERO
 	hist_i = (hist_i + 1) % HIST
 	hist_t[hist_i] = now
-	hist_p[hist_i] = rig_pos
+	hist_p[hist_i] = rig_pos - hist_off
 	if hist_n < HIST:
 		hist_n += 1
 
@@ -460,6 +476,8 @@ func _impact(h: Hand, t: Vector3, n: Vector3, dt: float) -> float:
 ## Put both hands straight on the controllers (after a spawn, turn or teleport).
 func reset_hands() -> void:
 	_update_head()
+	both_stuck = false
+	owed = Vector3.ZERO
 	for h in hands:
 		h.contact = false
 		h.pos = _target(h)
@@ -706,13 +724,32 @@ func update_vr(dt: float, now: float) -> void:
 				h.slide_v = Vector3.ZERO
 
 	# 3. move the body by what the hands demand
+	var c0 := hands[0].contact and not bounced
+	var c1 := hands[1].contact and not bounced
+	var handoff := both_stuck and c0 != c1
+	both_stuck = c0 and c1
+	if not (c0 or c1):
+		owed = Vector3.ZERO
 	if not bounced:
-		var c0 := hands[0].contact
-		var c1 := hands[1].contact
 		if c0 or c1:
 			var corr := hands[0].corr if c0 else hands[1].corr
 			if c0 and c1:
 				corr = (hands[0].corr + hands[1].corr) * 0.5
+				hands[0].leftover = hands[0].corr - corr
+				hands[1].leftover = hands[1].corr - corr
+				owed = Vector3.ZERO
+			else:
+				if handoff:
+					# one of two stuck hands just let go: the gap the other one was
+					# holding open closes over a moment, not in one frame
+					owed = (hands[0] if c0 else hands[1]).leftover
+				if owed != Vector3.ZERO and handoff_ease > 0.0:
+					var keep := exp(-dt / handoff_ease)
+					corr -= owed * keep
+					hist_off += owed * (1.0 - keep)
+					owed *= keep
+					if owed.length_squared() < 1e-8:
+						owed = Vector3.ZERO
 			# a hand that was stuck can demand a big jump all at once; ease it
 			# in over a few frames, and never let it shove the head through things
 			var cl := corr.length()
@@ -788,6 +825,8 @@ func update_vr(dt: float, now: float) -> void:
 func _rope_frame(dt: float) -> void:
 	for h in hands:
 		h.contact = false
+	both_stuck = false
+	owed = Vector3.ZERO
 	hist_n = 0
 	rig_pos += rope_point - _target(hands[rope_hand])
 	_update_head()

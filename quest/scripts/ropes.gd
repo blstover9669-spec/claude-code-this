@@ -5,6 +5,11 @@ extends Node3D
 ## one to grab it: you hang from it and swing like a pendulum, so run or jump
 ## onto it to swing harder. Grab higher with your other hand to climb, grab
 ## another rope to swing across, let go to fling off.
+## V2.0: grabbing (or switching hands) never jumps you: you hang from right
+## where your hand is (a slack rope lets you drop until it's tight, a hand past
+## the rope's reach eases in), pulling the rope toward you (or leaning) as you
+## swing pumps the swing higher like rowing, and pulling as you let go throws
+## you farther.
 
 const SEGS := 10
 const GRAB_R := 0.2
@@ -39,6 +44,22 @@ var swing_hand := -1
 var swing_s := 0.0
 var swing_p := Vector3.ZERO
 var swing_v := Vector3.ZERO
+## pumping: metres a second of swing per metre you pull across the rope;
+## hand moves slower than PUMP_DEAD (m/s: adjusting, looking around) don't pump
+const PUMP := 3.0
+const PUMP_DEAD := 0.5
+const SWING_MAX := 11.0
+## letting go: you fly on with the swing's speed times this, plus your pull
+const FLING_MULT := 1.1
+## a hand that grabbed past where the rope reaches eases onto it over this long
+const CATCH_EASE := 0.1
+var clock := 0.0
+var catch_off := Vector3.ZERO
+## your hand's offset from your head (world directions) over the last moment
+## of hanging: the rope holds your hand, so your body moves the other way
+var arm_t := PackedFloat64Array()
+var arm_p := PackedVector3Array()
+var arm_yaw := 0.0
 ## online: other players hanging on ropes, [rope, how far down, their hand],
 ## and their heads and bodies (which push the ropes aside like yours do)
 var others: Array = []
@@ -101,6 +122,7 @@ func _anchor(r: int) -> Vector3:
 
 
 func update(dt: float, now: float) -> void:
+	clock = now
 	if not enabled or player.room_mode or player.pinned or player.needs_spawn:
 		_let_go_all(false)
 		_simulate(dt, now, false)
@@ -120,10 +142,11 @@ func update(dt: float, now: float) -> void:
 			swing_p += player.rope_push
 			swing_v = player.rope_vel_after
 			player.rope_push = Vector3.ZERO
+		var a := _anchor(swing_rope)
 		swing_v += Vector3(0, -9.8, 0) * dt
+		_pump(dt, a)
 		swing_v *= maxf(0.0, 1.0 - 0.12 * dt)
 		swing_p += swing_v * dt
-		var a := _anchor(swing_rope)
 		var d := swing_p - a
 		var l := d.length()
 		if l > swing_s:
@@ -135,7 +158,8 @@ func update(dt: float, now: float) -> void:
 				swing_v -= dn * out
 		player.rope_on = true
 		player.rope_hand = swing_hand
-		player.rope_point = swing_p
+		catch_off *= exp(-dt / CATCH_EASE)
+		player.rope_point = swing_p + catch_off
 		player.rope_vel = swing_v
 	else:
 		player.rope_on = false
@@ -179,13 +203,7 @@ func _try_grab(side: int) -> void:
 	# another rope (swinging across)
 	if swing_rope < 0 or best != swing_rope or held_s[side] < swing_s:
 		var first := swing_rope < 0
-		swing_rope = best
-		swing_hand = side
-		swing_s = held_s[side]
-		var a := _anchor(best)
-		var dir: Vector3 = h.pos - a
-		dir = dir.normalized() if dir.length() > 0.01 else Vector3.DOWN
-		swing_p = a + dir * swing_s
+		_hang_from(side, best, held_s[side])
 		if first:
 			# keep the run-up: whatever speed you had swings you
 			swing_v = player.vel.limit_length(9.0)
@@ -198,14 +216,11 @@ func _let_go(side: int) -> void:
 		return
 	var other := 1 - side
 	if held[other] >= 0:
-		# the other hand still holds on: hang from it now
-		swing_rope = held[other]
-		swing_hand = other
-		swing_s = held_s[other]
-		var a := _anchor(swing_rope)
-		var dir: Vector3 = player.hands[other].pos - a
-		dir = dir.normalized() if dir.length() > 0.01 else Vector3.DOWN
-		swing_p = a + dir * swing_s
+		# the other hand still holds on: hang from it now, from where it is on
+		# the rope right now (it may have slid along since it grabbed)
+		var r: int = held[other]
+		held_s[other] = clampf(_closest(r, player.hands[other].pos)[1], 0.4, _len(r))
+		_hang_from(other, r, held_s[other])
 	else:
 		_release(true)
 
@@ -216,17 +231,91 @@ func _let_go_all(fling: bool) -> void:
 		_release(fling)
 
 
-## Off the rope: fly on with the swing's speed.
+## Off the rope: fly on with the swing's speed, plus the pull you were making.
 func _release(fling: bool) -> void:
+	var pull := _arm_vel()
 	swing_rope = -1
 	swing_hand = -1
 	player.rope_on = false
 	player.rope_push = Vector3.ZERO
+	catch_off = Vector3.ZERO
+	_arm_reset()
 	if fling:
-		player.vel = swing_v * 1.1
+		var v := swing_v * FLING_MULT
+		if pull.length() > VRPlayer.VEL_LIMIT:
+			v += pull * VRPlayer.JUMP_MULT
+		var cap := maxf(swing_v.length() * FLING_MULT, VRPlayer.MAX_JUMP * 1.25 * player.speed_mult * player.mod_boost)
+		player.vel = v.limit_length(cap)
 		player.hist_n = 0
-		if swing_v.length() > 4.0:
+		if player.vel.length() > 4.0:
 			sfx.whoosh_up()
+
+
+## Hang from this hand, this far down this rope, from right where the hand is:
+## no jump. If the rope is slack there you drop until it's tight (the swing
+## does that); a hand past where the rope reaches eases onto it.
+func _hang_from(side: int, r: int, s: float) -> void:
+	swing_rope = r
+	swing_hand = side
+	swing_s = s
+	var a := _anchor(r)
+	var hp: Vector3 = player.hands[side].pos
+	var d := hp - a
+	var l := d.length()
+	swing_p = hp if l <= s else a + d * (s / l)
+	catch_off = hp - swing_p
+	_arm_reset()
+
+
+func _arm_reset() -> void:
+	arm_t.clear()
+	arm_p.clear()
+
+
+## Your hand's offset from your head this frame, in world directions.
+func _arm_rel() -> Vector3:
+	var h = player.hands[swing_hand]
+	return player.rig_basis * (h.local - player.head_local)
+
+
+## Pumping: the rope holds your hand, so when your hand moves toward you (or
+## you lean) your body goes the other way; the part of that across the rope
+## pushes the swing. Slow moves don't count. Also remembers the last moment
+## of it for the fling.
+func _pump(dt: float, a: Vector3) -> void:
+	var rel := _arm_rel()
+	var n := arm_p.size()
+	if n > 0 and player.yaw == arm_yaw:
+		var d_rel := rel - arm_p[n - 1]
+		var sp := d_rel.length() / maxf(dt, 1e-4)
+		if sp > PUMP_DEAD:
+			var push := -d_rel * ((sp - PUMP_DEAD) / sp)
+			var dn := (swing_p - a).normalized()
+			push -= dn * push.dot(dn)
+			swing_v += push * PUMP
+			if swing_v.length() > SWING_MAX:
+				swing_v = swing_v.normalized() * SWING_MAX
+	elif n > 0:
+		# (you snap-turned: start over)
+		_arm_reset()
+	arm_yaw = player.yaw
+	arm_t.append(clock)
+	arm_p.append(rel)
+	while arm_t.size() > 2 and clock - arm_t[1] >= VRPlayer.VEL_WINDOW:
+		arm_t.remove_at(0)
+		arm_p.remove_at(0)
+
+
+## How fast your body was moving from your own pull (not the swing) over the
+## last moment: the opposite of your hand's motion.
+func _arm_vel() -> Vector3:
+	var n := arm_p.size()
+	if n < 2:
+		return Vector3.ZERO
+	var t := arm_t[n - 1] - arm_t[0]
+	if t < 1e-3:
+		return Vector3.ZERO
+	return -(arm_p[n - 1] - arm_p[0]) / t
 
 
 ## The ropes themselves: a little chain each, swaying, pulled taut by you and
@@ -247,7 +336,7 @@ func _simulate(dt: float, now: float, push_body: bool) -> void:
 		# pinned points: where you hold it, and where anyone else in the room does
 		var pins := {}
 		if r == swing_rope:
-			pins[clampi(int(round(swing_s / seg_len)), 1, SEGS)] = swing_p
+			pins[clampi(int(round(swing_s / seg_len)), 1, SEGS)] = swing_p + catch_off
 		for h in others:
 			if int(h[0]) == r:
 				var hi := clampi(int(round(float(h[1]) / seg_len)), 1, SEGS)
