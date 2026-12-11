@@ -20,7 +20,9 @@ extends Node3D
 ##     a computer): nobody can see you, your hands and arms go and you see
 ##     blue balls instead; press A again and you're back.
 ##   - The TV, right of the board: the spawn, live (a camera there).
-##   - EXIT, at one end: back out in front of the VENTS button.
+##   - EXIT, at one end: back out in front of the VENTS button. Left of it,
+##     the "Testing place" vent: into TEST (see TestPlace), for everyone
+##     allowed in here.
 ##   - The vent at the other end: you go under the grass and snow. Move around
 ##     down there (nobody sees you), then jump: you pop up on top, right where
 ##     you are.
@@ -56,6 +58,8 @@ const TV_EVERY := 0.12
 const TV_CAM_FROM := Vector3(4.5, 3.2, 5.5)
 const TV_CAM_AT := Vector3(-0.5, 0.8, -3.0)
 const VENT := 0.6
+## the Testing place's vent: this far left of EXIT (on the same end wall)
+const TEST_Z := 1.2
 const BTN_D := 0.03
 ## DEATH: this close (its head or body to theirs) and they're kicked
 const KICK_NEAR := 0.75
@@ -462,7 +466,8 @@ func _load_hall() -> void:
 	_paint_buttons()
 
 
-## EXIT: a vent at the end of the room.
+## EXIT: a vent at the end of the room. Left of it (as you face it), another
+## vent: the Testing place (TEST).
 func _add_exit(hl: float) -> void:
 	var exit := Node3D.new()
 	hall.add_child(exit)
@@ -471,6 +476,14 @@ func _add_exit(hl: float) -> void:
 	exit.add_child(_vent_quad(Vector2(VENT, VENT)))
 	_label(exit, "EXIT", 0.0022, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["exit"] = {"frame": exit, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
+		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
+	var test := Node3D.new()
+	hall.add_child(test)
+	test.position = Vector3(hl - 0.005, 0.9, -TEST_Z)
+	test.basis = exit.basis
+	test.add_child(_vent_quad(Vector2(VENT, VENT)))
+	_label(test, "Testing place", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#9fd8ff"))
+	buttons["test"] = {"frame": test, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
 
 
@@ -684,9 +697,24 @@ func leave() -> void:
 	_move_to(out, door_normal)
 
 
-## Is the rest of the room kept from seeing you (the hallway or underground)?
+## The vent left of EXIT: the Testing place (TEST), and the room here goes away.
+func go_test() -> void:
+	if not inside or main.test_place == null:
+		return
+	inside = false
+	_unload_hall()
+	main.test_place.enter()
+
+
+## In the Testing place?
+func in_test() -> bool:
+	return main != null and main.test_place != null and main.test_place.inside
+
+
+## Is the rest of the room kept from seeing you (the hallway, underground, or
+## the Testing place)?
 func hidden() -> bool:
-	return inside or under
+	return inside or under or in_test()
 
 
 ## The top of the ground here, from above it (hint: about how high it is).
@@ -852,6 +880,7 @@ func set_ghost(on: bool) -> void:
 	for b in balls:
 		(b as Node3D).visible = on
 	player.body_root.visible = not on
+	player.set_monk_hidden(on)
 	main.ui.toast("Hidden: nobody can see you" if on else "Visible again", Color("#c59bff"), true)
 
 
@@ -973,6 +1002,8 @@ func press(id: String) -> void:
 			set_death(not death)
 		"exit":
 			leave()
+		"test":
+			go_test()
 		"under":
 			go_under()
 		"modmenu":

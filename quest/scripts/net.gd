@@ -21,7 +21,7 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.76"
+const PROTO := "1.7.9"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -559,7 +559,7 @@ func _me_entry() -> Dictionary:
 		"perms": roles.perms(), "tag": player.nametag_on and roles.can("tag"), "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
 		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
-		"sb": main.vents != null and main.vents.is_spirit(),
+		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on,
 		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost}
 
 
@@ -596,6 +596,8 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
+	# (V2.1) they're the Monk
+	p["monk"] = bool(ev.get("mk", p.get("monk", false)))
 
 
 ## Is that the same multiplayer version as ours? (older games sent a number)
@@ -603,12 +605,15 @@ static func same_version(v) -> bool:
 	return typeof(v) == TYPE_STRING and v == PROTO
 
 
-## Pickles or spiritB (no mod rank) in the vents for their board: hidden from the
-## world like the mods, but only while their head is really in that room.
+## Pickles or spiritB (no mod rank) in the vents for their board (or in the
+## Testing place, through the vents): hidden from the world like the mods, but
+## only while their head is really in that room.
 static func _pickles_in_hall(p: Dictionary) -> bool:
 	var pose: Dictionary = p.get("pose", {})
-	return (bool(p.get("pickles", false)) or bool(p.get("spirit", false))) and pose.has("h") \
-		and (pose["h"] as Vector3).distance_to(Vents.HALL) < Vents.HALL_LEN
+	if not ((bool(p.get("pickles", false)) or bool(p.get("spirit", false))) and pose.has("h")):
+		return false
+	var h: Vector3 = pose["h"]
+	return h.distance_to(Vents.HALL) < Vents.HALL_LEN or TestPlace.holds(h)
 
 
 ## The vents (and DEATH, scythes, the JUMPSCARE): the owner, and people whose
@@ -736,7 +741,8 @@ func _send_roster() -> void:
 		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"],
 			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
 			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", []),
-			"death": bool(p.get("death", false)), "item": str(p.get("item", "")), "kickable": bool(p.get("kickable", false))})
+			"death": bool(p.get("death", false)), "item": str(p.get("item", "")), "kickable": bool(p.get("kickable", false)),
+			"monk": bool(p.get("monk", false))})
 	for s in players:
 		if s != 0:
 			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
@@ -826,7 +832,7 @@ func _profile_fields() -> Dictionary:
 		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
 		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
-		"sb": main.vents != null and main.vents.is_spirit()}
+		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on}
 
 
 ## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the
@@ -1066,6 +1072,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					p["death"] = bool(e.get("death", false))
 					p["item"] = str(e.get("item", ""))
 					p["kickable"] = bool(e.get("kickable", false))
+					p["monk"] = bool(e.get("monk", false))
 					var owned = e.get("owned", [])
 					p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 					keep[s] = p
@@ -1284,6 +1291,7 @@ func _sync_avatars() -> void:
 		a.set_role(str(p.get("pid", "")), bool(p.get("owner", false)), str(p.get("role", "")), Color(str(p.get("rc", "ffffff"))), bool(p.get("tag", false)))
 		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
 		a.set_vent_look(bool(p.get("death", false)), str(p.get("item", "")))
+		a.set_monk(bool(p.get("monk", false)))
 	for s in avatars.keys():
 		if not players.has(s):
 			_drop_avatar(s, "poof")
@@ -1358,7 +1366,7 @@ func update(dt: float, now: float) -> void:
 	if in_room():
 		_afk_step(now)
 		_send_poses(now)
-	var me_vents: bool = main.vents != null and main.vents.inside
+	var me_vents: bool = main.vents != null and (main.vents.inside or main.vents.in_test())
 	for s in avatars:
 		var a: RemoteAvatar = avatars[s]
 		var p: Dictionary = players.get(s, {})

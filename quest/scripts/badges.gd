@@ -4,11 +4,14 @@ extends RefCounted
 ##   xmas_badge  - "Played in christmas update", letters red, white, red...
 ##                 (given for playing during the Christmas season)
 ##   owner_badge - "OWNER" in gold
+##   og_badge    - "OG" in gold and orange (free from the stand behind the
+##                 spawn, until Dec 13 12:00 PM)
 ## Built mirror-written when worn, so the text reads right in a mirror.
 
 const INFO := {
 	"xmas_badge": {"text": "Played in\nchristmas update", "bg": Color("#0f5132"), "rim": Color("#f8f9fa"), "ink": [Color("#ff3b3b"), Color("#ffffff")]},
 	"owner_badge": {"text": "OWNER", "bg": Color("#0b0b0f"), "rim": Color("#ffd43b"), "ink": [Color("#ffd43b"), Color("#ffd43b")]},
+	"og_badge": {"text": "OG", "bg": Color("#1a1033"), "rim": Color("#ff9f43"), "ink": [Color("#ffd166"), Color("#ff9f43")]},
 }
 const LETTER_H := 0.042
 ## your role's badge ("role_badge"): its name in the role's color

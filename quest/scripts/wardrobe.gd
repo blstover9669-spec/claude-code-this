@@ -22,13 +22,13 @@ const PILL_W := 0.125
 const PILL_H := 0.04
 ## everything in the shop, in order (cards that aren't available are hidden)
 const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "badge", "xmas_badge", "owner_badge",
-	"role_badge", "nametag"]
+	"og_badge", "role_badge", "nametag"]
 const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE",
-	"role_badge": "ROLE BADGE", "nametag": "NAMETAG"}
-const FACE_BADGES := ["xmas_badge", "owner_badge", "role_badge"]
+	"og_badge": "OG BADGE", "role_badge": "ROLE BADGE", "nametag": "NAMETAG"}
+const FACE_BADGES := ["xmas_badge", "owner_badge", "og_badge", "role_badge"]
 ## COSMETICS has three tabs
 const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane"],
-	"BADGES": ["badge", "xmas_badge", "owner_badge", "role_badge"], "NAMETAGS": ["nametag"]}
+	"BADGES": ["badge", "xmas_badge", "owner_badge", "og_badge", "role_badge"], "NAMETAGS": ["nametag"]}
 ## the Terms of Service, shown once (and again whenever they change: bump this)
 const TOS_VERSION := 1
 const TOS_WAIT := 10.0
@@ -361,6 +361,8 @@ func _available(id: String) -> bool:
 			return false
 		"owner_badge":
 			return OWNER_IN_SHOP
+		"og_badge":
+			return false # only from the OG stand behind the spawn
 		"role_badge", "nametag":
 			return false # only with a role that has them
 	return true

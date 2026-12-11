@@ -2765,6 +2765,24 @@ func _mp8_host() -> Dictionary:
 		var av: RemoteAvatar = net.avatars.get(s)
 		return av != null and av.item_node == null)
 	v.set_item("")
+	# V2.1: spiritB goes into the Testing place (hidden in there too), comes
+	# back out as the Monk, puts the OG BADGE on, then turns back into its fuzz
+	var them := func() -> RemoteAvatar: return net.avatars.get(s)
+	res["spirit_vanishes_in_test"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = them.call()
+		var pose: Dictionary = net.players[s].get("pose", {})
+		return av != null and not av.visible and bool(net.players[s].get("vents", false)) and pose.has("h") \
+			and TestPlace.holds(pose["h"]))
+	res["spirit_back_as_the_monk"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = them.call()
+		return av != null and av.visible and av.monk_on and av.monk != null and av.monk.visible and not av.body_root.visible \
+			and av.name_tag.visible)
+	res["spirit_wears_og_badge"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = them.call()
+		return av != null and str(net.players[s].get("badge", "")) == "og_badge" and av.face_node != null)
+	res["spirit_fuzz_again"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = them.call()
+		return av != null and av.visible and not av.monk_on and av.body_root.visible)
 	_mp2_run(3.0)
 	net.leave("")
 	_mp2_run(1.0)
@@ -2817,6 +2835,23 @@ func _mp8_join() -> Dictionary:
 		return net.avatars.has(0) and net.avatars[0].item_node != null and net.avatars[0].item_node.name == "Banana" \
 			and (net.avatars[0].item_node.get_child(0) as MeshInstance3D).mesh.resource_path == DeathLook.BANANA_MODELS["banana"])
 	v.set_item("")
+	_mp2_run(4.0)
+	# 4. V2.1: the Testing place (through the vents): the host can't see us in
+	# there; PLAYER MODEL on and BACK to the spawn: the host sees the Monk; the
+	# OG BADGE on our face; then the toggle off: our fuzz again
+	v.enter()
+	v.go_test()
+	res["in_test"] = m.test_place.inside and not v.inside and v.hidden()
+	_mp2_run(8.0)
+	m.test_place.set_monk(true)
+	m.test_place.leave()
+	res["back_as_the_monk"] = P.monk_on and not m.test_place.inside and not v.hidden()
+	_mp2_run(8.0)
+	P.owned.append("og_badge")
+	P.set_face_badge("og_badge")
+	net.profile_changed()
+	_mp2_run(8.0)
+	m.test_place.set_monk(false)
 	_mp2_run(10.0)
 	net.leave("")
 	_mp2_run(1.0)
@@ -3652,9 +3687,9 @@ func _pickles_check() -> Dictionary:
 	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
 	net._apply_profile(q, {"name": "RANDO", "item": Vents.PICKLES})
 	res["host_drops_anyone_elses"] = q["item"] == ""
-	# multiplayer version 1.76: only the same one plays together (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.76" and Net.same_version("1.76") and not Net.same_version(4) \
-		and not Net.same_version(4.0) and not Net.same_version("1.75")
+	# multiplayer version 1.7.9: only the same one plays together (older games sent a number)
+	res["multiplayer_version"] = Net.PROTO == "1.7.9" and Net.same_version("1.7.9") and not Net.same_version(4) \
+		and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"pickles": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -3855,8 +3890,8 @@ func _spirit_check() -> Dictionary:
 	var pk := {"name": "PK", "color": 1, "pid": "Z9QP4RT8ZB3WN6HDK7M2", "owned": []}
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
-	# still multiplayer version 1.76 (older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.76"
+	# still multiplayer version 1.7.9 (older games just don't show it)
+	res["multiplayer_version"] = Net.PROTO == "1.7.9"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -4331,6 +4366,270 @@ func _tut_run(seconds: float, fn := Callable()) -> void:
 ## drop onto the pink mushroom and bounce onto the ledge, and swing over the
 ## goo on the rope (letting go over the far side). Also: falling in the goo
 ## puts you back on the ledge with the rope hooked again.
+## TEST, the Testing place: through the vent left of EXIT; its room (ropes,
+## the EXAMPLE BUTTON, the player model and its one toggle, a mirror, BACK);
+## turning into the Monk and back, and how everyone else sees it.
+func _testplace_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var t: TestPlace = m.test_place
+	var r: Roles = m.roles
+	var net: Net = m.net
+	var rp: Ropes = m.ropes
+	var ph: Phys = m.level.phys
+	var far := Vector3(0, -100, 0)
+	var at_ := TestPlace.AT
+	var base_ropes := rp.defs.size()
+	r.is_owner = false
+	r.role = {"role": "MODERATOR"}
+	_reset(m.level.spawn)
+	v.enter()
+	res["vent_in_the_vents"] = v.inside and v.buttons.has("test") and v.buttons.has("exit")
+	if not res["vent_in_the_vents"]:
+		return res
+	var ef: Node3D = v.buttons["exit"]["frame"]
+	var tf: Node3D = v.buttons["test"]["frame"]
+	# facing EXIT (the vents face into the room): your left
+	var facing := -ef.global_transform.basis.z
+	var left := Vector3.UP.cross(facing)
+	var off := tf.global_position - ef.global_position
+	res["left_of_exit"] = off.dot(left) > 0.9 and absf(off.dot(facing)) < 0.01 and absf(off.y) < 0.01
+	var words := ""
+	for c in tf.get_children():
+		if c is Label3D:
+			words = (c as Label3D).text
+	res["says_testing_place"] = words == "Testing place"
+	var poke_v := func(at: Vector3) -> void:
+		v.fake_hands = [far, at]
+		v.update(DT, now)
+		t.update(DT, now)
+		v.fake_hands = [far, far]
+		now += 0.5
+		v.update(DT, now)
+		t.update(DT, now)
+	poke_v.call(tf.global_position + tf.global_transform.basis.z * 0.02)
+	var head := P.rig_pos + P.rig_basis * P.head_local
+	res["poke_goes_in"] = t.inside and t.room != null and not v.inside and v.hall == null
+	res["in_test_facing_the_mirror"] = head.distance_to(at_ + TestPlace.ARRIVE) < 0.05 \
+		and (P.rig_basis * P.head_basis_local * Vector3.FORWARD).dot(Vector3.FORWARD) > 0.95
+	res["hidden_like_the_vents"] = v.hidden() and v.in_test()
+	res["named_test"] = t.room.name == "Test"
+	# the room: a floor to stand on, the mirror, two ropes, the Monk, its toggle, the button, BACK
+	var lst := ph.gather(at_.x, at_.y, at_.z, 3.0)
+	res["floor"] = ph.sdf(at_.x, at_.y - 0.02, at_.z, lst) < 0.01 and ph.sdf(at_.x, at_.y + 0.5, at_.z, lst) > 0.3
+	res["mirror"] = t.mirror != null and t.mirror.vps.size() == 2 and t.mirror.global_transform.basis.z.dot(Vector3.BACK) > 0.99
+	res["mirror_shows_you"] = t.mirror != null and t.mirror.update([head], Vector3.FORWARD)
+	res["two_ropes"] = rp.defs.size() == base_ropes + 2 and t.ropes_added.size() == 2
+	for i in range(int(2.0 / DT)):
+		rp.update(DT, now)
+		now += DT
+	var low := INF
+	for k in t.ropes_added:
+		var pts: PackedVector3Array = rp.pts[int(k)]
+		low = minf(low, pts[pts.size() - 1].y - at_.y)
+	res["ropes_hang_down_to_grab"] = absf(low - (TestPlace.H - TestPlace.ROPE_LEN)) < 0.15
+	var st := t.statue
+	res["player_model_on_its_stand"] = st != null and absf(st.position.y + st.rest_box().position.y - TestPlace.STAND_H) < 0.01
+	var gm: StandardMaterial3D = st.mesh.get_surface_override_material(0) if st else null
+	res["full_gray_no_textures"] = gm != null and gm.albedo_color.is_equal_approx(MonkBody.GRAY) and gm.albedo_texture == null
+	var col := func(id: String) -> Color: return (t.buttons[id]["mat"] as ShaderMaterial).get_shader_parameter("color")
+	res["one_toggle_player_model"] = t.buttons.keys().filter(func(k): return k != "back" and k != "example") == ["monk"] \
+		and (t.buttons["monk"]["label"] as Label3D).text == "Player model" and col.call("monk") == TestPlace.RED and not P.monk_on
+	var at_btn := func(id: String) -> Vector3:
+		var b: Dictionary = t.buttons[id]
+		var fr: Node3D = b["frame"]
+		var pos: Vector3 = (b["mesh"] as Node3D).global_position if b["mesh"] else fr.global_position
+		return pos + fr.global_transform.basis.z * 0.02
+	var poke := func(at: Vector3) -> void:
+		t.fake_hands = [far, at]
+		t.update(DT, now)
+		t.fake_hands = [far, far]
+		now += 0.5
+		t.update(DT, now)
+	poke.call(at_btn.call("monk"))
+	res["green_you_are_the_monk"] = P.monk_on and col.call("monk") == TestPlace.GREEN and P.monk != null and P.monk.visible \
+		and not P.body_mesh.visible and not (P.paws[0] as Node3D).visible
+	res["your_name_still_shows"] = P.body_root.visible and P.name_tag.is_visible_in_tree()
+	res["sent_to_everyone"] = bool(net._profile_fields().get("mk", false)) and bool(net._me_entry().get("mk", false))
+	# it moves with you: the cap where your head is, each arm to its hand
+	_steps(0.3, func(_tt: float) -> void:
+		P.hands[0].local = Vector3(-0.35, 1.05, -0.3)
+		P.hands[1].local = Vector3(0.35, 1.3, -0.35))
+	var mk := P.monk
+	res["model_follows_you"] = mk.hand_at(0).distance_to(P.hands[0].pos) < 0.02 and mk.hand_at(1).distance_to(P.hands[1].pos) < 0.02 \
+		and (mk.global_transform * mk.head_at).distance_to(P.head) < 0.02
+	res["monk_err"] = [snappedf(mk.hand_at(0).distance_to(P.hands[0].pos), 0.001), snappedf(mk.hand_at(1).distance_to(P.hands[1].pos), 0.001)]
+	poke.call(at_btn.call("monk"))
+	res["red_your_fuzz_again"] = not P.monk_on and col.call("monk") == TestPlace.RED and not P.monk.visible \
+		and P.body_mesh.visible and (P.paws[0] as Node3D).visible and not bool(net._profile_fields().get("mk", true))
+	# the EXAMPLE BUTTON: pushed from above, it goes down, lights up and counts
+	var top: Node3D = t.buttons["example"]["frame"]
+	var n0 := t.ex_count
+	t.fake_hands = [far, top.global_position + Vector3(0, TestPlace.EX_H + 0.02, 0)]
+	t.update(DT, now)
+	now += 0.1
+	t.update(DT, now)
+	var down: bool = t.ex_cap.position.y < TestPlace.EX_TOP + TestPlace.EX_H * 0.5 - 0.01 and t.ex_mat.albedo_color.g > 0.6
+	t.fake_hands = [far, far]
+	now += 0.5
+	t.update(DT, now)
+	res["example_button"] = t.ex_count == n0 + 1 and down and t.ex_label.text == "Pressed %d time%s" % [n0 + 1, "" if n0 == 0 else "s"] \
+		and absf(t.ex_cap.position.y - (TestPlace.EX_TOP + TestPlace.EX_H * 0.5)) < 0.001
+	# BACK: to the spawn (the room goes away; if you're the Monk, you stay it)
+	poke.call(at_btn.call("monk"))
+	poke.call(at_btn.call("back"))
+	head = P.rig_pos + P.rig_basis * P.head_local
+	res["back_to_the_spawn"] = not t.inside and t.room == null and head.distance_to(m.level.spawn) < 0.05 and not v.hidden()
+	res["room_gone"] = rp.defs.size() == base_ropes and t.mirror == null and ph.sdf(at_.x, at_.y - 0.02, at_.z, lst) > 1.0
+	res["still_the_monk_outside"] = P.monk_on and P.monk.visible
+	t.set_monk(false)
+	# everyone else: the host keeps it, their fuzz turns into it (and back)
+	var p := {"name": "MK", "color": 2, "pid": "M4RT8ZB3WN6HDK7Q2X9P", "owned": []}
+	net._apply_profile(p, {"name": "MK", "mk": true})
+	var kept := bool(p.get("monk", false))
+	net._apply_profile(p, {"name": "MK"})
+	var stays := bool(p.get("monk", false))
+	net._apply_profile(p, {"name": "MK", "mk": false})
+	res["host_keeps_it"] = kept and stays and not bool(p.get("monk", true))
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_monk(true)
+	var h: Vector3 = m.level.spawn + Vector3(1, 0, -1)
+	for k in range(3):
+		av.push_pose(now - 0.3 + k * 0.1, {"h": h, "hq": Quaternion.IDENTITY, "l": h + Vector3(-0.3, -0.4, -0.2), "lq": Quaternion.IDENTITY,
+			"r": h + Vector3(0.3, -0.4, -0.2), "rq": Quaternion.IDENTITY})
+	av.update(DT, now)
+	res["others_see_the_monk"] = av.monk != null and av.monk.visible and not av.body_root.visible and av.name_tag.visible \
+		and av.monk.hand_at(1).distance_to(av.hands[1].global_position) < 0.03
+	av.set_monk(false)
+	res["others_back_to_fuzz"] = not av.monk.visible and av.body_root.visible
+	av.queue_free()
+	# not allowed in the vents any more while in there: back to the spawn
+	_reset(m.level.spawn)
+	t.enter()
+	r.role = {}
+	t.update(DT, now)
+	res["no_rank_no_test"] = not t.inside and t.room == null
+	# the void sends you back to the spawn: it unloads
+	r.role = {"role": "MODERATOR"}
+	t.enter()
+	var entered := t.inside
+	P.rig_pos = m.level.spawn - P.rig_basis * P.head_local
+	t.update(DT, now)
+	res["unloads_if_you_go_some_other_way"] = entered and not t.inside and t.room == null and rp.defs.size() == base_ropes
+	# Pickles or spiritB in TEST: the host hides them too
+	res["pickles_hidden_in_test"] = Net._pickles_in_hall({"pickles": true, "pose": {"h": at_ + Vector3(1, 0.9, -1)}}) \
+		and Net._pickles_in_hall({"spirit": true, "pose": {"h": at_ + Vector3(-2, 0.9, 2)}}) \
+		and not Net._pickles_in_hall({"pickles": true, "pose": {"h": m.level.spawn}})
+	r.role = {}
+	t.fake_hands = []
+	v.fake_hands = []
+	return res
+
+
+## The OG BADGE stand behind the spawn: its countdown, FREE (into the
+## wardrobe, saved, everyone sees it), and gone for good at Dec 13th 12:00 PM.
+func _og_check() -> Dictionary:
+	var res := {}
+	var o: OGStand = m.og_stand
+	var w: Wardrobe = m.wardrobe
+	var ph: Phys = m.level.phys
+	var far := Vector3(0, -100, 0)
+	var keep_owned := P.owned.duplicate()
+	var keep_face := P.face_badge
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	var at := func(y: int, mo: int, d: int, hr: int, mi: int, sec: int) -> float:
+		return float(Time.get_unix_time_from_datetime_dict({"year": y, "month": mo, "day": d, "hour": hr, "minute": mi, "second": sec}))
+	var texts := [OGStand.leaves_text(at.call(2026, 12, 10, 15, 0, 0)), OGStand.leaves_text(at.call(2026, 12, 11, 9, 0, 0)),
+		OGStand.leaves_text(at.call(2026, 12, 12, 23, 59, 0)), OGStand.leaves_text(at.call(2026, 12, 13, 9, 30, 0)),
+		OGStand.leaves_text(at.call(2026, 12, 13, 11, 59, 30)), OGStand.leaves_text(at.call(2026, 12, 13, 12, 0, 0))]
+	res["countdown"] = texts == ["Leaves in 3 days (13th)", "Leaves in 2 days (13th)", "Leaves in 1 day (13th)",
+		"Leaves in 2h 30m (12:00 PM)", "Leaves in 1m (12:00 PM)", ""]
+	if not res["countdown"]:
+		res["texts"] = texts
+	o.fake_now = at.call(2026, 12, 10, 15, 0, 0)
+	if o.root == null:
+		o.gone = false
+		o._build()
+	o._text()
+	var sp: Vector3 = m.level.spawn
+	var pos := o.root.global_position
+	res["behind_the_spawn"] = absf(pos.x - sp.x) < 0.01 and absf(pos.z - (sp.z + OGStand.BEHIND)) < 0.01
+	res["faces_the_spawn"] = o.root.global_transform.basis.z.dot(Vector3.FORWARD) > 0.99
+	var gl := ph.gather(pos.x, pos.y, pos.z, 3.0)
+	var ground := PackedInt32Array()
+	for i in gl:
+		if not o.cols.has(i):
+			ground.append(i)
+	res["on_the_ground"] = ph.sdf(pos.x, pos.y - 0.06, pos.z, ground) < 0.0 and ph.sdf(pos.x, pos.y + 0.06, pos.z, ground) > 0.0
+	res["solid"] = ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) < 0.0
+	res["text_on_top_faces_you"] = o.label.billboard == BaseMaterial3D.BILLBOARD_FIXED_Y and o.label.text == "Leaves in 3 days (13th)" \
+		and o.label.global_position.y > o.badge.global_position.y
+	res["og_badge_on_top"] = o.badge.get_child_count() == 2 and o.badge.global_position.y > pos.y + 1.2
+	res["free_at_the_bottom"] = o.btn_label.text == "FREE" and o.btn_mesh.global_position.y - pos.y < 0.5
+	P.owned = PackedStringArray()
+	P.set_face_badge("")
+	res["not_in_the_wardrobe_before"] = not w._available("og_badge") and (Wardrobe.TABS["BADGES"] as Array).has("og_badge")
+	var face_pt := o.btn_mesh.global_position + o.face.global_transform.basis.z * (OGStand.BTN_D * 0.5 + 0.02)
+	var poke := func() -> void:
+		o.fake_hands = [far, face_pt]
+		o.update(DT, now)
+		o.fake_hands = [far, far]
+		now += 0.6
+		o.update(DT, now)
+	poke.call()
+	var cfg := ConfigFile.new()
+	res["free_gives_it"] = P.owned.has("og_badge") and w._available("og_badge") and o.btn_label.text == "CLAIMED"
+	res["saved"] = cfg.load(m.profile_path) == OK and PackedStringArray(cfg.get_value("shop", "owned", PackedStringArray())).has("og_badge")
+	poke.call()
+	res["only_once"] = P.owned.count("og_badge") == 1
+	# wear it: on your face (in mirrors), and everyone sees it
+	P.set_face_badge("og_badge")
+	res["wear_it"] = P.face_badge == "og_badge" and P.face_node != null
+	var p := {"name": "OG", "color": 1, "pid": "P2X9QK7M4RT8ZB3WN6HD", "owned": ["og_badge"]}
+	m.net._apply_profile(p, {"name": "OG", "badge": "og_badge"})
+	var av := RemoteAvatar.new()
+	m.net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_profile("OG", 1, "", "og_badge", false)
+	res["others_see_it"] = p["badge"] == "og_badge" and av.face_node != null
+	av.queue_free()
+	# Dec 13th, 11:59 AM: still there; 12:00 PM: gone, for good (the badge stays yours)
+	o.fake_now = at.call(2026, 12, 13, 11, 59, 0)
+	now += 1.1
+	o.update(DT, now)
+	res["there_until_noon"] = not o.gone and o.root != null and o.label.text == "Leaves in 1m (12:00 PM)"
+	o.fake_now = at.call(2026, 12, 13, 12, 0, 0)
+	o.update(DT, now)
+	cfg = ConfigFile.new()
+	res["gone_at_noon"] = o.gone and o.root == null and ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) > 0.5 \
+		and cfg.load(m.profile_path) == OK and bool(cfg.get_value("og", "gone", false))
+	res["badge_kept"] = P.owned.has("og_badge") and w._available("og_badge")
+	# never back: not with the clock set back (it's saved), not next month on the 10th
+	var o2 := OGStand.new()
+	m.add_child(o2)
+	o2.fake_now = at.call(2026, 12, 10, 15, 0, 0)
+	o2.setup(m)
+	res["never_back_clock_set_back"] = o2.gone and o2.root == null
+	m.profile.set_value("og", "gone", false)
+	var o3 := OGStand.new()
+	m.add_child(o3)
+	o3.fake_now = at.call(2027, 1, 10, 15, 0, 0)
+	o3.setup(m)
+	res["never_back_next_month"] = o3.gone and o3.root == null
+	o2.queue_free()
+	o3.queue_free()
+	o.fake_hands = []
+	m.profile.erase_section("og")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	P.owned = keep_owned
+	P.set_face_badge(keep_face)
+	return res
+
+
 func _tut_lessons() -> Dictionary:
 	var t: Tutorial = m.tutorial
 	var rp: Ropes = m.ropes
@@ -5463,7 +5762,8 @@ func run(main) -> void:
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
-					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join}
+					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
+					"testplace": _testplace_check, "og": _og_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -5585,6 +5885,8 @@ func run(main) -> void:
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
+	print("SELFTEST_TESTPLACE ", JSON.stringify(_testplace_check()))
+	print("SELFTEST_OG ", JSON.stringify(_og_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

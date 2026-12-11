@@ -101,6 +101,9 @@ var base_color := Color.WHITE
 # --- in a round: the same fields a bot has (the host's headset keeps score) ---
 ## the vents: they're in there (hidden unless you are too), DEATH, what they hold
 var in_vents := false
+## V2.1: they're the Monk (PLAYER MODEL in the Test place)
+var monk: MonkBody
+var monk_on := false
 ## GHOSTFUZZ: nobody sees them (and they're out of rounds)
 var ghosted := false
 var death_on := false
@@ -300,6 +303,22 @@ func set_vent_look(p_death: bool, p_item: String) -> void:
 			hands[1].add_child(item_node)
 
 
+## Them as the Monk (or back to their fuzz): body, paws and arms swap for it.
+func set_monk(on: bool) -> void:
+	if on == monk_on:
+		return
+	monk_on = on
+	if on and monk == null:
+		monk = MonkBody.new()
+		monk.top_level = true
+		add_child(monk)
+	if monk:
+		monk.visible = on
+	body_root.visible = not on
+	for h in hands:
+		((h as Node3D).get_child(0) as Node3D).visible = not on
+
+
 ## Their ID (hidden for the owner) and their role (from the host, who checked
 ## their pass): the nametag shows above their name while they wear it.
 func set_role(p_pid: String, p_owner: bool, p_role: String, p_color: Color, p_tag: bool) -> void:
@@ -433,6 +452,8 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 		var shoulder := body_c + out * 0.25 + Vector3(0, 0.02, 0)
 		# (the elbow bends down, out to the side, and a little back)
 		_arm(i, shoulder, hp, Vector3.DOWN + out * 0.6 - bb.z * 0.3)
+	if monk_on and monk:
+		monk.pose(head, Basis(pose["hq"] as Quaternion), pose["l"], pose["r"])
 	_talk_step(now)
 	# where they are, for rounds (the same spheres your own fuzz uses)
 	_track(head, pose["l"], pose["r"], now)
@@ -461,7 +482,7 @@ func _track(head: Vector3, l: Vector3, r: Vector3, now: float) -> void:
 func _arm(i: int, from: Vector3, to: Vector3, hint := Vector3.DOWN) -> void:
 	var dv := to - from
 	var dl := dv.length()
-	arms[i].visible = dl > 0.08
+	arms[i].visible = dl > 0.08 and not monk_on
 	if dl > 1e-4:
 		FuzzModel.place_arm(arms[i], from, to, hint, 1.0, 0.04)
 

@@ -207,6 +207,13 @@ var blink_end := 0.0
 ## the mouth, and how wide your voice opens it (0..1, set by the game each frame)
 var mouth_node: MeshInstance3D
 var talk := 0.0
+## V2.1: the Monk (PLAYER MODEL in the Test place): the owner's own rigged
+## model in place of your fuzz, posed from your head and hands (GHOSTFUZZ
+## hides it too); and your paws, which it hides
+var monk: MonkBody
+var monk_on := false
+var monk_hidden := false
+var paws: Array = []
 
 
 func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: XRCamera3D, ctrl: Array, meshes: Dictionary) -> void:
@@ -229,6 +236,7 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 		mitt.mesh = meshes.get("player_mitt_r" if side == 1 else "player_mitt_l", meshes["player_mitt"])
 		mitt.material_override = hand_mat
 		h.node.add_child(mitt)
+		paws.append(mitt)
 		# (the old mitt had a thumb; V2.0's paws have just three fingers)
 		if not meshes.has("player_mitt_r"):
 			var thumb := MeshInstance3D.new()
@@ -885,6 +893,35 @@ func update_body() -> void:
 	sph_pos[3] = hands[1].pos
 
 
+## Into the Monk (or back to your fuzz): your body, paws and arms swap for it.
+func set_monk(on: bool) -> void:
+	if on == monk_on:
+		return
+	monk_on = on
+	if on and monk == null:
+		monk = MonkBody.new()
+		monk.top_level = true
+		add_child(monk)
+	_monk_show()
+
+
+## (GHOSTFUZZ) hidden from everyone, the Monk too (and your paws stay hidden:
+## you see blue balls instead).
+func set_monk_hidden(on: bool) -> void:
+	monk_hidden = on
+	_monk_show()
+
+
+func _monk_show() -> void:
+	if monk:
+		monk.visible = monk_on and not monk_hidden
+	# (your name stays over you either way; GHOSTFUZZ hides the whole body)
+	body_mesh.visible = not monk_on
+	body_eyes.visible = not monk_on
+	for pw in paws:
+		(pw as Node3D).visible = not monk_on and not monk_hidden
+
+
 func update_visuals() -> void:
 	var f := head_basis * Vector3(0, 0, -1)
 	var hy := atan2(-f.x, -f.z)
@@ -916,7 +953,7 @@ func update_visuals() -> void:
 		var shoulder := body_c + side_x * (sg * 0.25) + Vector3(0, 0.02, 0)
 		var dv := hands[i].pos - shoulder
 		var dl := dv.length()
-		mirror_arms[i].visible = dl > 0.08
+		mirror_arms[i].visible = dl > 0.08 and not monk_on
 		if dl > 1e-4:
 			# (the elbow bends down, out to the side, and a little back)
 			FuzzModel.place_arm(mirror_arms[i], shoulder, hands[i].pos, Vector3.DOWN + side_x * (sg * 0.6) - bb.z * 0.3, 1.0, 0.04)
@@ -931,10 +968,12 @@ func update_visuals() -> void:
 		var start := sh.lerp(h.pos, 0.4)
 		var d := h.pos - start
 		var l := d.length()
-		h.arm.visible = l > 0.06 and h.pos.distance_to(head) > 0.24
+		h.arm.visible = l > 0.06 and h.pos.distance_to(head) > 0.24 and not monk_on
 		if l > 1e-4:
 			var q := Quaternion(Vector3.UP, d / l)
 			h.arm.global_transform = Transform3D(Basis(q) * Basis.from_scale(Vector3(0.72, maxf(0.01, l - 0.03), 0.72)), start)
+	if monk_on and monk:
+		monk.pose(head, head_basis, hands[0].pos, hands[1].pos)
 
 
 func speed() -> float:

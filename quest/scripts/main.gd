@@ -109,6 +109,11 @@ var voice: VoiceChat
 var notalone: NotAlone
 ## the VENTS (owner, OWNERs, CO-OWNERs, MODERATORs): DEATH, scythes, the JUMPSCARE
 var vents: Vents
+## TEST, the Testing place (through the vents): ropes, the EXAMPLE BUTTON, the
+## player model and its toggle, a mirror, BACK
+var test_place: TestPlace
+## the OG BADGE stand behind the spawn (until Dec 13th 2026, 12:00 PM)
+var og_stand: OGStand
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
 ## the tutorial (the first time the game opens, once)
@@ -816,7 +821,13 @@ func _build() -> void:
 	vents = Vents.new()
 	add_child(vents)
 	vents.setup(self)
+	test_place = TestPlace.new()
+	add_child(test_place)
+	test_place.setup(self)
 	load_profile()
+	og_stand = OGStand.new()
+	add_child(og_stand)
+	og_stand.setup(self)
 	playfab = PlayFab.new()
 	add_child(playfab)
 	playfab.setup(self)
@@ -1112,6 +1123,8 @@ func step(dt: float, now: float) -> void:
 		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
 		notalone.update(dt, now)
 		vents.update(dt, now)
+		test_place.update(dt, now)
+		og_stand.update(dt, now)
 		tutorial.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
@@ -1265,7 +1278,10 @@ func _eye_positions() -> Array:
 func _update_mirrors() -> void:
 	var eyes := _eye_positions()
 	var fwd := -camera.global_transform.basis.z.normalized()
-	for m in [spawn_mirror, wardrobe.mirror]:
+	var mirrors := [spawn_mirror, wardrobe.mirror]
+	if test_place and test_place.mirror and is_instance_valid(test_place.mirror):
+		mirrors.append(test_place.mirror)
+	for m in mirrors:
 		if m.update(eyes, fwd):
 			player.tag_basis = m.global_transform.basis.orthonormalized()
 	if spawn_mirror.live:
@@ -1539,6 +1555,8 @@ func _setup_shot() -> void:
 				if shot_view.ends_with("_tab"):
 					# a MODERATOR: their badge and nametag
 					player.owned = PackedStringArray(["horns", "xmas_badge", "role_badge", "nametag"])
+					if "--og" in args:
+						player.owned.append("og_badge")
 					Badges.role_badge = {"text": "MODERATOR", "color": Roles.ROLE_INFO["MODERATOR"]["color"]}
 					player.nametag_on = true
 					player.set_face_badge("role_badge")
@@ -1564,6 +1582,9 @@ func _setup_shot() -> void:
 				player.owned = PackedStringArray(["santa", "xmas_badge"])
 				player.set_hat("santa")
 				player.set_face_badge("xmas_badge")
+			if "--og" in args:
+				player.owned = PackedStringArray(["og_badge"])
+				player.set_face_badge("og_badge")
 			var turn := Basis(Vector3.UP, MIRROR_YAW)
 			var stand := MIRROR_POS + turn.z * 1.9
 			player.spawn_point = Vector3(stand.x, 1.0, stand.z)
@@ -1799,6 +1820,53 @@ func _setup_shot() -> void:
 				_look(Vents.HALL + Vector3(5.2, 1.7, 1.7), Vents.HALL + Vector3(-6.0, 0.8, -0.6))
 			else:
 				_look(Vents.HALL + Vector3(Vents.TV_X, 1.2, 1.3), Vents.HALL + Vector3(Vents.TV_X, 1.4, -2.2))
+		"test_vent":
+			# the end of the vents: EXIT, and the Testing place vent left of it
+			mode = "freecam"
+			roles.role = {"role": "MODERATOR"}
+			vents._load_hall()
+			_look(Vents.HALL + Vector3(3.9, 1.35, 0.5), Vents.HALL + Vector3(6.0, 1.05, -0.65))
+		"test_room", "test_room2":
+			# TEST: the ropes, the player model and its toggle, the EXAMPLE
+			# BUTTON, the mirror (2: the other way, to BACK)
+			mode = "freecam"
+			roles.role = {"role": "MODERATOR"}
+			test_place._build()
+			test_place.inside = true
+			if shot_view == "test_room":
+				_look(TestPlace.AT + Vector3(0.8, 2.3, 3.9), TestPlace.AT + Vector3(-0.4, 1.0, -3.0))
+			else:
+				_look(TestPlace.AT + Vector3(0.5, 1.6, -1.5), TestPlace.AT + Vector3(0.0, 1.1, TestPlace.HZ))
+		"test_mirror", "test_fuzz":
+			# you in TEST's mirror as the player model (fuzz: the toggle off)
+			mode = "vrsim"
+			roles.role = {"role": "MODERATOR"}
+			player.visible = true
+			game.set_human(true)
+			player.pname = "SHRMONK"
+			test_place._build()
+			test_place.inside = true
+			player.set_monk(shot_view == "test_mirror")
+			test_place._paint()
+			player.spawn_point = TestPlace.AT + Vector3(0.0, 1.0, -2.7)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			sim_step = func(t: float, _dt: float) -> void:
+				# (the role comes back from the save after a moment: keep it)
+				roles.role = {"role": "MODERATOR"}
+				player.head_basis_local = Basis(Vector3.RIGHT, -0.12)
+				player.hands[0].local = Vector3(-0.38, 0.95, -0.3)
+				player.hands[1].local = Vector3(0.42 + sin(t * 7.0) * 0.08, 1.75, -0.32)
+				player.hands[0].basis_local = Basis.IDENTITY
+				player.hands[1].basis_local = Basis.IDENTITY
+		"og_stand":
+			# the OG BADGE stand behind the spawn (as it reads on Dec 10th)
+			mode = "freecam"
+			og_stand.fake_now = float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 10, "hour": 15, "minute": 0, "second": 0}))
+			og_stand._text()
+			var sp := level.spawn
+			_look(sp + Vector3(0.75, 0.05, -0.15), Vector3(sp.x, sp.y - 0.3, sp.z + OGStand.BEHIND))
 		"signed_in":
 			# the owner's SIGNED IN board (made-up players)
 			mode = "freecam"
