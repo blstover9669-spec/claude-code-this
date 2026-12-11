@@ -2,12 +2,21 @@ class_name Tutorial
 extends Node3D
 ## The tutorial, the first time the game opens (after the rules; just once):
 ## you fall into a long room far behind the island, with a grass floor and
-## walls and a roof of green starry space. When you land, a voice says hi.
-## Then walls, one after the other; each shakes a bit and sinks into the grass
-## once you're done with it:
+## walls and a roof of green starry space. When you land, a voice says hi, and
+## Sprout (a little yellow fuzz with a leaf on its head) hops along ahead of
+## you with tips. Then walls, one after the other; each shakes a bit and sinks
+## into the grass once you're done with it:
 ##   NAME     a flat keyboard (already open if you had a name before)
 ##   COLOR    pick one, then the green button (open too if you had a name)
 ##   CONTINUE TUTORIAL / SKIP TUTORIAL   (skip: straight to the island)
+## V2.0.1: then five lessons, each a sign on the next wall and a glowing ring
+## to reach (SKIP LESSON jumps you to the next one):
+##   MOVE    push the grass to walk to the ring
+##   JUMP    jump onto a step
+##   CLIMB   climb a wall onto a block
+##   BOUNCE  slap a pink mushroom up onto a high ledge
+##   SWING   grab the rope hooked at the ledge, swing over the goo, let go on
+##           the far side (fall in the goo: back to the ledge)
 ## Then "Click WARDROBE ...", a crate and the WARDROBE button: the wardrobe
 ## opens with arrows showing what's where. Close it and the button turns into
 ## START: an elevator comes up around you, the wall ahead opens and it carries
@@ -18,14 +27,14 @@ extends Node3D
 ## the room's floor, in the middle (the island is toward -z)
 const ROOM := Vector3(0, 25, 120)
 const W := 12.0
-const L := 22.0
+const L := 52.0
 const H := 6.0
 ## where you fall in, the walls, the crate and the wall that opens (along the room)
-const FALL_Z := 8.5
+const FALL_Z := 22.5
 const FALL_Y := 4.6
-const WALL_Z := {"name": 5.5, "color": 2.0, "choice": -1.5}
-const CRATE_Z := -5.5
-const FRONT_Z := -11.0
+const WALL_Z := {"name": 19.5, "color": 16.0, "choice": 12.5}
+const CRATE_Z := -24.0
+const FRONT_Z := -26.0
 const WALL_T := 0.4
 const GRASS := "res://data/tut_grass.png"
 const SPACE := "res://data/tut_space.png"
@@ -50,6 +59,52 @@ const LET_GO := 2.5
 const CAR_HEAD := 0.95
 ## the dark around you: nothing farther away than this shows
 const VOID_R := 60.0
+
+## V2.0.1: the lessons, in order. Each ends at a wall with its sign (`board`:
+## how high on the wall). You start it with your head at `start` (for "try
+## again" and SKIP LESSON), and it's done when your head is in its goal box
+## (two corners, room coordinates). `ring`: its glowing goal; `guide`: where
+## Sprout stands for it; texts for VR and for a computer, and Sprout's tip.
+const STEP_H := 0.55
+const BLOCK_H := 2.0
+const LEDGE_H := 2.8
+## the far platform you swing to (lower than the ledge: you hang below the rope)
+const FAR_H := 2.2
+const LESSONS := [
+	{"id": "move", "title": "MOVE", "wall": 6.0, "board": 1.5, "start": Vector3(0, 1.0, 11.0),
+		"goal": [Vector3(1.2, 0.0, 7.0), Vector3(3.2, 2.6, 9.0)], "ring": Vector3(2.2, 0.0, 8.0), "guide": Vector3(-3.7, 0.0, 7.2),
+		"vr": "PUSH the grass with your hands to move.\nGo to the glowing ring!",
+		"desk": "Walk with W A S D.\nGo to the glowing ring!", "tip": "Push the grass to go!"},
+	{"id": "jump", "title": "JUMP", "wall": 0.0, "board": 1.75, "start": Vector3(0, 1.0, 4.6),
+		"goal": [Vector3(-6.0, STEP_H + 0.15, 0.8), Vector3(6.0, 4.0, 2.6)], "ring": Vector3(-2.6, STEP_H, 1.7), "guide": Vector3(3.9, STEP_H, 1.7),
+		"vr": "Push DOWN on the grass, then let go and\nswing your arms UP. Jump onto the step!",
+		"desk": "Press SPACE to jump.\nJump onto the step!", "tip": "Push down, then UP!"},
+	{"id": "climb", "title": "CLIMB", "wall": -7.0, "board": 3.4, "start": Vector3(0, 1.0, -1.2),
+		"goal": [Vector3(-6.0, BLOCK_H + 0.15, -5.6), Vector3(6.0, 5.0, -3.4)], "ring": Vector3(-2.6, BLOCK_H, -4.5), "guide": Vector3(3.9, BLOCK_H, -4.5),
+		"vr": "GRAB the wall and pull yourself up,\none hand over the other!",
+		"desk": "Walk into the wall\nto climb up it!", "tip": "Pull, pull, pull!"},
+	{"id": "bounce", "title": "BOUNCE", "wall": -14.0, "board": 4.15, "start": Vector3(0, 1.0, -7.9),
+		"goal": [Vector3(-6.0, LEDGE_H + 0.15, -13.6), Vector3(6.0, 5.8, -11.6)], "ring": Vector3(-2.6, LEDGE_H, -12.6), "guide": Vector3(3.9, LEDGE_H, -12.6),
+		"vr": "SLAP the pink mushroom to bounce\nup high. Bounce onto the ledge!",
+		"desk": "Jump onto the pink mushroom to bounce.\nBounce onto the ledge!", "tip": "Slap it! BOING!"},
+	{"id": "swing", "title": "SWING", "wall": -22.0, "board": 4.2, "start": Vector3(0, LEDGE_H + 0.95, -12.3),
+		"goal": [Vector3(-6.0, FAR_H + 0.15, -21.4), Vector3(6.0, 5.8, -17.4)], "ring": Vector3(-2.6, FAR_H, -19.4), "guide": Vector3(3.9, FAR_H, -19.4),
+		"vr": "Hold GRIP on the rope and swing over the\ngoo. Let go over the far side!",
+		"desk": "Run and JUMP over the goo\nto the far side!", "tip": "Grab, swing, let go!"},
+]
+## the swing lesson: the goo between the ledge and the far platform, the rope
+## (from the roof, its end hooked at the ledge's edge until you grab it)
+const GOO_Z := [-17.4, -13.6]
+## the pink mushroom's middle (along the room): its edge just into the ledge,
+## so there's no gap there for a hand to get stuck in
+const CAP_Z := -10.45
+const ROPE_AT := Vector3(0, H - 0.05, -16.3)
+const ROPE_LEN := 3.4
+## the crate area, where you land after the last lesson (or skipping it)
+const CRATE_START := Vector3(0, 1.0, -22.8)
+## Sprout: its body's middle above its feet, and what it says when you do it
+const GUIDE_UP := 0.42
+const CHEERS := ["Nice!", "Great job!", "Awesome!", "You got it!", "Wow!"]
 
 var main
 var player: VRPlayer
@@ -92,6 +147,34 @@ var room_closing := -1.0
 ## for the self-test: hands to poke with
 var fake_hands: Array = []
 var presses := 0
+## V2.0.1: which lesson you're on (in "lessons"), their goal rings, the tutorial
+## rope (its number in Ropes), colliders that aren't boxes, the goo's look
+var lesson := -1
+var markers: Array = []
+var tut_rope := -1
+var extra_cols := PackedInt32Array()
+var lessons_done := 0
+var goo_resets := 0
+## Sprout: its node, parts and where it is / is going
+var guide: Node3D
+var guide_body: Node3D
+var guide_eyes: Node3D
+var guide_mouth: Node3D
+var guide_hands: Array = []
+var guide_bubble: Label3D
+var guide_from := Vector3.ZERO
+var guide_to := Vector3.ZERO
+var guide_hop := -1.0
+var guide_wave := -1.0
+var guide_talk := -1.0
+var guide_blink := 2.0
+## when Sprout gives the next lesson's tip (after cheering the last one)
+var next_tip := -1.0
+var grass_mat: Material
+## the rope's post (shown at the SWING lesson) and its end moving onto the peg
+var hook_post: Node3D
+var hook_from := Vector3.ZERO
+var hook_t0 := -1.0
 
 
 func setup(p_main) -> void:
@@ -118,6 +201,9 @@ func start() -> void:
 	let_go = false
 	drop_t = -1.0
 	room_closing = -1.0
+	lesson = -1
+	lessons_done = 0
+	goo_resets = 0
 	_build_room()
 	_build_void()
 	_snow(true)
@@ -145,6 +231,7 @@ func _finish() -> void:
 		void_ball.queue_free()
 		void_ball = null
 	_snow(false)
+	lesson = -1
 	player.room_mode = false
 	player.pinned = false
 	if main.wardrobe.guide:
@@ -196,6 +283,10 @@ func _build_room() -> void:
 		walls.append(_wall("name", WALL_Z["name"], space))
 		walls.append(_wall("color", WALL_Z["color"], space))
 	walls.append(_wall("choice", WALL_Z["choice"], space))
+	for l in LESSONS:
+		walls.append(_wall(l["id"], l["wall"] - WALL_T * 0.5, space))
+	_build_course()
+	_build_guide()
 	_build_crate()
 
 
@@ -243,7 +334,38 @@ func _wall(id: String, z: float, mat: Material) -> Dictionary:
 			_board(f, Vector2(0, 1.15), Vector2(1.9, 1.1))
 			_btn(f, "CONTINUE", "CONTINUE TUTORIAL", Vector2(0, 1.37), Vector2(1.6, 0.3), Color("#51cf66"))
 			_btn(f, "SKIP", "SKIP TUTORIAL", Vector2(0, 0.93), Vector2(1.6, 0.3), Color("#ff9f43"))
+		_:
+			for i in range(LESSONS.size()):
+				if LESSONS[i]["id"] == id:
+					_lesson_board(f, i)
 	return w
+
+
+## A lesson's sign: LESSON n OF 5, its name, what to do, how far you are (a dot
+## each, green when done), and SKIP LESSON.
+func _lesson_board(f: Node3D, i: int) -> void:
+	var l: Dictionary = LESSONS[i]
+	var y: float = l["board"]
+	_board(f, Vector2(0, y), Vector2(3.0, 1.45))
+	_text(f, "LESSON %d OF %d" % [i + 1, LESSONS.size()], 0.0022, Vector3(0, y + 0.56, 0.03), Color("#c9b8ff"))
+	_text(f, l["title"], 0.0058, Vector3(0, y + 0.3, 0.03), Color("#ffd166"))
+	var how := _text(f, l["desk"] if main.mode == "desktop" else l["vr"], 0.0021, Vector3(0, y - 0.1, 0.03), Color("#fff7ec"))
+	how.width = 1300
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for k in range(LESSONS.size()):
+		var dot := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.05
+		cm.bottom_radius = 0.05
+		cm.height = 0.02
+		cm.radial_segments = 12
+		dot.mesh = cm
+		dot.rotation.x = PI * 0.5
+		dot.position = Vector3(-1.3 + k * 0.16, y - 0.55, 0.025)
+		var c := Color("#51cf66") if k < i else (Color("#ffd166") if k == i else Color("#5a4a7a"))
+		dot.material_override = Level.unshaded(c)
+		f.add_child(dot)
+	_btn(f, "SKIP_" + l["id"], "SKIP LESSON", Vector2(1.05, y - 0.55), Vector2(0.7, 0.18), Color("#ff9f43"))
 
 
 ## The wardrobe spot: a crate with the WARDROBE button, and what to do above it.
@@ -283,21 +405,327 @@ func _build_crate() -> void:
 	top_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
+## A block of wood across the room (z0..z1, from the floor up to `top`), with
+## darker trim on its top edges; solid.
+func _block(z0: float, z1: float, top: float, mat: Material, trim: Material) -> void:
+	_solid(room, Vector3(0, top * 0.5, (z0 + z1) * 0.5), Vector3(W, top, absf(z1 - z0)), mat, "wood")
+	# grass on top
+	var turf := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(W, 0.05, absf(z1 - z0) + 0.04)
+	turf.mesh = tb
+	turf.material_override = grass_mat
+	turf.position = Vector3(0, top + 0.012, (z0 + z1) * 0.5)
+	room.add_child(turf)
+	for z in [z0, z1]:
+		var e := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(W, 0.08, 0.08)
+		e.mesh = bm
+		e.material_override = trim
+		e.position = Vector3(0, top - 0.03, z)
+		room.add_child(e)
+
+
+## The lessons' course: the step, the climbing block (with holds), the pink
+## mushroom and the high ledge, the goo, the far platform and the rope.
+func _build_course() -> void:
+	grass_mat = _tex_mat(GRASS, 0.5, false)
+	var wood := _tex_mat(WOOD, 1.2, false)
+	var trim := Level.lambert(Color("#4a2f1c"))
+	# JUMP: a step across the room
+	_block(0.8, 2.6, STEP_H, wood, trim)
+	# CLIMB: a tall block with colored holds on its face
+	_block(-5.6, -3.4, BLOCK_H, wood, trim)
+	var hold_cols := [Color("#ff6b9a"), Color("#ffd166"), Color("#5ec8ff"), Color("#7bed9f"), Color("#c59bff")]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	for i in range(22):
+		var hold := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.09
+		sm.height = 0.12
+		sm.radial_segments = 8
+		sm.rings = 4
+		hold.mesh = sm
+		hold.material_override = Level.lambert(hold_cols[i % hold_cols.size()])
+		hold.position = Vector3(rng.randf_range(-W * 0.5 + 0.6, W * 0.5 - 0.6), rng.randf_range(0.35, BLOCK_H - 0.25), -3.4 + 0.03)
+		hold.rotation.x = PI * 0.5
+		room.add_child(hold)
+	# BOUNCE: a pink mushroom, and the high ledge it bounces you onto
+	# (right against the ledge: bounce up beside it and grab its top, or off
+	# the mushroom's far side, which throws you onto it)
+	var cap_at := Vector3(0, 0.3, CAP_Z)
+	extra_cols.append(phys.add_ellipsoid(ROOM + cap_at, Vector3(1.2, 0.45, 1.2), "shroom", 1.0))
+	# (its stem: a ball under the cap, no higher than the cap's rim)
+	extra_cols.append(phys.add_capsule(ROOM + Vector3(0, -0.26, CAP_Z), ROOM + Vector3(0, -0.25, CAP_Z), 0.55, "cap"))
+	var stem := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.5
+	cm.bottom_radius = 0.62
+	cm.height = 0.36
+	stem.mesh = cm
+	stem.material_override = Level.lambert(Color("#f6e9d3"))
+	stem.position = Vector3(0, 0.16, CAP_Z)
+	room.add_child(stem)
+	var cap := MeshInstance3D.new()
+	var dome := SphereMesh.new()
+	dome.radius = 1.0
+	dome.height = 1.0
+	dome.is_hemisphere = true
+	dome.radial_segments = 28
+	dome.rings = 8
+	cap.mesh = dome
+	cap.material_override = Level.lambert(Color("#ff5fa8"))
+	cap.scale = Vector3(1.21, 0.46, 1.21)
+	cap.position = cap_at
+	room.add_child(cap)
+	var spot_mat := Level.lambert(Color("#fff7f0"))
+	for i in range(9):
+		var a := float(i) / 9.0 * TAU + 0.3
+		var r := 0.0 if i == 8 else 0.72 + 0.12 * float(i % 2)
+		var y := 0.45 * sqrt(maxf(0.0, 1.0 - (r / 1.2) * (r / 1.2)))
+		var sp := MeshInstance3D.new()
+		var ss := SphereMesh.new()
+		ss.radius = 0.14
+		ss.height = 0.06
+		sp.mesh = ss
+		sp.material_override = spot_mat
+		sp.position = cap_at + Vector3(cos(a) * r, y, sin(a) * r)
+		room.add_child(sp)
+	_block(-13.6, -11.6, LEDGE_H, wood, trim)
+	# SWING: the goo (fall in: back to the ledge), the far platform, the rope
+	var goo := MeshInstance3D.new()
+	var gb := BoxMesh.new()
+	gb.size = Vector3(W, 0.06, absf(GOO_Z[1] - GOO_Z[0]))
+	goo.mesh = gb
+	var gm := ShaderMaterial.new()
+	var gsh := Shader.new()
+	gsh.code = GOO_SHADER
+	gm.shader = gsh
+	goo.material_override = gm
+	goo.position = Vector3(0, 0.03, (GOO_Z[0] + GOO_Z[1]) * 0.5)
+	room.add_child(goo)
+	_block(-21.4, -17.4, FAR_H, wood, trim)
+	var hook := _hook_at()
+	# (it hangs behind the BOUNCE wall until the SWING lesson, then swings up
+	# onto the post's peg)
+	tut_rope = main.ropes.add_rope(ROOM + ROPE_AT, ROPE_LEN)
+	main.ropes.hooks.clear()
+	hook_t0 = -1.0
+	# a wooden post with a peg, holding the rope's end at the ledge
+	hook_post = Node3D.new()
+	hook_post.visible = false
+	room.add_child(hook_post)
+	var post := MeshInstance3D.new()
+	var pc := CylinderMesh.new()
+	pc.top_radius = 0.05
+	pc.bottom_radius = 0.06
+	pc.height = hook.y - LEDGE_H + 0.15
+	post.mesh = pc
+	post.material_override = trim
+	post.position = Vector3(0.32, LEDGE_H + pc.height * 0.5, hook.z + 0.1)
+	hook_post.add_child(post)
+	var peg := MeshInstance3D.new()
+	var pg := CylinderMesh.new()
+	pg.top_radius = 0.03
+	pg.bottom_radius = 0.03
+	pg.height = 0.32
+	peg.mesh = pg
+	peg.material_override = trim
+	peg.rotation.z = PI * 0.5
+	peg.position = Vector3(0.17, hook.y + 0.02, hook.z + 0.1)
+	hook_post.add_child(peg)
+	# the goal rings
+	markers.clear()
+	for l in LESSONS:
+		markers.append(_marker(l["ring"]))
+
+
+const GOO_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 wp;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float t = TIME * 0.7;
+	float a = sin(wp.x * 2.1 + t * 1.3) * sin(wp.z * 1.7 - t) + sin((wp.x - wp.z) * 3.3 + t * 2.0) * 0.5;
+	vec3 c = mix(vec3(0.05, 0.004, 0.09), vec3(0.16, 0.6, 0.05), smoothstep(-0.7, 1.0, a) * 0.7);
+	c += vec3(0.45, 0.9, 0.25) * smoothstep(0.6, 1.1, a) * 0.6;
+	ALBEDO = c;
+}
+"""
+
+
+## Where the rope's end waits (room coordinates): over the ledge's edge, the
+## rope straight from the roof.
+static func _hook_at() -> Vector3:
+	var dz := GOO_Z[1] - ROPE_AT.z
+	return Vector3(ROPE_AT.x, ROPE_AT.y - sqrt(ROPE_LEN * ROPE_LEN - dz * dz), GOO_Z[1])
+
+
+## The rope's end swings up onto the post's peg (from wherever it is now).
+func _hook_rope() -> void:
+	if tut_rope < 0 or main.ropes.swing_rope == tut_rope:
+		return
+	if hook_post:
+		hook_post.visible = true
+	var p: PackedVector3Array = main.ropes.pts[tut_rope]
+	hook_from = p[p.size() - 1]
+	hook_t0 = clock
+
+
+## (screenshots and the self-test) the rope on its peg right away, straight.
+func hook_now() -> void:
+	if tut_rope < 0:
+		return
+	if hook_post:
+		hook_post.visible = true
+	hook_t0 = -1.0
+	var a := ROOM + ROPE_AT
+	var e := ROOM + _hook_at()
+	var p := PackedVector3Array()
+	for i in range(Ropes.SEGS + 1):
+		p.append(a.lerp(e, float(i) / Ropes.SEGS))
+	main.ropes.pts[tut_rope] = p
+	main.ropes.old[tut_rope] = p.duplicate()
+	main.ropes.hooks = [[tut_rope, ROPE_LEN, e]]
+	main.ropes._draw()
+
+
+## Moving the rope's end up onto the peg (an arc, about a second).
+func _hook_step(now: float) -> void:
+	if hook_t0 < 0.0 or tut_rope < 0:
+		return
+	if main.ropes.swing_rope == tut_rope:
+		hook_t0 = -1.0
+		return
+	var k := clampf((now - hook_t0) / 1.0, 0.0, 1.0)
+	var e := ROOM + _hook_at()
+	var s := k * k * (3.0 - 2.0 * k)
+	main.ropes.hooks = [[tut_rope, ROPE_LEN, hook_from.lerp(e, s) + Vector3(0, sin(s * PI) * 0.4, 0)]]
+	if k >= 1.0:
+		hook_t0 = -1.0
+
+
+## A glowing ring on a goal, with a soft column of light over it.
+func _marker(at: Vector3) -> Dictionary:
+	var node := Node3D.new()
+	room.add_child(node)
+	node.position = at + Vector3(0, 0.03, 0)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.6
+	tm.outer_radius = 0.78
+	tm.rings = 24
+	tm.ring_segments = 6
+	ring.mesh = tm
+	var rmat := Level.unshaded(Color("#ffd166"))
+	ring.material_override = rmat
+	node.add_child(ring)
+	var beam := MeshInstance3D.new()
+	var bc := CylinderMesh.new()
+	bc.top_radius = 0.6
+	bc.bottom_radius = 0.72
+	bc.height = 1.4
+	bc.cap_top = false
+	bc.cap_bottom = false
+	beam.mesh = bc
+	var bmat := Level.unshaded(Color(1.0, 0.85, 0.4, 0.16))
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = bmat
+	beam.position.y = 0.7
+	node.add_child(beam)
+	return {"node": node, "ring": ring, "rmat": rmat, "beam": beam, "bmat": bmat, "done": -1.0}
+
+
+## Sprout: a little yellow fuzz with a leaf on its head, who hops along ahead
+## of you, waves and says what to do.
+func _build_guide() -> void:
+	var meshes: Dictionary = main.level.meshes
+	guide = Node3D.new()
+	room.add_child(guide)
+	guide_body = Node3D.new()
+	guide.add_child(guide_body)
+	guide_body.position.y = GUIDE_UP
+	var color := Color("#ffd23f")
+	var vc := Level.lambert(Color.WHITE, true)
+	var body := MeshInstance3D.new()
+	body.mesh = meshes.get("bot_body")
+	body.material_override = Level.fur(color)
+	guide_body.add_child(body)
+	guide_eyes = MeshInstance3D.new()
+	(guide_eyes as MeshInstance3D).mesh = meshes.get("bot_eyes")
+	(guide_eyes as MeshInstance3D).material_override = vc
+	guide_eyes.position = FuzzModel.EYES_AT
+	guide_body.add_child(guide_eyes)
+	if meshes.has("fuzz_mouth"):
+		guide_mouth = MeshInstance3D.new()
+		(guide_mouth as MeshInstance3D).mesh = meshes["fuzz_mouth"]
+		(guide_mouth as MeshInstance3D).material_override = vc
+		guide_mouth.position = FuzzModel.MOUTH_AT
+		guide_body.add_child(guide_mouth)
+	if meshes.has("hatonly_leaf"):
+		var hat := MeshInstance3D.new()
+		hat.mesh = meshes["hatonly_leaf"]
+		hat.material_override = vc
+		guide_body.add_child(hat)
+	guide_hands.clear()
+	var hm := Level.lambert(color * 0.78)
+	for i in range(2):
+		var h := MeshInstance3D.new()
+		h.mesh = meshes.get("bot_hand")
+		h.material_override = hm
+		guide.add_child(h)
+		guide_hands.append(h)
+	guide_bubble = Label3D.new()
+	guide_bubble.font = font
+	guide_bubble.font_size = 64
+	guide_bubble.pixel_size = 0.0028
+	guide_bubble.outline_size = 14
+	guide_bubble.outline_modulate = Color(0.1, 0.06, 0.18, 0.9)
+	guide_bubble.modulate = Color("#fff7ec")
+	guide_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	guide_bubble.position.y = GUIDE_UP + 0.78
+	guide.add_child(guide_bubble)
+	var tag := Label3D.new()
+	tag.font = font
+	tag.font_size = 48
+	tag.pixel_size = 0.0018
+	tag.outline_size = 10
+	tag.outline_modulate = Color(0.1, 0.06, 0.18, 0.85)
+	tag.modulate = Color("#ffd166")
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.text = "SPROUT"
+	tag.position.y = GUIDE_UP + 0.56
+	guide.add_child(tag)
+	var first: float = WALL_Z["name"] if not main.has_saved_name else WALL_Z["choice"]
+	guide_to = Vector3(3.7, 0.0, first + 0.9)
+	guide_from = guide_to
+	guide.position = guide_to
+	guide_hop = -1.0
+	say("Hi! I'm Sprout!")
+
+
+## A board in the V2.0 look: a glowing rim and a gradient face.
 func _board(f: Node3D, at: Vector2, size: Vector2) -> void:
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(size.x, size.y, 0.03)
 	back.mesh = bm
-	back.material_override = Level.unshaded(Color("#1c1034"))
+	var face := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = GameUI.PANEL_SHADER
+	face.shader = sh
+	face.set_shader_parameter("color", Color("#1c1034"))
+	face.set_shader_parameter("size", size)
+	back.material_override = face
 	back.position = Vector3(at.x, at.y, 0.0)
 	f.add_child(back)
-	var rim := MeshInstance3D.new()
-	var rm := BoxMesh.new()
-	rm.size = Vector3(size.x + 0.06, size.y + 0.06, 0.02)
-	rim.mesh = rm
-	rim.material_override = Level.unshaded(Color("#7b5cd6"))
-	rim.position = Vector3(at.x, at.y, -0.01)
-	f.add_child(rim)
 
 
 func _text(parent: Node3D, text: String, pix: float, pos: Vector3, color: Color) -> Label3D:
@@ -387,6 +815,16 @@ func _free_room() -> void:
 	for i in room_cols:
 		phys.set_box(i, FAR, Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
 	room_cols.clear()
+	for i in extra_cols:
+		phys.park(i)
+	extra_cols.clear()
+	if tut_rope >= 0:
+		main.ropes.hooks.clear()
+		main.ropes.remove_rope(tut_rope)
+		tut_rope = -1
+	markers.clear()
+	guide = null
+	guide_hands.clear()
 	for w in walls + [front, crate]:
 		if not (w as Dictionary).is_empty():
 			phys.set_box(w["col"], FAR, Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
@@ -422,13 +860,23 @@ func update(dt: float, now: float) -> void:
 		if not (w as Dictionary).is_empty():
 			_wall_step(w, now)
 	match phase:
+		"lessons":
+			_lesson_step()
 		"car":
 			_car_step(dt)
 		"drop":
 			_drop_step()
-	# (fell out somehow before the elevator: back in)
-	if phase in ["fall", "walls", "wardrobe", "start"] and player.head.y < ROOM.y - 6.0:
-		_move_to(ROOM + Vector3(0, FALL_Y, FALL_Z))
+	_guide_step(dt, now)
+	_markers_step(now)
+	_hook_step(now)
+	# (fell out somehow before the elevator: back in, where you were)
+	if phase in ["fall", "walls", "lessons", "wardrobe", "start"] and player.head.y < ROOM.y - 6.0:
+		if phase == "lessons":
+			_move_to(ROOM + LESSONS[lesson]["start"])
+		elif phase in ["wardrobe", "start"] and lessons_done > 0:
+			_move_to(ROOM + CRATE_START)
+		else:
+			_move_to(ROOM + Vector3(0, FALL_Y, FALL_Z))
 
 
 func _hand(i: int) -> Vector3:
@@ -480,7 +928,9 @@ func press(id: String) -> void:
 			_open(_find("color"))
 		"CONTINUE":
 			_open(_find("choice"))
-			phase = "wardrobe"
+			phase = "lessons"
+			lesson = 0
+			_lesson_begin()
 		"SKIP":
 			skip()
 		"WARDROBE":
@@ -492,6 +942,8 @@ func press(id: String) -> void:
 			if id.begins_with("C") and id.length() == 2:
 				player.set_color(int(id.substr(1)))
 				_paint_colors()
+			elif id.begins_with("SKIP_") and phase == "lessons" and LESSONS[lesson]["id"] == id.substr(5):
+				_lesson_done(true)
 
 
 ## The NAME wall is up (a computer's keys type into it, not walk you around).
@@ -593,6 +1045,179 @@ func wardrobe_closed() -> void:
 	_btn(crate["frame"], "START", "START", Vector2(0, 0.5), Vector2(0.7, 0.24), Color("#51cf66"))
 	top_text.text = "Press START"
 	phase = "start"
+	say("Press START!")
+
+
+# ============================================================== the lessons
+
+## Your head in room coordinates.
+func _head_local() -> Vector3:
+	return player.head - ROOM
+
+
+## A lesson starts: Sprout hops to it and says what to do; its ring lights up.
+func _lesson_begin() -> void:
+	var l: Dictionary = LESSONS[lesson]
+	_guide_go(l["guide"])
+	say(l["tip"])
+	if l["id"] == "swing":
+		_hook_rope()
+
+
+## Is your head in this lesson's goal (and, for the swing, off the rope)?
+func _lesson_step() -> void:
+	var l: Dictionary = LESSONS[lesson]
+	var h := _head_local()
+	var lo: Vector3 = l["goal"][0]
+	var hi: Vector3 = l["goal"][1]
+	if l["id"] == "swing":
+		# the rope lets go of its hook once you hold it
+		if tut_rope >= 0 and main.ropes.swing_rope == tut_rope:
+			main.ropes.hooks.clear()
+		# in the goo: back to the ledge
+		if h.z < GOO_Z[1] and h.z > GOO_Z[0] and h.y < 1.5 and not player.rope_on:
+			goo_resets += 1
+			_move_to(ROOM + l["start"])
+			_hook_rope()
+			say("Oops! Try again!")
+			sfx._play2d("boing", 0.5, 0.7)
+			return
+		if player.rope_on:
+			return
+	if h.x >= lo.x and h.x <= hi.x and h.y >= lo.y and h.y <= hi.y and h.z >= lo.z and h.z <= hi.z:
+		_lesson_done(false)
+
+
+## Done (or skipped): its wall shakes and sinks, its ring goes green, and on to
+## the next one (skipping puts you at the next one's start).
+func _lesson_done(skipped: bool) -> void:
+	var l: Dictionary = LESSONS[lesson]
+	_open(_find(l["id"]))
+	if lesson < markers.size():
+		(markers[lesson] as Dictionary)["done"] = clock
+		(markers[lesson]["rmat"] as StandardMaterial3D).albedo_color = Color("#51cf66")
+	if not skipped:
+		lessons_done += 1
+		sfx._play2d("orb", 0.6, 1.2)
+		main.fx.burst(ROOM + (l["ring"] as Vector3) + Vector3(0, 0.4, 0), Color("#ffd166"), 22, 3.2, 0.8)
+		say(CHEERS[lesson % CHEERS.size()])
+	lesson += 1
+	next_tip = -1.0
+	if lesson >= LESSONS.size():
+		phase = "wardrobe"
+		if skipped:
+			_move_to(ROOM + CRATE_START)
+		else:
+			sfx._play2d("fanfare_win", 0.4)
+		_guide_go(Vector3(1.5, 0.0, CRATE_Z + 0.4))
+		say("Now pick your look!")
+		return
+	if skipped:
+		_move_to(ROOM + LESSONS[lesson]["start"])
+		_lesson_begin()
+	else:
+		# (a moment for the cheer, then the next tip)
+		next_tip = clock + 1.1
+
+
+## (screenshots and the self-test) every lesson done at once, walls gone.
+func lessons_now_done() -> void:
+	for l in LESSONS:
+		remove_now(_find(l["id"]))
+	for m in markers:
+		(m["node"] as Node3D).visible = false
+	lesson = LESSONS.size()
+	phase = "wardrobe"
+	_guide_go(Vector3(1.5, 0.0, CRATE_Z + 0.4))
+	say("Now pick your look!")
+
+
+## The rings pulse (the one you're on glows); a done one grows and fades away.
+func _markers_step(now: float) -> void:
+	if next_tip >= 0.0 and now >= next_tip:
+		next_tip = -1.0
+		if phase == "lessons":
+			_lesson_begin()
+	for i in range(markers.size()):
+		var m: Dictionary = markers[i]
+		var node: Node3D = m["node"]
+		if not is_instance_valid(node):
+			continue
+		var d: float = m["done"]
+		if d >= 0.0:
+			var k := clampf((now - d) / 0.9, 0.0, 1.0)
+			node.scale = Vector3.ONE * maxf(0.001, (1.0 + 0.4 * k) * (1.0 - k))
+			node.visible = k < 1.0
+			continue
+		var on := phase == "lessons" and i == lesson
+		var p := 1.0 + 0.08 * sin(now * 4.0)
+		(m["ring"] as Node3D).scale = Vector3(p, 1.0, p)
+		(m["bmat"] as StandardMaterial3D).albedo_color.a = (0.16 + 0.06 * sin(now * 3.0)) if on else 0.04
+		(m["rmat"] as StandardMaterial3D).albedo_color = Color("#ffd166") if on else Color("#7d6e52")
+
+
+# ================================================================== Sprout
+
+## Sprout says something (a bubble over its head, its mouth moving, a wave).
+func say(text: String) -> void:
+	if guide_bubble == null or not is_instance_valid(guide_bubble):
+		return
+	guide_bubble.text = text
+	guide_talk = clock
+	guide_wave = clock
+
+
+## Sprout hops over to a spot (room coordinates, its feet).
+func _guide_go(to: Vector3) -> void:
+	if guide == null or not is_instance_valid(guide):
+		return
+	guide_from = guide.position
+	guide_to = to
+	guide_hop = clock
+
+
+func _guide_step(dt: float, now: float) -> void:
+	if guide == null or not is_instance_valid(guide):
+		return
+	# hopping over (an arc), or standing, bobbing
+	var pos := guide_to
+	var squash := 1.0
+	if guide_hop >= 0.0:
+		var d := guide_from.distance_to(guide_to)
+		var dur := clampf(0.35 + d * 0.06, 0.45, 1.2)
+		var k := clampf((now - guide_hop) / dur, 0.0, 1.0)
+		pos = guide_from.lerp(guide_to, k) + Vector3(0, sin(k * PI) * (0.5 + d * 0.08), 0)
+		squash = 1.0 + 0.12 * sin(k * PI)
+		if k >= 1.0:
+			guide_hop = -1.0
+	guide.position = pos
+	var bob := absf(sin(now * 3.2)) * 0.06
+	guide_body.position.y = GUIDE_UP + bob
+	guide_body.scale = guide_body.scale.lerp(Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash)), 1.0 - exp(-dt * 12.0))
+	# turned toward you
+	var to_you := player.head - guide.global_position
+	guide.rotation.y = lerp_angle(guide.rotation.y, atan2(to_you.x, to_you.z), 1.0 - exp(-dt * 4.0))
+	# blinking
+	if now > guide_blink:
+		guide_blink = now + randf_range(2.0, 4.5)
+	var shut := now > guide_blink - 0.12
+	guide_eyes.scale = Vector3(1.0, 0.12 if shut else 1.0, 1.0)
+	# talking: the mouth opens and shuts for a moment
+	if guide_mouth:
+		var talking := guide_talk >= 0.0 and now - guide_talk < 1.3
+		var open := (0.5 + 0.5 * sin(now * 18.0)) if talking else 0.0
+		guide_mouth.scale = Vector3(1.0, 1.0 + open * 1.4, 1.0)
+	# paws by its sides; the right one waves for a bit when it says something
+	var waving := guide_wave >= 0.0 and now - guide_wave < 1.6
+	for i in range(guide_hands.size()):
+		var hnd: Node3D = guide_hands[i]
+		var sx := -1.0 if i == 0 else 1.0
+		var hp := Vector3(sx * 0.44, GUIDE_UP - 0.08 + bob, 0.12)
+		var hb := Basis.IDENTITY
+		if waving and i == 1:
+			hp = Vector3(0.5, GUIDE_UP + 0.42 + bob, 0.05)
+			hb = Basis(Vector3.FORWARD, -0.5 + sin(now * 9.0) * 0.45) * Basis(Vector3.RIGHT, -PI * 0.5)
+		hnd.transform = Transform3D(hb, hp)
 
 
 # ============================================================ the elevator
@@ -624,6 +1249,7 @@ func _pin(at: Vector3) -> void:
 func _start_car() -> void:
 	phase = "car"
 	car_t = 0.0
+	say("Bye! Have fun!")
 	_open(crate)
 	top_text.visible = false
 	var h := player.head

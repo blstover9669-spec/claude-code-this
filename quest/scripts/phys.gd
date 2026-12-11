@@ -89,6 +89,24 @@ var grid := {}
 var grid_n := 0
 var _seen := PackedInt32Array()
 var _seen_k := 0
+## colliders added later that are in use (in order): moved far away (below
+## -4000) they drop out of it, and come back when moved back
+var tail := PackedInt32Array()
+
+
+func _tail_add(i: int) -> void:
+	if i < grid_n or grid_n == 0:
+		return
+	var at := tail.bsearch(i)
+	if at < tail.size() and tail[at] == i:
+		return
+	tail.insert(at, i)
+
+
+func _tail_drop(i: int) -> void:
+	var at := tail.bsearch(i)
+	if at < tail.size() and tail[at] == i:
+		tail.remove_at(at)
 
 
 func _build_grid() -> void:
@@ -104,6 +122,7 @@ func _build_grid() -> void:
 				grid[key] = lst
 	_seen.resize(count)
 	_seen.fill(0)
+	tail = PackedInt32Array()
 
 
 func sdf_one(i: int, x: float, y: float, z: float) -> float:
@@ -191,6 +210,36 @@ func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round :=
 	return i
 
 
+## A (half) ellipsoid added at runtime (the tutorial's bouncy cap): cut 1 keeps
+## only its top half, -1 its bottom half.
+func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0) -> int:
+	var i := count
+	count += 1
+	ctype.append(ELLIPSOID)
+	cmat.append(mat)
+	var props: Array = MATS.get(mat, [0.0, 0.0])
+	cslip.append(props[0])
+	cbounce.append(props[1])
+	cx.append(c.x)
+	cy.append(c.y)
+	cz.append(c.z)
+	cbr.append(maxf(r.x, maxf(r.y, r.z)))
+	for v in [r.x, r.y, r.z, cut, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]:
+		cp.append(v)
+	cneg.append(0)
+	_tail_add(i)
+	return i
+
+
+## Put any collider far out of the way (gone, for good or until moved back).
+func park(i: int) -> void:
+	cx[i] = 0.0
+	cy[i] = -5000.0
+	cz[i] = 0.0
+	cbr[i] = 0.01
+	_tail_drop(i)
+
+
 ## A solid capsule or ball added at runtime (the ERROR world's wreckage).
 func add_capsule(a: Vector3, b: Vector3, r: float, mat: String) -> int:
 	var i := carve(a, b, r)
@@ -225,6 +274,7 @@ func carve(a: Vector3, b: Vector3, r: float) -> int:
 	for v in [a.x, a.y, a.z, d.x, d.y, d.z, 1.0 / l2, r, 0.0, 0.0, 0.0, 0.0, 0.0]:
 		cp.append(v)
 	cneg.append(1)
+	_tail_add(i)
 	return i
 
 
@@ -234,6 +284,10 @@ func set_box(i: int, center: Vector3, half: Vector3, basis: Basis, round := 0.02
 	cy[i] = center.y
 	cz[i] = center.z
 	cbr[i] = half.length()
+	if center.y < -4000.0:
+		_tail_drop(i)
+	else:
+		_tail_add(i)
 	var rr := minf(round, minf(half.x, minf(half.y, half.z)) * 0.9)
 	var b := basis.orthonormalized()
 	var vals := [half.x - rr, half.y - rr, half.z - rr, rr, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]
@@ -267,7 +321,7 @@ func gather(x: float, y: float, z: float, radius: float) -> PackedInt32Array:
 				if _near(i, x, y, z, radius):
 					out.append(i)
 	out.sort()
-	for i in range(grid_n, count):
+	for i in tail:
 		if _near(i, x, y, z, radius):
 			out.append(i)
 	return out

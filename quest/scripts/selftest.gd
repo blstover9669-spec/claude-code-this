@@ -4325,6 +4325,152 @@ func _tut_run(seconds: float, fn := Callable()) -> void:
 		now += DT
 
 
+## The tutorial's five lessons, each played with scripted hands like a real
+## player: run to the ring, jump onto the step, climb the block hand over hand,
+## drop onto the pink mushroom and bounce onto the ledge, and swing over the
+## goo on the rope (letting go over the far side). Also: falling in the goo
+## puts you back on the ledge with the rope hooked again.
+func _tut_lessons() -> Dictionary:
+	var t: Tutorial = m.tutorial
+	var rp: Ropes = m.ropes
+	var R := Tutorial.ROOM
+	var out := {}
+	var until_next := func(limit: float, want: int, fn: Callable) -> float:
+		var t0 := now
+		var i := 0
+		while t.lesson < want and now - t0 < limit:
+			fn.call(i * DT)
+			rp.update(DT, now)
+			P.update_vr(DT, now)
+			t.update(DT, now)
+			now += DT
+			i += 1
+		return snappedf(now - t0, 0.01) if t.lesson >= want else -1.0
+	var rest := func(hl: Vector3, hr: Vector3, secs: float) -> void:
+		P.hands[0].local = hl
+		P.hands[1].local = hr
+		for i in range(int(secs / DT)):
+			rp.update(DT, now)
+			P.update_vr(DT, now)
+			t.update(DT, now)
+			now += DT
+	# MOVE: run (pushing the grass) to the ring
+	_place(R + Vector3(2.2, 1.05, 11.0), 0.0)
+	rest.call(Vector3(-0.22, 0.6, -0.2), Vector3(0.22, 0.6, -0.2), 0.5)
+	out["move_s"] = until_next.call(5.0, 1, func(tt: float):
+		var a := _run_path(tt, 0.0)
+		var b := _run_path(tt, 0.5)
+		P.hands[0].local = Vector3(-0.22, a.y, a.x)
+		P.hands[1].local = Vector3(0.22, b.y, b.x))
+	out["move_cheer"] = t.guide_bubble.text in Tutorial.CHEERS
+	# JUMP: push down and back, then yank the hands up: onto the step
+	_place(R + Vector3(0, 0.9, 3.15), 0.0)
+	rest.call(Vector3(-0.22, 0.75, -0.25), Vector3(0.22, 0.75, -0.25), 0.6)
+	out["jump_s"] = until_next.call(2.0, 2, func(tt: float):
+		# push down and back, swing the arms up beside you (clear of the step's
+		# edge) and hold them there in the air, then put them down on the step
+		var hy := 0.75
+		var hz := -0.25
+		if tt < 0.12:
+			var k := tt / 0.12
+			hy = 0.75 - 0.35 * k
+			hz = -0.25 + 0.3 * k
+		elif tt < 0.17:
+			var k2 := (tt - 0.12) / 0.05
+			hy = 0.4 + 0.9 * k2
+			hz = 0.05 + 0.1 * k2
+		elif tt < 0.6:
+			hy = 1.3
+			hz = 0.15
+		else:
+			hy = 0.95
+			hz = -0.15
+		P.hands[0].local = Vector3(-0.3, hy, hz)
+		P.hands[1].local = Vector3(0.3, hy, hz))
+	# CLIMB: hand over hand up the block's face (pulling in close, like you
+	# would), then reach over its top and pull yourself onto it
+	_place(R + Vector3(0, 1.0, -2.9), 0.0)
+	rest.call(Vector3(-0.25, 0.9, -0.3), Vector3(0.25, 0.9, -0.3), 0.5)
+	var ctrack := {"over": -1.0}
+	out["climb_s"] = until_next.call(8.0, 3, func(tt: float):
+		var hl: Vector3 = P.head - R
+		if ctrack["over"] < 0.0 and hl.y > Tutorial.BLOCK_H + 0.4:
+			ctrack["over"] = tt
+		if ctrack["over"] >= 0.0:
+			# over the top: reach out onto it, press, and pull back
+			var u := fposmod((tt - ctrack["over"]) / 0.9, 1.0)
+			var my := 1.2 if u < 0.2 else 0.8
+			var mz := -0.8 if u < 0.35 else lerpf(-0.8, 0.3, clampf((u - 0.35) / 0.5, 0.0, 1.0))
+			P.hands[0].local = Vector3(-0.25, my, mz)
+			P.hands[1].local = Vector3(0.25, my, mz)
+			return
+		for side in range(2):
+			var u2 := fposmod(tt / 0.9 + (0.5 if side == 1 else 0.0), 1.0)
+			var y := 0.95
+			var z := -0.55
+			if u2 < 0.5:
+				# grabbing close in front of you and pulling straight down
+				y = 1.85 - 0.9 * (u2 / 0.5)
+			else:
+				# off the wall, back up for the next grab
+				var k2 := (u2 - 0.5) / 0.5
+				y = 0.95 + 0.9 * k2
+				z = -0.55 + 0.35 * sin(k2 * PI)
+			P.hands[side].local = Vector3(-0.25 if side == 0 else 0.25, y, z))
+	# BOUNCE: drop onto the far side of the pink mushroom: up onto the ledge
+	_place(R + Vector3(0, 3.4, Tutorial.CAP_Z - 0.4), 0.0)
+	P.hands[0].local = Vector3(-0.2, 0.6, -0.15)
+	P.hands[1].local = Vector3(0.2, 0.6, -0.15)
+	var bounce_top := {"y": -99.0}
+	var btrack := {"up": false}
+	out["bounce_s"] = until_next.call(4.0, 4, func(tt: float):
+		bounce_top["y"] = maxf(bounce_top["y"], P.head.y - R.y)
+		# bounced: arms up out of the way (not snagging the ledge's face), then
+		# down onto the ledge's top once you're over it
+		if P.vel.y > 3.0:
+			btrack["up"] = true
+		if btrack["up"]:
+			var over: bool = P.head.z - R.z < -11.9 and P.vel.y < 0.0
+			P.hands[0].local = Vector3(-0.3, 0.9 if over else 1.5, -0.1 if over else 0.15)
+			P.hands[1].local = Vector3(0.3, 0.9 if over else 1.5, -0.1 if over else 0.15))
+	out["bounce_top_m"] = snappedf(bounce_top["y"], 0.01)
+	# SWING: the rope's end on its peg; grab it from the ledge's edge
+	rest.call(Vector3(-0.25, 0.9, -0.2), Vector3(0.25, 0.9, -0.2), 2.6)
+	var hook: Vector3 = R + Tutorial._hook_at()
+	var rope_end: Vector3 = rp.pts[t.tut_rope][Ropes.SEGS]
+	out["rope_hooked"] = rope_end.distance_to(hook) < 0.1 and t.hook_post.visible
+	# (fall in the goo first: back on the ledge, the rope hooked again)
+	_place(R + Vector3(0, 1.0, -16.0), 0.0)
+	t.update(DT, now)
+	now += DT
+	out["goo_back_to_ledge"] = t.goo_resets == 1 and P.head.distance_to(R + Tutorial.LESSONS[4]["start"]) < 0.05 \
+		and t.guide_bubble.text == "Oops! Try again!"
+	rest.call(Vector3(-0.25, 0.9, -0.2), Vector3(0.25, 0.9, -0.2), 1.6)
+	var head_at: Vector3 = hook + Vector3(0, -0.18, 0.5)
+	_place(head_at, 0.0)
+	rp.fake = {"0:grip": 0.0, "1:grip": 0.0}
+	rest.call(Vector3(-0.25, 0.9, -0.2), P.head_local + Vector3(0, 0.18, -0.5), 0.2)
+	rp.fake["1:grip"] = 1.0
+	var sw := {"grabbed": false, "unhooked": false, "far": 99.0, "let_go_z": 0.0}
+	out["swing_s"] = until_next.call(8.0, 5, func(_tt: float):
+		if rp.swing_rope == t.tut_rope:
+			sw["grabbed"] = true
+			sw["unhooked"] = rp.hooks.is_empty()
+			sw["far"] = minf(sw["far"], P.hands[1].pos.z - R.z)
+			# let go once you're over the far side
+			if P.head.z - R.z < Tutorial.LESSONS[4]["goal"][1].z - 0.4:
+				sw["let_go_z"] = P.head.z - R.z
+				rp.fake["1:grip"] = 0.0)
+	rp.fake = {}
+	out["swing_grabbed"] = sw["grabbed"] and sw["unhooked"]
+	out["swing_far_hand_z"] = snappedf(sw["far"], 0.01)
+	out["swing_let_go_z"] = snappedf(sw["let_go_z"], 0.01)
+	out["all_played"] = t.lessons_done == Tutorial.LESSONS.size() and t.phase == "wardrobe" \
+		and out["move_s"] > 0.0 and out["jump_s"] > 0.0 and out["climb_s"] > 0.0 and out["bounce_s"] > 0.0 and out["swing_s"] > 0.0
+	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
+	return out
+
+
 ## Poke one of the tutorial's buttons with a hand, then pull back.
 func _tut_poke(id: String) -> bool:
 	var t: Tutorial = m.tutorial
@@ -4412,11 +4558,18 @@ func _tutorial_check() -> Dictionary:
 	_tut_poke("OK")
 	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
 	res["color_wall_goes"] = t._find("color").is_empty() and cfg.load(m.profile_path) == OK and int(cfg.get_value("player", "color", -1)) == 3
-	# CONTINUE TUTORIAL: the crate and the WARDROBE button
+	# CONTINUE TUTORIAL: the lessons (V2.0.1), played for real
 	_tut_poke("CONTINUE")
+	res["lessons_start"] = t.phase == "lessons" and t.lesson == 0 and t.buttons.has("SKIP_move") \
+		and t.guide != null and t.guide_bubble.text == Tutorial.LESSONS[0]["tip"]
 	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
+	res["lesson_walls"] = ",".join(t.walls.map(func(x): return x["id"]))
+	res["lessons"] = _tut_lessons()
 	res["continue"] = t.active and t.phase == "wardrobe" and t.walls.is_empty() and t.buttons.has("WARDROBE") \
-		and t.top_text.text.begins_with("Click WARDROBE")
+		and t.top_text.text.begins_with("Click WARDROBE") and t.lessons_done == Tutorial.LESSONS.size()
+	# (to the crate, for the wardrobe and the elevator)
+	_place(Tutorial.ROOM + Tutorial.CRATE_START, 0.0)
+	_tut_run(0.6)
 	# the WARDROBE, with arrows (the menu's, then the cosmetics')
 	_tut_poke("WARDROBE")
 	res["wardrobe_opens"] = w.active and w.guide and w.view == "menu"
@@ -4485,7 +4638,7 @@ func _tutorial_check() -> Dictionary:
 	# a player who had a name: only CONTINUE / SKIP; SKIP: straight to the island
 	m.profile.set_value("tutorial", "done", false)
 	t.start()
-	res["named_only_choice"] = ",".join(t.walls.map(func(x): return x["id"])) == "choice"
+	res["named_only_choice"] = ",".join(t.walls.map(func(x): return x["id"])) == "choice,move,jump,climb,bounce,swing"
 	_tut_run(2.0)
 	_tut_poke("SKIP")
 	res["skip"] = not t.active and t.room == null and P.needs_spawn and not m.tutorial_needed()
@@ -4497,6 +4650,14 @@ func _tutorial_check() -> Dictionary:
 	_tut_run(2.0)
 	_tut_poke("CONTINUE")
 	_tut_run(Tutorial.SHAKE + Tutorial.SINK + 0.2)
+	# SKIP LESSON: on to the next one, standing at its start
+	_tut_poke("SKIP_move")
+	_tut_run(0.3)
+	res["skip_lesson"] = t.lesson == 1 and t.lessons_done == 0 \
+		and Vector2(P.head.x - Tutorial.ROOM.x, P.head.z - Tutorial.ROOM.z).distance_to(Vector2(0.0, Tutorial.LESSONS[1]["start"].z)) < 0.6
+	t.lessons_now_done()
+	_place(Tutorial.ROOM + Tutorial.CRATE_START, 0.0)
+	_tut_run(0.6)
 	t.wardrobe_closed()
 	_tut_poke("START")
 	_tut_run(3.0 + t.ride_time + 0.05)

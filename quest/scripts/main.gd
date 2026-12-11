@@ -1704,24 +1704,51 @@ func _setup_shot() -> void:
 			player.head = eye
 			rolegiver._ban_buttons(0.0)
 			voice._mute_buttons(0.0)
-		"tut_name", "tut_color", "tut_choice", "tut_crate", "tut_ride":
-			# the tutorial: its walls one by one, the crate, and the elevator ride
-			# (TUTK=0.3: that far into the ride)
+		"tut_name", "tut_color", "tut_choice", "tut_crate", "tut_ride", "tut_move", "tut_jump", "tut_climb", "tut_bounce", "tut_swing", "tut_course":
+			# the tutorial: its walls one by one, each lesson, the crate, and the
+			# elevator ride (TUTK=0.3: that far into the ride)
 			mode = "freecam"
 			has_saved_name = false
 			tutorial.start()
-			var gone: int = {"tut_name": 0, "tut_color": 1, "tut_choice": 2, "tut_crate": 3, "tut_ride": 3}[shot_view]
+			var lesson_ids := ["move", "jump", "climb", "bounce", "swing"]
+			var gone: int = {"tut_name": 0, "tut_color": 1, "tut_choice": 2, "tut_crate": 99, "tut_ride": 99, "tut_course": 99}.get(shot_view, 3 + lesson_ids.find(shot_view.substr(4)))
 			for i in range(gone):
+				if tutorial.walls.is_empty():
+					break
 				tutorial.remove_now(tutorial.walls[0])
 			var tr := Tutorial.ROOM
+			if shot_view.substr(4) in lesson_ids:
+				# that lesson on: Sprout by its sign, its ring glowing
+				var li := lesson_ids.find(shot_view.substr(4))
+				for k in range(li):
+					(tutorial.markers[k]["node"] as Node3D).visible = false
+				tutorial.phase = "lessons"
+				tutorial.lesson = li
+				tutorial._lesson_begin()
+				tutorial.guide.position = Tutorial.LESSONS[li]["guide"]
+				tutorial.guide_hop = -1.0
+				if shot_view == "tut_swing":
+					tutorial.hook_now()
+				var cams := {"move": [Vector3(-1.4, 1.6, 12.2), Vector3(0.8, 1.1, 6.0)], "jump": [Vector3(-1.2, 1.5, 5.6), Vector3(0.3, 1.2, 0.0)],
+					"climb": [Vector3(-1.4, 1.7, 0.4), Vector3(0.3, 2.2, -7.0)], "bounce": [Vector3(-1.6, 1.9, -6.4), Vector3(0.3, 2.7, -14.0)],
+					"swing": [Vector3(-3.2, 5.5, -11.4), Vector3(0.4, 1.0, -17.2)]}
+				var cm: Array = cams[shot_view.substr(4)]
+				_look(tr + (cm[0] as Vector3), tr + (cm[1] as Vector3))
+			elif shot_view == "tut_course":
+				tutorial.lessons_now_done()
+				_look(tr + Vector3(4.6, 5.4, 15.5), tr + Vector3(0, 0.8, -12.0))
 			match shot_view:
 				"tut_name", "tut_color", "tut_choice":
 					var wz: float = Tutorial.WALL_Z[shot_view.substr(4)]
 					_look(tr + Vector3(0.35, 1.45, wz + 2.6), tr + Vector3(0, 1.25, wz))
 				"tut_crate":
+					tutorial.lessons_now_done()
+					tutorial.guide.position = Vector3(1.5, 0.0, Tutorial.CRATE_Z + 0.4)
+					tutorial.guide_hop = -1.0
 					_look(tr + Vector3(0.5, 1.5, Tutorial.CRATE_Z + 3.2), tr + Vector3(0, 1.0, Tutorial.CRATE_Z))
 				"tut_ride":
 					player.head = tr + Vector3(0, 0.9, Tutorial.CRATE_Z + 1.2)
+					tutorial.lessons_now_done()
 					tutorial.wardrobe_closed()
 					tutorial._start_car()
 					var rdt := 1.0 / 60.0

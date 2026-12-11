@@ -31,6 +31,13 @@ var player: VRPlayer
 var phys: Phys
 var sfx: Sfx
 var enabled := true
+## the ropes: the island's (ROPES), then any added for a while (the tutorial's)
+var defs: Array = []
+## rope points held somewhere for a while, like others' hands: [rope, how far
+## down, where] (the tutorial hooks its rope's end at a ledge)
+var hooks: Array = []
+var vine: Material
+var knot_mat: Material
 ## for the self-test: grip values per hand instead of the controllers
 var fake := {}
 var pts: Array = []
@@ -70,39 +77,70 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx) -> void:
 	player = p_player
 	phys = p_phys
 	sfx = p_sfx
-	var vine := Level.lambert(Color("#7a5532"))
-	var knot_mat := Level.lambert(Color("#5e3f22"))
-	for r in ROPES:
-		var a: Vector3 = r[0]
-		var length: float = r[1]
-		var p := PackedVector3Array()
-		for i in range(SEGS + 1):
-			p.append(a + Vector3(0, -length * i / SEGS, 0))
-		pts.append(p)
-		old.append(p.duplicate())
-		var list := []
-		for i in range(SEGS):
-			var mi := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = RADIUS
-			cm.bottom_radius = RADIUS
-			cm.height = 1.0
-			cm.radial_segments = 6
-			cm.rings = 1
-			mi.mesh = cm
-			mi.material_override = vine
-			add_child(mi)
-			list.append(mi)
-		var knot := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = RADIUS * 2.2
-		sm.height = RADIUS * 4.4
-		knot.mesh = sm
-		knot.material_override = knot_mat
-		add_child(knot)
-		list.append(knot)
-		segs.append(list)
+	vine = Level.lambert(Color("#7a5532"))
+	knot_mat = Level.lambert(Color("#5e3f22"))
+	defs = ROPES.duplicate(true)
+	for r in range(defs.size()):
+		_build_rope(r, Vector3.DOWN)
 	_draw()
+
+
+## A rope's points (laid out from its anchor toward `dir`) and its pieces.
+func _build_rope(r: int, dir: Vector3) -> void:
+	var a := _anchor(r)
+	var length := _len(r)
+	var p := PackedVector3Array()
+	for i in range(SEGS + 1):
+		p.append(a + dir.normalized() * length * i / SEGS)
+	pts.append(p)
+	old.append(p.duplicate())
+	var list := []
+	for i in range(SEGS):
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = RADIUS
+		cm.bottom_radius = RADIUS
+		cm.height = 1.0
+		cm.radial_segments = 6
+		cm.rings = 1
+		mi.mesh = cm
+		mi.material_override = vine
+		add_child(mi)
+		list.append(mi)
+	var knot := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = RADIUS * 2.2
+	sm.height = RADIUS * 4.4
+	knot.mesh = sm
+	knot.material_override = knot_mat
+	add_child(knot)
+	list.append(knot)
+	segs.append(list)
+
+
+## A rope for a while (the tutorial's), hanging from `anchor` (laid out toward
+## `end_at` to start with). Returns its number.
+func add_rope(anchor: Vector3, length: float, end_at := Vector3.INF) -> int:
+	defs.append([anchor, length])
+	var r := defs.size() - 1
+	_build_rope(r, Vector3.DOWN if end_at == Vector3.INF else end_at - anchor)
+	_draw()
+	return r
+
+
+## Take away the last rope added (let go of it first).
+func remove_rope(r: int) -> void:
+	if r < ROPES.size() or r != defs.size() - 1:
+		return
+	if swing_rope == r or held.has(r):
+		_let_go_all(false)
+	for n in segs[r]:
+		(n as Node).queue_free()
+	segs.pop_back()
+	pts.pop_back()
+	old.pop_back()
+	defs.pop_back()
+	hooks = hooks.filter(func(h): return int(h[0]) != r)
 
 
 func _grip(side: int) -> float:
@@ -114,11 +152,11 @@ func _grip(side: int) -> float:
 
 
 func _len(r: int) -> float:
-	return ROPES[r][1]
+	return defs[r][1]
 
 
 func _anchor(r: int) -> Vector3:
-	return ROPES[r][0]
+	return defs[r][0]
 
 
 func update(dt: float, now: float) -> void:
@@ -187,7 +225,7 @@ func _try_grab(side: int) -> void:
 	var best := -1
 	var best_d := GRAB_R
 	var best_s := 0.0
-	for r in range(ROPES.size()):
+	for r in range(defs.size()):
 		var c := _closest(r, h.pos)
 		if c[0] < best_d:
 			best_d = c[0]
@@ -324,7 +362,7 @@ func _simulate(dt: float, now: float, push_body: bool) -> void:
 	var g := Vector3(0, -9.8, 0) * dt * dt
 	var head := player.head
 	var body := player.body_pos
-	for r in range(ROPES.size()):
+	for r in range(defs.size()):
 		var p: PackedVector3Array = pts[r]
 		var o: PackedVector3Array = old[r]
 		var wind := Vector3(sin(now * 0.7 + r), 0, cos(now * 0.53 + r * 2.0)) * 0.02 * dt * dt
@@ -337,7 +375,7 @@ func _simulate(dt: float, now: float, push_body: bool) -> void:
 		var pins := {}
 		if r == swing_rope:
 			pins[clampi(int(round(swing_s / seg_len)), 1, SEGS)] = swing_p + catch_off
-		for h in others:
+		for h in others + hooks:
 			if int(h[0]) == r:
 				var hi := clampi(int(round(float(h[1]) / seg_len)), 1, SEGS)
 				if not pins.has(hi):
@@ -388,7 +426,7 @@ static func _push_out(q: Vector3, c: Vector3, rad: float) -> Vector3:
 
 
 func _draw() -> void:
-	for r in range(ROPES.size()):
+	for r in range(defs.size()):
 		var p: PackedVector3Array = pts[r]
 		var list: Array = segs[r]
 		for i in range(SEGS):
