@@ -1861,9 +1861,10 @@ func _setup_shot() -> void:
 				player.hands[0].basis_local = Basis.IDENTITY
 				player.hands[1].basis_local = Basis.IDENTITY
 		"og_stand":
-			# the OG BADGE stand behind the spawn (as it reads on Dec 10th)
+			# the OG BADGE stand behind the spawn (as it reads on Dec 11th)
 			mode = "freecam"
-			og_stand.fake_now = float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 10, "hour": 15, "minute": 0, "second": 0}))
+			og_stand.fake_now = float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 11, "hour": 15, "minute": 0, "second": 0}))
+			og_stand._check()
 			og_stand._text()
 			var sp := level.spawn
 			_look(sp + Vector3(0.75, 0.05, -0.15), Vector3(sp.x, sp.y - 0.3, sp.z + OGStand.BEHIND))

@@ -2,13 +2,19 @@ class_name OGStand
 extends Node3D
 ## The OG BADGE stand, behind where you spawn on the island (for everyone):
 ## the OG badge turning on top, text over it that keeps facing you ("Leaves in
-## 2 days (13th)"), and FREE at the bottom: poke it and the OG BADGE is yours,
-## in the wardrobe (COSMETICS, BADGES). On December 13th 2026 at 12:00 PM
-## (your own time) the stand leaves, and it never comes back, not next month
-## or ever (whoever got the badge keeps it).
+## 3 days (14th)"), and FREE at the bottom: poke it and the OG BADGE is yours,
+## in the wardrobe (COSMETICS, BADGES). It's there just this once: from
+## December 11th 2026 (any time that day) until December 14th 2026 at 12:00 PM
+## (your own time). Then it leaves and never comes back, not next month or
+## ever (whoever got the badge keeps it).
 
-## when it leaves (your own clock's date and time)
-const LEAVES := {"year": 2026, "month": 12, "day": 13, "hour": 12, "minute": 0, "second": 0}
+## when it comes and when it leaves (your own clock's date and time)
+const COMES := {"year": 2026, "month": 12, "day": 11, "hour": 0, "minute": 0, "second": 0}
+const LEAVES := {"year": 2026, "month": 12, "day": 14, "hour": 12, "minute": 0, "second": 0}
+## saved once it has left for good by the internet's time. (V2.1.0 saved
+## "gone" from your clock alone, so a clock set ahead hid it for good: that
+## one isn't read any more.)
+const GONE_KEY := "gone_for_good"
 ## how far behind the spawn
 const BEHIND := 2.4
 const BTN_D := 0.03
@@ -29,9 +35,10 @@ const INK := Color("#2a1640")
 var main
 var player: VRPlayer
 var font: Font
-## the stand has left (saved once it has, so it stays gone even if a clock
-## is set back)
+## the stand has left for good (saved, so it stays gone even if a clock is
+## set back), and whether it's standing there now
 var gone := false
+var shown := false
 var root: Node3D
 var badge: Node3D
 var label: Label3D
@@ -42,7 +49,7 @@ var btn_mat: ShaderMaterial
 var btn_label: Label3D
 var btn_in := [false, false]
 var cols := PackedInt32Array()
-var text_at := 0.0
+var check_at := 0.0
 var cool := 0.0
 var claims := 0
 ## (for the self-test) your clock's date and time as seconds, instead of now;
@@ -55,11 +62,8 @@ func setup(p_main) -> void:
 	main = p_main
 	player = main.player
 	font = main.fonts["bold"]
-	gone = bool(main.profile.get_value("og", "gone", false))
-	if not gone and seconds_left() <= 0.0:
-		_go()
-	if not gone:
-		_build()
+	gone = bool(main.profile.get_value("og", GONE_KEY, false))
+	_check()
 
 
 # ===================================================================== time
@@ -79,8 +83,32 @@ func wall_now() -> float:
 	return main.identity.now_unix() + local_offset()
 
 
+static func come_at() -> float:
+	return float(Time.get_unix_time_from_datetime_dict(COMES))
+
+
+static func leave_at() -> float:
+	return float(Time.get_unix_time_from_datetime_dict(LEAVES))
+
+
 func seconds_left() -> float:
-	return float(Time.get_unix_time_from_datetime_dict(LEAVES)) - wall_now()
+	return leave_at() - wall_now()
+
+
+## There from the 11th until the 14th at 12:00 PM: built when it's time, taken
+## away when it isn't. Gone for good (saved) only once the internet's time
+## says it's over, so a clock set wrong can't take it away for good.
+func _check() -> void:
+	var now := wall_now()
+	if not gone and now >= leave_at() and main.identity.time_known:
+		gone = true
+		main.profile.set_value("og", GONE_KEY, true)
+		main.profile.save(main.profile_path)
+	var want := not gone and now >= come_at() and now < leave_at()
+	if want and not shown:
+		_build()
+	elif not want and shown:
+		_hide()
 
 
 static func _midnight(d: Dictionary) -> int:
@@ -88,8 +116,8 @@ static func _midnight(d: Dictionary) -> int:
 		"hour": 0, "minute": 0, "second": 0})
 
 
-## "Leaves in 3 days (13th)" (calendar days: on the 10th it's 3), and on the
-## 13th itself the hours and minutes left ("" once it's gone).
+## "Leaves in 3 days (14th)" (calendar days: on the 11th it's 3), and on the
+## 14th itself the hours and minutes left ("" once it's gone).
 static func leaves_text(now_wall: float) -> String:
 	var left := float(Time.get_unix_time_from_datetime_dict(LEAVES)) - now_wall
 	if left <= 0.0:
@@ -199,12 +227,20 @@ func _build() -> void:
 	btn_label.position = Vector3(0, 0, BTN_D * 0.5 + 0.002)
 	btn_mesh.add_child(btn_label)
 	# solid: the base, and the column with its top (FREE sticks out of it a bit,
-	# so a hand on the column presses it)
+	# so a hand on the column presses it). Made the first time, put back after.
 	var ph: Phys = main.level.phys
 	var xf := root.global_transform
-	cols.append(ph.add_box(xf * Vector3(0, 0.05, 0), Vector3(0.45, 0.05, 0.35), xf.basis, "wood"))
-	cols.append(ph.add_box(xf * Vector3(0, 0.63, 0), Vector3(0.3, 0.53, FRONT), xf.basis, "wood"))
-	main.level.nav.block_colliders(ph, cols)
+	var solids := [[Vector3(0, 0.05, 0), Vector3(0.45, 0.05, 0.35)], [Vector3(0, 0.63, 0), Vector3(0.3, 0.53, FRONT)]]
+	var first := cols.is_empty()
+	for i in range(solids.size()):
+		var c: Vector3 = xf * (solids[i][0] as Vector3)
+		if first:
+			cols.append(ph.add_box(c, solids[i][1], xf.basis, "wood"))
+		else:
+			ph.set_box(cols[i], c, solids[i][1], xf.basis)
+	if first:
+		main.level.nav.block_colliders(ph, cols)
+	shown = true
 	_paint()
 	_text()
 
@@ -230,7 +266,7 @@ func _paint() -> void:
 
 ## FREE: the OG BADGE is yours (in the wardrobe: COSMETICS, BADGES).
 func claim() -> void:
-	if gone:
+	if not shown:
 		return
 	claims += 1
 	if player.owned.has("og_badge"):
@@ -245,9 +281,9 @@ func claim() -> void:
 	_paint()
 
 
-## Time's up: the stand leaves, for good.
-func _go() -> void:
-	gone = true
+## Not its time (any more): the stand and its solid parts go.
+func _hide() -> void:
+	shown = false
 	if root:
 		root.queue_free()
 		root = null
@@ -260,25 +296,22 @@ func _go() -> void:
 	var ph: Phys = main.level.phys
 	for i in cols:
 		ph.park(i)
-	main.profile.set_value("og", "gone", true)
-	main.profile.save(main.profile_path)
 
 
 # =========================================================== every frame
 
 func update(dt: float, now: float) -> void:
-	if gone:
-		return
-	if seconds_left() <= 0.0:
-		_go()
+	if now >= check_at:
+		check_at = now + 1.0
+		_check()
+		if shown:
+			_text()
+			# (the badge may have come some other way: an old save, the self-test)
+			_paint()
+	if not shown:
 		return
 	badge.rotation.y = fmod(badge.rotation.y + SPIN * dt, TAU)
 	badge.position.y = BADGE_Y + sin(now * 1.6) * 0.03
-	if now >= text_at:
-		text_at = now + 1.0
-		_text()
-		# (the badge may have come some other way: an old save, the self-test)
-		_paint()
 	_poke(now)
 
 

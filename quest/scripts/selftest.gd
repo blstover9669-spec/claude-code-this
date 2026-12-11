@@ -4528,8 +4528,9 @@ func _testplace_check() -> Dictionary:
 	return res
 
 
-## The OG BADGE stand behind the spawn: its countdown, FREE (into the
-## wardrobe, saved, everyone sees it), and gone for good at Dec 13th 12:00 PM.
+## The OG BADGE stand behind the spawn: there any time on Dec 11th, its
+## countdown, FREE (into the wardrobe, saved, everyone sees it), gone for good
+## at Dec 14th 12:00 PM, and a clock set wrong can't take it away for good.
 func _og_check() -> Dictionary:
 	var res := {}
 	var o: OGStand = m.og_stand
@@ -4539,21 +4540,31 @@ func _og_check() -> Dictionary:
 	var keep_owned := P.owned.duplicate()
 	var keep_face := P.face_badge
 	var keep_path: String = m.profile_path
+	var keep_known: bool = m.identity.time_known
 	m.profile_path = "user://selftest_profile.cfg"
+	if m.profile.has_section("og"):
+		m.profile.erase_section("og")
 	var at := func(y: int, mo: int, d: int, hr: int, mi: int, sec: int) -> float:
 		return float(Time.get_unix_time_from_datetime_dict({"year": y, "month": mo, "day": d, "hour": hr, "minute": mi, "second": sec}))
-	var texts := [OGStand.leaves_text(at.call(2026, 12, 10, 15, 0, 0)), OGStand.leaves_text(at.call(2026, 12, 11, 9, 0, 0)),
-		OGStand.leaves_text(at.call(2026, 12, 12, 23, 59, 0)), OGStand.leaves_text(at.call(2026, 12, 13, 9, 30, 0)),
-		OGStand.leaves_text(at.call(2026, 12, 13, 11, 59, 30)), OGStand.leaves_text(at.call(2026, 12, 13, 12, 0, 0))]
-	res["countdown"] = texts == ["Leaves in 3 days (13th)", "Leaves in 2 days (13th)", "Leaves in 1 day (13th)",
+	var texts := [OGStand.leaves_text(at.call(2026, 12, 11, 15, 0, 0)), OGStand.leaves_text(at.call(2026, 12, 12, 9, 0, 0)),
+		OGStand.leaves_text(at.call(2026, 12, 13, 23, 59, 0)), OGStand.leaves_text(at.call(2026, 12, 14, 9, 30, 0)),
+		OGStand.leaves_text(at.call(2026, 12, 14, 11, 59, 30)), OGStand.leaves_text(at.call(2026, 12, 14, 12, 0, 0))]
+	res["countdown"] = texts == ["Leaves in 3 days (14th)", "Leaves in 2 days (14th)", "Leaves in 1 day (14th)",
 		"Leaves in 2h 30m (12:00 PM)", "Leaves in 1m (12:00 PM)", ""]
 	if not res["countdown"]:
 		res["texts"] = texts
-	o.fake_now = at.call(2026, 12, 10, 15, 0, 0)
-	if o.root == null:
-		o.gone = false
-		o._build()
-	o._text()
+	var check := func(t: float) -> void:
+		o.fake_now = t
+		o._check()
+		o._text()
+	# (the internet's time is known)
+	m.identity.time_known = true
+	# not there yet on the 10th; there any time on the 11th
+	check.call(at.call(2026, 12, 10, 23, 59, 0))
+	res["not_before_the_11th"] = not o.shown and o.root == null and not o.gone
+	check.call(at.call(2026, 12, 11, 0, 0, 0))
+	res["there_from_the_11th"] = o.shown and o.root != null
+	check.call(at.call(2026, 12, 11, 15, 0, 0))
 	var sp: Vector3 = m.level.spawn
 	var pos := o.root.global_position
 	res["behind_the_spawn"] = absf(pos.x - sp.x) < 0.01 and absf(pos.z - (sp.z + OGStand.BEHIND)) < 0.01
@@ -4565,7 +4576,7 @@ func _og_check() -> Dictionary:
 			ground.append(i)
 	res["on_the_ground"] = ph.sdf(pos.x, pos.y - 0.06, pos.z, ground) < 0.0 and ph.sdf(pos.x, pos.y + 0.06, pos.z, ground) > 0.0
 	res["solid"] = ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) < 0.0
-	res["text_on_top_faces_you"] = o.label.billboard == BaseMaterial3D.BILLBOARD_FIXED_Y and o.label.text == "Leaves in 3 days (13th)" \
+	res["text_on_top_faces_you"] = o.label.billboard == BaseMaterial3D.BILLBOARD_FIXED_Y and o.label.text == "Leaves in 3 days (14th)" \
 		and o.label.global_position.y > o.badge.global_position.y
 	res["og_badge_on_top"] = o.badge.get_child_count() == 2 and o.badge.global_position.y > pos.y + 1.2
 	res["free_at_the_bottom"] = o.btn_label.text == "FREE" and o.btn_mesh.global_position.y - pos.y < 0.5
@@ -4596,33 +4607,46 @@ func _og_check() -> Dictionary:
 	av.set_profile("OG", 1, "", "og_badge", false)
 	res["others_see_it"] = p["badge"] == "og_badge" and av.face_node != null
 	av.queue_free()
-	# Dec 13th, 11:59 AM: still there; 12:00 PM: gone, for good (the badge stays yours)
-	o.fake_now = at.call(2026, 12, 13, 11, 59, 0)
-	now += 1.1
-	o.update(DT, now)
-	res["there_until_noon"] = not o.gone and o.root != null and o.label.text == "Leaves in 1m (12:00 PM)"
-	o.fake_now = at.call(2026, 12, 13, 12, 0, 0)
-	o.update(DT, now)
+	# a clock set ahead, before the internet's time is in: hidden, but not for good
+	m.identity.time_known = false
+	check.call(at.call(2026, 12, 20, 10, 0, 0))
+	res["clock_ahead_hides_it_for_now"] = not o.shown and o.root == null and not o.gone and ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) > 0.5
+	# then the internet's time says it's the 12th: it's back
+	m.identity.time_known = true
+	check.call(at.call(2026, 12, 12, 10, 0, 0))
+	res["back_on_the_real_time"] = o.shown and o.root != null and ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) < 0.0
+	# Dec 14th, 11:59 AM: still there; 12:00 PM: gone, for good (the badge stays yours)
+	check.call(at.call(2026, 12, 14, 11, 59, 0))
+	res["there_until_noon_on_the_14th"] = o.shown and o.root != null and o.label.text == "Leaves in 1m (12:00 PM)"
+	check.call(at.call(2026, 12, 14, 12, 0, 0))
 	cfg = ConfigFile.new()
-	res["gone_at_noon"] = o.gone and o.root == null and ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) > 0.5 \
-		and cfg.load(m.profile_path) == OK and bool(cfg.get_value("og", "gone", false))
+	res["gone_at_noon_on_the_14th"] = o.gone and not o.shown and o.root == null and ph.sdf(pos.x, pos.y + 0.6, pos.z, gl) > 0.5 \
+		and cfg.load(m.profile_path) == OK and bool(cfg.get_value("og", OGStand.GONE_KEY, false))
 	res["badge_kept"] = P.owned.has("og_badge") and w._available("og_badge")
-	# never back: not with the clock set back (it's saved), not next month on the 10th
+	# never back: not with the clock set back (it's saved), not next month on the 11th
+	check.call(at.call(2026, 12, 12, 10, 0, 0))
+	res["never_back_clock_set_back"] = o.gone and not o.shown and o.root == null
+	m.profile.erase_section("og")
 	var o2 := OGStand.new()
 	m.add_child(o2)
-	o2.fake_now = at.call(2026, 12, 10, 15, 0, 0)
+	o2.fake_now = at.call(2027, 1, 11, 15, 0, 0)
 	o2.setup(m)
-	res["never_back_clock_set_back"] = o2.gone and o2.root == null
-	m.profile.set_value("og", "gone", false)
+	res["never_back_next_month"] = not o2.shown and o2.root == null
+	# V2.1.0's own "gone" (it could come from a clock set ahead) doesn't hide it
+	m.profile.erase_section("og")
+	m.profile.set_value("og", "gone", true)
 	var o3 := OGStand.new()
 	m.add_child(o3)
-	o3.fake_now = at.call(2027, 1, 10, 15, 0, 0)
+	o3.fake_now = at.call(2026, 12, 12, 10, 0, 0)
 	o3.setup(m)
-	res["never_back_next_month"] = o3.gone and o3.root == null
+	res["old_gone_ignored"] = o3.shown and o3.root != null
+	o3._hide()
 	o2.queue_free()
 	o3.queue_free()
 	o.fake_hands = []
-	m.profile.erase_section("og")
+	m.identity.time_known = keep_known
+	if m.profile.has_section("og"):
+		m.profile.erase_section("og")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
 	P.owned = keep_owned
