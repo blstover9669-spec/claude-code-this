@@ -4069,6 +4069,7 @@ func _nonsaver_check() -> Dictionary:
 		"color": P.color_idx, "voice": m.voice.on if m.voice else true}
 	var last := ConfigFile.new()
 	last.set_value("tutorial", "done", true)
+	last.set_value("tutorial", "version", Tutorial.VERSION)
 	last.set_value("player", "name", "OLDNAME")
 	last.save("user://nonsaver_session.cfg")
 	m.nonsaver_start()
@@ -4626,6 +4627,13 @@ func _tutorial_check() -> Dictionary:
 	res["snow_back"] = snow == null or snow.visible == snow_on
 	m._on_room_exit(false)
 	res["only_once"] = not t.active and not m.tutorial_needed()
+	# a save from before the lessons (done, no version): the new one, once
+	var cfg_old := ConfigFile.new()
+	cfg_old.load(m.profile_path)
+	res["saved_version"] = int(cfg_old.get_value("tutorial", "version", 0)) == Tutorial.VERSION
+	m.profile.set_value("tutorial", "version", 1)
+	res["old_save_gets_new_one"] = m.tutorial_needed()
+	m.profile.set_value("tutorial", "version", Tutorial.VERSION)
 	# the elevator's way clear of the island (its middle; the car is 2.2 x 2.6 x 2.2)
 	var clear := 1e9
 	var s := 0.0
@@ -4701,6 +4709,7 @@ func _tutorial_check() -> Dictionary:
 	P.pname = was_name
 	P.set_color(was_color)
 	m.profile.set_value("tutorial", "done", true)
+	m.profile.set_value("tutorial", "version", Tutorial.VERSION)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	return res
 
@@ -5436,6 +5445,7 @@ func run(main) -> void:
 	m.ui.my_id = m.identity.id
 	# (no tutorial popping up in the other checks: its own check turns it on)
 	m.profile.set_value("tutorial", "done", true)
+	m.profile.set_value("tutorial", "version", Tutorial.VERSION)
 	var out := {}
 	out["load_ms"] = m.level.load_ms
 	out["colliders"] = m.level.phys.count

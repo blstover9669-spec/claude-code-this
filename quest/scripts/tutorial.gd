@@ -24,6 +24,9 @@ extends Node3D
 ## and the dark turns into the sky). Over the middle of the spawn it stops,
 ## its floor opens and you drop in; hold on, and it lets go of you anyway.
 
+## which tutorial this is (2: with the lessons). A save from an older one
+## gets this one once.
+const VERSION := 2
 ## the room's floor, in the middle (the island is toward -z)
 const ROOM := Vector3(0, 25, 120)
 const W := 12.0
@@ -224,6 +227,7 @@ func _finish() -> void:
 	active = false
 	phase = ""
 	main.profile.set_value("tutorial", "done", true)
+	main.profile.set_value("tutorial", "version", VERSION)
 	main.profile.save(main.profile_path)
 	_free_room()
 	_free_car()

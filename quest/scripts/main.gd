@@ -957,8 +957,11 @@ func _first_room() -> void:
 		wardrobe.enter(true)
 
 
+## (V2.0.1: a tutorial finished before the lessons came counts as not done,
+## so everyone sees it once more; named players start at CONTINUE / SKIP)
 func tutorial_needed() -> bool:
-	return not bool(profile.get_value("tutorial", "done", false))
+	return not bool(profile.get_value("tutorial", "done", false)) \
+		or int(profile.get_value("tutorial", "version", 1)) < Tutorial.VERSION
 
 
 func _on_room_exit(first: bool) -> void:
