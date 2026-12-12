@@ -244,13 +244,13 @@ func snapshot() -> Dictionary:
 		"ls": game.lava_start, "e": es, "o": orbs, "r": res, "f": Array(game.feed)}
 
 
-static func _look(e) -> String:
+static func _look(e, horror := false) -> String:
 	if not e.alive and not e.is_bot:
 		return "ghost"
 	if e.it:
 		return "it"
 	if e.infected:
-		return "infected"
+		return "monster" if horror else "infected"
 	return ""
 
 
@@ -284,7 +284,7 @@ func apply_snapshot(s: Dictionary) -> void:
 		if e == null:
 			continue
 		list.append(e)
-		var before := _look(e)
+		var before := _look(e, g.mode()["id"] == "horror")
 		var f := int(row[1])
 		e.it = (f & 1) != 0
 		e.infected = (f & 2) != 0
@@ -300,7 +300,7 @@ func apply_snapshot(s: Dictionary) -> void:
 		e.out_how = str(row[6])
 		e.out_time = float(row[7])
 		e.infected_at = float(row[8])
-		var after := _look(e)
+		var after := _look(e, g.mode()["id"] == "horror")
 		if after != before:
 			e.set_status_look(after)
 		if g.mode()["id"] == "sword" and (g.state == "play" or g.state == "countdown"):

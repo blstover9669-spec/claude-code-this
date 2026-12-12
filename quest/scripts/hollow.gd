@@ -213,6 +213,8 @@ func _enter_error_world() -> void:
 	gl.visible = false
 	if gl.music:
 		gl.music.stop()
+	if main.horror:
+		main.horror.release()
 	level.set_error_world(true)
 	if main.mine_island:
 		main.mine_island.set_broken()

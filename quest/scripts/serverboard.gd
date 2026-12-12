@@ -3,7 +3,8 @@ extends Node3D
 ## The SERVERS board next to the spawn: every open room (poke one to join),
 ## HOST (a public room), PRIVATE (a room only friends with its 4-digit code can
 ## find), CODE (a keypad to type a friend's code) and LEAVE. The buttons look and
-## press like the spawn buttons. VOICE (top right) turns voice chat on and off.
+## press like the spawn buttons. VOICE (top right): VOICE ON, MIC OFF (you hear
+## everyone, nobody hears you), VOICE OFF.
 
 const W := 1.7
 const H := 1.3
@@ -188,8 +189,9 @@ func refresh() -> void:
 	var vc = net.main.voice
 	if vc:
 		_show("voice", true)
-		buttons["voice"]["label"].text = "VOICE ON" if vc.on else "VOICE OFF"
-		buttons["voice"]["mat"].set_shader_parameter("color", Color("#51cf66") if vc.on else Color("#9e9aa8"))
+		# (V2.5) VOICE ON, MIC OFF (you hear everyone, nobody hears you), VOICE OFF
+		buttons["voice"]["label"].text = ("VOICE ON" if vc.mic_on else "MIC OFF") if vc.on else "VOICE OFF"
+		buttons["voice"]["mat"].set_shader_parameter("color", (Color("#51cf66") if vc.mic_on else Color("#ffd43b")) if vc.on else Color("#9e9aa8"))
 	_show("back", coding)
 	_show("leave", online)
 	info_label.text = ""
@@ -321,7 +323,7 @@ func press(id: String, hand := 1) -> void:
 		"leave":
 			net.leave("")
 		"voice":
-			net.main.set_voice(not net.main.voice.on)
+			net.main.cycle_voice()
 		"unban":
 			if net.main.roles.can_give():
 				net.main.roles.unban()

@@ -291,7 +291,7 @@ func _sword_check() -> Dictionary:
 	P.hands[1].basis_local = Basis.IDENTITY
 	_place(Vector3(2, 0.95, 9), 0.0)
 	_steps(0.3, func(_t): pass)
-	g.mode_idx = Game.MODES.size() - 1
+	g.mode_idx = Game.mode_index("sword")
 	res["mode"] = g.mode()["name"]
 	g.start_countdown()
 	g._begin_play(now)
@@ -1606,19 +1606,66 @@ func _roles_check() -> Dictionary:
 	return res
 
 
-## Voice chat: the one-byte sound code, hearing when you talk (and not the
-## room's hum), a voice coming out of someone's fuzz, MUTE and VOICE off.
+## Voice chat (V2.5): the new code (16,000 samples a second, half a byte
+## each, the same size as before) gives back clear sound, high tones too; the
+## old one-byte code is still understood; hearing when you talk (not the
+## room's hum); what goes out while you talk (the bit from just before first,
+## fading in, fading out at the end, evened out, none with your mic off);
+## someone's voice waits a moment, then plays out of their fuzz's mouth in
+## 3D, skips repeats and late ones, catches up after a stall; MUTE and VOICE
+## off; the speaker icons on the scoreboard (talking, muted, your mic off);
+## VOICE's three settings (saved); MUTE and BAN on the rows.
 func _voice_check() -> Dictionary:
 	var res := {}
 	var vc: VoiceChat = m.voice
 	var net: Net = m.net
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	var keep_on := vc.on
+	var keep_mic := vc.mic_on
+	vc.on = true
+	vc.mic_on = true
+	# the old code (other players' packets in the old format still play)
 	var worst := 0.0
 	for x in [0.001, -0.01, 0.05, -0.2, 0.5, -0.9, 1.0]:
 		var y := VoiceChat.unsqueeze(VoiceChat.squeeze(x))
 		worst = maxf(worst, absf(y - x) / maxf(absf(x), 0.01))
-	res["code_close"] = worst < 0.06
-	res["code_keeps_sign"] = VoiceChat.unsqueeze(VoiceChat.squeeze(-0.3)) < 0.0 and VoiceChat.unsqueeze(VoiceChat.squeeze(0.3)) > 0.0 \
-		and absf(VoiceChat.unsqueeze(VoiceChat.squeeze(0.0))) < 0.001
+	res["old_code_close"] = worst < 0.06
+	# the new code: speech-like tones through it and back
+	var snd := PackedFloat32Array()
+	for i in range(VoiceChat.CHUNK * 6):
+		var tt := float(i) / VoiceChat.RATE
+		snd.append(0.3 * sin(TAU * 220.0 * tt) + 0.15 * sin(TAU * 1250.0 * tt) + 0.08 * sin(TAU * 3100.0 * tt))
+	var st := PackedInt32Array([0, 0])
+	var back := PackedFloat32Array()
+	var size := 0
+	for c in range(6):
+		var pk := VoiceChat.pack(3, c, snd.slice(c * VoiceChat.CHUNK, (c + 1) * VoiceChat.CHUNK), st)
+		size = pk.size()
+		VoiceChat.unpack(pk, back)
+	var sig := 0.0
+	var err := 0.0
+	for i in range(VoiceChat.CHUNK, snd.size()):
+		sig += snd[i] * snd[i]
+		err += (back[i] - snd[i]) * (back[i] - snd[i])
+	res["new_code_snr_db"] = snappedf(10.0 * log(sig / maxf(err, 1e-12)) / log(10.0), 0.1)
+	res["new_code_clear"] = back.size() == snd.size() and sig / maxf(err, 1e-12) > 60.0
+	res["same_size_as_before"] = size == VoiceChat.HEAD + VoiceChat.CHUNK / 2 and size <= 330
+	# a 6,000 Hz tone (S and F sounds live up there): the old code (8,000 a
+	# second) couldn't carry it at all; the new one does
+	var hi := PackedFloat32Array()
+	for i in range(VoiceChat.CHUNK * 2):
+		hi.append(0.25 * sin(TAU * 6000.0 * i / VoiceChat.RATE))
+	var st2 := PackedInt32Array([0, 0])
+	var hb := PackedFloat32Array()
+	for c in range(2):
+		VoiceChat.unpack(VoiceChat.pack(3, c, hi.slice(c * VoiceChat.CHUNK, (c + 1) * VoiceChat.CHUNK), st2), hb)
+	var hs := 0.0
+	var he := 0.0
+	for i in range(VoiceChat.CHUNK, hi.size()):
+		hs += hi[i] * hi[i]
+		he += (hb[i] - hi[i]) * (hb[i] - hi[i])
+	res["high_sounds_too"] = VoiceChat.RATE == 16000 and hs / maxf(he, 1e-12) > 4.0
 	# hearing you: a voice-loud sound counts, a quiet hum doesn't
 	vc.test_mode = true
 	vc.listen = true
@@ -1635,57 +1682,121 @@ func _voice_check() -> Dictionary:
 			vc.update(0.05, now)
 			now += 0.05
 			t += n
-	var out_before := vc.out.size()
 	feed.call(0.02, 2.0, 120.0)
 	res["hum_isnt_talking"] = not vc.speaking
 	feed.call(0.3, 0.6, 300.0)
 	res["talking_heard"] = vc.speaking and vc.mic_ok
-	res["level"] = snappedf(vc.level, 0.01)
 	feed.call(0.0, 1.0, 300.0)
 	res["quiet_again"] = not vc.speaking
 	vc.listen = false
-	vc.update(0.05, now)
-	# a voice packet from someone in the room comes out of their fuzz
+	# talking in a room: what goes out
+	net.mode = Net.HOSTING
+	vc.test_sent = []
+	feed.call(0.0005, 0.6, 300.0)
+	var none_yet := vc.test_sent.is_empty()
+	feed.call(0.05, 0.8, 300.0)
+	var talk_pk: Array = vc.test_sent.duplicate()
+	feed.call(0.0005, 1.0, 300.0)
+	var after: Array = vc.test_sent.slice(talk_pk.size())
+	var first_back := PackedFloat32Array()
+	if not talk_pk.is_empty():
+		VoiceChat.unpack(talk_pk[0], first_back)
+	# (a quiet talker gets turned up, over about a second)
+	var mid_back := PackedFloat32Array()
+	if talk_pk.size() > 3:
+		VoiceChat.unpack(talk_pk[talk_pk.size() - 1], mid_back)
+	var rms := func(a: PackedFloat32Array, from: int, to: int) -> float:
+		var q := 0.0
+		for i in range(from, mini(to, a.size())):
+			q += a[i] * a[i]
+		return sqrt(q / maxf(to - from, 1))
+	res["quiet_sends_nothing"] = none_yet
+	res["talking_sends"] = talk_pk.size() >= 15 and (talk_pk[0] as PackedByteArray)[0] == VoiceChat.PKT2
+	res["starts_with_the_bit_before_fading_in"] = first_back.size() == VoiceChat.CHUNK and float(rms.call(first_back, 0, 64)) < float(rms.call(first_back, 560, 640)) * 0.5
+	res["evened_out"] = mid_back.size() == VoiceChat.CHUNK and float(rms.call(mid_back, 0, 640)) > 0.05 * 0.7071 * 1.5
+	var tail_back := PackedFloat32Array()
+	if not after.is_empty():
+		VoiceChat.unpack(after[after.size() - 1], tail_back)
+	res["ends_fading_out"] = after.size() >= 1 and after.size() <= 12 and tail_back.size() == VoiceChat.CHUNK \
+		and float(rms.call(tail_back, 576, 640)) < 0.02
+	# MIC OFF: talking sends nothing (you still hear everyone)
+	vc.mic_on = false
+	vc.test_sent = []
+	feed.call(0.05, 0.6, 300.0)
+	res["mic_off_sends_nothing"] = vc.test_sent.is_empty() and not vc.sending
+	vc.mic_on = true
+	# someone's voice: it waits a moment, then plays out of their fuzz's mouth, in 3D
 	var av := RemoteAvatar.new()
 	net.avatars_root.add_child(av)
 	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
 	net.avatars[7] = av
 	net.players[7] = {"name": "PIP", "pid": "K7M2X9QP4RT8ZB3WN6HD"}
-	var pkt := PackedByteArray([VoiceChat.PKT, 7, 0])
+	var their := PackedInt32Array([0, 0])
+	var loud := PackedFloat32Array()
 	for i in range(VoiceChat.CHUNK):
-		pkt.append(VoiceChat.squeeze(0.3 * sin(TAU * 300.0 * i / VoiceChat.RATE)))
-	vc.hear(7, pkt)
-	var v: Dictionary = vc.voices.get(7, {})
-	res["voice_from_their_fuzz"] = not v.is_empty() and v["av"] == av and v["player"] is AudioStreamPlayer
-	var pb: AudioStreamGeneratorPlayback = v["pb"] if not v.is_empty() else null
-	var room := func() -> int: return pb.get_frames_available() if pb else 0
-	var r0: int = room.call()
-	vc.hear(7, pkt)
-	res["voice_plays"] = pb != null and r0 - int(room.call()) > VoiceChat.CHUNK / 2
+		loud.append(0.3 * sin(TAU * 300.0 * i / VoiceChat.RATE))
+	var nseq := [0]
+	var send_one := func() -> void:
+		vc.hear(7, VoiceChat.pack(7, nseq[0], loud, their))
+		nseq[0] += 1
+	send_one.call()
+	vc.update(0.02, now)
+	var v: VoiceChat.Voice = vc.voices.get(7)
+	res["voice_from_their_mouth_3d"] = v != null and v.av == av and v.player is AudioStreamPlayer3D and v.player.get_parent() == av.body_root \
+		and is_equal_approx(v.player.max_distance, VoiceChat.FAR_M) and is_equal_approx(v.player.unit_size, VoiceChat.NEAR_M)
+	res["waits_a_moment"] = v != null and not v.playing and v.pushed == 0
+	send_one.call()
+	send_one.call()
+	vc.update(0.02, now)
+	res["then_plays"] = v != null and v.playing and v.pushed > 0
+	av._talk_step(now)
+	res["their_mouth_opens"] = av.talk_amp > 0.0
+	# the same one again, or one that came too late: skipped
+	var q0 := v.q.size() if v else 0
+	var d0 := vc.dropped
+	vc.hear(7, VoiceChat.pack(7, nseq[0] - 1, loud, their))
+	vc.hear(7, VoiceChat.pack(7, nseq[0] - 5, loud, their))
+	res["repeats_and_late_ones_skipped"] = v != null and v.q.size() == q0 and vc.dropped == d0 + 2
+	# a stall, then a burst: it catches up (never far behind)
+	for k in range(20):
+		send_one.call()
+	res["catches_up"] = v != null and v.q.size() <= int(VoiceChat.MAX_S * VoiceChat.RATE)
 	# MUTE (by their ID): nothing more from them
 	vc.toggle_mute(7)
-	var r1: int = room.call()
-	vc.hear(7, pkt)
-	res["mute_stops_them"] = vc.is_muted(7) and int(room.call()) >= r1
+	var q1 := v.q.size() if v else 0
+	send_one.call()
+	res["mute_stops_them"] = vc.is_muted(7) and v != null and v.q.size() == q1
 	vc.toggle_mute(7)
 	# VOICE off: nobody
 	vc.on = false
-	var r2: int = room.call()
-	vc.hear(7, pkt)
-	res["voice_off_hears_nobody"] = int(room.call()) >= r2
+	send_one.call()
+	res["voice_off_hears_nobody"] = v != null and v.q.size() == q1
 	vc.on = true
-	# MUTE, on their row on the scoreboard: poke it
-	net.mode = Net.HOSTING
+	# the scoreboard: speaker icons on your row and theirs, MUTE and BAN
 	m.game.ents.append(av)
+	if not m.game.ents.has(P):
+		m.game.ents.append(P)
+	m.ui.set_row_icons(true)
+	m.ui.set_row_buttons(true)
 	vc.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	send_one.call()
+	send_one.call()
+	send_one.call()
 	vc.update(0.05, now)
+	var board_inv: Transform3D = m.ui.board_mesh.global_transform.affine_inverse()
+	var on_board := func(n: Node3D) -> bool:
+		var l: Vector3 = board_inv * n.global_position
+		return absf(l.x) < GameUI.BOARD_SIZE.x * 0.5 and absf(l.y) < GameUI.BOARD_SIZE.y * 0.5 and l.z > 0.0 and l.z < 0.05
+	var ic: Dictionary = vc.icons.get(7, {})
+	var my_ic: Dictionary = vc.icons.get(-1, {})
+	res["speaker_icons_on_rows"] = not ic.is_empty() and not my_ic.is_empty() and on_board.call(ic["mesh"]) and on_board.call(my_ic["mesh"])
+	res["their_icon_lights_up"] = not ic.is_empty() and float(ic["talk"]) > 0.0 and not bool(ic["off"])
 	var mb: Dictionary = vc.mute_btns.get(7, {})
 	res["mute_button_shows"] = not mb.is_empty() and (mb["mesh"] as MeshInstance3D).visible
-	var board_inv: Transform3D = m.ui.board_mesh.global_transform.affine_inverse()
-	if not mb.is_empty():
+	if not mb.is_empty() and not ic.is_empty():
 		var lm: Vector3 = board_inv * (mb["mesh"] as MeshInstance3D).global_position
-		res["mute_on_their_scoreboard_row"] = absf(lm.x) < GameUI.BOARD_SIZE.x * 0.5 and absf(lm.y) < GameUI.BOARD_SIZE.y * 0.5 \
-			and lm.z > 0.0 and lm.z < 0.05
+		var li: Vector3 = board_inv * (ic["mesh"] as MeshInstance3D).global_position
+		res["icon_left_of_mute"] = li.x < lm.x - 0.05 and absf(li.y - lm.y) < 0.01
 		# BAN (the owner's and CO-OWNERs'): right of MUTE, same row
 		m.roles.is_owner = true
 		m.rolegiver._ban_buttons(now)
@@ -1701,20 +1812,202 @@ func _voice_check() -> Dictionary:
 		vc.update(0.05, now)
 		vc.update(0.05, now + 0.05)
 		res["mute_button_mutes"] = vc.is_muted(7) and (mb["label"] as Label3D).text == "MUTED"
+		res["muted_icon_crossed"] = bool(vc.icons[7]["off"])
 		vc.toggle_mute(7)
-	# off the scoreboard (e.g. more than 10 players): no button for them
+		vc.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	# your mic off: your icon's crossed out
+	vc.mic_on = false
+	vc.update(0.05, now)
+	res["your_icon_crossed_mic_off"] = vc.icons.has(-1) and bool(vc.icons[-1]["off"])
+	vc.mic_on = true
+	# VOICE on the SERVERS board: VOICE ON -> MIC OFF -> VOICE OFF -> VOICE ON (saved)
+	m.set_voice(true, true)
+	var sb = m.server_board
+	var labels := []
+	for i in range(3):
+		m.cycle_voice()
+		sb.refresh()
+		labels.append([vc.on, vc.mic_on, (sb.buttons["voice"]["label"] as Label3D).text])
+	var cfg := ConfigFile.new()
+	res["voice_button_three_ways"] = labels == [[true, false, "MIC OFF"], [false, true, "VOICE OFF"], [true, true, "VOICE ON"]]
+	res["voice_saved"] = cfg.load(m.profile_path) == OK and bool(cfg.get_value("settings", "voice", false)) and bool(cfg.get_value("settings", "mic", false))
+	# off the scoreboard (e.g. more than 10 players): no button, no icon for them
 	m.game.ents.erase(av)
-	vc.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
 	vc.update(0.05, now + 0.1)
 	res["no_row_no_button"] = mb.is_empty() or not (mb["mesh"] as MeshInstance3D).visible
+	res["no_row_no_icon"] = not vc.icons.has(7)
 	net.mode = Net.OFFLINE
 	net.players.erase(7)
 	net.avatars.erase(7)
 	av.queue_free()
 	vc.fake_hands = []
 	vc.update(0.05, now)
-	res["buttons_gone_offline"] = vc.mute_btns.is_empty()
+	res["gone_offline"] = vc.mute_btns.is_empty() and vc.icons.is_empty()
+	m.ui.set_row_icons(false)
 	vc.test_mode = false
+	vc.on = keep_on
+	vc.mic_on = keep_mic
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	return res
+
+
+## HORROR (V2.5): the mode (spore tag's rules, 2 real players online); one
+## monster to start (a pale white-green fuzz with blank eyes); a survivor's
+## world fades into the dark (pitch-black sky, black fog #000000 close in);
+## every sound and button echoes, no music, its own ambience instead;
+## survivors see no tap circles; a monster's tag makes you a monster: your fog
+## lifts and the sky's normal, and you're blind (the world hidden: only the
+## sky, your paws, fuzzes glowing pale white-green and a circle wherever
+## anyone taps the ground, lying on it, spreading and fading); everyone a
+## monster ends it (and time running out: the survivors win); afterwards it's
+## all back to normal.
+func _horror_check() -> Dictionary:
+	var res := {}
+	var g: Game = m.game
+	var hz: Horror = m.horror
+	var sfx: Sfx = m.sfx
+	var lv: Level = m.level
+	var env: Environment = lv.env
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	var keep_shrooms := P.shrooms
+	var hi := Game.mode_index("horror")
+	res["mode_there"] = Game.MODES[hi]["id"] == "horror" and Game.MODES[hi]["name"] == "HORROR" and int(Game.MIN_PLAYERS["horror"]) == 2
+	var fog0 := env.fog_light_color
+	var end0 := env.fog_depth_end
+	var mask0: int = m.camera.cull_mask
+	var wind0: AudioStream = sfx.wind.stream
+	g.set_human(true)
+	_place(Vector3(2, 0.95, 9), 0.0)
+	_steps(0.3, func(_t): pass)
+	g.mode_idx = hi
+	g.start_countdown()
+	g._begin_play(now)
+	res["one_monster_to_start"] = g.ents.filter(func(e): return e.infected).size() == 1
+	# (a bot's the monster here, so you're a survivor)
+	for e in g.ents:
+		e.infected = false
+		e.set_status_look("")
+	var mb: Bot = null
+	for e in g.ents:
+		if e is Bot and e.alive:
+			mb = e
+			break
+	mb.infected = true
+	mb.set_status_look("monster")
+	res["monster_look"] = mb.body_mat.albedo_color.is_equal_approx(Horror.MONSTER) and mb.eyes.material_override == Horror.blind_eyes() \
+		and mb.limb_mat.albedo_color.is_equal_approx(Horror.MONSTER * 0.85)
+	# the dark falls
+	for i in range(int(0.6 / DT)):
+		hz.update(DT, now)
+		now += DT
+	var halfway := hz.dark > 0.1 and hz.dark < 0.5
+	for i in range(int(2.4 / DT)):
+		hz.update(DT, now)
+		now += DT
+	res["fades_into_the_dark"] = halfway and hz.dark == 1.0
+	res["pitch_black_sky_black_fog"] = env.fog_light_color == Color.BLACK and absf(env.fog_depth_end - Horror.FOG_END) < 0.01 \
+		and env.background_color == Color.BLACK and not lv.sky.visible
+	res["day_and_night_wait"] = hz.owns_sky()
+	# the sounds: an echo on every sound and button, no music, the creepy ambience
+	res["echo_on_sounds_and_buttons"] = sfx.echo_on and AudioServer.is_bus_effect_enabled(sfx.sfx_bus, 0) and sfx.pool3d[0].bus == "Sfx" \
+		and sfx.pool2d[0].bus == "Sfx" and AudioServer.get_bus_effect(sfx.sfx_bus, 0) is AudioEffectDelay
+	res["ambience_no_music"] = sfx.horror_on and sfx.wind.stream != wind0 and sfx.wind.playing \
+		and absf(sfx.wind.stream.get_length() - hz.ambience.get_length()) < 0.05
+	# survivors see no circles
+	var rings0 := hz.ring_count
+	sfx.tap("grass", 0.6, Vector3(2.0, 0.05, 7.0))
+	res["survivors_see_no_circles"] = hz.ring_count == rings0 and not hz.blind and hz.last_tap > 0.0
+	# the monster tags you: you're a monster now
+	g._touch_pair(mb, P, now + 5.0)
+	res["tagged_you_become_one"] = P.infected and P.hand_mat.albedo_color.is_equal_approx(Horror.MONSTER)
+	hz.update(DT, now)
+	now += DT
+	res["now_blind"] = hz.blind and m.camera.cull_mask == (Mirror.EYES_ONLY | Horror.VISION) and (lv.sky.layers & Horror.VISION) != 0 \
+		and ((P.paws[0] as VisualInstance3D).layers & Horror.VISION) != 0
+	for i in range(int(2.0 / DT)):
+		hz.update(DT, now)
+		now += DT
+	res["your_fog_lifts_sky_normal"] = hz.dark == 0.0 and env.fog_light_color == fog0 and is_equal_approx(env.fog_depth_end, end0) \
+		and lv.sky.visible and is_equal_approx(lv.sky.transparency, 0.0)
+	# what the blind monster sees: every fuzz, glowing pale white-green (other monsters dim)
+	var seen_all := true
+	var n_seen := 0
+	for e in g.ents:
+		if e == P or not e.alive or not (e is Bot) or not (e as Bot).visible:
+			continue
+		n_seen += 1
+		seen_all = seen_all and hz.seen.has(e) and (hz.seen[e]["body"] as VisualInstance3D).layers == Horror.VISION
+	res["sees_every_fuzz"] = seen_all and n_seen > 0
+	res["survivors_bright_monsters_dim"] = hz.seen.has(mb) and is_equal_approx(float((hz.seen[mb]["mat"] as ShaderMaterial).get_shader_parameter("dim")), Horror.SEEN_DIM)
+	# ...and a circle where anyone taps the ground, lying on it
+	sfx.tap("grass", 0.7, Vector3(2.0, 0.05, 6.0))
+	var ring: Dictionary = hz.rings[(hz.ring_i - 1 + hz.rings.size()) % hz.rings.size()]
+	var rmesh: MeshInstance3D = ring["mesh"]
+	var flat := rmesh.global_transform.basis.z.normalized()
+	res["tap_makes_a_circle_on_the_ground"] = hz.ring_count == rings0 + 1 and rmesh.visible and rmesh.layers == Horror.VISION \
+		and flat.y > 0.9 and absf(rmesh.global_position.y) < 0.2
+	res["circle_at"] = [snappedf(rmesh.global_position.x, 0.01), snappedf(rmesh.global_position.y, 0.01), snappedf(rmesh.global_position.z, 0.01)]
+	var s0 := rmesh.scale.x
+	for i in range(int(0.5 / DT)):
+		hz.update(DT, now)
+		now += DT
+	var grew := rmesh.scale.x > s0 * 3.0
+	for i in range(int(1.0 / DT)):
+		hz.update(DT, now)
+		now += DT
+	res["circle_spreads_and_fades"] = grew and not rmesh.visible
+	# a fuzz's hand coming down on the ground (another player's or a bot's,
+	# whose taps aren't sounds here): a circle there too
+	var tb: Bot = null
+	for e in g.ents:
+		if e is Bot and e != mb and e.alive and (e as Bot).visible:
+			tb = e
+			break
+	if tb:
+		var hn: Node3D = tb.hand_nodes[0]
+		hn.global_position = Vector3(5.0, 0.45, 8.0)
+		hz.update(DT, now)
+		now += DT
+		var rc := hz.ring_count
+		hn.global_position = Vector3(5.0, 0.06, 8.0)
+		hz.update(DT, now)
+		now += DT
+		res["their_hand_taps_make_circles"] = hz.ring_count == rc + 1
+	# everyone caught: the round's over; then it's all back to normal
+	for e in g.ents:
+		if e != P and e.alive and not e.infected:
+			g._touch_pair(mb, e, now + 10.0)
+	g._mode_update(DT, now + 10.0)
+	res["everyone_a_monster_ends_it"] = g.state == "results" and g.feed.size() > 0 and str(g.feed[0]).contains("Everyone's a monster")
+	res["results_say_caught"] = g.results.size() > 0 and str(g.results[0]["stat"]).begins_with("caught")
+	g.stop_round(true)
+	hz.update(DT, now)
+	now += DT
+	res["back_to_normal_after"] = not hz.blind and m.camera.cull_mask == mask0 and not sfx.echo_on and not sfx.horror_on \
+		and sfx.wind.stream == wind0 and (lv.sky.layers & Horror.VISION) == 0 and hz.seen.is_empty() \
+		and ((P.paws[0] as VisualInstance3D).layers & Horror.VISION) == 0 and P.hand_mat.albedo_color.is_equal_approx(P.look_color())
+	# time runs out with survivors left: they win
+	g.start_countdown()
+	g._begin_play(now)
+	g.timer = 0.0001
+	g.update(DT, now)
+	res["time_up_survivors_win"] = g.state == "results" and str(g.feed[0]).contains("Survivors win")
+	# the watch, the scoreboard and a client's copy of the round say MONSTER
+	P.infected = true
+	g.state = "play"
+	res["watch_says_monster"] = str(m.ui._status()[0]) == "MONSTER"
+	res["row_says_monster"] = m.ui._row_stat(P) == "monster"
+	mb.infected = true
+	mb.alive = true
+	res["client_look_monster"] = NetGame._look(mb, true) == "monster" and NetGame._look(mb, false) == "infected"
+	g.stop_round(true)
+	hz.update(DT, now)
+	g.mode_idx = 0
+	P.shrooms = keep_shrooms
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
 	return res
 
 
@@ -3687,9 +3980,10 @@ func _pickles_check() -> Dictionary:
 	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
 	net._apply_profile(q, {"name": "RANDO", "item": Vents.PICKLES})
 	res["host_drops_anyone_elses"] = q["item"] == ""
-	# multiplayer version 1.7.9: only the same one plays together (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.7.9" and Net.same_version("1.7.9") and not Net.same_version(4) \
-		and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
+	# multiplayer version 1.8.0 (V2.5's new voice): only the same one plays
+	# together (older games sent a number)
+	res["multiplayer_version"] = Net.PROTO == "1.8.0" and Net.same_version("1.8.0") and not Net.same_version("1.7.9") \
+		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"pickles": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -3891,7 +4185,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# still multiplayer version 1.7.9 (older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.7.9"
+	res["multiplayer_version"] = Net.PROTO == "1.8.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -6316,7 +6610,7 @@ func run(main) -> void:
 			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
-				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "notalone": _notalone_check,
+				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
@@ -6430,6 +6724,7 @@ func run(main) -> void:
 	print("SELFTEST_NET ", JSON.stringify(_net_check()))
 	print("SELFTEST_ID ", JSON.stringify(_id_check()))
 	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
+	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
 	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))

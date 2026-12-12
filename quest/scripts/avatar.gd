@@ -357,6 +357,8 @@ func _apply_colors() -> void:
 	var c := base_color
 	if status_kind == "infected":
 		c = c.lerp(Color8(0x7d, 0xff, 0x8a), 0.45)
+	elif status_kind == "monster":
+		c = Horror.MONSTER
 	if tint > 0.0:
 		c = c.lerp(Glowshrooms.PURPLE, tint)
 	for m in [body_mat, hand_mat]:
@@ -368,11 +370,15 @@ func _apply_colors() -> void:
 ## through once they're out (like the shrmonks and your mirror self).
 func set_status_look(kind: String) -> void:
 	status_kind = kind
-	var glow := kind == "it" or kind == "infected"
+	# (V2.5) HORROR's monster: pale white-green with blank eyes
+	var monster := kind == "monster"
+	var glow := kind == "it" or kind == "infected" or monster
 	for m in [body_mat, hand_mat]:
 		m.emission_enabled = glow
-		m.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else Color8(0x2f, 0xd6, 0x5a)
-		m.emission_energy_multiplier = 0.42 if kind == "it" else 0.38
+		m.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else (Horror.MONSTER_GLOW if monster else Color8(0x2f, 0xd6, 0x5a))
+		m.emission_energy_multiplier = 0.42 if kind == "it" else (0.22 if monster else 0.38)
+	if eyes:
+		eyes.material_override = Horror.blind_eyes() if monster else eye_mat
 	_apply_colors()
 	if dissolving < 0.0:
 		_set_ghost(away or kind == "ghost")

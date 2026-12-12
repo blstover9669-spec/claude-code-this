@@ -120,6 +120,8 @@ var death_dream: DeathDream
 var under_construction: UnderConstruction
 ## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
 var mine_island: MineIsland
+## V2.5: the HORROR game mode's dark, blind monsters, circles and sounds
+var horror: Horror
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
 ## the tutorial (the first time the game opens, once)
@@ -850,6 +852,9 @@ func _build() -> void:
 	mine_island = MineIsland.new()
 	add_child(mine_island)
 	mine_island.setup(self)
+	horror = Horror.new()
+	add_child(horror)
+	horror.setup(self)
 	# (the mine's ground gets its look while the loading screen is still up)
 	while mine_island.terrain.busy():
 		mine_island.terrain.pump(30000)
@@ -890,6 +895,7 @@ func load_profile() -> void:
 		player.set_color(int(profile.get_value("player", "color", 0)))
 		if voice:
 			voice.on = bool(profile.get_value("settings", "voice", true))
+			voice.mic_on = bool(profile.get_value("settings", "mic", true))
 	ui.labels_dirty = true
 	ui.dirty = true
 
@@ -906,12 +912,30 @@ func _load_shop() -> void:
 	player.nametag_on = bool(profile.get_value("shop", "nametag_on", false))
 
 
-## VOICE on the SERVERS board: voice chat on or off (saved).
-func set_voice(v: bool) -> void:
+## VOICE on the SERVERS board: voice chat on or off, and (V2.5) your
+## microphone (both saved).
+func set_voice(v: bool, mic := true) -> void:
 	voice.on = v
+	voice.mic_on = mic
 	profile.set_value("settings", "voice", v)
+	profile.set_value("settings", "mic", mic)
 	profile.save(profile_path)
-	ui.toast("Voice chat ON" if v else "Voice chat OFF", Color("#7bed9f") if v else Color("#cbb8f0"))
+	if not v:
+		ui.toast("Voice chat OFF", Color("#cbb8f0"))
+	elif not mic:
+		ui.toast("Mic OFF: you hear everyone, nobody hears you", Color("#ffd43b"))
+	else:
+		ui.toast("Voice chat ON", Color("#7bed9f"))
+
+
+## Pressing VOICE: VOICE ON -> MIC OFF -> VOICE OFF -> VOICE ON.
+func cycle_voice() -> void:
+	if voice.on and voice.mic_on:
+		set_voice(true, false)
+	elif voice.on:
+		set_voice(false, true)
+	else:
+		set_voice(true, true)
 
 
 ## Shrooms, hats and the badge (kept apart from the name, so earning Shrooms
@@ -1148,6 +1172,7 @@ func step(dt: float, now: float) -> void:
 		player.talk = voice.talk_open()
 		# MUTE (and BAN, for those who can) on other players' scoreboard rows
 		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
+		ui.set_row_icons(net.in_room() and voice.on)
 		notalone.update(dt, now)
 		vents.update(dt, now)
 		test_place.update(dt, now)
@@ -1166,12 +1191,14 @@ func step(dt: float, now: float) -> void:
 		b.update(dt, now)
 	Bot.separate(bots)
 	game.update(dt, now)
+	if horror:
+		horror.update(dt, now)
 	ui.update(dt, now, mode == "vr" or mode == "vrsim" or mode == "desktop", view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if not hollow.active and not death_dream.owns_sky() and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
+	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
@@ -1453,7 +1480,7 @@ func _setup_shot() -> void:
 			mode = "vrsim"
 			player.visible = true
 			game.set_human(true)
-			game.mode_idx = Game.MODES.size() - 1
+			game.mode_idx = Game.mode_index("sword")
 			player.spawn_point = Vector3(2.0, 1.5, 9.0)
 			player.head_local = Vector3(0, 1.6, 0)
 			player.head_basis_local = Basis.IDENTITY
@@ -1939,6 +1966,47 @@ func _setup_shot() -> void:
 				mi._prof_step(0.75)
 				_look(mc + Vector3(-3.4, 2.2, 4.4), pile + Vector3(0, -0.4, 0))
 			mi.terrain.build_all()
+		"horror_dark", "horror_blind", "horror_day":
+			# HORROR: a survivor in the dark with the monster close, the
+			# monster's blind view (fuzzes and tap circles), or the monster's
+			# look in daylight
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			game.mode_idx = Game.mode_index("horror")
+			player.spawn_point = Vector3(2.0, 1.5, 9.0)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			game.start_countdown()
+			game._begin_play(clock)
+			for e in game.ents:
+				e.infected = false
+				e.set_status_look("")
+			var blind_view := shot_view == "horror_blind"
+			var mon = player if blind_view else bots[0]
+			mon.infected = true
+			mon.set_status_look("monster")
+			var hspots := [Vector3(1.3, 0.36, 6.6), Vector3(3.5, 0.36, 5.4), Vector3(0.1, 0.36, 3.9)]
+			if shot_view == "horror_day":
+				game.mode_idx = 0
+			elif not blind_view:
+				horror.dark = 1.0
+			var look_h := Basis.from_euler(Vector3(-0.2, 0.0, 0))
+			sim_step = func(t: float, dt2: float) -> void:
+				player.head_basis_local = look_h
+				player.hands[0].local = Vector3(-0.25, 0.95, -0.25)
+				player.hands[1].local = Vector3(0.25, 0.95, -0.25)
+				for i in range(3):
+					bots[i].pos = hspots[i]
+					bots[i].target = null
+				# (one far off: the dark hides it, name and all)
+				bots[3].pos = Vector3(2.5, 0.36, -5.5)
+				bots[3].target = null
+				if blind_view and fmod(t, 0.2) < dt2:
+					# (they tap the ground: circles where they do)
+					var at: Vector3 = hspots[randi() % 3]
+					sfx.tap("grass", 0.6, Vector3(at.x + randf_range(-0.7, 0.7), 0.05, at.z + randf_range(-0.7, 0.7)))
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"
@@ -2027,9 +2095,12 @@ func _setup_shot() -> void:
 				_look(rh + jb * Vector3(0.25, 0.08, -0.45), rh)
 			else:
 				_look(jh + jb * Vector3(1.3, 0.35, -2.0), jh + jb * Vector3(0.25, -0.05, -0.3))
-		"board_front":
-			# the main board and its buttons, straight on
+		"board_front", "board_horror":
+			# the main board and its buttons, straight on (or with HORROR picked)
 			mode = "freecam"
+			if shot_view == "board_horror":
+				game.mode_idx = Game.mode_index("horror")
+				ui.dirty = true
 			var bp: Transform3D = ui.panel.global_transform
 			_look(bp.origin + bp.basis.z * 2.5 + Vector3(0, 0.55, 0), bp.origin + Vector3(0, 0.42, 0))
 		"fuzz", "fuzz_close":

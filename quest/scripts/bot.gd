@@ -126,6 +126,10 @@ var last_chirp := 0.0
 
 var body: MeshInstance3D
 var eyes: MeshInstance3D
+## (V2.5) its normal eyes (HORROR's monster has blank ones), and its hands
+## and arms
+var eye_normal: Material
+var limb_mat: StandardMaterial3D
 var ring: MeshInstance3D
 var stars: Node3D
 var tag_label: Label3D
@@ -157,6 +161,7 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	eyes = MeshInstance3D.new()
 	eyes.mesh = shared["bot_eyes"]
 	eyes.material_override = shared["vc_mat"]
+	eye_normal = eyes.material_override
 	eyes.position = Vector3(0, 0.08, 0)
 	body.add_child(eyes)
 	hat_node = MeshInstance3D.new()
@@ -200,6 +205,7 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	tag_label.position.y = 0.82
 	add_child(tag_label)
 	var hm := Level.lambert(color * 0.72)
+	limb_mat = hm
 	for i in range(2):
 		var h := MeshInstance3D.new()
 		h.mesh = shared["bot_hand"]
@@ -253,12 +259,17 @@ func set_alive(a: bool) -> void:
 
 
 func set_status_look(kind: String) -> void:
-	body_mat.emission_enabled = kind == "it" or kind == "infected"
-	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else Color8(0x2f, 0xd6, 0x5a)
-	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else 0.38
-	body_mat.albedo_color = color.lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else color
+	# (V2.5) HORROR's monster: a pale white-green fuzz with blank eyes
+	var monster := kind == "monster"
+	body_mat.emission_enabled = kind == "it" or kind == "infected" or monster
+	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else (Horror.MONSTER_GLOW if monster else Color8(0x2f, 0xd6, 0x5a))
+	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else (0.22 if monster else 0.38)
+	body_mat.albedo_color = color.lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else (Horror.MONSTER if monster else color)
 	ring.visible = kind == "it" or kind == "infected"
 	ring_mat.albedo_color = Color8(0x6d, 0xff, 0x7a) if kind == "infected" else Color8(0xff, 0x8a, 0x2a)
+	eyes.material_override = Horror.blind_eyes() if monster else eye_normal
+	if limb_mat:
+		limb_mat.albedo_color = Horror.MONSTER * 0.85 if monster else color * 0.72
 
 
 func place_at(node: int) -> void:

@@ -21,7 +21,7 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.7.9"
+const PROTO := "1.8.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -1016,7 +1016,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		return
 	if s < 0 or not players.has(s):
 		return
-	if pkt[0] == VoiceChat.PKT and pkt.size() > 3:
+	if (pkt[0] == VoiceChat.PKT2 or pkt[0] == VoiceChat.PKT) and pkt.size() > 3:
 		# someone talking: on to everyone else, and out of their fuzz here
 		pkt[1] = s
 		if not test_mute:
@@ -1122,7 +1122,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 		if mode == JOINED and netgame:
 			netgame.on_bots(pkt, now)
 		return
-	if pkt[0] == VoiceChat.PKT and pkt.size() > 3:
+	if (pkt[0] == VoiceChat.PKT2 or pkt[0] == VoiceChat.PKT) and pkt.size() > 3:
 		if main.voice:
 			main.voice.hear(pkt[1], pkt)
 		return

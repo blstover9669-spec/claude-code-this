@@ -290,6 +290,8 @@ func maybe_start() -> bool:
 
 
 func start() -> void:
+	if main.horror:
+		main.horror.release()
 	active = true
 	t = 0.0
 	phase = "in"
@@ -1147,6 +1149,8 @@ func _curse() -> void:
 ## bots, ropes, glowshrooms or pickaxe, no VENTS and no OG stand, and "You are
 ## in: DEATH" on your screen. You can still move around.
 func _apply_curse() -> void:
+	if main.horror:
+		main.horror.release()
 	main.game.stop_round(true)
 	for b in main.bots:
 		b.set_active(false)

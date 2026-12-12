@@ -10,6 +10,7 @@ const MODES := [
 	{"id": "lava", "name": "LAVA RISE", "time": 150.0, "desc": "The lava is rising! Climb high and be the last one standing."},
 	{"id": "combined", "name": "COMBINED", "time": 150.0, "desc": "Everything at once! Rising lava, orbs, spores, and someone is IT. Survive with the most orbs!"},
 	{"id": "sword", "name": "SWORD FIGHT", "time": 120.0, "desc": "Everyone gets 150 health and a sword. Swing hard for a crit! Last one standing wins!"},
+	{"id": "horror", "name": "HORROR", "time": 150.0, "desc": "Pitch dark! The blind monster sees fuzzes and taps. Tagged? You're a monster!"},
 ]
 ## SWORD FIGHT
 const MAX_HEALTH := 150.0
@@ -68,7 +69,7 @@ var remotes: Array = []
 ## online: real players in the room (you included)
 var humans := 1
 ## online rounds need this many real players (bots don't count)
-const MIN_PLAYERS := {"tag": 2, "infection": 4, "orbs": 2, "lava": 2, "combined": 7, "sword": 2}
+const MIN_PLAYERS := {"tag": 2, "infection": 4, "orbs": 2, "lava": 2, "combined": 7, "sword": 2, "horror": 2}
 ## a remote proxy melts on the host only this far under the lava (its own
 ## headset says so first; this is the backstop if it never does)
 const REMOTE_MELT_SLACK := 0.8
@@ -117,6 +118,25 @@ func setup(p_player: VRPlayer, p_bots: Array, p_nav: Nav, p_level: Level, p_sfx:
 	apply_bot_count()
 	for b in bots:
 		b.on_fell = on_fell
+
+
+## Where a mode is in MODES (by its id).
+static func mode_index(id: String) -> int:
+	for i in range(MODES.size()):
+		if MODES[i]["id"] == id:
+			return i
+	return 0
+
+
+## (V2.5) Touching spreads it: SPORE TAG's spores, HORROR's monsters.
+func spreads() -> bool:
+	var m: String = mode()["id"]
+	return m == "infection" or m == "horror"
+
+
+## How someone who has it looks: green spores, or (HORROR) the monster.
+func spore_look() -> String:
+	return "monster" if mode()["id"] == "horror" else "infected"
 
 
 func mode() -> Dictionary:
@@ -399,7 +419,7 @@ func _begin_play(t: float) -> void:
 				it_pool.append(e)
 		if not it_pool.is_empty():
 			it_e = it_pool[randi() % it_pool.size()]
-	elif (m == "tag" or m == "infection") and not here.is_empty():
+	elif (m == "tag" or spreads()) and not here.is_empty():
 		var pool := []
 		if here.size() > 1 and randf() < 0.75:
 			for e in here:
@@ -444,6 +464,17 @@ func _apply_begin(t: float, it_e, inf_e) -> void:
 			log_event("%s carries the spores" % inf_e.pname)
 		if it_e != null:
 			log_event("%s is IT" % it_e.pname)
+	elif m == "horror":
+		# the dark falls; one of you is the monster
+		if inf_e != null:
+			inf_e.infected = true
+			inf_e.set_status_look("monster")
+			inf_e.stun_until = t + 3.0
+			if inf_e == player:
+				toast("YOU'RE THE MONSTER!", Color("#d9ffe0"), true)
+			else:
+				toast("%s is the MONSTER — HIDE!" % inf_e.pname, Color("#d9ffe0"), true)
+			log_event("%s is the monster" % inf_e.pname)
 	elif m == "tag" or m == "infection":
 		var first = it_e if m == "tag" else inf_e
 		if first != null:
@@ -518,7 +549,7 @@ func _compute_results() -> Array:
 	# in every mode, anyone still in the round ranks above anyone who dropped out
 	if m == "tag":
 		rows.sort_custom(func(a, b): return a.alive if a.alive != b.alive else a.it_time < b.it_time)
-	elif m == "infection":
+	elif m == "infection" or m == "horror":
 		rows.sort_custom(func(a, b):
 			if a.alive != b.alive:
 				return a.alive
@@ -551,6 +582,8 @@ func _compute_results() -> Array:
 			stat = "%.1fs IT" % e.it_time + out_tag
 		elif m == "infection":
 			stat = (("spored " + fmt_time(e.infected_at)) if e.infected else "CLEAN!") + out_tag
+		elif m == "horror":
+			stat = (("caught " + fmt_time(e.infected_at)) if e.infected else "SURVIVED!") + out_tag
 		elif m == "orbs":
 			stat = "%d orbs" % e.score + out_tag
 		elif m == "combined":
@@ -610,7 +643,7 @@ func update(dt: float, t: float) -> void:
 			_mode_update(dt, t)
 			if state == "play" and timer <= 0.0:
 				var m: String = mode()["id"]
-				_end_round("Time! The clean ones win." if m == "infection" else ("Time! Survivors win." if m == "lava" else "Time!"))
+				_end_round("Time! The clean ones win." if m == "infection" else ("Time! Survivors win." if m == "lava" or m == "horror" else "Time!"))
 		"results":
 			result_timer -= dt
 			if result_timer <= 0.0:
@@ -641,7 +674,7 @@ func _away_check() -> void:
 	for e in ents:
 		if e.it and e.alive and _away(e):
 			e.it = false
-			e.set_status_look("infected" if e.infected else "")
+			e.set_status_look(spore_look() if e.infected else "")
 			_hand_it_on(e)
 			_apply_speed()
 
@@ -682,7 +715,7 @@ func _local_checks(dt: float, t: float) -> void:
 	if not ents.has(player) or not player.alive or player.away:
 		return
 	var m: String = mode()["id"]
-	if (m == "tag" or m == "infection" or m == "combined") and (player.it or player.infected) and t >= player.stun_until:
+	if (m == "tag" or m == "infection" or m == "combined" or m == "horror") and (player.it or player.infected) and t >= player.stun_until:
 		for b in ents:
 			if b == player or not b.alive or _away(b) or t < b.immune_until:
 				continue
@@ -762,7 +795,7 @@ func _touch_pair(a, b, t: float) -> void:
 	if m == "tag":
 		if a.it and not b.it:
 			_pass_tag(a, b, t)
-	elif m == "infection":
+	elif spreads():
 		if a.infected and not b.infected:
 			_infect(a, b, t)
 	elif m == "combined":
@@ -792,7 +825,7 @@ func _mode_update(dt: float, t: float) -> void:
 				if _touching(a, b):
 					_pass_tag(a, b, t)
 					break
-	elif m == "infection":
+	elif spreads():
 		for a in ents:
 			if not a.infected or not a.alive or t < a.stun_until or a is RemoteAvatar:
 				continue
@@ -805,7 +838,7 @@ func _mode_update(dt: float, t: float) -> void:
 				all_in = false
 				break
 		if all_in:
-			_end_round("Everyone got spored!")
+			_end_round("Everyone's a monster!" if m == "horror" else "Everyone got spored!")
 	elif m == "orbs":
 		_orbs_step(t)
 	elif m == "lava":
@@ -957,6 +990,9 @@ func _pass_tag(a, b, t: float) -> void:
 
 
 func _infect(a, b, t: float) -> void:
+	if mode()["id"] == "horror":
+		_catch(a, b, t)
+		return
 	b.infected = true
 	b.infected_at = elapsed
 	b.set_status_look("infected")
@@ -989,6 +1025,40 @@ func _infect(a, b, t: float) -> void:
 		if not e.infected:
 			left += 1
 	log_event("%s spored %s (%d left)" % [a.pname, b.pname, left])
+	_net({"e": "spore", "a": _k(a), "b": _k(b)})
+
+
+## HORROR: the monster tagged someone: they're a monster now (their dark
+## lifts and they go blind; see Horror).
+func _catch(a, b, t: float) -> void:
+	b.infected = true
+	b.infected_at = elapsed
+	b.set_status_look("monster")
+	b.stun_until = t + (1.2 if b.is_bot else 0.5)
+	a.tags += 1
+	_apply_speed()
+	fx.burst(b.body_pos, Color("#d9ffe0"), 22, 3.5, 0.8)
+	if b == player:
+		sfx.tag("got")
+		toast("CAUGHT! You're a monster now!", Color("#d9ffe0"), true)
+		_haptic_player(1.0, 0.12)
+	elif a == player:
+		sfx.tag("made")
+		toast("Caught %s!" % b.pname, Color("#d9ffe0"))
+		_haptic_player(0.7, 0.06)
+		player.spore_progress += 1
+		if player.spore_progress >= 3:
+			player.spore_progress -= 3
+			_award(3, "3 caught!")
+		else:
+			_award(0, "")
+	else:
+		sfx.tag("other", b.body_pos)
+	var left := 0
+	for e in ents:
+		if not e.infected:
+			left += 1
+	log_event("%s caught %s (%d left)" % [a.pname, b.pname, left])
 	_net({"e": "spore", "a": _k(a), "b": _k(b)})
 
 
@@ -1226,6 +1296,8 @@ func _check_round_over() -> void:
 		_end_round("%s is the last one standing!" % last.pname)
 	elif m == "infection" and spores == 0:
 		_end_round("The spores are gone! The clean ones win.")
+	elif m == "horror" and spores == 0:
+		_end_round("The monsters are gone! Survivors win.")
 
 
 # -------------------------------------------------------------- orbs
@@ -1326,7 +1398,7 @@ func _brain(bot: Bot, t: float) -> void:
 		bot.target = null
 		return
 	var m: String = mode()["id"] if state == "play" else "free"
-	if m == "tag" or m == "infection":
+	if m == "tag" or m == "infection" or m == "horror":
 		var hunter: bool = bot.it if m == "tag" else bot.infected
 		if hunter:
 			var cur = bot.target if bot.intent == "chase" else null

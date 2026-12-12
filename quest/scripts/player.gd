@@ -194,6 +194,8 @@ var badge_font: Font
 ## your role's cap (a Content Creator's CC cap), while you wear it
 var role_cap_node: Node3D
 var body_eyes: MeshInstance3D
+## (V2.5) your mirror self's normal eyes (HORROR's monster has blank ones)
+var eye_normal: Material
 var body_mat: StandardMaterial3D
 var mirror_arms: Array[MeshInstance3D] = []
 var name_tag: Label3D
@@ -402,17 +404,29 @@ func set_badge_on(on: bool) -> void:
 
 
 func set_status_look(kind: String) -> void:
-	hand_mat.emission_enabled = kind == "it" or kind == "infected"
+	# (V2.5) HORROR's monster: pale white-green, blank eyes
+	var monster := kind == "monster"
+	hand_mat.emission_enabled = kind == "it" or kind == "infected" or monster
 	if kind == "it":
 		hand_mat.emission = Color8(0xff, 0x5a, 0x1f)
 	elif kind == "infected":
 		hand_mat.emission = Color8(0x3c, 0xff, 0x6a)
-	hand_mat.emission_energy_multiplier = 0.55
+	elif monster:
+		hand_mat.emission = Horror.MONSTER_GLOW
+	hand_mat.emission_energy_multiplier = 0.22 if monster else 0.55
+	hand_mat.albedo_color = Color(Horror.MONSTER if monster else look_color(), hand_mat.albedo_color.a)
+	var ac: Color = (Horror.MONSTER if monster else look_color()) * 0.8
+	ac.a = arm_mat.albedo_color.a
+	arm_mat.albedo_color = ac
 	# the body in the mirror gets the same looks as the shrmonks
-	body_mat.emission_enabled = kind == "it" or kind == "infected"
-	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else Color8(0x2f, 0xd6, 0x5a)
-	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else 0.38
-	body_mat.albedo_color = look_color().lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else look_color()
+	body_mat.emission_enabled = kind == "it" or kind == "infected" or monster
+	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else (Horror.MONSTER_GLOW if monster else Color8(0x2f, 0xd6, 0x5a))
+	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else (0.22 if monster else 0.38)
+	body_mat.albedo_color = look_color().lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else (Horror.MONSTER if monster else look_color())
+	if body_eyes:
+		if eye_normal == null:
+			eye_normal = body_eyes.material_override
+		body_eyes.material_override = Horror.blind_eyes() if monster else eye_normal
 	var ghosty := kind == "ghost"
 	for m in [hand_mat, arm_mat, body_mat]:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if ghosty else BaseMaterial3D.TRANSPARENCY_DISABLED

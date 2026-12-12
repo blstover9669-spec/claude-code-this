@@ -121,6 +121,7 @@ var board_vp: SubViewport
 var board_mesh: MeshInstance3D
 ## are there buttons on real players' rows right now (their scores move left)?
 var row_btns_on := false
+var row_icons_on := false
 var board_canvas: Canvas
 var wrist_vp: SubViewport
 var wrist_canvas: Canvas
@@ -444,12 +445,14 @@ func _status() -> Array:
 		if not player.alive:
 			return ["POOFED" if player.out_how == "poofed" else "OUT", Color("#ff7a45")]
 		return ["HP %d" % ceili(player.health), Color("#ff5a5a").lerp(Color("#7bed9f"), clampf(player.health / Game.MAX_HEALTH, 0.0, 1.0))]
-	if not player.alive and (m == "tag" or m == "infection" or m == "orbs"):
+	if not player.alive and (m == "tag" or m == "infection" or m == "orbs" or m == "horror"):
 		return ["YOU FELL" if player.out_how == "fell" else "OUT", Color("#ff7a45")]
 	if m == "tag":
 		return ["YOU'RE IT!", Color("#ff7a45")] if player.it else ["SAFE", Color("#7bed9f")]
 	if m == "infection":
 		return ["SPORED", Color("#6dff7a")] if player.infected else ["CLEAN", Color("#7bdff2")]
+	if m == "horror":
+		return ["MONSTER", Color("#d9ffe0")] if player.infected else ["SURVIVOR", Color("#7bdff2")]
 	if m == "orbs":
 		return ["ORBS %d" % player.score, Color("#ffd166")]
 	if m == "combined":
@@ -525,6 +528,8 @@ func _row_stat(e) -> String:
 		return "%ds" % int(e.it_time)
 	if m == "infection":
 		return "spored" if e.infected else "clean"
+	if m == "horror":
+		return "monster" if e.infected else "alive"
 	if m == "orbs":
 		return str(e.score)
 	if m == "combined":
@@ -539,12 +544,22 @@ const BOARD_PX := Vector2(1024, 560)
 ## a button on a scoreboard row (meters), and room for two of them (pixels)
 const ROW_BTN := Vector2(0.14, 0.085)
 const ROW_BTNS_PX := 128.0
+## (V2.5) the speaker icon on a row (meters), and room for it (pixels)
+const ROW_ICON := 0.07
+const ROW_ICON_PX := 34.0
 
 
 ## Buttons on real players' rows on or off (their scores move out of the way).
 func set_row_buttons(on: bool) -> void:
 	if on != row_btns_on:
 		row_btns_on = on
+		dirty = true
+
+
+## (V2.5) Speaker icons on the rows of everyone in the room (yours too).
+func set_row_icons(on: bool) -> void:
+	if on != row_icons_on:
+		row_icons_on = on
 		dirty = true
 
 
@@ -567,6 +582,24 @@ func row_button(e: Node, k: int) -> Transform3D:
 	var bw := ROW_BTN.x / BOARD_SIZE.x * BOARD_PX.x
 	var px := Vector2(cx - 8.0 + col_w - 10.0 - bw * 0.5 - k * (bw + 6.0), cy + 20.0)
 	var local := Vector3((px.x / BOARD_PX.x - 0.5) * BOARD_SIZE.x, (0.5 - px.y / BOARD_PX.y) * BOARD_SIZE.y, 0.013)
+	var gt := board_mesh.global_transform
+	return Transform3D(gt.basis.orthonormalized(), gt * local)
+
+
+## Where a row's speaker icon sits: left of MUTE on other players' rows, at
+## the end of yours.
+func row_icon(e: Node) -> Transform3D:
+	var i := maxi(game.ents.find(e), 0)
+	var col_w := (BOARD_PX.x - 100.0) / 2.0
+	var cx := 40.0 + floorf(i / 5.0) * (col_w + 20.0)
+	var cy := 236.0 + (i % 5) * 46.0
+	var bw := ROW_BTN.x / BOARD_SIZE.x * BOARD_PX.x
+	var iw := ROW_ICON / BOARD_SIZE.x * BOARD_PX.x
+	var right := cx - 8.0 + col_w - 10.0
+	var x := right - iw * 0.5 - 2.0
+	if e is RemoteAvatar and row_btns_on:
+		x = right - 2.0 * bw - 10.0 - iw * 0.5
+	var local := Vector3((x / BOARD_PX.x - 0.5) * BOARD_SIZE.x, (0.5 - (cy + 20.0) / BOARD_PX.y) * BOARD_SIZE.y, 0.014)
 	var gt := board_mesh.global_transform
 	return Transform3D(gt.basis.orthonormalized(), gt * local)
 
@@ -656,13 +689,15 @@ func _paint_board(c: Control) -> void:
 			if e.it:
 				badge = "IT"
 			elif e.infected:
-				badge = "SPORED"
+				badge = "MONSTER" if game.mode()["id"] == "horror" else "SPORED"
 			elif not e.alive and game.state == "play":
 				badge = "OUT"
 			# real players' IDs (the owner's stays hidden from everyone else)
 			var rid: String = my_id if e == player else (e.pid if e is RemoteAvatar else "")
+			# (room on the right for MUTE and BAN, and the speaker icon)
+			var room := (ROW_BTNS_PX if row_btns_on and e is RemoteAvatar else 0.0) + (ROW_ICON_PX if row_icons_on and (e is RemoteAvatar or e == player) else 0.0)
 			rows.append({"name": e.pname, "color": e.color, "stat": _row_stat(e), "me": e == player, "badge": badge, "pid": rid,
-				"btns": row_btns_on and e is RemoteAvatar})
+				"btns": row_btns_on and e is RemoteAvatar, "room": room})
 	var col_w := (W - 100.0) / 2.0
 	var row_h := 46.0
 	for i in range(mini(rows.size(), 10)):
@@ -688,13 +723,13 @@ func _paint_board(c: Control) -> void:
 		if badge != "":
 			var nw := font_semi.get_string_size(r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
 			var bw := font_bold.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 18.0
-			var bcol := Color("#ff7a45") if badge == "IT" else (Color("#4cd964") if badge == "SPORED" else Color("#8a7aa8"))
+			var bcol := Color("#ff7a45") if badge == "IT" else (Color("#4cd964") if badge == "SPORED" else (Color("#d9ffe0") if badge == "MONSTER" else Color("#8a7aa8")))
 			rr(c, Rect2(x + 44 + nw, cy + 8, bw, 26), 13, bcol)
 			c.draw_string(font_bold, Vector2(x + 53 + nw, cy + 28), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("#1d1233"))
 		var stat: String = r["stat"]
 		if stat != "":
 			# (left of the BAN and MUTE buttons, when they're on this row)
-			var room := ROW_BTNS_PX if r.get("btns", false) else 0.0
+			var room: float = r.get("room", ROW_BTNS_PX if r.get("btns", false) else 0.0)
 			c.draw_string(font_semi, Vector2(cx, cy + 29), stat, HORIZONTAL_ALIGNMENT_RIGHT, col_w - 20.0 - room, 24, Color("#cbb8f0"))
 	for i in range(mini(game.feed.size(), 2)):
 		c.draw_string(font_reg, Vector2(40, 498 + i * 28), "• " + game.feed[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#9f8cc9") if i > 0 else Color("#cbb8f0"))

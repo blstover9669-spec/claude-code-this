@@ -25,6 +25,15 @@ var rush: AudioStreamPlayer
 var next_bird := 4.0
 var clock := 0.0
 var enabled := true
+## (V2.5) every sound and button goes through the "Sfx" bus, which can echo
+## (HORROR); the ambience can be swapped for HORROR's; taps are passed on
+## (HORROR's blind monster sees them): on_tap.call(where, how hard)
+var sfx_bus := -1
+var echo_on := false
+var horror_on := false
+var horror_saved: AudioStream
+var horror_saved_db := 0.0
+var on_tap: Callable
 
 
 func setup() -> void:
@@ -32,12 +41,35 @@ func setup() -> void:
 		var s = load("res://data/sfx/%s.ogg" % n)
 		if s:
 			streams[n] = s
+	# the "Sfx" bus: its echo is off until HORROR turns it on
+	sfx_bus = AudioServer.bus_count
+	AudioServer.add_bus(sfx_bus)
+	AudioServer.set_bus_name(sfx_bus, "Sfx")
+	AudioServer.set_bus_send(sfx_bus, "Master")
+	var echo := AudioEffectDelay.new()
+	echo.dry = 1.0
+	echo.tap1_active = true
+	echo.tap1_delay_ms = 290.0
+	echo.tap1_level_db = -7.0
+	echo.tap1_pan = -0.25
+	echo.tap2_active = true
+	echo.tap2_delay_ms = 580.0
+	echo.tap2_level_db = -12.0
+	echo.tap2_pan = 0.25
+	echo.feedback_active = true
+	echo.feedback_delay_ms = 290.0
+	echo.feedback_level_db = -11.0
+	echo.feedback_lowpass = 2600.0
+	AudioServer.add_bus_effect(sfx_bus, echo)
+	AudioServer.set_bus_effect_enabled(sfx_bus, 0, false)
 	for i in range(28):
 		var p := AudioStreamPlayer.new()
+		p.bus = "Sfx"
 		add_child(p)
 		pool3d.append(p)
 	for i in range(8):
 		var p := AudioStreamPlayer.new()
+		p.bus = "Sfx"
 		add_child(p)
 		pool2d.append(p)
 	wind = _looper("loop_wind", -21.0)
@@ -78,6 +110,36 @@ func death_music(on: bool, stream: AudioStream) -> void:
 		if wind.stream:
 			wind.play()
 		death_saved = null
+
+
+## HORROR: every sound and button echoes.
+func set_echo(on: bool) -> void:
+	if on == echo_on or sfx_bus < 0:
+		return
+	echo_on = on
+	AudioServer.set_bus_effect_enabled(sfx_bus, 0, on)
+
+
+## HORROR: no music (and no wind or birds), just its own creepy ambience.
+func horror_ambience(on: bool, stream: AudioStream) -> void:
+	if on == horror_on or wind == null:
+		return
+	horror_on = on
+	if on:
+		horror_saved = wind.stream
+		horror_saved_db = wind.volume_db
+		if stream:
+			wind.stream = looped(stream)
+			wind.volume_db = -4.0
+			wind.play()
+		else:
+			wind.stop()
+	else:
+		wind.stream = horror_saved
+		wind.volume_db = horror_saved_db
+		if wind.stream:
+			wind.play()
+		horror_saved = null
 
 
 ## A copy of a sound that plays over and over (.ogg, or a made-up .wav).
@@ -142,6 +204,8 @@ func _r() -> float:
 
 
 func tap(mat: String, s: float, at: Vector3) -> void:
+	if on_tap.is_valid():
+		on_tap.call(at, s)
 	var n := "tap_" + mat
 	if mat == "shroom":
 		boing(at, s)
@@ -207,7 +271,7 @@ func update(dt: float, speed: float, at: Vector3) -> void:
 		var target := linear_to_db(maxf(k * 0.32, 0.0001))
 		rush.volume_db = lerpf(rush.volume_db, target, 1.0 - exp(-dt / 0.08))
 		rush.pitch_scale = 0.8 + k * 0.6
-	if clock > next_bird:
+	if clock > next_bird and not horror_on:
 		next_bird = clock + randf_range(3.0, 9.0)
 		var a := randf() * TAU
 		var d := randf_range(18.0, 43.0)
