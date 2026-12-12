@@ -580,6 +580,9 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["role"] = "OWNER" if p["owner"] else str(p.get("pass_role", ""))
 	p["rc"] = (Roles.ROLE_INFO["OWNER"]["color"] as Color).to_html(false) if p["owner"] else str(p.get("pass_rc", "ffffff"))
 	p["tag"] = bool(ev.get("tag", p.get("tag", false))) and bool(perms.get("tag", false))
+	# (a role's cap: only for a role that has one, like a Content Creator)
+	if p["hat"] == "role_hat" and not bool(perms.get("hat", false)):
+		p["hat"] = ""
 	var badge := str(ev.get("badge", p.get("badge", "")))
 	if (badge == "owner_badge" and not p["owner"]) or (badge == "role_badge" and not bool(perms.get("badge", false))):
 		badge = ""

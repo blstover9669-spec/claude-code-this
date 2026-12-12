@@ -4717,6 +4717,22 @@ func _deathdream_check() -> Dictionary:
 	head = head_now.call()
 	var steps1: int = dd._steps_from(dd.cell_of(head))[dd._idx(dd.cell_of(dd.mon_pos))]
 	res["it_comes_for_you"] = steps1 < steps0 and dd.mon_speed > DeathDream.SPEED
+	# V2.3: the radar on your hand shows where it is (ahead is up) and how far
+	dd.mon_frozen = true
+	var me: Vector3 = P.head
+	var fwd := P.head_basis * Vector3(0, 0, -1)
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	dd.mon_pos = Vector3(me.x, DeathDream.BACK_AT.y, me.z) + fwd * 8.0
+	run.call(DT)
+	var bl: Vector2 = dd.radar_mat.get_shader_parameter("blip")
+	res["radar_on_your_hand"] = dd.radar.visible and dd.radar.get_parent() == P.hands[0].node
+	res["radar_shows_where_and_how_far"] = absf(bl.x) < 0.05 and absf(bl.y - 8.0 / DeathDream.RADAR_RANGE) < 0.05 and dd.radar_label.text == "8 m"
+	dd.mon_pos = Vector3(me.x, DeathDream.BACK_AT.y, me.z) - fwd.cross(Vector3.UP) * 4.0
+	run.call(DT)
+	bl = dd.radar_mat.get_shader_parameter("blip")
+	res["radar_left_is_left"] = bl.x < -0.1 and absf(bl.y) < 0.05 and dd.radar_label.modulate.r > 0.9 and dd.radar_label.modulate.g < 0.4
+	dd.mon_frozen = false
 	# keep away from it: you wake up at 1:15, where you ate the glowshroom
 	dd.mon_frozen = true
 	var dist: PackedInt32Array = dd._steps_from(dd.cell_of(head))
@@ -4728,7 +4744,7 @@ func _deathdream_check() -> Dictionary:
 	run.call(DeathDream.LENGTH - dd.t + DeathDream.FADE * 2.0 + 0.3)
 	head = head_now.call()
 	res["wake_up_where_you_were"] = not dd.active and not dd.away and flat.call(head, home) < 0.25
-	res["all_back"] = dd.back == null and P.phys_only.is_empty() and m.sfx.enabled and not m.sfx.wind.stream_paused \
+	res["all_back"] = dd.back == null and P.phys_only.is_empty() and m.sfx.enabled and not m.sfx.wind.stream_paused and not dd.radar.visible \
 		and not dd.cursed and not DeathDream.is_cursed(m.profile) and ui.board_mesh.visible and not ui.error_mode
 	# again, and this time it catches you
 	dd.mon_frozen = false
@@ -4764,6 +4780,141 @@ func _deathdream_check() -> Dictionary:
 	res["still_death_next_start"] = DeathDream.is_cursed(cfg)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
+	return res
+
+
+## Content Creator (V2.3): two roles with the same name, green (5 likes 100
+## views) and red (15 likes 500 views), on the role giver; the CC badge, the CC
+## cap and the nametag; everyone else sees them; the host keeps the cap only
+## for a role that has one.
+func _cc_check() -> Dictionary:
+	var res := {}
+	var r: Roles = m.roles
+	var net: Net = m.net
+	var w: Wardrobe = m.wardrobe
+	var g: Dictionary = Roles.ROLE_INFO["CONTENT CREATOR"]
+	var red: Dictionary = Roles.ROLE_INFO["CONTENT CREATOR+"]
+	res["two_with_the_same_name"] = Roles.display({"role": "CONTENT CREATOR"}) == "Content Creator" \
+		and Roles.display({"role": "CONTENT CREATOR+"}) == "Content Creator"
+	res["green_and_red"] = (g["color"] as Color).g > 0.6 and (g["color"] as Color).r < 0.4 and (red["color"] as Color).r > 0.9 and (red["color"] as Color).g < 0.45
+	res["likes_and_views"] = g["need"] == "5 likes 100 views" and red["need"] == "15 likes 500 views"
+	res["badge_says_cc"] = Roles.badge_of("Content Creator") == "CC" and Roles.badge_of("MODERATOR") == "MODERATOR"
+	var keep_owner := Roles.test_owner_id
+	var keep_pass = m.profile.get_value("roles", "pass", "")
+	var keep_owned := P.owned.duplicate()
+	var keep_hat := P.hat
+	var keep_face := P.face_badge
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	# the owner's role giver: both, in their colors
+	Roles.test_owner_id = m.identity.id
+	r.is_owner = true
+	var rg: RoleGiver = m.rolegiver
+	rg._show("roles")
+	var found := {}
+	for b in rg.buttons:
+		if str(b["id"]).begins_with("G:CONTENT CREATOR"):
+			found[b["id"]] = [(b["label"] as Label3D).text, (b["mat"] as ShaderMaterial).get_shader_parameter("color")]
+	res["on_the_role_giver"] = found.size() == 2 and found["G:CONTENT CREATOR"][0] == "CC (5 likes 100 views)" \
+		and found["G:CONTENT CREATOR+"][0] == "CC (15 likes 500 views)" \
+		and (found["G:CONTENT CREATOR"][1] as Color).is_equal_approx(g["color"]) and (found["G:CONTENT CREATOR+"][1] as Color).is_equal_approx(red["color"])
+	rg._show("list")
+	# a pass stamped by the owner, for this game: the role, its badge, cap and nametag
+	var pk := r.make_pass(m.identity.id, "CONTENT CREATOR")
+	var body := Roles.check_pass(pk, m.identity.id)
+	res["pass_checks_out"] = not body.is_empty() and bool((body["perms"] as Dictionary).get("hat", false))
+	m.profile.set_value("roles", "pass", JSON.stringify(pk))
+	P.owned = PackedStringArray()
+	r.load_saved()
+	res["you_are_a_content_creator"] = r.role_name() == "Content Creator" and r.badge_text() == "CC" and r.role_color().is_equal_approx(g["color"])
+	res["you_get_badge_cap_nametag"] = P.owned.has("role_badge") and P.owned.has("role_hat") and P.owned.has("nametag")
+	P.set_hat("role_hat")
+	var cap := P.role_cap_node
+	var cap_text := ""
+	if cap:
+		for ch in cap.get_children():
+			if ch is Label3D:
+				cap_text = (ch as Label3D).text
+	res["cc_cap"] = cap != null and cap_text == "CC" \
+		and ((cap.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.is_equal_approx(g["color"])
+	P.set_face_badge("role_badge")
+	res["cc_badge"] = P.face_node != null and str(Badges.role_badge.get("text", "")) == "CC"
+	res["nametag_content_creator"] = P.role_tag.text == "Content Creator"
+	res["in_the_wardrobe"] = w._available("role_hat") and (Wardrobe.TABS["HATS"] as Array).has("role_hat") and w._item_name("role_hat") == "CC CAP"
+	# the host keeps the cap (and badge) for a Content Creator, not for anyone else
+	var p := {"name": "CC", "color": 1, "pid": "C4RT8ZB3WN6HDK7Q2X9P", "owned": [], "pass_perms": g["perms"],
+		"pass_role": "Content Creator", "pass_rc": (g["color"] as Color).to_html(false)}
+	net._apply_profile(p, {"name": "CC", "hat": "role_hat", "badge": "role_badge", "tag": true})
+	var q := {"name": "NOPE", "color": 1, "pid": "N4RT8ZB3WN6HDK7Q2X9P", "owned": []}
+	net._apply_profile(q, {"name": "NOPE", "hat": "role_hat", "badge": "role_badge"})
+	res["host_keeps_the_cap_for_cc_only"] = p["hat"] == "role_hat" and p["badge"] == "role_badge" and p["role"] == "Content Creator" \
+		and q["hat"] == "" and q["badge"] == ""
+	# everyone else sees the cap, the CC badge and the nametag (the red one here)
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_role("C4RT8ZB3WN6HDK7Q2X9P", false, "Content Creator", red["color"], true)
+	av.set_profile("CC", 1, "role_hat", "role_badge", false)
+	var at := ""
+	if av.cap_node:
+		for ch in av.cap_node.get_children():
+			if ch is Label3D:
+				at = (ch as Label3D).text
+	res["others_see_it"] = av.cap_node != null and at == "CC" and av.face_node != null and av.role_tag.text == "Content Creator" and av.role_tag.visible \
+		and ((av.cap_node.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.is_equal_approx(red["color"])
+	av.queue_free()
+	m.profile.set_value("roles", "pass", keep_pass)
+	Roles.test_owner_id = keep_owner
+	r.load_saved()
+	P.owned = keep_owned
+	P.set_hat(keep_hat)
+	P.set_face_badge(keep_face)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	return res
+
+
+## Under construction (V2.3): until Monday (by the internet's time) everyone
+## but the owner is in the "Under construction" room with the red box; the
+## owner's ID and the owner's .exe play as normal; on Monday it goes by itself.
+func _construction_check() -> Dictionary:
+	var res := {}
+	var uc: UnderConstruction = m.under_construction
+	var keep_exe: bool = m.owner_exe
+	var keep_owner := Roles.test_owner_id
+	m.owner_exe = false
+	Roles.test_owner_id = ""
+	uc.force = 1
+	var at := func(d: int, hr: int) -> float:
+		return float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": d, "hour": hr, "minute": 0, "second": 0}))
+	uc.fake_now = at.call(13, 18)
+	res["locked_until_monday"] = uc.locked() and not uc.allows_play()
+	now += 1.0
+	uc.update(DT, now)
+	var head := P.rig_pos + P.rig_basis * P.head_local
+	var texts := []
+	if uc.room:
+		for ch in uc.room.get_children():
+			if ch is Label3D:
+				texts.append((ch as Label3D).text)
+	res["in_the_room"] = uc.inside and uc.room != null and uc.room.visible and uc.room.name == "Under construction" and P.room_mode \
+		and head.distance_to(UnderConstruction.ROOM) < 3.0
+	res["red_box_says"] = texts.has("UNDER CONSTRUCTION") and texts.has("Install the old version")
+	Roles.test_owner_id = m.identity.id
+	res["owner_plays_it"] = not uc.locked()
+	Roles.test_owner_id = ""
+	m.owner_exe = true
+	res["owner_exe_plays_it"] = not uc.locked()
+	m.owner_exe = false
+	uc.fake_now = at.call(14, 0) + 5.0
+	uc.waited = UnderConstruction.WAIT
+	now += 1.0
+	uc.update(DT, now)
+	res["gone_on_monday"] = not uc.inside and not uc.room.visible and not P.room_mode and P.needs_spawn and uc.allows_play()
+	uc.force = -1
+	uc.fake_now = -1.0
+	m.owner_exe = keep_exe
+	Roles.test_owner_id = keep_owner
 	return res
 
 
@@ -5902,7 +6053,8 @@ func run(main) -> void:
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
-					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check}
+					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
+					"cc": _cc_check, "construction": _construction_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -6026,6 +6178,8 @@ func run(main) -> void:
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
 	print("SELFTEST_TESTPLACE ", JSON.stringify(_testplace_check()))
 	print("SELFTEST_OG ", JSON.stringify(_og_check()))
+	print("SELFTEST_CC ", JSON.stringify(_cc_check()))
+	print("SELFTEST_CONSTRUCTION ", JSON.stringify(_construction_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

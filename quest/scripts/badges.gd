@@ -34,6 +34,52 @@ static func make(id: String, font: Font, mirrored: bool, layers := 1) -> Node3D:
 	return make_info(INFO[id], font, mirrored, layers)
 
 
+## A cap in a role's color with its badge words on the front (a Content
+## Creator's: CC), sitting on a fuzz's head (in its body's space). Mirrored:
+## written backwards, so it reads right in a mirror.
+static func role_cap(text: String, color: Color, font: Font, mirrored: bool, layers := 1) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RoleCap"
+	var dome := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.2
+	sm.height = 0.4
+	dome.mesh = sm
+	dome.scale = Vector3(1.0, 0.62, 1.0)
+	dome.position = Vector3(0, 0.33, 0)
+	dome.material_override = Level.lambert(color)
+	dome.layers = layers
+	root.add_child(dome)
+	var brim := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.14
+	cm.bottom_radius = 0.14
+	cm.height = 0.016
+	brim.mesh = cm
+	brim.scale = Vector3(1.0, 1.0, 0.9)
+	brim.position = Vector3(0, 0.335, 0.2)
+	brim.rotation.x = 0.12
+	brim.material_override = Level.lambert(color.darkened(0.25))
+	brim.layers = layers
+	root.add_child(brim)
+	var l := Label3D.new()
+	l.text = text
+	l.font = font
+	l.font_size = 64
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x if font else 64.0
+	l.pixel_size = minf(0.0011, 0.2 / maxf(tw, 1.0))
+	l.modulate = Color.WHITE
+	l.outline_size = 10
+	l.outline_modulate = Color(0, 0, 0, 0.6)
+	l.position = Vector3(0, 0.39, 0.187)
+	l.rotation.x = -0.35
+	if mirrored:
+		l.scale.x = -1.0
+	l.layers = layers
+	root.add_child(l)
+	return root
+
+
 static func make_info(info: Dictionary, font: Font, mirrored: bool, layers := 1) -> Node3D:
 	var lines: PackedStringArray = String(info["text"]).split("\n")
 	var root := Node3D.new()

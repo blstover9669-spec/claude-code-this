@@ -191,6 +191,8 @@ var hat_models: Dictionary
 var face_badge := ""
 var face_node: Node3D
 var badge_font: Font
+## your role's cap (a Content Creator's CC cap), while you wear it
+var role_cap_node: Node3D
 var body_eyes: MeshInstance3D
 var body_mat: StandardMaterial3D
 var mirror_arms: Array[MeshInstance3D] = []
@@ -364,6 +366,17 @@ func set_hat(id: String) -> void:
 
 
 func show_hat(id: String) -> void:
+	if role_cap_node:
+		role_cap_node.queue_free()
+		role_cap_node = null
+	if id == "role_hat":
+		# your role's cap: its badge words on the front, in its color
+		hat_mesh.visible = false
+		var rb: Dictionary = Badges.role_badge
+		if not rb.is_empty() and badge_font:
+			role_cap_node = Badges.role_cap(str(rb.get("text", "")), rb.get("color", Color.WHITE), badge_font, true, BODY_LAYER)
+			body_mesh.add_child(role_cap_node)
+		return
 	hat_mesh.visible = id != "" and hat_models.has("hatonly_" + id)
 	if hat_mesh.visible:
 		hat_mesh.mesh = hat_models["hatonly_" + id]

@@ -63,6 +63,9 @@ var vc_mat: StandardMaterial3D
 var eye_mat: StandardMaterial3D
 var pname := ""
 var badge_id := ""
+## their role's cap (a Content Creator's CC cap)
+var cap_node: Node3D
+var cap_id := ""
 var snaps: Array = []
 var cur := {}
 var away := false
@@ -249,6 +252,15 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 	hat_mesh.visible = hat != "" and meshes.has("hatonly_" + hat)
 	if hat_mesh.visible:
 		hat_mesh.mesh = meshes["hatonly_" + hat]
+	var cap_key := ("%s|%s" % [role, role_color.to_html(false)]) if hat == "role_hat" and role != "" else ""
+	if cap_key != cap_id:
+		cap_id = cap_key
+		if cap_node:
+			cap_node.queue_free()
+			cap_node = null
+		if cap_key != "":
+			cap_node = Badges.role_cap(Roles.badge_of(role), role_color, badge_font, false)
+			body_mesh.add_child(cap_node)
 	var badge_key := badge + ("|" + role if badge == "role_badge" else "")
 	if badge_key != badge_id:
 		badge_id = badge_key
@@ -256,7 +268,7 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 			face_node.queue_free()
 			face_node = null
 		if badge == "role_badge" and role != "":
-			face_node = Badges.make_info(Badges.role_info(role, role_color), badge_font, false)
+			face_node = Badges.make_info(Badges.role_info(Roles.badge_of(role), role_color), badge_font, false)
 		elif badge != "" and Badges.INFO.has(badge):
 			face_node = Badges.make(badge, badge_font, false)
 		if face_node:

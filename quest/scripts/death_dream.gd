@@ -86,6 +86,36 @@ void fragment() {
 	ALPHA = clamp(crack * 0.9 + split, 0.0, 1.0);
 }
 """
+## V2.3: the radar on your hand in the Backrooms: you in the middle, the way
+## you look is up, and the thing a red blip (it beats faster the closer it is)
+const RADAR_RANGE := 24.0
+const RADAR_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never;
+uniform vec2 blip = vec2(0.0, 0.5);
+uniform float near = 0.0;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	p.y = -p.y;
+	float r = length(p);
+	if (r > 1.0) {
+		discard;
+	}
+	vec3 c = vec3(0.01, 0.09, 0.04);
+	float rings = smoothstep(0.025, 0.0, abs(r - 0.33)) + smoothstep(0.025, 0.0, abs(r - 0.66));
+	float crs = smoothstep(0.015, 0.0, abs(p.x)) + smoothstep(0.015, 0.0, abs(p.y));
+	c += vec3(0.05, 0.35, 0.12) * clamp(rings + crs * 0.6, 0.0, 1.0);
+	float a = atan(p.x, p.y);
+	float sw = fract(a / 6.2831853 - TIME * 0.6);
+	c += vec3(0.08, 0.55, 0.2) * pow(1.0 - sw, 8.0) * 0.7;
+	float d = length(p - blip);
+	float beat = 0.55 + 0.45 * sin(TIME * (5.0 + near * 16.0));
+	c = mix(c, vec3(1.0, 0.12, 0.08), smoothstep(0.13, 0.07, d) * beat);
+	c = mix(c, vec3(0.95), smoothstep(0.07, 0.035, r));
+	c = mix(c, vec3(0.3, 0.95, 0.45), smoothstep(0.92, 0.97, r));
+	ALBEDO = c;
+}
+"""
 ## its wide white grin
 const GRIN_SHADER := """
 shader_type spatial;
@@ -157,6 +187,13 @@ var scream: AudioStreamPlayer
 var broken_hum: AudioStreamPlayer
 var clock := 0.0
 var curse_fade := 0.0
+## the radar on your left hand, its look, and how far the thing is
+var radar: MeshInstance3D
+var radar_mat: ShaderMaterial
+## (the same, drawn over your arm when nothing solid is in the way, like the watch)
+var radar_top_mat: ShaderMaterial
+var radar_label: Label3D
+var radar_watch_was := false
 
 
 func setup(p_main) -> void:
@@ -194,6 +231,7 @@ func setup(p_main) -> void:
 	notif.position = Vector3(0, 0.14, -0.62)
 	notif.visible = false
 	main.camera.add_child(notif)
+	_build_radar()
 	hum = _sound(AMBIENCE, -4.0, true)
 	music = _sound(XMAS_REV, -12.0, true)
 	scream = _sound(SCREAM, 0.0, false)
@@ -325,12 +363,76 @@ func update(dt: float, now: float) -> void:
 		player.sph_pos = saved_sph.duplicate()
 	if red_sun:
 		red_sun.global_position = main.camera.global_position + SUN_DIR.normalized() * 300.0
+	_radar_step()
 	_apply_fade()
 
 
 func _phase(p: String) -> void:
 	phase = p
 	phase_t = 0.0
+
+
+## The radar, on the back of your left wrist (over the watch).
+func _build_radar() -> void:
+	radar = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.1, 0.1)
+	radar.mesh = q
+	radar_mat = _shader_mat(RADAR_SHADER)
+	radar_mat.render_priority = 95
+	radar_top_mat = _shader_mat(RADAR_SHADER.replace("depth_draw_never;", "depth_draw_never, depth_test_disabled;"))
+	radar_top_mat.render_priority = 95
+	radar.material_override = radar_mat
+	radar.transform = GameUI.WRIST_LOCAL * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.004))
+	radar.layers = Mirror.EYES_ONLY
+	radar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	radar.visible = false
+	player.hands[0].node.add_child(radar)
+	radar_label = Label3D.new()
+	radar_label.font = main.fonts["bold"]
+	radar_label.font_size = 64
+	radar_label.pixel_size = 0.00034
+	radar_label.outline_size = 10
+	radar_label.outline_modulate = Color(0, 0, 0, 0.9)
+	radar_label.position = Vector3(0, -0.06, 0.001)
+	radar_label.render_priority = 96
+	radar_label.layers = Mirror.EYES_ONLY
+	radar.add_child(radar_label)
+
+
+## In the Backrooms: where the thing is (from the way you look) and how far.
+func _radar_step() -> void:
+	var on := phase == "back" and monster != null
+	if on != radar.visible:
+		radar.visible = on
+		# (it takes the watch's place while it's on)
+		if on:
+			radar_watch_was = main.ui.hide_watch
+			main.ui.hide_watch = true
+		else:
+			main.ui.hide_watch = radar_watch_was
+	if not on:
+		return
+	var top: bool = player.phys.segment_clear(player.near, main.camera.global_position, radar.global_position, 0.005, 0.05)
+	var want: ShaderMaterial = radar_top_mat if top else radar_mat
+	if radar.material_override != want:
+		radar.material_override = want
+	radar_label.no_depth_test = top
+	var me := player.head
+	var rel := Vector3(mon_pos.x - me.x, 0, mon_pos.z - me.z)
+	var f := player.head_basis * Vector3(0, 0, -1)
+	f.y = 0.0
+	f = f.normalized() if f.length() > 0.01 else Vector3.FORWARD
+	var right := Vector3(-f.z, 0, f.x)
+	var b := Vector2(rel.dot(right), rel.dot(f)) / RADAR_RANGE
+	if b.length() > 0.92:
+		b = b.normalized() * 0.92
+	var dist := rel.length()
+	for m in [radar_mat, radar_top_mat]:
+		(m as ShaderMaterial).set_shader_parameter("blip", b)
+		(m as ShaderMaterial).set_shader_parameter("near", clampf(1.0 - dist / RADAR_RANGE, 0.0, 1.0))
+	radar_label.text = "%d m" % int(round(dist))
+	radar_label.modulate = Color("#ff4d4d") if dist < 6.0 else (Color("#ffd43b") if dist < 12.0 else Color("#69db7c"))
 
 
 func _apply_fade() -> void:
@@ -1107,4 +1209,30 @@ func debug_view(which: String) -> Array:
 			cursed = true
 			_apply_curse()
 			return wide
+		"dd_radar":
+			# (you're in the Backrooms, looking at the radar on your hand)
+			active = true
+			_build_backrooms()
+			phase = "back"
+			phase_t = GRACE
+			t = FALL_AT + 2.0
+			mon_frozen = true
+			saved_rig = player.rig_pos
+			saved_yaw = player.yaw
+			saved_body = player.body_pos
+			saved_sph = player.sph_pos.duplicate()
+			away = true
+			player.phys_only = back_cols.slice(0, used_cols)
+			var c2 := start_cell
+			var far2 := c2
+			for k in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+				if _passable(c2, c2 + k):
+					far2 = c2 + k
+					if _passable(far2, far2 + k):
+						far2 = far2 + k
+					break
+			mon_pos = cell_pos(far2)
+			monster.global_position = mon_pos
+			var at := cell_pos(c2) + Vector3(0, 1.3, 0)
+			return [at, at + Vector3(0, 0, -1)]
 	return [sp, sp + Vector3(0, 0, -1)]

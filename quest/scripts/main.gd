@@ -116,6 +116,8 @@ var test_place: TestPlace
 var og_stand: OGStand
 ## the DEATH dream (1 in 10 glowshrooms), and DEATH for good if it catches you
 var death_dream: DeathDream
+## V2.3: Under construction until Monday (everyone but the owner)
+var under_construction: UnderConstruction
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
 ## the tutorial (the first time the game opens, once)
@@ -337,7 +339,10 @@ func _start_desktop() -> void:
 	desk_capture_t = clock
 	if not has_saved_name or tos_needed() or tutorial_needed():
 		# first time: the TOS, then the tutorial (or a name in the dark room)
-		_first_room()
+		if under_construction.allows_play():
+			_first_room()
+		else:
+			pending_first_room = true
 	else:
 		get_tree().create_timer(1.2).timeout.connect(func() -> void: ui.toast("Click START on the console!", Color("#ffd166"), true))
 
@@ -840,6 +845,9 @@ func _build() -> void:
 	add_child(death_dream)
 	death_dream.setup(self)
 	glowshrooms.special_trip = death_dream.maybe_start
+	under_construction = UnderConstruction.new()
+	add_child(under_construction)
+	under_construction.setup(self)
 	server_board.playfab = playfab
 	ui.playfab = playfab
 	ui.xmas = xmas
@@ -1032,7 +1040,7 @@ func step(dt: float, now: float) -> void:
 	roles.poll()
 	if mode == "vr":
 		player.read_xr()
-		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5):
+		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5) and under_construction.allows_play():
 			pending_first_room = false
 			_first_room()
 		if keep_head and not player.needs_spawn and not player.room_mode:
@@ -1132,6 +1140,10 @@ func step(dt: float, now: float) -> void:
 		test_place.update(dt, now)
 		og_stand.update(dt, now)
 		death_dream.update(dt, now)
+		under_construction.update(dt, now)
+		if pending_first_room and mode == "desktop" and under_construction.allows_play():
+			pending_first_room = false
+			_first_room()
 		tutorial.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
@@ -1592,6 +1604,19 @@ func _setup_shot() -> void:
 			if "--og" in args:
 				player.owned = PackedStringArray(["og_badge"])
 				player.set_face_badge("og_badge")
+			if "--cc" in args:
+				# a Content Creator: the CC cap, the CC badge, the nametag
+				identity.finish()
+				ui.my_id = identity.id
+				var cr := "CONTENT CREATOR+" if "--red" in args else "CONTENT CREATOR"
+				var cc: Dictionary = Roles.ROLE_INFO[cr]
+				roles.role = {"role": cr, "perms": cc["perms"]}
+				player.owned = PackedStringArray(["role_badge", "nametag", "role_hat"])
+				Badges.role_badge = {"text": "CC", "name": "Content Creator", "color": cc["color"]}
+				player.set_hat("role_hat")
+				player.set_face_badge("role_badge")
+				player.nametag_on = true
+				player.set_tags("Content Creator", cc["color"], identity.id)
 			var turn := Basis(Vector3.UP, MIRROR_YAW)
 			var stand := MIRROR_POS + turn.z * 1.9
 			player.spawn_point = Vector3(stand.x, 1.0, stand.z)
@@ -1866,6 +1891,30 @@ func _setup_shot() -> void:
 				player.hands[0].local = Vector3(-0.38, 0.95, -0.3)
 				player.hands[1].local = Vector3(0.42 + sin(t * 7.0) * 0.08, 1.75, -0.32)
 				player.hands[0].basis_local = Basis.IDENTITY
+				player.hands[1].basis_local = Basis.IDENTITY
+		"uc_room":
+			# Under construction: the room and its red box (as it is for players)
+			mode = "freecam"
+			under_construction.force = 1
+			under_construction.fake_now = float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 13, "hour": 12, "minute": 0, "second": 0}))
+			under_construction.enter()
+			_look(UnderConstruction.ROOM + Vector3(0, 1.4, 1.6), UnderConstruction.ROOM + Vector3(0, 1.45, -0.6))
+		"dd_radar":
+			# the radar on your hand in the Backrooms (the thing two halls away)
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			var rl: Array = death_dream.debug_view("dd_radar")
+			player.spawn_point = rl[0]
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			var hb := Basis(Vector3.BACK, PI) * Basis(Vector3.UP, PI * 0.5)
+			sim_step = func(_t: float, _dt: float) -> void:
+				player.head_basis_local = Basis(Vector3.RIGHT, -0.3)
+				player.hands[0].local = Vector3(-0.02, 1.4, -0.3)
+				player.hands[0].basis_local = hb
+				player.hands[1].local = Vector3(0.32, 1.0, -0.2)
 				player.hands[1].basis_local = Basis.IDENTITY
 		"dd_broken", "dd_xmas", "dd_back", "dd_caught", "dd_cursed":
 			# the DEATH dream: the broken world, Christmas reversed, the

@@ -21,13 +21,13 @@ const CARD_H := 0.095
 const PILL_W := 0.125
 const PILL_H := 0.04
 ## everything in the shop, in order (cards that aren't available are hidden)
-const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "badge", "xmas_badge", "owner_badge",
+const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "badge", "xmas_badge", "owner_badge",
 	"og_badge", "role_badge", "nametag"]
 const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE",
 	"og_badge": "OG BADGE", "role_badge": "ROLE BADGE", "nametag": "NAMETAG"}
 const FACE_BADGES := ["xmas_badge", "owner_badge", "og_badge", "role_badge"]
 ## COSMETICS has three tabs
-const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane"],
+const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat"],
 	"BADGES": ["badge", "xmas_badge", "owner_badge", "og_badge", "role_badge"], "NAMETAGS": ["nametag"]}
 ## the Terms of Service, shown once (and again whenever they change: bump this)
 const TOS_VERSION := 1
@@ -102,6 +102,9 @@ var guide_money: Node3D
 ## the role badge's card (remade when your role is known)
 var role_badge_stand: Node3D
 var role_badge_text := ""
+## your role's cap card (a Content Creator's CC cap), and what it was made for
+var role_cap_stand: Node3D
+var role_cap_key := ""
 var nametag_label: Label3D
 
 
@@ -271,6 +274,9 @@ func _build_cosmetics_view() -> void:
 			# made once your role is known (in its own holder, so the spinner stays)
 			role_badge_stand = Node3D.new()
 			stand.add_child(role_badge_stand)
+		elif id == "role_hat":
+			role_cap_stand = Node3D.new()
+			spin.add_child(role_cap_stand)
 		elif id == "nametag":
 			nametag_label = Label3D.new()
 			nametag_label.font = fonts["bold"]
@@ -346,6 +352,8 @@ func _price(id: String) -> int:
 
 
 func _item_name(id: String) -> String:
+	if id == "role_hat":
+		return "%s CAP" % str(Badges.role_badge.get("text", "ROLE"))
 	return NAMES.get(id, id.to_upper())
 
 
@@ -363,7 +371,7 @@ func _available(id: String) -> bool:
 			return OWNER_IN_SHOP
 		"og_badge":
 			return false # only from the OG stand behind the spawn
-		"role_badge", "nametag":
+		"role_badge", "nametag", "role_hat":
 			return false # only with a role that has them
 	return true
 
@@ -438,7 +446,19 @@ func _refresh_role_cards() -> void:
 			var bw: float = ((mini.get_child(0) as MeshInstance3D).mesh as BoxMesh).size.x
 			mini.scale = Vector3.ONE * minf(1.0, 0.11 / bw)
 			role_badge_stand.add_child(mini)
+	# the cap: its words on the front, in the role's color
+	var ck := "%s|%s" % [want, (rb.get("color", Color.WHITE) as Color).to_html(false)] if want != "" else ""
+	if role_cap_stand and ck != role_cap_key:
+		role_cap_key = ck
+		for ch in role_cap_stand.get_children():
+			ch.queue_free()
+		if want != "":
+			var cap := Badges.role_cap(want, rb.get("color", Color.WHITE), fonts["bold"], false)
+			cap.scale = Vector3.ONE * 0.2
+			cap.position = Vector3(0, -0.36 * 0.2, 0)
+			role_cap_stand.add_child(cap)
 	if nametag_label:
+		want = str(rb.get("name", want))
 		nametag_label.text = want
 		nametag_label.modulate = rb.get("color", Color.WHITE)
 		var tw := (fonts["bold"] as Font).get_string_size(want, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x

@@ -49,6 +49,12 @@ const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
 	"CO-OWNER": {"color": Color("#ff9f43"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
 	"MODERATOR": {"color": Color("#ff4d4d"), "perms": {"test": true, "badge": true, "tag": true, "ban": false}},
+	# V2.3: Content Creator, two of them with the same name: green (5 likes, 100
+	# views) and red (15 likes, 500 views). Badge CC, a CC cap, and the nametag.
+	"CONTENT CREATOR": {"color": Color("#40c057"), "name": "Content Creator", "badge": "CC", "need": "5 likes 100 views",
+		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "hat": true}},
+	"CONTENT CREATOR+": {"color": Color("#fa5252"), "name": "Content Creator", "badge": "CC", "need": "15 likes 500 views",
+		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "hat": true}},
 }
 const CUSTOM_COLOR := Color("#4dabf7")
 ## who may use the VENTS (and DEATH, the scythes and the JUMPSCARE)
@@ -166,8 +172,9 @@ func load_saved() -> void:
 	refresh()
 	# what your role lets you wear (kept in step with the role each start)
 	var p := perms()
-	for item in ["role_badge", "nametag"]:
-		var allowed: bool = p.get("badge" if item == "role_badge" else "tag", false) and not (item == "role_badge" and is_owner)
+	for item in ["role_badge", "nametag", "role_hat"]:
+		var key: String = {"role_badge": "badge", "nametag": "tag", "role_hat": "hat"}[item]
+		var allowed: bool = p.get(key, false) and not (item == "role_badge" and is_owner)
 		if allowed and not player.owned.has(item):
 			player.owned.append(item)
 			changed = true
@@ -176,7 +183,12 @@ func load_saved() -> void:
 			changed = true
 	if not player.owned.has("nametag"):
 		player.nametag_on = false
-	Badges.role_badge = {"text": role_name(), "color": role_color()} if role_name() != "" else {}
+	if player.hat == "role_hat" and not player.owned.has("role_hat"):
+		player.set_hat("")
+	Badges.role_badge = {"text": badge_text(), "name": role_name(), "color": role_color()} if role_name() != "" else {}
+	if player.hat == "role_hat":
+		# (remade, now its role is known)
+		player.set_hat("role_hat")
 	# (re)make the badge you wear, now its role is known
 	player.set_face_badge(player.face_badge if player.owned.has(player.face_badge) else "")
 	player.set_tags(role_name(), role_color(), identity.id)
@@ -239,11 +251,26 @@ func role_color() -> Color:
 	return color_of(role)
 
 
+## What your role's badge (and cap) says: CC for a Content Creator, else its name.
+func badge_text() -> String:
+	return badge_of(role_name())
+
+
 static func display(body: Dictionary) -> String:
 	if body.is_empty():
 		return ""
 	var r := str(body.get("role", ""))
-	return str(body.get("name", "ROLE")) if r == "CUSTOM" else r
+	if r == "CUSTOM":
+		return str(body.get("name", "ROLE"))
+	return str(ROLE_INFO[r].get("name", r)) if ROLE_INFO.has(r) else r
+
+
+## A role's badge words, from the name it shows (Content Creator: CC).
+static func badge_of(role_name_shown: String) -> String:
+	for r in ROLE_INFO:
+		if str(ROLE_INFO[r].get("name", "")) == role_name_shown and ROLE_INFO[r].has("badge"):
+			return str(ROLE_INFO[r]["badge"])
+	return role_name_shown
 
 
 static func color_of(body: Dictionary) -> Color:

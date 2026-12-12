@@ -28,7 +28,7 @@ const INK := Color("#2a1640")
 const BAN_RED := Color("#ff4d4d")
 const NAMES := {"horns": "Horns", "cap": "Cap", "tuft": "Tuft", "leaf": "Leaf", "bow": "Bow", "antenna": "Antenna",
 	"santa": "Christmas hat", "candycane": "Candy cane", "xmas_badge": "Christmas badge", "owner_badge": "OWNER badge",
-	"role_badge": "Role badge", "nametag": "Nametag"}
+	"role_badge": "Role badge", "nametag": "Nametag", "role_hat": "Role cap", "og_badge": "OG badge"}
 
 var main
 var player: VRPlayer
@@ -283,7 +283,11 @@ func _show(s: String) -> void:
 			title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			title.position = Vector3(-W / 2.0 + 0.03, H / 2.0 - 0.035, 0.002)
 			var list := [["G:OWNER", "OWNER", Roles.ROLE_INFO["OWNER"]["color"]], ["G:CO-OWNER", "CO-OWNER", Roles.ROLE_INFO["CO-OWNER"]["color"]],
-				["G:MODERATOR", "MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"]], ["CUSTOM", "CUSTOM ROLE", Roles.CUSTOM_COLOR]]
+				["G:MODERATOR", "MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"]]]
+			# Content Creator: green (5 likes, 100 views) and red (15 likes, 500 views)
+			for r in ["CONTENT CREATOR", "CONTENT CREATOR+"]:
+				list.append(["G:" + r, "CC (%s)" % Roles.ROLE_INFO[r]["need"], Roles.ROLE_INFO[r]["color"]])
+			list.append(["CUSTOM", "CUSTOM ROLE", Roles.CUSTOM_COLOR])
 			for i in range(roles.customs.size()):
 				list.append(["C:%d" % i, str(roles.customs[i].get("name", "?")), Roles.CUSTOM_COLOR])
 			list.append(["G:NONE", "NONE", Color("#9e9aa8")])
@@ -414,7 +418,7 @@ func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 		if r == "CUSTOM":
 			roles.save_custom(custom_name, custom_perms)
 	net.send_direct(target, msg)
-	var what := "no role" if r == "NONE" else (custom_name if r == "CUSTOM" else r)
+	var what := "no role" if r == "NONE" else (custom_name if r == "CUSTOM" else Roles.display({"role": r}))
 	print("Role given: " + what)
 	main.ui.toast("Gave %s to %s" % [what, str(p.get("name", "?"))], Color("#7bed9f"), true)
 	_show("list")
