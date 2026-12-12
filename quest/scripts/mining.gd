@@ -101,6 +101,8 @@ var opened := false
 var crashed := false
 ## what "crashing" does (the self-test swaps it out)
 var crash_fn: Callable
+## (V2.4) hands already holding one of the SHROOM MINE's pickaxes
+var busy_hands := [false, false]
 ## for the self-test: grip values per hand instead of the controllers
 var fake := {}
 ## online (set by NetGame): tell the room you grabbed, dropped or swung the
@@ -252,7 +254,7 @@ func update(dt: float, _now: float) -> void:
 	if held < 0:
 		for side in range(2):
 			var h = player.hands[side]
-			if _grip(side) > 0.6 and h.pos.distance_to(pick.global_transform * Vector3(0, 0, -0.15)) < 0.22:
+			if not busy_hands[side] and _grip(side) > 0.6 and h.pos.distance_to(pick.global_transform * Vector3(0, 0, -0.15)) < 0.22:
 				held = side
 				resting = false
 				dropped_by_me = false

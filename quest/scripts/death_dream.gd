@@ -1152,6 +1152,8 @@ func _apply_curse() -> void:
 		b.set_active(false)
 	main.mining.visible = false
 	main.mining.crashed = true
+	if main.mine_island:
+		main.mine_island.set_broken()
 	main.ropes._let_go_all(false)
 	main.ropes.enabled = false
 	main.ropes.visible = false

@@ -4918,6 +4918,135 @@ func _construction_check() -> Dictionary:
 	return res
 
 
+## The SHROOM MINE (V2.4): the island over its bridge, ores by chance (iron
+## most, shroom ore least), three hits break a block and pay its Shrooms
+## (saved), blocks grow back, the five pickaxes at the top, a pickaxe swung
+## into a block hits it, and all six piled: PickProfessor mines half the
+## quarry in 5 seconds for you, then puts the pickaxes back.
+func _mine_island_check() -> Dictionary:
+	var res := {}
+	var mi: MineIsland = m.mine_island
+	var mn: Mining = m.mining
+	var ph: Phys = m.level.phys
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	var keep_shrooms := P.shrooms
+	var at := MineIsland.AT
+	res["values"] = MineIsland.ORES["iron"]["value"] == 1 and MineIsland.ORES["gold"]["value"] == 6 and MineIsland.ORES["emerald"]["value"] == 10 \
+		and MineIsland.ORES["diamond"]["value"] == 20 and MineIsland.ORES["shroom"]["value"] == 50
+	res["chances"] = MineIsland.ORES["iron"]["chance"] == 70 and MineIsland.ORES["gold"]["chance"] == 40 and MineIsland.ORES["emerald"]["chance"] == 35 \
+		and MineIsland.ORES["diamond"]["chance"] == 20 and MineIsland.ORES["shroom"]["chance"] == 5
+	res["rolls_in_order"] = mi.roll_ore(0.0) == "iron" and mi.roll_ore(69.0 / 170.0) == "iron" and mi.roll_ore(71.0 / 170.0) == "gold" \
+		and mi.roll_ore(111.0 / 170.0) == "emerald" and mi.roll_ore(146.0 / 170.0) == "diamond" and mi.roll_ore(0.99) == "shroom"
+	mi.rng.seed = 4242
+	var counts := {}
+	for i in range(17000):
+		var id := mi.roll_ore()
+		counts[id] = int(counts.get(id, 0)) + 1
+	res["iron_most_shroom_least"] = int(counts["iron"]) > int(counts["gold"]) and int(counts["gold"]) > int(counts["emerald"]) \
+		and int(counts["emerald"]) > int(counts["diamond"]) and int(counts["diamond"]) > int(counts["shroom"]) \
+		and absf(int(counts["iron"]) / 17000.0 - 70.0 / 170.0) < 0.02 and absf(int(counts["shroom"]) / 17000.0 - 5.0 / 170.0) < 0.01
+	res["counts"] = counts
+	# the island: ground to stand on, the rock's top, the bridge from the Meadow
+	var gl := ph.gather(at.x, at.y, at.z, 3.0)
+	res["island_ground"] = ph.sdf(at.x + 1.0, at.y - 0.03, at.z + 1.0, gl) < 0.0 and ph.sdf(at.x + 1.0, at.y + 0.3, at.z + 1.0, gl) > 0.2
+	var topy := 0.0
+	for st in MineIsland.STEPS:
+		topy += float(st[1])
+	var pk := at + MineIsland.PEAK
+	var pl := ph.gather(pk.x, pk.y + topy, pk.z, 3.0)
+	res["rock_top"] = ph.sdf(pk.x, at.y + topy - 0.03, pk.z, pl) < 0.0 and ph.sdf(pk.x, at.y + topy + 0.3, pk.z, pl) > 0.2
+	var d := Vector3(at.x, 0, at.z).normalized()
+	var bm := d * 28.0
+	var bl := ph.gather(bm.x, 0.3, bm.z, 3.0)
+	res["bridge"] = ph.sdf(bm.x, 0.15, bm.z, bl) < 0.2 and ph.sdf(bm.x, 0.8, bm.z, bl) > 0.3
+	res["thirty_blocks"] = mi.blocks.size() == MineIsland.COLS * MineIsland.ROWS and mi.blocks.all(func(b): return b["alive"] and MineIsland.ORES.has(b["type"]))
+	var b0: Dictionary = mi.blocks[0]
+	var c0: Vector3 = b0["pos"]
+	var cl := ph.gather(c0.x, c0.y, c0.z, 1.0)
+	res["blocks_solid"] = ph.sdf(c0.x, c0.y, c0.z, cl) < 0.0
+	res["five_pickaxes_at_the_top"] = mi.picks.size() == 5 and mi.picks.all(func(p): return (p["node"] as Node3D).global_position.y > at.y + topy - 0.1 \
+		and Vector2((p["node"] as Node3D).global_position.x - pk.x, (p["node"] as Node3D).global_position.z - pk.z).length() < 0.9)
+	# a pick point swung fast into a block hits it; slowly, no
+	var above := c0 + Vector3(0, 0.6, 0)
+	res["swing_hits"] = mi.tip_hit(above, c0, DT) == 0 and mi.tip_hit(c0 + Vector3(0, 0.005, 0), c0, DT) == -1
+	# three hits: broken, and it pays (saved)
+	b0["type"] = "gold"
+	mi.clock = now
+	var before := P.shrooms
+	mi.hit_block(0)
+	mi.hit_block(0)
+	var still: bool = b0["alive"]
+	mi.hit_block(0)
+	var cfg := ConfigFile.new()
+	res["three_hits_break_and_pay"] = still and not b0["alive"] and P.shrooms == before + 6 and ph.sdf(c0.x, c0.y, c0.z, cl) > 0.1 \
+		and cfg.load(m.profile_path) == OK and int(cfg.get_value("shop", "shrooms", -1)) == P.shrooms
+	mi._regrow(now + MineIsland.REGROW + 1.0)
+	res["grows_back"] = b0["alive"] and MineIsland.ORES.has(b0["type"]) and int(b0["hits"]) == 0 and ph.sdf(c0.x, c0.y, c0.z, cl) < 0.0
+	# pick one of the five up (grip near its handle): the Meadow's can't go in that hand too
+	_reset(at + MineIsland.PEAK + Vector3(0, topy + 1.4, 1.0))
+	var p0: Dictionary = mi.picks[0]
+	var handle: Vector3 = (p0["node"] as Node3D).global_transform * Vector3(0, 0, -0.15)
+	P.hands[1].pos = handle
+	mi.fake = {"0:grip": 0.0, "1:grip": 1.0}
+	mi.update(DT, now)
+	res["pick_one_up"] = int(p0["held"]) == 1 and mn.busy_hands[1]
+	# swing it into a block: a hit
+	var b1: Dictionary = mi.blocks[1]
+	var c1: Vector3 = b1["pos"]
+	var bas := Basis.IDENTITY
+	P.hands[1].world_basis = bas
+	P.hands[1].pos = c1 + Vector3(0, 0.6, 0.4) - bas * Vector3(0, 0.17, -0.4) + Vector3(0, 0.4, 0)
+	now += DT
+	mi.update(DT, now)
+	P.hands[1].pos = c1 - bas * Vector3(0, 0.17, -0.4)
+	now += DT
+	mi.update(DT, now)
+	res["swung_into_a_block"] = int(b1["hits"]) == 1
+	mi.fake = {"0:grip": 0.0, "1:grip": 0.0}
+	now += DT
+	mi.update(DT, now)
+	res["let_go"] = int(p0["held"]) == -1 and not mn.busy_hands[1]
+	for i in range(int(2.0 / DT)):
+		now += DT
+		mi.update(DT, now)
+	res["it_lands"] = bool(p0["resting"])
+	# all six in a pile: PickProfessor mines half the quarry in 5 seconds
+	var pile := at + MineIsland.QUARRY + Vector3(3.6, 0.04, 0.0)
+	for k in range(mi.picks.size()):
+		var pp: Dictionary = mi.picks[k]
+		pp["held"] = -1
+		pp["resting"] = true
+		(pp["node"] as Node3D).global_transform = Transform3D(Basis(Vector3.UP, k * 0.9) * Basis(Vector3.BACK, PI / 2.0), pile + Vector3(0.05 * k, 0.05 * (k + 1), 0))
+	mn._lay_down(pile, 0.4)
+	mn.resting = true
+	mn.held = -1
+	mn.other_holder = null
+	var alive0 := mi.blocks.filter(func(b): return b["alive"]).size()
+	var want := int(ceil(alive0 / 2.0))
+	var paid := P.shrooms
+	now += DT
+	mi.update(DT, now)
+	res["pile_brings_pickprofessor"] = mi.prof_on and mi.prof != null and mi.prof_targets.size() == want
+	for i in range(int((MineIsland.PROF_TIME + 0.2) / DT)):
+		now += DT
+		mi.update(DT, now)
+	var alive1 := mi.blocks.filter(func(b): return b["alive"]).size()
+	cfg = ConfigFile.new()
+	res["half_the_quarry_in_5s"] = not mi.prof_on and mi.prof == null and alive0 - alive1 == want and P.shrooms - paid == mi.prof_earned \
+		and mi.prof_earned >= want and cfg.load(m.profile_path) == OK and int(cfg.get_value("shop", "shrooms", -1)) == P.shrooms
+	res["pickaxes_put_back"] = mi.picks.all(func(p): return (p["node"] as Node3D).global_transform.is_equal_approx(p["home"])) \
+		and mn.resting and (mn.pick.global_position - Mining.PICK_SPOT).length() < 0.05
+	mi.fake = {}
+	for b in mi.blocks:
+		if not b["alive"]:
+			mi._set_ore(b, mi.roll_ore())
+	P.shrooms = keep_shrooms
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	return res
+
+
 func _tut_lessons() -> Dictionary:
 	var t: Tutorial = m.tutorial
 	var rp: Ropes = m.ropes
@@ -6054,7 +6183,7 @@ func run(main) -> void:
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
-					"cc": _cc_check, "construction": _construction_check}
+					"cc": _cc_check, "construction": _construction_check, "mineisland": _mine_island_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -6180,6 +6309,7 @@ func run(main) -> void:
 	print("SELFTEST_OG ", JSON.stringify(_og_check()))
 	print("SELFTEST_CC ", JSON.stringify(_cc_check()))
 	print("SELFTEST_CONSTRUCTION ", JSON.stringify(_construction_check()))
+	print("SELFTEST_MINEISLAND ", JSON.stringify(_mine_island_check()))
 
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game

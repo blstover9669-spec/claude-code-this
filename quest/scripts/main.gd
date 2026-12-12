@@ -118,6 +118,8 @@ var og_stand: OGStand
 var death_dream: DeathDream
 ## V2.3: Under construction until Monday (everyone but the owner)
 var under_construction: UnderConstruction
+## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
+var mine_island: MineIsland
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
 ## the tutorial (the first time the game opens, once)
@@ -841,6 +843,9 @@ func _build() -> void:
 	tutorial = Tutorial.new()
 	add_child(tutorial)
 	tutorial.setup(self)
+	mine_island = MineIsland.new()
+	add_child(mine_island)
+	mine_island.setup(self)
 	death_dream = DeathDream.new()
 	add_child(death_dream)
 	death_dream.setup(self)
@@ -1141,6 +1146,8 @@ func step(dt: float, now: float) -> void:
 		og_stand.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
+		if not hollow.active:
+			mine_island.update(dt, now)
 		if pending_first_room and mode == "desktop" and under_construction.allows_play():
 			pending_first_room = false
 			_first_room()
@@ -1892,6 +1899,23 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.42 + sin(t * 7.0) * 0.08, 1.75, -0.32)
 				player.hands[0].basis_local = Basis.IDENTITY
 				player.hands[1].basis_local = Basis.IDENTITY
+		"mine", "mine_close", "mine_prof":
+			# the SHROOM MINE: the island over its bridge, the quarry's ores up
+			# close, PickProfessor mining
+			mode = "freecam"
+			var mc := MineIsland.AT
+			if shot_view == "mine":
+				_look(mc + Vector3(-9.0, 6.5, 10.5), mc + Vector3(0.5, 0.3, 0.0))
+			elif shot_view == "mine_close":
+				_look(mc + MineIsland.QUARRY + Vector3(0.6, 1.5, 3.9), mc + MineIsland.QUARRY + Vector3(0, 0.2, 0))
+			else:
+				var pile := mc + MineIsland.QUARRY + Vector3(3.6, 0.04, 0.0)
+				for k in range(mine_island.picks.size()):
+					(mine_island.picks[k]["node"] as Node3D).global_transform = Transform3D(Basis(Vector3.UP, k * 0.9) * Basis(Vector3.BACK, PI / 2.0), pile + Vector3(0, 0.05 * (k + 1), 0))
+				mining._lay_down(pile, 0.4)
+				mine_island.summon()
+				mine_island._prof_step(2.1)
+				_look(mc + MineIsland.QUARRY + Vector3(1.5, 2.2, 4.8), mc + MineIsland.QUARRY + Vector3(-0.3, 0.4, 0))
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"
