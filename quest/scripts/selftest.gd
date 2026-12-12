@@ -4918,16 +4918,22 @@ func _construction_check() -> Dictionary:
 	return res
 
 
-## The SHROOM MINE (V2.4): the island over its bridge, ores by chance (iron
-## most, shroom ore least), three hits break a block and pay its Shrooms
-## (saved), blocks grow back, the five pickaxes at the top, a pickaxe swung
-## into a block hits it, and all six piled: PickProfessor mines half the
-## quarry in 5 seconds for you, then puts the pickaxes back.
+## The SHROOM MINE (V2.4.1): an island like the others, made of math (a grid
+## of numbers) so the pickaxe really digs into it. Values and chances, the
+## island's shape (flat grass top, rock underneath, round edge) and look (the
+## map's grass green and purple rock, roots), solid to the physics (you stand
+## on it), the bridge, five pickaxes at the top, a pickaxe swung into the
+## ground digs a hole (the physics and the look both change, and you fall in),
+## a tunnel you fit through, an ore dug out pays its Shrooms (saved), an ore
+## lump sticking out can be hit, ground dug away under a pickaxe: it falls, all
+## six piled: PickProfessor tunnels to half the ores in 5 seconds for you and
+## puts the pickaxes back, and the island grows back as it was.
 func _mine_island_check() -> Dictionary:
 	var res := {}
 	var mi: MineIsland = m.mine_island
 	var mn: Mining = m.mining
 	var ph: Phys = m.level.phys
+	var vt: VoxelTerrain = mi.terrain
 	var keep_path: String = m.profile_path
 	m.profile_path = "user://selftest_profile.cfg"
 	var keep_shrooms := P.shrooms
@@ -4947,62 +4953,164 @@ func _mine_island_check() -> Dictionary:
 		and int(counts["emerald"]) > int(counts["diamond"]) and int(counts["diamond"]) > int(counts["shroom"]) \
 		and absf(int(counts["iron"]) / 17000.0 - 70.0 / 170.0) < 0.02 and absf(int(counts["shroom"]) / 17000.0 - 5.0 / 170.0) < 0.01
 	res["counts"] = counts
-	# the island: ground to stand on, the rock's top, the bridge from the Meadow
-	var gl := ph.gather(at.x, at.y, at.z, 3.0)
-	res["island_ground"] = ph.sdf(at.x + 1.0, at.y - 0.03, at.z + 1.0, gl) < 0.0 and ph.sdf(at.x + 1.0, at.y + 0.3, at.z + 1.0, gl) > 0.2
-	var topy := 0.0
-	for st in MineIsland.STEPS:
-		topy += float(st[1])
-	var pk := at + MineIsland.PEAK
-	var pl := ph.gather(pk.x, pk.y + topy, pk.z, 3.0)
-	res["rock_top"] = ph.sdf(pk.x, at.y + topy - 0.03, pk.z, pl) < 0.0 and ph.sdf(pk.x, at.y + topy + 0.3, pk.z, pl) > 0.2
+	# the starting ground (from its file) is the island's shape exactly
+	var same := mi.ground_from_file
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 9
+	for k in range(600):
+		var gi := srng.randi_range(0, vt.d0.size() - 1)
+		var gx := gi % vt.nx
+		var gy := (gi / vt.nx) % vt.ny
+		var gz := gi / (vt.nx * vt.ny)
+		var want_d := mi.shape(vt.point(gx, gy, gz))
+		if gx == 0 or gy == 0 or gz == 0 or gx == vt.nx - 1 or gy == vt.ny - 1 or gz == vt.nz - 1:
+			want_d = maxf(want_d, vt.h)
+		same = same and absf(vt.d0[gi] - want_d) < 0.0005
+	res["ground_file_matches"] = same
+	res["ores_in_the_ground"] = mi.pockets.size() >= 40 and mi.pockets.all(func(pk): return pk["alive"] and vt.sample0((pk["pos"] as Vector3).x, (pk["pos"] as Vector3).y, (pk["pos"] as Vector3).z) < -0.45)
+	# the whole island built (and how long that takes here)
+	var t0 := Time.get_ticks_usec()
+	vt.build_all()
+	res["build_rest_ms"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.1)
+	res["fill_ms"] = snappedf(mi.fill_ms, 0.1)
+	res["all_chunks_ms"] = snappedf(vt.build_us / 1000.0, 0.1)
+	res["max_chunk_ms"] = snappedf(vt.max_chunk_us / 1000.0, 0.01)
+	var tris := 0
+	var meshes := 0
+	for c in vt.chunk_mi:
+		if c != null:
+			meshes += 1
+			tris += ((c as MeshInstance3D).mesh as ArrayMesh).surface_get_array_len(0) / 3
+	res["triangles"] = tris
+	res["chunk_meshes"] = meshes
+	res["built"] = tris > 3000 and meshes > 20
+	# its shape: a flat grass top, rock going down under it, a round edge, air around
+	var flat := true
+	for q in [Vector3(3, 0, -2), Vector3(-5, 0, 4), Vector3(6, 0, 5), Vector3(-7, 0, -3), Vector3(0, 0, 0)]:
+		var tp: Vector3 = at + q
+		flat = flat and vt.sample(tp.x, tp.y - 0.05, tp.z) < 0.0 and vt.sample(tp.x, tp.y + 0.05, tp.z) > 0.0
+	res["flat_top"] = flat
+	var bot := at.y - 1.9 - MineIsland.DEPTH
+	res["rock_underneath"] = vt.sample(at.x, bot + 0.9, at.z) < 0.0 and vt.sample(at.x, bot - 0.9, at.z) > 0.0 \
+		and vt.sample(at.x + 3.0, at.y - 8.5, at.z) < 0.0 and vt.sample(at.x + 6.8, at.y - 8.5, at.z) > 0.0 \
+		and vt.sample(at.x + 6.5, at.y - 4.0, at.z) < 0.0
+	res["round_edge"] = vt.sample(at.x + MineIsland.R - 0.5, at.y - 0.6, at.z) < 0.0 and vt.sample(at.x + MineIsland.R + 0.4, at.y - 0.6, at.z) > 0.0 \
+		and vt.sample(at.x, at.y - 0.6, at.z - MineIsland.R + 0.5) < 0.0 and vt.sample(at.x + 0.7 * MineIsland.R, at.y - 0.6, at.z + 0.7 * MineIsland.R + 0.3) > 0.0
+	# its look: the map's grass green on top, purple rock below, a dirt band, roots
+	mi._near = []
+	var top_c := mi._facet_color(at + Vector3(2, 0, 1), Vector3.UP)
+	var band_c := mi._facet_color(at + Vector3(MineIsland.R, -0.8, 0), Vector3.RIGHT)
+	var rock_c := mi._facet_color(at + Vector3(0, -6, 4), Vector3(0, -0.7, 0.7).normalized())
+	res["green_top"] = top_c.g > top_c.r * 1.8 and top_c.g > top_c.b * 1.8 and is_equal_approx(top_c.a, 1.0)
+	res["dirt_band"] = band_c.r > band_c.g and band_c.r > band_c.b and band_c.r < 0.25
+	res["purple_rock"] = rock_c.b > rock_c.g and rock_c.r > rock_c.g
+	res["roots_hang"] = mi.roots.size() >= 5 and mi.roots.all(func(rt): return (rt["at"] as Vector3).y < at.y - 2.5 and (rt["node"] as Node3D).visible)
+	# solid: the physics reads the same numbers, and you stand on it
+	var gl := ph.gather(at.x + 1.0, at.y, at.z + 1.0, 1.0)
+	res["solid_ground"] = gl.has(mi.col) and ph.sdf(at.x + 1.0, at.y - 0.05, at.z + 1.0, gl) < 0.0 and ph.sdf(at.x + 1.0, at.y + 0.3, at.z + 1.0, gl) > 0.2
+	_reset(at + Vector3(2.0, 1.7, 2.5))
+	for i in range(int(1.0 / DT)):
+		P.update_vr(DT, now)
+		now += DT
+	res["stand_on_it"] = P.head.y > at.y + 0.3 and P.head.y < at.y + 2.2
+	res["stand_y"] = snappedf(P.head.y - at.y, 0.01)
 	var d := Vector3(at.x, 0, at.z).normalized()
-	var bm := d * 28.0
+	var bm := d * 25.3
 	var bl := ph.gather(bm.x, 0.3, bm.z, 3.0)
 	res["bridge"] = ph.sdf(bm.x, 0.15, bm.z, bl) < 0.2 and ph.sdf(bm.x, 0.8, bm.z, bl) > 0.3
-	res["thirty_blocks"] = mi.blocks.size() == MineIsland.COLS * MineIsland.ROWS and mi.blocks.all(func(b): return b["alive"] and MineIsland.ORES.has(b["type"]))
-	var b0: Dictionary = mi.blocks[0]
-	var c0: Vector3 = b0["pos"]
-	var cl := ph.gather(c0.x, c0.y, c0.z, 1.0)
-	res["blocks_solid"] = ph.sdf(c0.x, c0.y, c0.z, cl) < 0.0
-	res["five_pickaxes_at_the_top"] = mi.picks.size() == 5 and mi.picks.all(func(p): return (p["node"] as Node3D).global_position.y > at.y + topy - 0.1 \
-		and Vector2((p["node"] as Node3D).global_position.x - pk.x, (p["node"] as Node3D).global_position.z - pk.z).length() < 0.9)
-	# a pick point swung fast into a block hits it; slowly, no
-	var above := c0 + Vector3(0, 0.6, 0)
-	res["swing_hits"] = mi.tip_hit(above, c0, DT) == 0 and mi.tip_hit(c0 + Vector3(0, 0.005, 0), c0, DT) == -1
-	# three hits: broken, and it pays (saved)
-	b0["type"] = "gold"
-	mi.clock = now
+	res["five_pickaxes_at_the_top"] = mi.picks.size() == 5 and mi.picks.all(func(p): return absf((p["node"] as Node3D).global_position.y - (at.y + 0.035)) < 0.05 \
+		and Vector2((p["node"] as Node3D).global_position.x - at.x, (p["node"] as Node3D).global_position.z - at.z).length() < 1.0)
+	# (no ores in the way of these digs: ours go in by hand)
+	var keep_pockets: Array = mi.pockets
+	mi.pockets = []
+	mi._place_nuggets()
+	# a pick point swung fast into the ground digs; slowly, or in the air, no
+	var g := at + Vector3(3.0, 0.0, -2.0)
+	res["swing_digs"] = mi.tip_dig(g + Vector3(0, 0.6, 0), g + Vector3(0, -0.05, 0), DT) != null \
+		and mi.tip_dig(g + Vector3(0, -0.04, 0), g + Vector3(0, -0.05, 0), DT) == null and mi.tip_dig(g + Vector3(0, 1.0, 0), g + Vector3(0, 0.6, 0), DT) == null
+	# a dig: the ground there is gone, for the physics and for the look
+	var ci := vt.chunk_at(g + Vector3(0, -0.3, 0))
+	var mesh0: Mesh = (vt.chunk_mi[ci] as MeshInstance3D).mesh
+	t0 = Time.get_ticks_usec()
+	mi.dig(g, MineIsland.DIG_R)
+	vt.build_all()
+	res["dig_rebuild_ms"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.01)
+	var hl := ph.gather(g.x, g.y, g.z, 1.0)
+	var deep := false
+	var mesh1: ArrayMesh = (vt.chunk_mi[ci] as MeshInstance3D).mesh
+	for v in mesh1.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if (v as Vector3).distance_to(g + Vector3(0, -0.5, 0)) < 0.25:
+			deep = true
+	res["dig_makes_a_hole"] = vt.sample(g.x, g.y - 0.25, g.z) > 0.1 and ph.sdf(g.x, g.y - 0.25, g.z, hl) > 0.1 and mesh1 != mesh0 and deep
+	# dig a shaft and stand over it: you fall in
+	var sh := at + Vector3(-4.5, 0.0, -4.0)
+	for k in range(7):
+		mi.dig(sh + Vector3(0, -k * 0.4, 0), MineIsland.DIG_R)
+	_reset(sh + Vector3(0, 1.7, 0))
+	for i in range(int(1.2 / DT)):
+		P.update_vr(DT, now)
+		now += DT
+	res["fall_into_your_hole"] = P.head.y < at.y - 0.6
+	res["hole_y"] = snappedf(P.head.y - at.y, 0.01)
+	# a tunnel into the side, big enough to climb through (your head fits all along)
+	var side := Vector3(1, 0, -0.35).normalized()
+	var mouth := at + side * (MineIsland.R + 0.3) + Vector3(0, -1.8, 0)
+	var inner := at + side * (MineIsland.R - 4.0) + Vector3(0, -1.8, 0)
+	var steps := int(mouth.distance_to(inner) / 0.35) + 1
+	for k in range(steps + 1):
+		mi.dig(mouth.lerp(inner, float(k) / steps), MineIsland.DIG_R)
+	var tl := ph.gather((mouth.x + inner.x) * 0.5, mouth.y, (mouth.z + inner.z) * 0.5, 4.0)
+	var fits := true
+	for k in range(9):
+		var tp := mouth.lerp(inner, k / 8.0)
+		fits = fits and ph.sdf(tp.x, tp.y, tp.z, tl) > VRPlayer.HEAD_R
+	res["tunnel_fits_you"] = fits and ph.segment_clear(tl, mouth, inner, VRPlayer.HEAD_R, 0.2) \
+		and vt.sample(inner.x, inner.y + 0.9, inner.z) < 0.0 and vt.sample(inner.x, inner.y - 0.9, inner.z) < 0.0
+	# an ore: its colour shows in the ground near it; dig into it and it pays (saved)
+	var ore_p := at + Vector3(-3.0, -1.6, 2.5)
+	var k_ore := mi.add_pocket(ore_p, "gold")
+	mi._place_nuggets()
+	mi._chunk_begin(ore_p - Vector3.ONE, ore_p + Vector3.ONE)
+	var tint := mi._facet_color(ore_p + Vector3(0.35, 0, 0), Vector3.RIGHT)
+	var gold_lin: Color = (MineIsland.ORES["gold"]["color"] as Color).srgb_to_linear()
+	res["ore_shows_in_the_ground"] = absf(tint.r - gold_lin.r) < 0.2 and absf(tint.g - gold_lin.g) < 0.2
 	var before := P.shrooms
-	mi.hit_block(0)
-	mi.hit_block(0)
-	var still: bool = b0["alive"]
-	mi.hit_block(0)
+	mi.dig(ore_p + Vector3(0, 1.3, 0), MineIsland.DIG_R)
+	var not_yet: bool = mi.pockets[k_ore]["alive"]
+	mi.dig(ore_p + Vector3(0, 0.6, 0), MineIsland.DIG_R)
 	var cfg := ConfigFile.new()
-	res["three_hits_break_and_pay"] = still and not b0["alive"] and P.shrooms == before + 6 and ph.sdf(c0.x, c0.y, c0.z, cl) > 0.1 \
+	res["dig_out_an_ore"] = not_yet and not mi.pockets[k_ore]["alive"] and P.shrooms == before + 6 \
 		and cfg.load(m.profile_path) == OK and int(cfg.get_value("shop", "shrooms", -1)) == P.shrooms
-	mi._regrow(now + MineIsland.REGROW + 1.0)
-	res["grows_back"] = b0["alive"] and MineIsland.ORES.has(b0["type"]) and int(b0["hits"]) == 0 and ph.sdf(c0.x, c0.y, c0.z, cl) < 0.0
+	# an ore lump left sticking out (dug around, not into): hit it and it pays
+	var lump_p := at + Vector3(4.0, -2.4, 3.0)
+	var k_lump := mi.add_pocket(lump_p, "diamond")
+	mi._place_nuggets()
+	mi.dig(lump_p, 0.65, true, -2)
+	var exposed: bool = mi.pockets[k_lump]["alive"] and vt.sample(lump_p.x, lump_p.y, lump_p.z) > 0.0
+	before = P.shrooms
+	var hit_at = mi.tip_dig(lump_p + Vector3(0, 0.3, 0.2), lump_p + Vector3(0, 0.05, 0), DT)
+	if hit_at != null:
+		mi.dig(hit_at, MineIsland.DIG_R)
+	res["hit_an_ore_lump"] = exposed and hit_at != null and not mi.pockets[k_lump]["alive"] and P.shrooms == before + 20
 	# pick one of the five up (grip near its handle): the Meadow's can't go in that hand too
-	_reset(at + MineIsland.PEAK + Vector3(0, topy + 1.4, 1.0))
+	_reset(at + Vector3(1.0, 1.6, 1.5))
 	var p0: Dictionary = mi.picks[0]
 	var handle: Vector3 = (p0["node"] as Node3D).global_transform * Vector3(0, 0, -0.15)
 	P.hands[1].pos = handle
 	mi.fake = {"0:grip": 0.0, "1:grip": 1.0}
 	mi.update(DT, now)
 	res["pick_one_up"] = int(p0["held"]) == 1 and mn.busy_hands[1]
-	# swing it into a block: a hit
-	var b1: Dictionary = mi.blocks[1]
-	var c1: Vector3 = b1["pos"]
+	# swing it down into the ground: a hole there
+	var sw := at + Vector3(2.0, 0.0, 3.5)
 	var bas := Basis.IDENTITY
 	P.hands[1].world_basis = bas
-	P.hands[1].pos = c1 + Vector3(0, 0.6, 0.4) - bas * Vector3(0, 0.17, -0.4) + Vector3(0, 0.4, 0)
+	P.hands[1].pos = sw + Vector3(0, 0.7, 0) - bas * Vector3(0, 0.17, -0.4)
 	now += DT
 	mi.update(DT, now)
-	P.hands[1].pos = c1 - bas * Vector3(0, 0.17, -0.4)
+	P.hands[1].pos = sw + Vector3(0, -0.06, 0) - bas * Vector3(0, 0.17, -0.4)
 	now += DT
 	mi.update(DT, now)
-	res["swung_into_a_block"] = int(b1["hits"]) == 1
+	res["swung_into_the_ground"] = vt.sample(sw.x, sw.y - 0.2, sw.z) > 0.0
 	mi.fake = {"0:grip": 0.0, "1:grip": 0.0}
 	now += DT
 	mi.update(DT, now)
@@ -5011,8 +5119,19 @@ func _mine_island_check() -> Dictionary:
 		now += DT
 		mi.update(DT, now)
 	res["it_lands"] = bool(p0["resting"])
-	# all six in a pile: PickProfessor mines half the quarry in 5 seconds
-	var pile := at + MineIsland.QUARRY + Vector3(3.6, 0.04, 0.0)
+	# the ground under a pickaxe dug away: it drops into the hole
+	var p1: Dictionary = mi.picks[1]
+	var p1_at := (p1["node"] as Node3D).global_position
+	mi.dig(p1_at + Vector3(0, -0.3, 0), MineIsland.DIG_R)
+	var dropping := not bool(p1["resting"])
+	for i in range(int(1.5 / DT)):
+		now += DT
+		mi.update(DT, now)
+	res["pickaxe_drops_into_a_hole"] = dropping and bool(p1["resting"]) and (p1["node"] as Node3D).global_position.y < p1_at.y - 0.3
+	# all six in a pile: PickProfessor tunnels to half the ores in 5 seconds
+	mi.pockets = keep_pockets
+	mi._place_nuggets()
+	var pile := at + Vector3(-1.2, 0.04, -3.2)
 	for k in range(mi.picks.size()):
 		var pp: Dictionary = mi.picks[k]
 		pp["held"] = -1
@@ -5022,25 +5141,46 @@ func _mine_island_check() -> Dictionary:
 	mn.resting = true
 	mn.held = -1
 	mn.other_holder = null
-	var alive0 := mi.blocks.filter(func(b): return b["alive"]).size()
+	var alive0 := mi.alive_count()
 	var want := int(ceil(alive0 / 2.0))
 	var paid := P.shrooms
 	now += DT
 	mi.update(DT, now)
 	res["pile_brings_pickprofessor"] = mi.prof_on and mi.prof != null and mi.prof_targets.size() == want
+	var path: Array = mi.prof_path.duplicate()
+	var solid_before := 0
+	for k in range(1, path.size()):
+		var mid: Vector3 = ((path[k - 1] as Vector3) + (path[k] as Vector3)) * 0.5
+		if vt.sample(mid.x, mid.y, mid.z) < 0.0:
+			solid_before += 1
+	t0 = Time.get_ticks_usec()
 	for i in range(int((MineIsland.PROF_TIME + 0.2) / DT)):
 		now += DT
 		mi.update(DT, now)
-	var alive1 := mi.blocks.filter(func(b): return b["alive"]).size()
+	res["prof_frames_ms"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.1)
+	var dug_through := 0
+	for k in range(1, path.size()):
+		var mid: Vector3 = ((path[k - 1] as Vector3) + (path[k] as Vector3)) * 0.5
+		if vt.sample(mid.x, mid.y, mid.z) > 0.0:
+			dug_through += 1
 	cfg = ConfigFile.new()
-	res["half_the_quarry_in_5s"] = not mi.prof_on and mi.prof == null and alive0 - alive1 == want and P.shrooms - paid == mi.prof_earned \
-		and mi.prof_earned >= want and cfg.load(m.profile_path) == OK and int(cfg.get_value("shop", "shrooms", -1)) == P.shrooms
-	res["pickaxes_put_back"] = mi.picks.all(func(p): return (p["node"] as Node3D).global_transform.is_equal_approx(p["home"])) \
+	res["half_the_mine_in_5s"] = not mi.prof_on and mi.prof == null and alive0 - mi.alive_count() == want and mi.prof_mined == want \
+		and P.shrooms - paid == mi.prof_earned and mi.prof_earned >= want and cfg.load(m.profile_path) == OK and int(cfg.get_value("shop", "shrooms", -1)) == P.shrooms
+	res["his_tunnels"] = solid_before > 0 and dug_through == path.size() - 1
+	res["prof"] = {"ores": want, "of": alive0, "paid": mi.prof_earned, "tunnel_bits_in_ground": solid_before}
+	res["pickaxes_put_back"] = mi.picks.all(func(p): return bool(p["resting"]) and (p["node"] as Node3D).global_transform.is_equal_approx(mi._home_of(p))) \
 		and mn.resting and (mn.pick.global_position - Mining.PICK_SPOT).length() < 0.05
+	# away from the island with the ores all dug out: it grows back, new ores in it
+	_reset(Vector3(0, 1.6, 17.5))
+	for pk in mi.pockets:
+		pk["alive"] = false
+	var refills0 := mi.refills
+	now += DT
+	mi.update(DT, now)
+	vt.build_all()
+	res["grows_back"] = mi.refills == refills0 + 1 and vt.sample(g.x, g.y - 0.25, g.z) < 0.0 and vt.sample(sh.x, sh.y - 1.5, sh.z) < 0.0 \
+		and mi.alive_count() >= 40 and mi.picks.all(func(p): return bool(p["resting"])) and mi.roots.all(func(rt): return (rt["node"] as Node3D).visible)
 	mi.fake = {}
-	for b in mi.blocks:
-		if not b["alive"]:
-			mi._set_ore(b, mi.roll_ore())
 	P.shrooms = keep_shrooms
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path

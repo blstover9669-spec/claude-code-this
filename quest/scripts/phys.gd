@@ -2,13 +2,15 @@ class_name Phys
 extends RefCounted
 ## Signed-distance collision world (port of the web build's physics.js).
 ## Colliders are spheres, oriented boxes, capsules, rounded vertical
-## cylinders and (half) ellipsoids, stored in flat packed arrays.
+## cylinders and (half) ellipsoids, stored in flat packed arrays, and (V2.4.1)
+## grids of numbers you can dig into (VoxelTerrain).
 
 const SPHERE := 0
 const BOX := 1
 const CAPSULE := 2
 const CYL := 3
 const ELLIPSOID := 4
+const GRID := 5
 const EPS := 0.0015
 const MIN_STEP := 0.003
 ## material -> [slip, bounce]
@@ -29,6 +31,8 @@ var cbr := PackedFloat64Array()
 var cp := PackedFloat64Array()
 ## carving colliders (1): they hollow out the solids instead of adding to them
 var cneg := PackedByteArray()
+## GRID colliders: their VoxelTerrain (by collider index)
+var grids := {}
 
 var hit_col := -1
 # sphere_cast results
@@ -169,6 +173,8 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 		var ma := maxf(a, 0.0)
 		var mb := maxf(b, 0.0)
 		return minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2]
+	elif t == GRID:
+		return (grids[i] as VoxelTerrain).sample(x, y, z)
 	var ex := x - cx[i]
 	var ey := y - cy[i]
 	var ez := z - cz[i]
@@ -227,6 +233,27 @@ func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0) -> int:
 	for v in [r.x, r.y, r.z, cut, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]:
 		cp.append(v)
 	cneg.append(0)
+	_tail_add(i)
+	return i
+
+
+## (V2.4.1) Ground you can dig into: the terrain's own numbers are the solid.
+func add_grid(vt: VoxelTerrain, mat: String) -> int:
+	var i := count
+	count += 1
+	ctype.append(GRID)
+	cmat.append(mat)
+	var props: Array = MATS.get(mat, [0.0, 0.0])
+	cslip.append(props[0])
+	cbounce.append(props[1])
+	var c := vt.origin + vt.size * 0.5
+	cx.append(c.x)
+	cy.append(c.y)
+	cz.append(c.z)
+	cbr.append(vt.size.length() * 0.5)
+	cp.resize(cp.size() + 13)
+	cneg.append(0)
+	grids[i] = vt
 	_tail_add(i)
 	return i
 

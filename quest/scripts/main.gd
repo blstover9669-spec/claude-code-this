@@ -156,6 +156,10 @@ func _ready() -> void:
 	loaded = true
 	if loading:
 		loading_fade = 0.0
+	if "--bake-mine" in args:
+		mine_island.bake()
+		get_tree().quit()
+		return
 	if "--selftest" in args:
 		var st = load("res://scripts/selftest.gd").new()
 		await st.run(self)
@@ -846,6 +850,10 @@ func _build() -> void:
 	mine_island = MineIsland.new()
 	add_child(mine_island)
 	mine_island.setup(self)
+	# (the mine's ground gets its look while the loading screen is still up)
+	while mine_island.terrain.busy():
+		mine_island.terrain.pump(30000)
+		await get_tree().process_frame
 	death_dream = DeathDream.new()
 	add_child(death_dream)
 	death_dream.setup(self)
@@ -1899,23 +1907,38 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.42 + sin(t * 7.0) * 0.08, 1.75, -0.32)
 				player.hands[0].basis_local = Basis.IDENTITY
 				player.hands[1].basis_local = Basis.IDENTITY
-		"mine", "mine_close", "mine_prof":
-			# the SHROOM MINE: the island over its bridge, the quarry's ores up
-			# close, PickProfessor mining
+		"mine", "mine_top", "mine_dig", "mine_under", "mine_prof":
+			# the SHROOM MINE: the island over its bridge, its top with the five
+			# pickaxes, a hole and a tunnel dug into it (an ore in the wall),
+			# its underside, PickProfessor tunnelling in
 			mode = "freecam"
 			var mc := MineIsland.AT
+			var mi: MineIsland = mine_island
+			var side := Vector3(1, 0, -0.35).normalized()
 			if shot_view == "mine":
-				_look(mc + Vector3(-9.0, 6.5, 10.5), mc + Vector3(0.5, 0.3, 0.0))
-			elif shot_view == "mine_close":
-				_look(mc + MineIsland.QUARRY + Vector3(0.6, 1.5, 3.9), mc + MineIsland.QUARRY + Vector3(0, 0.2, 0))
+				_look(mc + Vector3(-15.5, 3.0, 15.5), mc + Vector3(0.0, -2.2, 0.0))
+			elif shot_view == "mine_top":
+				_look(mc + Vector3(-2.0, 1.7, 2.7), mc + Vector3(0.2, 0.0, 0.0))
+			elif shot_view == "mine_dig":
+				for k in range(5):
+					mi.dig(mc + Vector3(-2.6, -0.15 - k * 0.42, 3.2), MineIsland.DIG_R, true, -2)
+				mi.add_pocket(mc + side * (MineIsland.R - 2.2) + Vector3(0.0, -1.6 + 0.62, 0.0), "gold")
+				mi.add_pocket(mc + side * (MineIsland.R - 3.4) + Vector3(0.45, -1.6 - 0.2, -0.45), "diamond")
+				mi._place_nuggets()
+				for k in range(16):
+					mi.dig(mc + side * (MineIsland.R + 0.4 - k * 0.32) + Vector3(0, -1.6, 0), 0.62, true, -2)
+				_look(mc + side * (MineIsland.R + 2.4) + Vector3(0.6, -1.1, 1.4), mc + side * (MineIsland.R - 3.0) + Vector3(0, -1.7, 0))
+			elif shot_view == "mine_under":
+				_look(mc + Vector3(-13.0, -12.0, 13.0), mc + Vector3(0.0, -4.0, 0.0))
 			else:
-				var pile := mc + MineIsland.QUARRY + Vector3(3.6, 0.04, 0.0)
-				for k in range(mine_island.picks.size()):
-					(mine_island.picks[k]["node"] as Node3D).global_transform = Transform3D(Basis(Vector3.UP, k * 0.9) * Basis(Vector3.BACK, PI / 2.0), pile + Vector3(0, 0.05 * (k + 1), 0))
+				var pile := mc + Vector3(-1.6, 0.04, 1.4)
+				for k in range(mi.picks.size()):
+					(mi.picks[k]["node"] as Node3D).global_transform = Transform3D(Basis(Vector3.UP, k * 0.9) * Basis(Vector3.BACK, PI / 2.0), pile + Vector3(0, 0.05 * (k + 1), 0))
 				mining._lay_down(pile, 0.4)
-				mine_island.summon()
-				mine_island._prof_step(2.1)
-				_look(mc + MineIsland.QUARRY + Vector3(1.5, 2.2, 4.8), mc + MineIsland.QUARRY + Vector3(-0.3, 0.4, 0))
+				mi.summon()
+				mi._prof_step(0.75)
+				_look(mc + Vector3(-3.4, 2.2, 4.4), pile + Vector3(0, -0.4, 0))
+			mi.terrain.build_all()
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"

@@ -214,6 +214,8 @@ func _enter_error_world() -> void:
 	if gl.music:
 		gl.music.stop()
 	level.set_error_world(true)
+	if main.mine_island:
+		main.mine_island.set_broken()
 	main.ui.error_mode = true
 	main.ui.labels_dirty = true
 	main.ui.dirty = true
