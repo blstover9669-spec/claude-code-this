@@ -130,6 +130,7 @@ var eyes: MeshInstance3D
 ## and arms
 var eye_normal: Material
 var limb_mat: StandardMaterial3D
+var mouth_mi: MeshInstance3D
 var ring: MeshInstance3D
 var stars: Node3D
 var tag_label: Label3D
@@ -175,6 +176,7 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 		mouth.material_override = shared["vc_mat"]
 		mouth.position = FuzzModel.MOUTH_AT
 		body.add_child(mouth)
+		mouth_mi = mouth
 	ring_mat = Level.unshaded(Color8(0xff, 0x8a, 0x2a))
 	ring = MeshInstance3D.new()
 	ring.mesh = shared["bot_ring"]
@@ -267,9 +269,10 @@ func set_status_look(kind: String) -> void:
 	body_mat.albedo_color = color.lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else (Horror.MONSTER if monster else color)
 	ring.visible = kind == "it" or kind == "infected"
 	ring_mat.albedo_color = Color8(0x6d, 0xff, 0x7a) if kind == "infected" else Color8(0xff, 0x8a, 0x2a)
-	eyes.material_override = Horror.blind_eyes() if monster else eye_normal
 	if limb_mat:
 		limb_mat.albedo_color = Horror.MONSTER * 0.85 if monster else color * 0.72
+	# (V2.5.1) the monster's own body, mouth and claws (see MonsterLook)
+	MonsterLook.apply(body, [eyes, mouth_mi, hat_node], hand_nodes, true, 1.0, monster)
 
 
 func place_at(node: int) -> void:
@@ -772,6 +775,8 @@ func _integrate(dt: float, now: float) -> void:
 
 
 func _animate(dt: float, now: float) -> void:
+	if MonsterLook.is_on(body):
+		MonsterLook.animate(body, now + personal * 10.0, 0.0)
 	var hs := sqrt(vel.x * vel.x + vel.z * vel.z)
 	var yaw_t := facing
 	var stunned := now < stun_until

@@ -1966,7 +1966,7 @@ func _setup_shot() -> void:
 				mi._prof_step(0.75)
 				_look(mc + Vector3(-3.4, 2.2, 4.4), pile + Vector3(0, -0.4, 0))
 			mi.terrain.build_all()
-		"horror_dark", "horror_blind", "horror_day":
+		"horror_dark", "horror_blind", "horror_day", "horror_face":
 			# HORROR: a survivor in the dark with the monster close, the
 			# monster's blind view (fuzzes and tap circles), or the monster's
 			# look in daylight
@@ -1988,8 +1988,11 @@ func _setup_shot() -> void:
 			mon.infected = true
 			mon.set_status_look("monster")
 			var hspots := [Vector3(1.3, 0.36, 6.6), Vector3(3.5, 0.36, 5.4), Vector3(0.1, 0.36, 3.9)]
-			if shot_view == "horror_day":
+			if shot_view == "horror_day" or shot_view == "horror_face":
 				game.mode_idx = 0
+			if shot_view == "horror_face":
+				# (the monster up close, facing you)
+				hspots[0] = Vector3(2.0, 0.42, 7.7)
 			elif not blind_view:
 				horror.dark = 1.0
 			var look_h := Basis.from_euler(Vector3(-0.2, 0.0, 0))
@@ -2000,6 +2003,9 @@ func _setup_shot() -> void:
 				for i in range(3):
 					bots[i].pos = hspots[i]
 					bots[i].target = null
+				if shot_view == "horror_face":
+					bots[0].facing = 0.0
+					bots[0].vel = Vector3.ZERO
 				# (one far off: the dark hides it, name and all)
 				bots[3].pos = Vector3(2.5, 0.36, -5.5)
 				bots[3].target = null

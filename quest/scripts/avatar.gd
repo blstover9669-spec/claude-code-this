@@ -377,8 +377,8 @@ func set_status_look(kind: String) -> void:
 		m.emission_enabled = glow
 		m.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else (Horror.MONSTER_GLOW if monster else Color8(0x2f, 0xd6, 0x5a))
 		m.emission_energy_multiplier = 0.42 if kind == "it" else (0.22 if monster else 0.38)
-	if eyes:
-		eyes.material_override = Horror.blind_eyes() if monster else eye_mat
+	# (V2.5.1) the monster's own body, mouth and claws (see MonsterLook)
+	MonsterLook.apply(body_mesh, [eyes, mouth_node, hat_mesh], hands, false, -1.0, monster)
 	_apply_colors()
 	if dissolving < 0.0:
 		_set_ghost(away or kind == "ghost")
@@ -473,6 +473,8 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 	if monk_on and monk:
 		monk.pose(head, Basis(pose["hq"] as Quaternion), pose["l"], pose["r"])
 	_talk_step(now)
+	if MonsterLook.is_on(body_mesh):
+		MonsterLook.animate(body_mesh, now, talk_amp if now < talk_until else 0.0)
 	# where they are, for rounds (the same spheres your own fuzz uses)
 	_track(head, pose["l"], pose["r"], now)
 

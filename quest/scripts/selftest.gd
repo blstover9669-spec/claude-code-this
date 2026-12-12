@@ -1896,8 +1896,17 @@ func _horror_check() -> Dictionary:
 			break
 	mb.infected = true
 	mb.set_status_look("monster")
-	res["monster_look"] = mb.body_mat.albedo_color.is_equal_approx(Horror.MONSTER) and mb.eyes.material_override == Horror.blind_eyes() \
+	# (V2.5.1) the monster's own model: its body, mouth and teeth, fur and
+	# spines, claws for hands; no eyes, mouth or hat of the fuzz's
+	var mm := MonsterLook.meshes()
+	res["monster_model"] = MonsterLook.is_on(mb.body) and mb.body.mesh == mm["body"] and mb.body.get_node_or_null("Monster_maw") != null \
+		and mb.body.get_node_or_null("Monster_jaw") != null and mb.body.get_node_or_null("Monster_fur") != null \
+		and not mb.eyes.visible and not mb.hat_node.visible and (mb.hand_nodes[0] as MeshInstance3D).mesh == mm["claws_pz"] \
 		and mb.limb_mat.albedo_color.is_equal_approx(Horror.MONSTER * 0.85)
+	var jaw0 := (mb.body.get_node("Monster_jaw") as Node3D).position
+	MonsterLook.animate(mb.body, 1.0, 1.0)
+	var jaw1 := (mb.body.get_node("Monster_jaw") as Node3D).position
+	res["mouth_opens"] = jaw1.y < jaw0.y - 0.005
 	# the dark falls
 	for i in range(int(0.6 / DT)):
 		hz.update(DT, now)
@@ -1922,6 +1931,9 @@ func _horror_check() -> Dictionary:
 	# the monster tags you: you're a monster now
 	g._touch_pair(mb, P, now + 5.0)
 	res["tagged_you_become_one"] = P.infected and P.hand_mat.albedo_color.is_equal_approx(Horror.MONSTER)
+	var my_claws: Node3D = P.hands[0].node.get_node_or_null("Monster_claws")
+	res["your_claws_and_mirror_monster"] = my_claws != null and my_claws.visible and not (P.paws[0] as Node3D).visible \
+		and MonsterLook.is_on(P.body_mesh) and (P.body_mesh.get_node("Monster_maw") as VisualInstance3D).layers == VRPlayer.BODY_LAYER
 	hz.update(DT, now)
 	now += DT
 	res["now_blind"] = hz.blind and m.camera.cull_mask == (Mirror.EYES_ONLY | Horror.VISION) and (lv.sky.layers & Horror.VISION) != 0 \
@@ -1985,6 +1997,9 @@ func _horror_check() -> Dictionary:
 	g.stop_round(true)
 	hz.update(DT, now)
 	now += DT
+	res["fuzzes_back_after"] = not MonsterLook.is_on(mb.body) and mb.body.mesh != MonsterLook.meshes()["body"] and mb.eyes.visible \
+		and (mb.hand_nodes[0] as MeshInstance3D).mesh != MonsterLook.meshes()["claws_pz"] and not MonsterLook.is_on(P.body_mesh) \
+		and (P.paws[0] as Node3D).visible
 	res["back_to_normal_after"] = not hz.blind and m.camera.cull_mask == mask0 and not sfx.echo_on and not sfx.horror_on \
 		and sfx.wind.stream == wind0 and (lv.sky.layers & Horror.VISION) == 0 and hz.seen.is_empty() \
 		and ((P.paws[0] as VisualInstance3D).layers & Horror.VISION) == 0 and P.hand_mat.albedo_color.is_equal_approx(P.look_color())

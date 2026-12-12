@@ -423,10 +423,12 @@ func set_status_look(kind: String) -> void:
 	body_mat.emission = Color8(0xff, 0x4a, 0x10) if kind == "it" else (Horror.MONSTER_GLOW if monster else Color8(0x2f, 0xd6, 0x5a))
 	body_mat.emission_energy_multiplier = 0.42 if kind == "it" else (0.22 if monster else 0.38)
 	body_mat.albedo_color = look_color().lerp(Color8(0x7d, 0xff, 0x8a), 0.45) if kind == "infected" else (Horror.MONSTER if monster else look_color())
-	if body_eyes:
-		if eye_normal == null:
-			eye_normal = body_eyes.material_override
-		body_eyes.material_override = Horror.blind_eyes() if monster else eye_normal
+	# (V2.5.1) the monster's own body, mouth and claws (see MonsterLook): your
+	# mirror self's (only mirrors see it), and claws on your own hands
+	var hand_nodes := []
+	for h in hands:
+		hand_nodes.append(h.node)
+	MonsterLook.apply(body_mesh, [body_eyes, mouth_node, hat_mesh], hand_nodes, false, -1.0, monster, BODY_LAYER)
 	var ghosty := kind == "ghost"
 	for m in [hand_mat, arm_mat, body_mat]:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if ghosty else BaseMaterial3D.TRANSPARENCY_DISABLED
@@ -944,9 +946,9 @@ func _monk_show() -> void:
 		monk.visible = monk_on and not monk_hidden
 	# (your name stays over you either way; GHOSTFUZZ hides the whole body)
 	body_mesh.visible = not monk_on
-	body_eyes.visible = not monk_on
+	body_eyes.visible = not monk_on and not MonsterLook.is_on(body_mesh)
 	for pw in paws:
-		(pw as Node3D).visible = not monk_on and not monk_hidden
+		(pw as Node3D).visible = not monk_on and not monk_hidden and not MonsterLook.is_on(body_mesh)
 
 
 func update_visuals() -> void:
@@ -969,6 +971,8 @@ func update_visuals() -> void:
 	if mouth_node:
 		var open := clampf(talk, 0.0, 1.0)
 		mouth_node.scale = Vector3(1.0 + open * 0.15, lerpf(mouth_node.scale.y, 1.0 + open * 1.6, 0.4), 1.0)
+	if MonsterLook.is_on(body_mesh):
+		MonsterLook.animate(body_mesh, now, talk)
 	if name_tag.text != pname:
 		name_tag.text = pname
 	name_tag.global_transform = Transform3D(tag_basis, body_c + Vector3(0, 0.82, 0))

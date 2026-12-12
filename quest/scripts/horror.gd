@@ -268,6 +268,10 @@ func _update_seen(dt: float) -> void:
 		if not seen.has(e):
 			seen[e] = _make_seen()
 		var sv: Dictionary = seen[e]
+		# (other monsters show as monsters, the rest as fuzzes)
+		var want_mesh: Mesh = MonsterLook.meshes()["body"] if e.infected else seen_mesh
+		if (sv["body"] as MeshInstance3D).mesh != want_mesh:
+			(sv["body"] as MeshInstance3D).mesh = want_mesh
 		(sv["body"] as Node3D).global_transform = body.global_transform
 		for i in range(2):
 			var hn: Node3D = sv["hands"][i]
