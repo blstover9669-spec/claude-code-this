@@ -104,7 +104,8 @@ func _check() -> void:
 		gone = true
 		main.profile.set_value("og", GONE_KEY, true)
 		main.profile.save(main.profile_path)
-	var want := not gone and now >= come_at() and now < leave_at()
+	var dd = main.death_dream
+	var want: bool = not gone and now >= come_at() and now < leave_at() and not (dd != null and dd.blocks_world())
 	if want and not shown:
 		_build()
 	elif not want and shown:

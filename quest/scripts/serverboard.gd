@@ -162,6 +162,19 @@ func refresh() -> void:
 		net_label.text = ""
 		info_label.text = "You cannot play multiplayer until the ban expires.\n\nTime left: " + Roles.fmt_left(left)
 		return
+	if broken:
+		for id in buttons:
+			_show(id, false)
+		face_mat.set_shader_parameter("color", Color("#1a0404"))
+		title.text = "ERROR"
+		title.pixel_size = 0.0042
+		title.modulate = Color("#ff2a2a")
+		status_label.text = ""
+		net_label.text = ""
+		info_label.text = ""
+		if pf_label:
+			pf_label.text = ""
+		return
 	title.text = "SERVERS"
 	title.pixel_size = 0.0042
 	title.modulate = Color("#ffd166")
@@ -286,6 +299,8 @@ func update(dt: float, now: float) -> void:
 
 ## how many buttons have been pressed (a computer click stops reaching at one)
 var presses := 0
+## broken (the DEATH dream, and DEATH for good): ERROR, no buttons, no going online
+var broken := false
 
 
 func press(id: String, hand := 1) -> void:

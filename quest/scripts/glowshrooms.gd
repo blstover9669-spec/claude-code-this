@@ -102,6 +102,8 @@ var fade_ball: MeshInstance3D
 ## online (set by NetGame): tell the room you grabbed or ate one, or (host)
 ## where one grew back: net_hook.call("grab", k, side) / ("eat", k) / ("plant", k)
 var net_hook: Callable
+## asked when you eat one: true means the DEATH dream (1 in 10) took over
+var special_trip: Callable
 ## online, in someone else's room: shrooms only grow back where the host says
 var regrow_here := true
 ## shrooms other players are holding: index -> [their fuzz, which hand]
@@ -639,6 +641,8 @@ func _eat(side: int, now: float) -> void:
 	for h in player.hands:
 		player.haptic(h, 0.6, 0.08)
 	if not tripping:
+		if special_trip.is_valid() and special_trip.call():
+			return
 		tripping = true
 		visits = 0
 		_set_phase("wait", randf_range(3.0, 5.0))

@@ -4654,6 +4654,119 @@ func _og_check() -> Dictionary:
 	return res
 
 
+## The DEATH dream (1 in 10 glowshrooms): the broken world, Christmas
+## reversed, the fall into the Backrooms and the thing; waking up at 1:15 when
+## it doesn't catch you; and when it does, DEATH for good (saved), the map
+## broken, "You are in: DEATH", still able to move. (Only with
+## --only=deathdream: DEATH can't be undone in the same game.)
+func _deathdream_check() -> Dictionary:
+	var res := {}
+	var dd: DeathDream = m.death_dream
+	var gl: Glowshrooms = m.glowshrooms
+	var ui: GameUI = m.ui
+	var sb: ServerBoard = m.server_board
+	var ph: Phys = m.level.phys
+	var solid := m.level.get_node("world_solid") as MeshInstance3D
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	dd.chance = DeathDream.CHANCE
+	res["one_in_ten"] = DeathDream.CHANCE == 0.1 and dd.rolls(0.099) and not dd.rolls(0.1)
+	dd.chance = 0.0
+	var run := func(sec: float) -> void:
+		for i in range(int(round(sec / DT))):
+			P.update_vr(DT, now)
+			dd.update(DT, now)
+			now += DT
+	var head_now := func() -> Vector3: return P.rig_pos + P.rig_basis * P.head_local
+	var flat := func(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+	_reset(Vector3(3, 1.5, 9))
+	_steps(0.5, func(_t): pass)
+	var home: Vector3 = head_now.call()
+	# eat a glowshroom: this time it's the DEATH dream
+	dd.force = true
+	gl.shrooms[0]["alive"] = true
+	gl.held[1] = 0
+	gl._eat(1, now)
+	res["glowshroom_gives_the_dream"] = dd.active and not gl.tripping
+	run.call(1.5)
+	var head: Vector3 = head_now.call()
+	res["you_wake_at_the_spawn"] = dd.phase == "broken" and flat.call(head, m.level.spawn) < 0.3
+	res["board_snapped_in_half"] = not ui.board_mesh.visible and dd.board_halves.size() == 2
+	res["servers_board_broken"] = sb.broken and sb.title.text == "ERROR" and dd.sb_crack != null and not sb.buttons["host"]["mesh"].visible
+	res["mirror_cracked"] = not m.spawn_mirror.enabled and (m.spawn_mirror.glass.material_override as ShaderMaterial).shader.code == Mirror.CRACK_SHADER
+	res["console_error"] = ui.error_mode
+	res["dead_gray_world"] = (solid.material_override as ShaderMaterial).shader.code == Level.GRAY_SHADER and not m.level.sky.visible and dd.red_sun != null
+	res["others_see_you_at_home"] = (dd.home_xform() * head).distance_to(home) < 0.05
+	run.call(20.0)
+	res["xmas_reversed"] = dd.phase == "xmas" and dd.flakes != null \
+		and (dd.flakes.material_override as ShaderMaterial).shader.code.contains("t * (0.9") \
+		and not (dd.flakes.material_override as ShaderMaterial).shader.code.contains("-t * (0.9") \
+		and (solid.material_override as ShaderMaterial).shader.code.contains("vec3(1.0) - clamp(c") and dd.music.playing
+	run.call(10.0)
+	head = head_now.call()
+	res["in_the_backrooms"] = dd.phase == "back" and dd.back != null and head.distance_to(DeathDream.BACK_AT) < DeathDream.GRID * DeathDream.CELL \
+		and P.phys_only.size() > 10
+	res["floor_under_you"] = ph.sdf(head.x, DeathDream.BACK_AT.y - 0.02, head.z, P.phys_only) < 0.01 \
+		and ph.sdf(head.x, head.y, head.z, P.phys_only) > 0.05
+	res["island_back_to_normal"] = ui.board_mesh.visible and dd.board_halves.is_empty() and not ui.error_mode and m.spawn_mirror.enabled \
+		and not sb.broken and (solid.material_override as ShaderMaterial).shader.code != Level.GRAY_SHADER
+	res["only_the_hum"] = not m.sfx.enabled and m.sfx.wind.stream_paused and dd.hum.playing and not dd.music.playing
+	var steps0: int = dd._steps_from(dd.cell_of(head))[dd._idx(dd.cell_of(dd.mon_pos))]
+	res["thing_far_away"] = dd.monster != null and steps0 >= 3
+	run.call(DeathDream.GRACE + 2.0)
+	head = head_now.call()
+	var steps1: int = dd._steps_from(dd.cell_of(head))[dd._idx(dd.cell_of(dd.mon_pos))]
+	res["it_comes_for_you"] = steps1 < steps0 and dd.mon_speed > DeathDream.SPEED
+	# keep away from it: you wake up at 1:15, where you ate the glowshroom
+	dd.mon_frozen = true
+	var dist: PackedInt32Array = dd._steps_from(dd.cell_of(head))
+	var far := 0
+	for k in range(dist.size()):
+		if dist[k] > dist[far]:
+			far = k
+	dd.mon_pos = dd.cell_pos(Vector2i(far % DeathDream.GRID, far / DeathDream.GRID))
+	run.call(DeathDream.LENGTH - dd.t + DeathDream.FADE * 2.0 + 0.3)
+	head = head_now.call()
+	res["wake_up_where_you_were"] = not dd.active and not dd.away and flat.call(head, home) < 0.25
+	res["all_back"] = dd.back == null and P.phys_only.is_empty() and m.sfx.enabled and not m.sfx.wind.stream_paused \
+		and not dd.cursed and not DeathDream.is_cursed(m.profile) and ui.board_mesh.visible and not ui.error_mode
+	# again, and this time it catches you
+	dd.mon_frozen = false
+	dd.force = true
+	res["starts_again"] = dd.maybe_start()
+	run.call(1.0)
+	dd.t = DeathDream.FALL_AT - 0.05
+	run.call(2.0)
+	head = head_now.call()
+	dd.mon_pos = Vector3(head.x + 0.3, DeathDream.BACK_AT.y, head.z)
+	run.call(DT)
+	res["caught"] = dd.phase == "caught" and dd.scream.playing
+	run.call(DeathDream.CURSE_AT + 0.5)
+	head = head_now.call()
+	var cfg := ConfigFile.new()
+	res["death_saved_forever"] = dd.cursed and cfg.load(m.profile_path) == OK and bool(cfg.get_value("death", "cursed", false))
+	res["notif_you_are_in_death"] = dd.notif.visible and dd.notif.text == "You are in: DEATH"
+	res["broken_map"] = m.level.error_sun != null and m.level.wreck != null and ui.error_mode and sb.broken \
+		and not m.spawn_mirror.enabled and dd.board_halves.size() == 2
+	res["no_bots_ropes_shrooms"] = m.bots.all(func(b): return not b.active) and not m.ropes.enabled and not gl.visible
+	res["back_at_the_spawn"] = flat.call(head, m.level.spawn) < 0.3 and not P.pinned and not P.room_mode and P.phys_only.is_empty()
+	var before: Vector3 = head_now.call()
+	_steps(2.5, func(tt: float) -> void:
+		var a := _run_path(tt, 0.0)
+		var b := _run_path(tt, 0.5)
+		P.hands[0].local = Vector3(-0.22, a.y, a.x)
+		P.hands[1].local = Vector3(0.22, b.y, b.x))
+	res["can_move_around"] = flat.call(head_now.call(), before) > 0.5
+	dd.force = true
+	res["no_more_dreams"] = not dd.maybe_start()
+	m.vents.update(DT, now)
+	res["no_vents_no_og_stand"] = not m.vents.door.visible and m.og_stand.root == null
+	res["still_death_next_start"] = DeathDream.is_cursed(cfg)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	return res
+
+
 func _tut_lessons() -> Dictionary:
 	var t: Tutorial = m.tutorial
 	var rp: Ropes = m.ropes
@@ -5769,6 +5882,8 @@ func run(main) -> void:
 	# (no tutorial popping up in the other checks: its own check turns it on)
 	m.profile.set_value("tutorial", "done", true)
 	m.profile.set_value("tutorial", "version", Tutorial.VERSION)
+	# (no DEATH dream out of the blue in the glowshroom checks: its own check)
+	m.death_dream.chance = 0.0
 	var out := {}
 	out["load_ms"] = m.level.load_ms
 	out["colliders"] = m.level.phys.count
@@ -5787,7 +5902,7 @@ func run(main) -> void:
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
-					"testplace": _testplace_check, "og": _og_check}
+					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()

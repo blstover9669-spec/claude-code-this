@@ -112,8 +112,10 @@ var vents: Vents
 ## TEST, the Testing place (through the vents): ropes, the EXAMPLE BUTTON, the
 ## player model and its toggle, a mirror, BACK
 var test_place: TestPlace
-## the OG BADGE stand behind the spawn (until Dec 13th 2026, 12:00 PM)
+## the OG BADGE stand behind the spawn (Dec 11th until Dec 14th 2026, 12:00 PM)
 var og_stand: OGStand
+## the DEATH dream (1 in 10 glowshrooms), and DEATH for good if it catches you
+var death_dream: DeathDream
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
 ## the tutorial (the first time the game opens, once)
@@ -834,6 +836,10 @@ func _build() -> void:
 	tutorial = Tutorial.new()
 	add_child(tutorial)
 	tutorial.setup(self)
+	death_dream = DeathDream.new()
+	add_child(death_dream)
+	death_dream.setup(self)
+	glowshrooms.special_trip = death_dream.maybe_start
 	server_board.playfab = playfab
 	ui.playfab = playfab
 	ui.xmas = xmas
@@ -1125,6 +1131,7 @@ func step(dt: float, now: float) -> void:
 		vents.update(dt, now)
 		test_place.update(dt, now)
 		og_stand.update(dt, now)
+		death_dream.update(dt, now)
 		tutorial.update(dt, now)
 	_blink_step(dt)
 	Bot.replans_left = 2
@@ -1137,7 +1144,7 @@ func step(dt: float, now: float) -> void:
 	level.follow_camera(view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if not hollow.active and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
+	if not hollow.active and not death_dream.owns_sky() and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
@@ -1860,6 +1867,12 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.42 + sin(t * 7.0) * 0.08, 1.75, -0.32)
 				player.hands[0].basis_local = Basis.IDENTITY
 				player.hands[1].basis_local = Basis.IDENTITY
+		"dd_broken", "dd_xmas", "dd_back", "dd_caught", "dd_cursed":
+			# the DEATH dream: the broken world, Christmas reversed, the
+			# Backrooms and the thing, caught, and DEATH for good
+			mode = "freecam"
+			var dl: Array = death_dream.debug_view(shot_view)
+			_look(dl[0], dl[1])
 		"og_stand":
 			# the OG BADGE stand behind the spawn (as it reads on Dec 11th)
 			mode = "freecam"

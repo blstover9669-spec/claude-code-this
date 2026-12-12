@@ -1048,7 +1048,8 @@ func update(dt: float, now: float) -> void:
 			set_ghost_on(false)
 		if modmenu_on:
 			set_modmenu(false)
-	door.visible = may_enter() and not inside and not under and not rising
+	door.visible = may_enter() and not inside and not under and not rising \
+		and not (main.death_dream != null and main.death_dream.blocks_world())
 	if under:
 		_under_step()
 	_ghost_keys()

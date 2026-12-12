@@ -1167,10 +1167,12 @@ func my_pose() -> Dictionary:
 	var r: Vector3 = player.hands[1].pos
 	var rb: Basis = player.hands[1].world_basis.orthonormalized()
 	var g: Glowshrooms = main.glowshrooms
-	if g.away:
-		# a glowshroom trip took you off somewhere weird: everyone else sees your
-		# fuzz still standing where you left, moving its head and hands like you
-		var home := g.home_xform()
+	var dd: DeathDream = main.death_dream
+	if g.away or (dd != null and dd.away):
+		# a glowshroom trip (or the DEATH dream) took you off somewhere weird:
+		# everyone else sees your fuzz still standing where you left, moving its
+		# head and hands like you
+		var home := g.home_xform() if g.away else dd.home_xform()
 		head = home * head
 		hb = home.basis * hb
 		l = home * l
