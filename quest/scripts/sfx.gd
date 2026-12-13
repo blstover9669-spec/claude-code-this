@@ -41,7 +41,15 @@ func setup() -> void:
 		var s = load("res://data/sfx/%s.ogg" % n)
 		if s:
 			streams[n] = s
-	# the "Sfx" bus: its echo is off until HORROR turns it on
+	# (V2.5.2) the "Music" bus: the music and the background sounds (the
+	# SETTINGS MUSIC bar sets how loud it is)
+	if AudioServer.get_bus_index("Music") < 0:
+		var mb := AudioServer.bus_count
+		AudioServer.add_bus(mb)
+		AudioServer.set_bus_name(mb, "Music")
+		AudioServer.set_bus_send(mb, "Master")
+	# the "Sfx" bus: its echo is off until HORROR turns it on (the SETTINGS
+	# SOUNDS bar sets how loud it is)
 	sfx_bus = AudioServer.bus_count
 	AudioServer.add_bus(sfx_bus)
 	AudioServer.set_bus_name(sfx_bus, "Sfx")
@@ -73,7 +81,9 @@ func setup() -> void:
 		add_child(p)
 		pool2d.append(p)
 	wind = _looper("loop_wind", -21.0)
+	wind.bus = "Music"
 	rush = _looper("loop_rush", -80.0)
+	rush.bus = "Sfx"
 
 
 func _looper(n: String, db: float) -> AudioStreamPlayer:

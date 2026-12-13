@@ -82,6 +82,47 @@ func load_level(level: Dictionary) -> void:
 	e_start[n] = ei
 
 
+## (V2.5.2) Spots and ways added after loading (new places: the SHROOM
+## MINE's bridge and island). A new way gets the next edge number after all
+## the others (so the loaded ones keep theirs), listed under the spot it
+## leaves from.
+var x_out := {}
+
+
+func add_spot(p: Vector3, radius: float, region: int) -> int:
+	nx.append(p.x)
+	ny.append(p.y)
+	nz.append(p.z)
+	nr.append(radius)
+	nkind.append(0)
+	nregion.append(region)
+	ngood.append(1)
+	good_list.append(n)
+	# (no loaded ways out of it)
+	e_start.append(e_start[n])
+	n += 1
+	return n - 1
+
+
+func add_way(a: int, b: int, jump: bool, cost: float) -> int:
+	var ei := e_from.size()
+	e_from.append(a)
+	e_to.append(b)
+	e_jump.append(1 if jump else 0)
+	e_cost.append(cost)
+	var lst: PackedInt32Array = x_out.get(a, PackedInt32Array())
+	lst.append(ei)
+	x_out[a] = lst
+	return ei
+
+
+## Both ways between two spots, at running speed.
+func link(a: int, b: int) -> void:
+	var c := pos(a).distance_to(pos(b)) / 4.5
+	add_way(a, b, false, c)
+	add_way(b, a, false, c)
+
+
 ## Switch a set of spots on or off (HARD's sky stairs): off, they aren't
 ## wandered to and no route leads into or out of them.
 var _saved_cost := {}
@@ -294,6 +335,14 @@ func find_path(start: int, goal: int) -> PackedInt32Array:
 				_g[to] = ng
 				_came[to] = ei
 				_hpush(ng + _heur(to, gx, gy, gz), to)
+		if x_out.has(c):
+			for ei in x_out[c]:
+				var to := e_to[ei]
+				var ng := gc + e_cost[ei]
+				if ng < _g[to] and not flooded(to, ng):
+					_g[to] = ng
+					_came[to] = ei
+					_hpush(ng + _heur(to, gx, gy, gz), to)
 	if _g[goal] == INF:
 		return out
 	var cur := goal
@@ -337,6 +386,14 @@ func flood(start: int) -> void:
 				_g[to] = ng
 				_came[to] = ei
 				_hpush(ng, to)
+		if x_out.has(c):
+			for ei in x_out[c]:
+				var to := e_to[ei]
+				var ng := gc + e_cost[ei]
+				if ng < _g[to] and not flooded(to, ng):
+					_g[to] = ng
+					_came[to] = ei
+					_hpush(ng, to)
 
 
 func flood_time(node: int) -> float:
@@ -345,7 +402,7 @@ func flood_time(node: int) -> float:
 
 ## A spot with no routes out of it (a ledge you can only leave by luck).
 func dead_end(node: int) -> bool:
-	return node < 0 or e_start[node + 1] == e_start[node]
+	return node < 0 or (e_start[node + 1] == e_start[node] and not x_out.has(node))
 
 
 ## Where to start a route from someone at (x, y, z): the nearest spot, unless

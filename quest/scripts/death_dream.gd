@@ -243,6 +243,8 @@ func setup(p_main) -> void:
 
 func _sound(path: String, db: float, loop: bool) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
+	# (what plays on and on is background, the rest are sounds)
+	p.bus = "Music" if loop else "Sfx"
 	var s: AudioStream = load(path)
 	p.stream = Sfx.looped(s) if loop and s else s
 	p.volume_db = db

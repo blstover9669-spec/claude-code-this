@@ -152,6 +152,7 @@ func setup(p_main) -> void:
 	_build_bridge()
 	_build_sign()
 	_build_picks()
+	_add_nav()
 	terrain.queue_all()
 
 
@@ -586,6 +587,54 @@ func _build_bridge() -> void:
 		rail.height = length
 		rail.radial_segments = 6
 		_mesh(deck, rail, Vector3(sx * 0.8, 0.8, 0), rope, Basis(Vector3.RIGHT, PI * 0.5))
+
+
+## (V2.5.2) The bridge and the island's top on the shrmonks' map, so they can
+## come over here too (and chase you here).
+var nav_spots: Array = []
+
+
+func _add_nav() -> void:
+	var nav: Nav = main.level.nav
+	var old_n := nav.n
+	var d := _meadow_dir()
+	var a := d * 22.5
+	a.y = _ground_y(a)
+	var b := AT - d * (R - 0.6)
+	b.y = AT.y
+	var steps := maxi(2, int(Vector2(b.x - a.x, b.z - a.z).length() / 2.0))
+	var chain := []
+	for k in range(steps + 1):
+		chain.append(nav.add_spot(a.lerp(b, float(k) / steps) + Vector3(0, 0.39, 0), 0.6, 7))
+	for k in range(chain.size() - 1):
+		nav.link(chain[k], chain[k + 1])
+	# its meadow end: to the two nearest spots on the meadow
+	var fp := nav.pos(chain[0])
+	var near := []
+	for i in range(old_n):
+		if nav.ngood[i] == 1 and nav.nregion[i] == 0:
+			var dd := nav.pos(i).distance_to(fp)
+			if dd < 6.0:
+				near.append([dd, i])
+	near.sort_custom(func(x, y): return x[0] < y[0])
+	for k in range(mini(2, near.size())):
+		nav.link(chain[0], near[k][1])
+	# the island's top: spots 3 m apart
+	var grid := {}
+	for i in range(-2, 3):
+		for j in range(-2, 3):
+			var q := Vector2(i, j) * 3.0
+			if q.length() <= R - 1.4:
+				grid[Vector2i(i, j)] = nav.add_spot(AT + Vector3(q.x, 0.39, q.y), 1.0, 7)
+	for key in grid:
+		for dk in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, -1)]:
+			if grid.has(key + dk):
+				nav.link(grid[key], grid[key + dk])
+	var last: int = chain[chain.size() - 1]
+	for key in grid:
+		if nav.pos(grid[key]).distance_to(nav.pos(last)) < 4.5:
+			nav.link(last, grid[key])
+	nav_spots = chain + grid.values()
 
 
 ## The ground's top at a spot (from a bit above it).

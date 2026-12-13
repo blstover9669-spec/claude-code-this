@@ -404,14 +404,9 @@ func _begin_play(t: float) -> void:
 			here.append(e)
 	if here.is_empty():
 		here = ents.duplicate()
+	# (V2.5.2) anyone can be picked, you as much as any shrmonk
 	if m == "combined" and not here.is_empty():
-		var pool := []
-		for e in here:
-			if e.is_bot:
-				pool.append(e)
-		if pool.is_empty():
-			pool = here.duplicate()
-		inf_e = pool[randi() % pool.size()]
+		inf_e = here[randi() % here.size()]
 		# ...and someone else is IT
 		var it_pool := []
 		for e in here:
@@ -420,14 +415,7 @@ func _begin_play(t: float) -> void:
 		if not it_pool.is_empty():
 			it_e = it_pool[randi() % it_pool.size()]
 	elif (m == "tag" or spreads()) and not here.is_empty():
-		var pool := []
-		if here.size() > 1 and randf() < 0.75:
-			for e in here:
-				if e.is_bot:
-					pool.append(e)
-		if pool.is_empty():
-			pool = here.duplicate()
-		var first = pool[randi() % pool.size()]
+		var first = here[randi() % here.size()]
 		if m == "tag":
 			it_e = first
 		else:

@@ -449,6 +449,7 @@ func _build_void() -> Node3D:
 
 func _load_music() -> void:
 	music = AudioStreamPlayer.new()
+	music.bus = "Music"
 	music.volume_db = -80.0
 	add_child(music)
 	var header = JSON.parse_string(FileAccess.get_file_as_string("res://data/dream_music.json"))

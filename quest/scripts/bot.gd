@@ -508,6 +508,29 @@ func _chirp(now: float, pitch: float) -> void:
 	sfx.chirp(pos, pitch * personal)
 
 
+## (V2.5.2) Chasing: the closest it's got to its target and since when, and
+## another way in to try while it's stuck.
+var chase_of: Node3D = null
+var chase_best := 1e9
+var chase_t := 0.0
+var approach := -1
+var approach_until := 0.0
+
+
+## Somewhere else near the target to come at it from (not where it's been
+## going): a random spot 2 to 8 m from it, at about its height or above.
+func _approach_node(tp: Vector3) -> int:
+	var picks := []
+	for i in nav.good_list:
+		var p := nav.pos(i)
+		var dxz := Vector2(p.x - tp.x, p.z - tp.z).length()
+		if dxz > 2.0 and dxz < 8.0 and p.y > tp.y - 1.5 and i != goal:
+			picks.append(i)
+	if picks.is_empty():
+		return -1
+	return picks[randi() % picks.size()]
+
+
 func think(now: float) -> void:
 	desired = Vector3.ZERO
 	steer_dist = 99.0
@@ -518,6 +541,21 @@ func think(now: float) -> void:
 	if intent == "chase" and target != null:
 		var tp: Vector3 = target.body_pos
 		var tv: Vector3 = target.vel
+		# (V2.5.2) no closer for 4 s: come at it another way for a while
+		var cd := pos.distance_to(tp)
+		if target != chase_of:
+			chase_of = target
+			chase_best = cd
+			chase_t = now
+			approach = -1
+		elif cd < chase_best - 0.6:
+			chase_best = cd
+			chase_t = now
+		elif now - chase_t > 4.0 and now > approach_until:
+			approach = _approach_node(tp)
+			approach_until = now + 4.0
+			chase_t = now
+			chase_best = cd
 		var lead := 0.3 * skill
 		var px := tp.x + tv.x * lead
 		var pz := tp.z + tv.z * lead
@@ -547,7 +585,19 @@ func think(now: float) -> void:
 				lunge_at = now + 1.4 + randf() * 0.7
 				_chirp(now, 1.15)
 				return
-		_follow(now, nav.nearest(px, py, pz), spd)
+		# (V2.5.2) it's down below, past an edge: drop down onto it (if the
+		# landing's safe)
+		if dy < -0.6 and dxz < 7.0 and grounded and not jumping and now > lunge_at:
+			var dv := nav.launch(pos, Vector3(px, py + 0.2, pz), 6.0, 11.0)
+			if nav.launch_t > 0.0 and _safe_leap(dv):
+				vel = dv
+				_start_jump(now, -1)
+				lunge_at = now + 1.2 + randf() * 0.5
+				return
+		if approach >= 0 and now < approach_until:
+			_follow(now, approach, spd)
+		else:
+			_follow(now, nav.nearest(px, py, pz), spd)
 	elif intent == "flee" and target != null:
 		var tp: Vector3 = target.body_pos
 		var dist := pos.distance_to(tp)

@@ -5,6 +5,9 @@ extends Node3D
 ## private .exe) is put in a room called "Under construction": dark, with a big
 ## red box saying UNDER CONSTRUCTION and "Install the old version", and no way
 ## out. On Monday the box goes away by itself and the game plays as normal.
+## V2.5.2: switched off: the game's public again (ON false: nobody's ever put
+## in the room; the self-test can still switch it on with force 1).
+const ON := false
 
 ## until when (your own clock's date and time, from the internet's time)
 const UNTIL := {"year": 2026, "month": 12, "day": 14, "hour": 0, "minute": 0, "second": 0}
@@ -54,6 +57,8 @@ static func until_unix() -> float:
 
 
 func locked() -> bool:
+	if not ON and force != 1:
+		return false
 	return not bypass() and wall_now() < until_unix()
 
 
@@ -62,6 +67,8 @@ func locked() -> bool:
 func allows_play() -> bool:
 	if locked():
 		return false
+	if not ON and force != 1:
+		return true
 	return bypass() or main.identity.time_known or main.identity.web or waited >= WAIT
 
 

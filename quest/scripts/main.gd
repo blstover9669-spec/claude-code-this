@@ -118,6 +118,9 @@ var og_stand: OGStand
 var death_dream: DeathDream
 ## V2.3: Under construction until Monday (everyone but the owner)
 var under_construction: UnderConstruction
+## V2.5.2: SETTINGS (the left controller's menu button): music and sound
+## volume, your ID and PlayFab ID
+var settings: Settings
 ## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
 var mine_island: MineIsland
 ## V2.5: the HORROR game mode's dark, blind monsters, circles and sounds
@@ -866,6 +869,9 @@ func _build() -> void:
 	under_construction = UnderConstruction.new()
 	add_child(under_construction)
 	under_construction.setup(self)
+	settings = Settings.new()
+	add_child(settings)
+	settings.setup(self)
 	server_board.playfab = playfab
 	ui.playfab = playfab
 	ui.xmas = xmas
@@ -1179,6 +1185,7 @@ func step(dt: float, now: float) -> void:
 		og_stand.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
+		settings.update(dt, now)
 		if not hollow.active:
 			mine_island.update(dt, now)
 		if pending_first_room and mode == "desktop" and under_construction.allows_play():
@@ -2013,6 +2020,21 @@ func _setup_shot() -> void:
 					# (they tap the ground: circles where they do)
 					var at: Vector3 = hspots[randi() % 3]
 					sfx.tap("grass", 0.6, Vector3(at.x + randf_range(-0.7, 0.7), 0.05, at.z + randf_range(-0.7, 0.7)))
+		"settings":
+			# SETTINGS open in front of you (the left menu button)
+			mode = "vrsim"
+			player.visible = true
+			player.spawn_point = Vector3(2.0, 1.5, 9.0)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			var frames := [0]
+			sim_step = func(_t: float, _dt: float) -> void:
+				player.head_basis_local = Basis.from_euler(Vector3(-0.22, 0.0, 0))
+				player.hands[0].local = Vector3(-0.25, 1.15, -0.3)
+				player.hands[1].local = Vector3(0.06, 1.32, -0.46)
+				frames[0] += 1
+				settings.fake = {"menu": frames[0] > 10}
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"

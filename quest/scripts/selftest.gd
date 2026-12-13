@@ -2026,6 +2026,158 @@ func _horror_check() -> Dictionary:
 	return res
 
 
+## (V2.5.2) Can the bots get to you? A HORROR round where every bot is a
+## monster and you stand still somewhere: how long until they tag you there
+## (seconds; -1: they never did in 30 s).
+func _reach_check() -> Dictionary:
+	var res := {}
+	var g: Game = m.game
+	var keep_idx := g.bot_count_idx
+	g.set_human(true)
+	g.bot_count_idx = 3
+	g.apply_bot_count()
+	var gy := func(x: float, z: float, from: float) -> float:
+		var ph: Phys = m.level.phys
+		var lst := ph.gather(x, from, z, 12.0)
+		var y := from
+		while y > -15.0 and ph.sdf(x, y, z, lst) > 0.02:
+			y -= 0.05
+		return y
+	# [x, z, look for the ground from this high]
+	var spots := {"meadow": [2.0, 9.0, 3.0], "boulder": [-9.4, -8.3, 3.5], "boulder2": [11.0, -9.0, 3.5],
+		"deck": [15.4, -12.3, 5.5], "branch": [11.4, -9.1, 9.0], "east_island": [40.0, -6.0, 4.0], "north_island": [6.0, -45.0, 4.0],
+		"mine_island": [MineIsland.AT.x + 1.5, MineIsland.AT.z + 1.0, 3.0],
+		"mine_bridge": [MineIsland.AT.x / MineIsland.AT.length() * 25.3, MineIsland.AT.z / MineIsland.AT.length() * 25.3, 3.0]}
+	var times := {}
+	for name in spots:
+		var sp: Array = spots[name]
+		var xz := Vector2(sp[0], sp[1])
+		var top: float = gy.call(xz.x, xz.y, sp[2])
+		g.stop_round(true)
+		g.mode_idx = Game.mode_index("horror")
+		_place(Vector3(xz.x, top + 0.45, xz.y), 0.0)
+		P.hands[0].local = P.head_local + Vector3(-0.22, -0.4, -0.1)
+		P.hands[1].local = P.head_local + Vector3(0.22, -0.4, -0.1)
+		for i in range(20):
+			P.update_vr(DT, now)
+			now += DT
+		g.start_countdown()
+		g._begin_play(now)
+		var k := 0
+		for e in g.ents:
+			e.infected = e != P
+			e.stun_until = 0.0
+			e.set_status_look("monster" if e.infected else "")
+			if e is Bot:
+				# (start them all over the map)
+				(e as Bot).place_at(m.level.nav.good_list[(k * 37 + 11) % m.level.nav.good_list.size()])
+				k += 1
+		var t0 := now
+		var got := -1.0
+		var closest := 1e9
+		var jumps := 0
+		var intents := {}
+		while now - t0 < 30.0:
+			Bot.replans_left = 2
+			for b in m.bots:
+				var wasj: bool = b.jumping
+				b.update(DT, now)
+				if b.active and b.jumping and not wasj:
+					jumps += 1
+				if b.active:
+					closest = minf(closest, b.pos.distance_to(P.body_pos))
+					intents[b.intent] = int(intents.get(b.intent, 0)) + 1
+			Bot.separate(m.bots)
+			g.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+			if P.infected or g.state != "play":
+				# (catching the last one ends the round at once)
+				var caught: bool = P.infected or (g.feed.size() > 0 and str(g.feed[0]).contains("Everyone's a monster"))
+				got = now - t0 if caught else -1.0
+				break
+		times[name] = snappedf(got, 0.1)
+		res[name + "_dbg"] = {"closest": snappedf(closest, 0.1), "jumps": jumps, "intents": intents,
+			"you": [snappedf(P.body_pos.x, 0.1), snappedf(P.body_pos.y, 0.1), snappedf(P.body_pos.z, 0.1)],
+			"near_node": m.level.nav.nearest(P.body_pos.x, P.body_pos.y, P.body_pos.z)}
+	res["times"] = times
+	g.stop_round(true)
+	g.mode_idx = 0
+	g.bot_count_idx = keep_idx
+	g.apply_bot_count()
+	return res
+
+
+## SETTINGS (V2.5.2): the left controller's menu button opens it in front of
+## you (and again closes it); the MUSIC and SOUNDS bars, slid along with a
+## hand, set how loud the music and the sounds are (saved); your ID and your
+## PlayFab ID are on it. And the game's public: the Under construction room
+## is off.
+func _settings_check() -> Dictionary:
+	var res := {}
+	var st: Settings = m.settings
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	_reset(Vector3(2, 1.6, 9))
+	st.fake = {"menu": false}
+	st.update(DT, now)
+	now += DT
+	st.fake = {"menu": true}
+	st.update(DT, now)
+	now += DT
+	res["opens_in_front_of_you"] = st.open and st.panel.visible and st.panel.global_position.distance_to(P.head) < 0.8
+	var xf: Transform3D = st.panel.global_transform
+	# the MUSIC bar: a hand 30% along it
+	var y0: float = Settings.BARS[0][1]
+	st.fake_hands = [xf * Vector3(Settings.BAR_X - Settings.BAR_W * 0.5 + Settings.BAR_W * 0.3, y0, 0.01), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	var mbus := AudioServer.get_bus_index("Music")
+	res["music_bar_sets_it"] = absf(st.value("music") - 0.3) < 0.02 and absf(AudioServer.get_bus_volume_db(mbus) - linear_to_db(0.3)) < 0.5
+	# the SOUNDS bar all the way down: sounds off
+	var y1: float = Settings.BARS[1][1]
+	st.fake_hands = [xf * Vector3(Settings.BAR_X - Settings.BAR_W * 0.5 - 0.02, y1, 0.01), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	var sbus := AudioServer.get_bus_index("Sfx")
+	res["sounds_bar_down_mutes"] = st.value("sfx") == 0.0 and AudioServer.is_bus_mute(sbus)
+	st.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	for i in range(int(1.0 / DT)):
+		st.update(DT, now)
+		now += DT
+	var cfg := ConfigFile.new()
+	res["saved"] = cfg.load(m.profile_path) == OK and absf(float(cfg.get_value("settings", "music", -1.0)) - 0.3) < 0.02 \
+		and float(cfg.get_value("settings", "sfx", -1.0)) == 0.0
+	# your IDs on it
+	var keep_id: String = m.identity.id
+	if keep_id == "":
+		m.identity.id = "TESTID123"
+	st._ids()
+	res["your_id_on_it"] = st.id_label.text == m.identity.id
+	res["playfab_id_on_it"] = st.pf_label.text != "" and (m.playfab.playfab_id == "" or st.pf_label.text == m.playfab.playfab_id)
+	m.identity.id = keep_id
+	# what each bar is for
+	res["music_on_the_music_bar"] = m.sfx.wind.bus == "Music" and m.glowshrooms.music.bus == "Music"
+	res["sounds_on_the_sounds_bar"] = m.sfx.pool3d[0].bus == "Sfx" and m.sfx.pool2d[0].bus == "Sfx" and m.sfx.rush.bus == "Sfx"
+	# the menu button again: closed
+	st.fake = {"menu": false}
+	st.update(DT, now)
+	now += DT
+	st.fake = {"menu": true}
+	st.update(DT, now)
+	now += DT
+	res["closes"] = not st.open and not st.panel.visible
+	st.fake = {}
+	st.fake_hands = []
+	for i in range(st.bars.size()):
+		st.bars[i]["value"] = 1.0
+		st._apply(i)
+	res["public_now"] = not UnderConstruction.ON and m.under_construction.allows_play() and not m.under_construction.locked()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	return res
+
+
 ## "You're not alone": 5 minutes alone in your own private room, the voice, a
 ## word from you, the scream, the fuzz on its hands, the lunge and the dark.
 func _notalone_check() -> Dictionary:
@@ -6625,7 +6777,7 @@ func run(main) -> void:
 			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
-				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "notalone": _notalone_check,
+				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
@@ -6740,6 +6892,7 @@ func run(main) -> void:
 	print("SELFTEST_ID ", JSON.stringify(_id_check()))
 	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
 	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
+	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
 	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))

@@ -648,6 +648,7 @@ func _build_scare() -> void:
 	scare_quad.visible = false
 	main.camera.add_child(scare_quad)
 	boom = AudioStreamPlayer.new()
+	boom.bus = "Sfx"
 	boom.stream = load("res://data/sfx/vine_boom.ogg")
 	boom.volume_db = -1.0
 	add_child(boom)
