@@ -41,9 +41,33 @@ const P17 := "T2"
 const P18 := "N13"
 const P19 := "45"
 const P20 := "911"
+## (V2.5.2) The owner's ID on their headset now, as a puzzle the same way.
+## The first one above still counts too (the passes and bans it stamped
+## stay good).
+const Q1 := "Z15"
+const Q2 := "Z13"
+const Q3 := "R7"
+const Q4 := "Z5"
+const Q5 := "R1"
+const Q6 := "K19"
+const Q7 := "M3"
+const Q8 := "P17"
+const Q9 := "B6"
+const Q10 := "C14"
+const Q11 := "410"
+const Q12 := "28"
+const Q13 := "S18"
+const Q14 := "N11"
+const Q15 := "G20"
+const Q16 := "M2"
+const Q17 := "E9"
+const Q18 := "X16"
+const Q19 := "612"
+const Q20 := "S4"
 ## the owner's names as fingerprints (the names themselves aren't in here):
-## the first one, and the one they use now
-const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018"]
+## the first one, the next one, and the one they use now
+const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018",
+	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -69,6 +93,7 @@ const UNIT_ORDER := ["y", "mo", "d", "h", "m", "s"]
 static var test_owner_id := ""
 static var test_owner_name_sha := ""
 static var _owner_cache := ""
+static var _first_cache := ""
 
 var main
 var identity: Identity
@@ -96,17 +121,35 @@ func setup(p_main) -> void:
 
 # =============================================================== the owner
 
-## The owner's ID: the puzzle put back together.
+## The owner's ID (on their headset now): the puzzle put back together.
 static func owner_id() -> String:
 	if test_owner_id != "":
 		return test_owner_id
 	if _owner_cache == "":
-		var spots := []
-		spots.resize(20)
-		for p in [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19, P20]:
-			spots[int(p.substr(1)) - 1] = p[0]
-		_owner_cache = "".join(spots)
+		_owner_cache = _solve([Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8, Q9, Q10, Q11, Q12, Q13, Q14, Q15, Q16, Q17, Q18, Q19, Q20])
 	return _owner_cache
+
+
+## The owner's first ID (its passes, bans and kicks still count).
+static func first_owner_id() -> String:
+	if test_owner_id != "":
+		return test_owner_id
+	if _first_cache == "":
+		_first_cache = _solve([P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19, P20])
+	return _first_cache
+
+
+## Is this one of the owner's IDs?
+static func is_owner_id(id: String) -> bool:
+	return id != "" and (id == owner_id() or id == first_owner_id())
+
+
+static func _solve(pieces: Array) -> String:
+	var spots := []
+	spots.resize(20)
+	for p in pieces:
+		spots[int(str(p).substr(1)) - 1] = str(p)[0]
+	return "".join(spots)
 
 
 ## Is this the owner's name (upper or lower case)?
@@ -132,7 +175,7 @@ func poll() -> void:
 
 ## Who you are, checked again (your name or badge may have changed).
 func refresh() -> void:
-	is_owner = identity.ready and identity.key != null and identity.id == owner_id() \
+	is_owner = identity.ready and identity.key != null and is_owner_id(identity.id) \
 		and owner_name(player.pname) and player.owned.has("owner_badge")
 
 
@@ -158,7 +201,7 @@ func load_saved() -> void:
 		# the internet's time from last time, until we hear it again
 		identity.time_offset = float(prof.get_value("roles", "time_offset", 0.0))
 	var changed := false
-	if identity.id == owner_id():
+	if is_owner_id(identity.id):
 		if not player.owned.has("owner_badge"):
 			player.owned.append("owner_badge")
 			changed = true
@@ -300,7 +343,7 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 	if str(body.get("id", "")) != holder_id or holder_id == "":
 		return {}
 	var by := str(body.get("by", ""))
-	if Identity.id_of(by) != owner_id() and not giver_ok(body.get("proof"), by):
+	if not is_owner_id(Identity.id_of(by)) and not giver_ok(body.get("proof"), by):
 		return {}
 	if not Identity.verify(by, Identity.canon(body), str(pk.get("s", ""))):
 		return {}
@@ -344,7 +387,7 @@ func receive_role(msg: Dictionary) -> String:
 	if msg.has("r"):
 		var rb: Dictionary = msg["r"]
 		var by := str(rb.get("by", ""))
-		if str(rb.get("id", "")) != identity.id or (Identity.id_of(by) != owner_id() and not giver_ok(rb.get("proof"), by)) \
+		if str(rb.get("id", "")) != identity.id or (not is_owner_id(Identity.id_of(by)) and not giver_ok(rb.get("proof"), by)) \
 				or not Identity.verify(by, Identity.canon(rb), str(msg.get("s", ""))):
 			return ""
 		main.profile.set_value("roles", "pass", "")
@@ -405,7 +448,7 @@ static func check_hit(hk: Dictionary, my_id: String, now_unix: float) -> Diction
 	if not Identity.verify(by, Identity.canon(body), str(hk.get("s", ""))):
 		return {}
 	var who := Identity.id_of(by)
-	if who == owner_id():
+	if is_owner_id(who):
 		return body
 	var pk = body.get("pass", {})
 	if typeof(pk) != TYPE_DICTIONARY:
@@ -423,7 +466,7 @@ static func check_hit(hk: Dictionary, my_id: String, now_unix: float) -> Diction
 ## role on the pass that rode along ("MODERATOR", "CO-OWNER"...), or "".
 static func hit_role(body: Dictionary) -> String:
 	var who := Identity.id_of(str(body.get("by", "")))
-	if who == owner_id():
+	if is_owner_id(who):
 		return "OWNER"
 	var pk = body.get("pass", {})
 	return str(check_pass(pk, who).get("role", "")) if typeof(pk) == TYPE_DICTIONARY else ""
@@ -451,7 +494,7 @@ static func check_ban(bk: Dictionary, my_id: String) -> Dictionary:
 	if not Identity.verify(by, Identity.canon(body), str(bk.get("s", ""))):
 		return {}
 	var banner := Identity.id_of(by)
-	if banner == owner_id():
+	if is_owner_id(banner):
 		return body
 	var pk = body.get("pass", {})
 	if typeof(pk) != TYPE_DICTIONARY:

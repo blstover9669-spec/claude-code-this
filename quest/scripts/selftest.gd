@@ -1418,8 +1418,12 @@ func _id_check() -> Dictionary:
 func _roles_check() -> Dictionary:
 	var res := {}
 	# the real owner's ID and name are only checked by their fingerprints here
-	res["owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "845783c43d4a215cb3a72a8827080d4d3b2a4c682cd43e0f0d6e05a6c8e78b47"
-	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 2 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
+	res["owner_id_puzzle_solved"] = Identity.is_id(Roles.first_owner_id()) and Roles.first_owner_id().sha256_text() == "845783c43d4a215cb3a72a8827080d4d3b2a4c682cd43e0f0d6e05a6c8e78b47"
+	# (V2.5.2) the owner's ID on their headset now: its own puzzle, and both count
+	res["new_owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "0481f7c022e4af5f20832db8505e9866473a3112c7a77dccb4511c1e252eee74" \
+		and Roles.is_owner_id(Roles.owner_id()) and Roles.is_owner_id(Roles.first_owner_id()) and not Roles.is_owner_id("") \
+		and not Roles.is_owner_id("ABCDEFGHJKLMNPQRSTUV")
+	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 3 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
 		and not Roles.owner_name("FUZZY")
 	Roles.test_owner_name_sha = "fuzzy".sha256_text()
 	res["owner_name_checks"] = Roles.owner_name("FUZZY") and Roles.owner_name(" fuzzy ") and not Roles.owner_name("FUZZYS")

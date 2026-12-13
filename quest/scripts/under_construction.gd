@@ -42,7 +42,7 @@ func bypass() -> bool:
 		return true
 	if force == -1 and ("--selftest" in main.args or main.shot_path != ""):
 		return true
-	return main.owner_exe or (main.identity.id != "" and main.identity.id == Roles.owner_id())
+	return main.owner_exe or Roles.is_owner_id(main.identity.id)
 
 
 ## Your clock's date and time now (on the internet's time once it's known).

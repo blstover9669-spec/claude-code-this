@@ -574,7 +574,7 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var owned = ev.get("owned", p.get("owned", []))
 	p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 	var pid := str(p.get("pid", ""))
-	p["owner"] = pid != "" and pid == Roles.owner_id() and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
+	p["owner"] = Roles.is_owner_id(pid) and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
 	var perms: Dictionary = Roles.ROLE_INFO["OWNER"]["perms"] if p["owner"] else p.get("pass_perms", {})
 	p["perms"] = perms
 	p["role"] = "OWNER" if p["owner"] else str(p.get("pass_role", ""))
@@ -1066,7 +1066,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					p["black"] = bool(e.get("black", false))
 					p["pid"] = str(e.get("pid", ""))
 					# the host's own claims: only as good as its stamp (checked when we joined)
-					p["owner"] = bool(e.get("owner", false)) and (s != 0 or host_pid == Roles.owner_id())
+					p["owner"] = bool(e.get("owner", false)) and (s != 0 or Roles.is_owner_id(host_pid))
 					if s == 0 and not p["owner"] and str(e.get("role", "")) != "OWNER":
 						p["pid"] = host_pid
 					p["role"] = str(e.get("role", ""))
