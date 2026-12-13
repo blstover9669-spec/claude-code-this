@@ -1,0 +1,16 @@
+{
+  "updates": [
+    {
+      "version": "V2.6.0",
+      "lines": [
+        "The menu (☰ on your left controller) has 2 tabs now: SETTINGS and UPDATE LOG",
+        "UPDATE LOG: what's new in every update, newest at the top. Scroll with the scroll bar or a thumbstick",
+        "HORROR: the monster can't see a fuzz that stands still",
+        "HORROR: every footstep shows that fuzz to the monster for 1 second",
+        "HORROR: a fuzz near the monster (3 m) shows",
+        "HORROR: fuzz detectors! As the monster, pull the right trigger to put one on the ground (3 at most)",
+        "HORROR: a fuzz that comes within 5 m of a detector: it beeps, says FUZZ DETECTED! and shows that fuzz for 10 seconds"
+      ]
+    }
+  ]
+}
