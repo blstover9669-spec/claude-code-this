@@ -1,10 +1,16 @@
 class_name Settings
 extends Node3D
-## SETTINGS (V2.5.2): press the menu button on your left controller (the
-## three lines, O on a computer) and a panel opens in front of you:
-##   MUSIC   a bar: how loud the music and the background sounds are
-##   SOUNDS  a bar: how loud every other sound and button is
-##   your ID and your PlayFab ID
+## The menu (V2.5.2): press the menu button on your left controller (the
+## three lines, O on a computer) and a panel opens in front of you. Touch a
+## tab at its top to switch (V2.6.0):
+##   SETTINGS
+##     MUSIC   a bar: how loud the music and the background sounds are
+##     SOUNDS  a bar: how loud every other sound and button is
+##     your ID and your PlayFab ID
+##   UPDATE LOG
+##     what's new in each update, the newest at the top (it comes from the
+##     internet: see UpdateLog). Scroll it with the scroll bar on its right
+##     (touch it and slide), either thumbstick, or a mouse wheel.
 ## Touch a bar and slide along it to set it (saved). Press the menu button
 ## again to close it. It works anywhere, even in the tutorial.
 
@@ -15,11 +21,34 @@ const BAR_H := 0.036
 const BAR_X := 0.03
 ## the two bars: [name, y on the panel, profile key, bus]
 const BARS := [["MUSIC", 0.085, "music", "Music"], ["SOUNDS", -0.005, "sfx", "Sfx"]]
+## the tabs along the top
+const TABS := ["SETTINGS", "UPDATE LOG"]
+const TAB_W := 0.27
+const TAB_H := 0.052
+const TAB_Y := 0.186
+## the UPDATE LOG: how many lines show, where the first and last are, how
+## wide they can be, how big the letters are
+const LOG_LINES := 11
+const LOG_TOP := 0.13
+const LOG_BOTTOM := -0.182
+const LOG_X := -0.272
+const LOG_W := 0.505
+const LOG_PX := 0.00038
+const LOG_FONT := 64
+## its scroll bar (along the right side)
+const SCROLL_X := 0.262
+const SCROLL_W := 0.016
+const SCROLL_TOP := LOG_TOP + 0.016
+const SCROLL_BOTTOM := LOG_BOTTOM - 0.016
+## lines a second, the thumbstick all the way
+const STICK_SPEED := 9.0
 const PANEL := Color("#1c1034")
 const TRACK := Color("#3a2a5c")
 const FILL := Color("#7bdff2")
 const TEXT := Color("#fff7ec")
 const DIM := Color("#cbb8f0")
+const HEAD := Color("#ffd166")
+const RULE := Color("#9f8cc9")
 
 var main
 var player: VRPlayer
@@ -33,7 +62,22 @@ var was_down := false
 var touching := [false, false]
 var save_at := -1.0
 var clock := 0.0
-## (self-test) presses and hand positions instead of the controllers
+## 0 SETTINGS, 1 UPDATE LOG
+var tab := 0
+## per tab: its button {"box", "label"}, and what's on it
+var tab_buttons: Array = []
+var pages: Array = []
+## the tab each hand is touching (-1: none)
+var tab_touch := [-1, -1]
+## the UPDATE LOG: its lines ([text, kind]), the labels showing them, which
+## line is at the top, and which copy of the log they're from
+var log_lines: Array = []
+var log_labels: Array = []
+var log_top := 0.0
+var log_key := ""
+var scroll_thumb: MeshInstance3D
+var scrolling := [false, false]
+## (self-test) presses, thumbsticks and hand positions instead of the controllers
 var fake := {}
 var fake_hands: Array = []
 
@@ -77,6 +121,20 @@ func _hand(i: int) -> Vector3:
 	return fake_hands[i] if fake_hands.size() == 2 else player.hands[i].pos
 
 
+## Up and down on either thumbstick (the one pushed further).
+func _stick_y() -> float:
+	if fake.has("stick"):
+		return float(fake["stick"])
+	var y := 0.0
+	for h in player.hands:
+		var c: XRController3D = h.controller
+		if c != null:
+			var v := c.get_vector2(&"primary").y
+			if absf(v) > absf(y):
+				y = v
+	return y
+
+
 func update(dt: float, now: float) -> void:
 	clock = now
 	var down := _pressed()
@@ -96,24 +154,114 @@ func update(dt: float, now: float) -> void:
 	var inv := panel.global_transform.affine_inverse()
 	for hi in range(2):
 		var lp: Vector3 = inv * _hand(hi)
-		var on_bar := -1
-		if lp.z < 0.06 and lp.z > -0.04:
-			for i in range(BARS.size()):
-				var y: float = BARS[i][1]
-				if absf(lp.y - y) < BAR_H * 0.5 + 0.025 and lp.x > BAR_X - BAR_W * 0.5 - 0.03 and lp.x < BAR_X + BAR_W * 0.5 + 0.03:
-					on_bar = i
-		if on_bar >= 0:
-			var v := clampf((lp.x - (BAR_X - BAR_W * 0.5)) / BAR_W, 0.0, 1.0)
-			var b: Dictionary = bars[on_bar]
-			if absf(v - float(b["value"])) > 0.004:
-				if int(v * 20.0) != int(float(b["value"]) * 20.0):
-					player.haptic(player.hands[hi], 0.25, 0.02)
-				b["value"] = v
-				_apply(on_bar)
-				_show_bar(on_bar)
-				main.profile.set_value("settings", b["key"], snappedf(v, 0.01))
-				save_at = now + 0.6
-		touching[hi] = on_bar >= 0
+		var near_it := lp.z < 0.06 and lp.z > -0.04
+		# the tabs
+		var on_tab := -1
+		if near_it:
+			for i in range(TABS.size()):
+				if absf(lp.x - _tab_x(i)) < TAB_W * 0.5 + 0.01 and absf(lp.y - TAB_Y) < TAB_H * 0.5 + 0.012:
+					on_tab = i
+		if on_tab >= 0 and on_tab != tab_touch[hi] and on_tab != tab:
+			select_tab(on_tab)
+			player.haptic(player.hands[hi], 0.35, 0.03)
+		tab_touch[hi] = on_tab
+		if tab == 0:
+			_bars_touch(hi, lp, near_it, now)
+		else:
+			_scroll_touch(hi, lp, near_it)
+	if tab == 1:
+		_log_update(dt)
+
+
+## A hand on a bar slides it.
+func _bars_touch(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
+	var on_bar := -1
+	if near_it:
+		for i in range(BARS.size()):
+			var y: float = BARS[i][1]
+			if absf(lp.y - y) < BAR_H * 0.5 + 0.025 and lp.x > BAR_X - BAR_W * 0.5 - 0.03 and lp.x < BAR_X + BAR_W * 0.5 + 0.03:
+				on_bar = i
+	if on_bar >= 0:
+		var v := clampf((lp.x - (BAR_X - BAR_W * 0.5)) / BAR_W, 0.0, 1.0)
+		var b: Dictionary = bars[on_bar]
+		if absf(v - float(b["value"])) > 0.004:
+			if int(v * 20.0) != int(float(b["value"]) * 20.0):
+				player.haptic(player.hands[hi], 0.25, 0.02)
+			b["value"] = v
+			_apply(on_bar)
+			_show_bar(on_bar)
+			main.profile.set_value("settings", b["key"], snappedf(v, 0.01))
+			save_at = now + 0.6
+	touching[hi] = on_bar >= 0
+
+
+## A hand on the scroll bar drags the log along.
+func _scroll_touch(hi: int, lp: Vector3, near_it: bool) -> void:
+	var on := near_it and absf(lp.x - SCROLL_X) < 0.04 and lp.y < SCROLL_TOP + 0.025 and lp.y > SCROLL_BOTTOM - 0.025
+	scrolling[hi] = on
+	if not on:
+		return
+	var most := _max_top()
+	if most <= 0.0:
+		return
+	var th := _thumb_h()
+	var t := clampf((SCROLL_TOP - th * 0.5 - lp.y) / maxf(0.001, SCROLL_TOP - SCROLL_BOTTOM - th), 0.0, 1.0)
+	var to := roundf(t * most)
+	if to != roundf(log_top):
+		player.haptic(player.hands[hi], 0.15, 0.015)
+	log_top = to
+	_show_log()
+
+
+func _log_update(dt: float) -> void:
+	var ul: UpdateLog = main.update_log
+	# (the log came, or changed, or couldn't come)
+	var key := "%d/%s" % [ul.version, "" if not ul.entries.is_empty() else ul.state]
+	if key != log_key:
+		log_key = key
+		log_lines = ul.lines(_log_font(), LOG_FONT, LOG_PX, LOG_W)
+		log_top = clampf(log_top, 0.0, _max_top())
+		_show_log()
+	var sy := _stick_y()
+	if absf(sy) > 0.2 and not (scrolling[0] or scrolling[1]):
+		var to := clampf(log_top - sy * STICK_SPEED * dt, 0.0, _max_top())
+		if to != log_top:
+			log_top = to
+			_show_log()
+
+
+## A mouse wheel scrolls the log too.
+func _unhandled_input(event: InputEvent) -> void:
+	if not open or tab != 1 or not (event is InputEventMouseButton) or not (event as InputEventMouseButton).pressed:
+		return
+	var bi := (event as InputEventMouseButton).button_index
+	if bi == MOUSE_BUTTON_WHEEL_UP or bi == MOUSE_BUTTON_WHEEL_DOWN:
+		scroll_by(-2.0 if bi == MOUSE_BUTTON_WHEEL_UP else 2.0)
+
+
+func scroll_by(n: float) -> void:
+	log_top = clampf(roundf(log_top) + n, 0.0, _max_top())
+	_show_log()
+
+
+func _max_top() -> float:
+	return maxf(0.0, float(log_lines.size() - LOG_LINES))
+
+
+func _thumb_h() -> float:
+	var all := maxf(1.0, float(log_lines.size()))
+	return clampf((SCROLL_TOP - SCROLL_BOTTOM) * float(LOG_LINES) / all, 0.03, SCROLL_TOP - SCROLL_BOTTOM)
+
+
+func select_tab(i: int) -> void:
+	if i == tab or i < 0 or i >= TABS.size():
+		return
+	tab = i
+	if panel:
+		_show_tab()
+		main.sfx.click(panel.global_position)
+	if tab == 1:
+		main.update_log.refresh(clock)
 
 
 func toggle() -> void:
@@ -129,6 +277,9 @@ func toggle() -> void:
 		for i in range(bars.size()):
 			_show_bar(i)
 		_ids()
+		_show_tab()
+		if tab == 1:
+			main.update_log.refresh(clock)
 		main.sfx.click(at)
 	panel.visible = open
 
@@ -158,11 +309,53 @@ func _show_bar(i: int) -> void:
 	(b["pct"] as Label3D).text = "%d%%" % roundi(v * 100.0)
 
 
+## The chosen tab lit up, and what's on it.
+func _show_tab() -> void:
+	for i in range(TABS.size()):
+		var on := i == tab
+		(pages[i] as Node3D).visible = on
+		var tb: Dictionary = tab_buttons[i]
+		((tb["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = FILL if on else TRACK
+		(tb["label"] as Label3D).modulate = PANEL if on else DIM
+	if tab == 1:
+		log_key = ""
+		_log_update(0.0)
+
+
+## The log lines from the top one down, and the scroll bar's thumb.
+func _show_log() -> void:
+	if log_labels.is_empty():
+		return
+	var top := int(roundf(log_top))
+	for i in range(LOG_LINES):
+		var l: Label3D = log_labels[i]
+		var n := top + i
+		if n < log_lines.size():
+			l.text = log_lines[n][0]
+			var kind: String = log_lines[n][1]
+			l.modulate = HEAD if kind == "head" else (RULE if kind == "rule" else (DIM if kind == "note" else TEXT))
+		else:
+			l.text = ""
+	var th := _thumb_h()
+	var most := _max_top()
+	var t := (log_top / most) if most > 0.0 else 0.0
+	scroll_thumb.scale = Vector3(1.0, th, 1.0)
+	scroll_thumb.position.y = SCROLL_TOP - th * 0.5 - t * (SCROLL_TOP - SCROLL_BOTTOM - th)
+
+
+func _tab_x(i: int) -> float:
+	return (float(i) - 0.5) * (TAB_W + 0.02)
+
+
+func _log_font() -> Font:
+	return main.fonts.get("semibold", main.fonts["bold"])
+
+
 func _layers() -> int:
 	return Mirror.EYES_ONLY | Horror.VISION
 
 
-func _box(size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
+func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -171,13 +364,13 @@ func _box(size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
 	mi.position = pos
 	mi.layers = _layers()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	panel.add_child(mi)
+	parent.add_child(mi)
 	return mi
 
 
-func _label(text: String, size: float, pos: Vector3, col: Color) -> Label3D:
+func _label(parent: Node3D, text: String, size: float, pos: Vector3, col: Color, font: Font = null) -> Label3D:
 	var l := Label3D.new()
-	l.font = main.fonts["bold"]
+	l.font = font if font else main.fonts["bold"]
 	l.font_size = 64
 	l.pixel_size = size
 	l.text = text
@@ -185,7 +378,7 @@ func _label(text: String, size: float, pos: Vector3, col: Color) -> Label3D:
 	l.outline_size = 0
 	l.position = pos
 	l.layers = _layers()
-	panel.add_child(l)
+	parent.add_child(l)
 	return l
 
 
@@ -196,21 +389,41 @@ func _build() -> void:
 	panel.name = "Settings"
 	panel.top_level = true
 	add_child(panel)
-	_box(Vector3(W, H, 0.012), Vector3(0, 0, -0.008), PANEL)
-	_box(Vector3(W + 0.016, H + 0.016, 0.008), Vector3(0, 0, -0.014), Color("#7bdff2"))
-	_label("SETTINGS", 0.0011, Vector3(0, 0.185, 0.002), Color("#ffd166"))
+	_box(panel, Vector3(W, H, 0.012), Vector3(0, 0, -0.008), PANEL)
+	_box(panel, Vector3(W + 0.016, H + 0.016, 0.008), Vector3(0, 0, -0.014), Color("#7bdff2"))
+	# the tabs
+	for i in range(TABS.size()):
+		var x := _tab_x(i)
+		var box := _box(panel, Vector3(TAB_W, TAB_H, 0.01), Vector3(x, TAB_Y, 0.0), TRACK)
+		var tl := _label(panel, TABS[i], 0.00062, Vector3(x, TAB_Y, 0.007), DIM)
+		tab_buttons.append({"box": box, "label": tl})
+		var page := Node3D.new()
+		page.name = TABS[i].replace(" ", "_")
+		panel.add_child(page)
+		pages.append(page)
+	# SETTINGS
+	var sp: Node3D = pages[0]
 	for i in range(BARS.size()):
 		var y: float = BARS[i][1]
-		_label(BARS[i][0], 0.00062, Vector3(-0.205, y, 0.002), TEXT)
-		_box(Vector3(BAR_W, BAR_H, 0.008), Vector3(BAR_X, y, 0.0), TRACK)
-		var fill := _box(Vector3(BAR_W, BAR_H * 0.8, 0.01), Vector3(BAR_X, y, 0.002), FILL)
-		var knob := _box(Vector3(0.016, BAR_H * 1.5, 0.02), Vector3(BAR_X, y, 0.006), Color.WHITE)
-		var pct := _label("100%", 0.00058, Vector3(BAR_X + BAR_W * 0.5 + 0.055, y, 0.002), DIM)
+		_label(sp, BARS[i][0], 0.00062, Vector3(-0.205, y, 0.002), TEXT)
+		_box(sp, Vector3(BAR_W, BAR_H, 0.008), Vector3(BAR_X, y, 0.0), TRACK)
+		var fill := _box(sp, Vector3(BAR_W, BAR_H * 0.8, 0.01), Vector3(BAR_X, y, 0.002), FILL)
+		var knob := _box(sp, Vector3(0.016, BAR_H * 1.5, 0.02), Vector3(BAR_X, y, 0.006), Color.WHITE)
+		var pct := _label(sp, "100%", 0.00058, Vector3(BAR_X + BAR_W * 0.5 + 0.055, y, 0.002), DIM)
 		bars[i]["fill"] = fill
 		bars[i]["knob"] = knob
 		bars[i]["pct"] = pct
-	_label("Your ID", 0.00052, Vector3(0, -0.085, 0.002), DIM)
-	id_label = _label("", 0.00056, Vector3(0, -0.115, 0.002), TEXT)
-	_label("PlayFab ID", 0.00052, Vector3(0, -0.15, 0.002), DIM)
-	pf_label = _label("", 0.00056, Vector3(0, -0.18, 0.002), TEXT)
-	_label("Press the menu button again to close", 0.0004, Vector3(0, -0.212, 0.002), Color("#9f8cc9"))
+	_label(sp, "Your ID", 0.00052, Vector3(0, -0.085, 0.002), DIM)
+	id_label = _label(sp, "", 0.00056, Vector3(0, -0.115, 0.002), TEXT)
+	_label(sp, "PlayFab ID", 0.00052, Vector3(0, -0.15, 0.002), DIM)
+	pf_label = _label(sp, "", 0.00056, Vector3(0, -0.18, 0.002), TEXT)
+	# UPDATE LOG: the lines, and the scroll bar on the right
+	var lg: Node3D = pages[1]
+	var step := (LOG_TOP - LOG_BOTTOM) / float(LOG_LINES - 1)
+	for i in range(LOG_LINES):
+		var l := _label(lg, "", LOG_PX, Vector3(LOG_X, LOG_TOP - step * i, 0.002), TEXT, _log_font())
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		log_labels.append(l)
+	_box(lg, Vector3(SCROLL_W, SCROLL_TOP - SCROLL_BOTTOM, 0.006), Vector3(SCROLL_X, (SCROLL_TOP + SCROLL_BOTTOM) * 0.5, 0.0), TRACK)
+	scroll_thumb = _box(lg, Vector3(SCROLL_W + 0.008, 1.0, 0.012), Vector3(SCROLL_X, SCROLL_TOP, 0.004), FILL)
+	_label(panel, "Press the menu button again to close", 0.0004, Vector3(0, -0.212, 0.002), Color("#9f8cc9"))

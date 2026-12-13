@@ -1947,7 +1947,8 @@ func _horror_check() -> Dictionary:
 		now += DT
 	res["your_fog_lifts_sky_normal"] = hz.dark == 0.0 and env.fog_light_color == fog0 and is_equal_approx(env.fog_depth_end, end0) \
 		and lv.sky.visible and is_equal_approx(lv.sky.transparency, 0.0)
-	# what the blind monster sees: every fuzz, glowing pale white-green (other monsters dim)
+	# what the blind monster sees: every fuzz, glowing pale white-green (other
+	# monsters dim), but (V2.6) only when it shows: a footstep, near, a detector
 	var seen_all := true
 	var n_seen := 0
 	for e in g.ents:
@@ -1956,6 +1957,9 @@ func _horror_check() -> Dictionary:
 		n_seen += 1
 		seen_all = seen_all and hz.seen.has(e) and (hz.seen[e]["body"] as VisualInstance3D).layers == Horror.VISION
 	res["sees_every_fuzz"] = seen_all and n_seen > 0
+	hz.step_until[mb] = now + 1.0
+	hz.update(DT, now)
+	now += DT
 	res["survivors_bright_monsters_dim"] = hz.seen.has(mb) and is_equal_approx(float((hz.seen[mb]["mat"] as ShaderMaterial).get_shader_parameter("dim")), Horror.SEEN_DIM)
 	# ...and a circle where anyone taps the ground, lying on it
 	sfx.tap("grass", 0.7, Vector3(2.0, 0.05, 6.0))
@@ -1974,23 +1978,136 @@ func _horror_check() -> Dictionary:
 		hz.update(DT, now)
 		now += DT
 	res["circle_spreads_and_fades"] = grew and not rmesh.visible
-	# a fuzz's hand coming down on the ground (another player's or a bot's,
-	# whose taps aren't sounds here): a circle there too
+	# (V2.6) a fuzz standing still, away from you: the monster can't see it
 	var tb: Bot = null
 	for e in g.ents:
 		if e is Bot and e != mb and e.alive and (e as Bot).visible:
 			tb = e
 			break
-	if tb:
-		var hn: Node3D = tb.hand_nodes[0]
-		hn.global_position = Vector3(5.0, 0.45, 8.0)
+	var lit_of := func(e) -> bool:
+		return hz.seen.has(e) and (hz.seen[e]["body"] as Node3D).visible
+	var put := func(b: Bot, at: Vector3) -> void:
+		b.pos = at
+		b.body_pos = at
+		b.position = at
+	var far_at := P.body_pos + Vector3(7.0, 0.0, 0.0)
+	put.call(tb, far_at)
+	tb.vel = Vector3.ZERO
+	tb.anim_phase = 0.2
+	hz.step_until.erase(tb)
+	for i in range(3):
 		hz.update(DT, now)
 		now += DT
-		var rc := hz.ring_count
-		hn.global_position = Vector3(5.0, 0.06, 8.0)
+	res["standing_still_hidden"] = hz.seen.has(tb) and not lit_of.call(tb) and hz.shown(tb) == 0.0 and not tb.tag_label.visible
+	# a footstep (one of its hands comes down as it runs): it shows for 1 second
+	tb.ground_time = now
+	tb.jumping = false
+	tb.vel = Vector3(4.0, 0.0, 0.0)
+	var steps0 := hz.step_count
+	var rings1 := hz.ring_count
+	tb.anim_phase = PI + 0.05
+	hz.update(DT, now)
+	now += DT
+	var lit: bool = lit_of.call(tb) and hz.step_count == steps0 + 1 and hz.ring_count == rings1 + 1 and tb.tag_label.visible
+	for i in range(int(0.6 / DT)):
 		hz.update(DT, now)
 		now += DT
-		res["their_hand_taps_make_circles"] = hz.ring_count == rc + 1
+	var still_lit: bool = lit_of.call(tb)
+	for i in range(int(0.5 / DT)):
+		hz.update(DT, now)
+		now += DT
+	res["footstep_shows_it_1s"] = lit and still_lit and not lit_of.call(tb)
+	# not in the air (no footsteps while it jumps)
+	tb.jumping = true
+	tb.anim_phase = TAU + 0.05
+	hz.update(DT, now)
+	now += DT
+	res["no_footsteps_in_the_air"] = not lit_of.call(tb) and hz.step_count == steps0 + 1
+	tb.jumping = false
+	# landing (a tap sound right by it): that shows it too
+	sfx.tap("grass", 0.6, far_at - Vector3(0.0, 0.3, 0.0))
+	hz.update(DT, now)
+	now += DT
+	res["landing_shows_it"] = lit_of.call(tb)
+	for i in range(int(1.1 / DT)):
+		hz.update(DT, now)
+		now += DT
+	# near you (3 m): it shows for as long as it's that close
+	put.call(tb, P.body_pos + Vector3(2.0, 0.0, 0.0))
+	hz.update(DT, now)
+	now += DT
+	var near_on: bool = lit_of.call(tb) and hz.shown(tb) == 1.0
+	put.call(tb, far_at)
+	hz.update(DT, now)
+	now += DT
+	res["near_you_shows_it"] = near_on and not lit_of.call(tb)
+	# another player's hand coming down on the ground (their taps aren't sent
+	# over the internet): a circle there, and they show for a second
+	var av := RemoteAvatar.new()
+	m.net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.alive = true
+	av.visible = true
+	av.body_pos = P.body_pos + Vector3(-6.0, 0.0, 0.0)
+	av.body_mesh.global_position = av.body_pos
+	g.ents.append(av)
+	var hn: Node3D = av.hands[0]
+	hn.global_position = Vector3(av.body_pos.x, 0.45, av.body_pos.z)
+	hz.update(DT, now)
+	now += DT
+	var av_hidden: bool = hz.seen.has(av) and not lit_of.call(av)
+	var rc := hz.ring_count
+	hn.global_position = Vector3(av.body_pos.x, 0.03, av.body_pos.z)
+	hz.update(DT, now)
+	now += DT
+	res["their_hand_taps_show_them"] = av_hidden and hz.ring_count == rc + 1 and lit_of.call(av)
+	g.ents.erase(av)
+	av.queue_free()
+	# a new monster hears how to place fuzz detectors
+	res["told_how_to_place_detectors"] = hz.hint_at == -1.0
+	# the right trigger: a fuzz detector on the ground below your right hand
+	hz.fake_trigger = 1.0
+	hz.update(DT, now)
+	now += DT
+	hz.fake_trigger = 0.0
+	hz.update(DT, now)
+	now += DT
+	var det: Dictionary = hz.detectors[0] if hz.detectors.size() == 1 else {}
+	var dat: Vector3 = det.get("at", Vector3.ZERO)
+	var hand_at: Vector3 = P.hands[1].pos
+	res["trigger_places_a_detector"] = not det.is_empty() and dat.y < hand_at.y and Vector2(dat.x - hand_at.x, dat.z - hand_at.z).length() < 0.05 \
+		and absf(dat.y) < 0.3 and (det["bulb"] as VisualInstance3D).layers == Horror.VISION
+	res["detector_at"] = [snappedf(dat.x, 0.01), snappedf(dat.y, 0.01), snappedf(dat.z, 0.01)]
+	# a fuzz comes within 5 m of it: FUZZ DETECTED!, and it shows for 10 s
+	var away := dat - P.body_pos
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.05 else Vector3(1, 0, 0)
+	var in_at := dat + away * 4.5 + Vector3(0.0, 0.4, 0.0)
+	var alerts0 := hz.alerts
+	put.call(tb, in_at)
+	hz.update(DT, now)
+	now += DT
+	var alerted: bool = hz.alerts == alerts0 + 1 and lit_of.call(tb) and hz.shown(tb) == 1.0
+	for i in range(int(9.0 / DT)):
+		hz.update(DT, now)
+		now += DT
+	var shows_9s: bool = lit_of.call(tb) and hz.alerts == alerts0 + 1
+	put.call(tb, far_at)
+	for i in range(int(1.2 / DT)):
+		hz.update(DT, now)
+		now += DT
+	res["detector_alerts_shows_10s"] = alerted and shows_9s and not lit_of.call(tb)
+	# it doesn't go off for monsters
+	put.call(mb, in_at)
+	hz.update(DT, now)
+	now += DT
+	res["detector_ignores_monsters"] = hz.alerts == alerts0 + 1
+	# 3 at most (a 4th takes the oldest away)
+	var first_node: Node = det.get("node")
+	for i in range(3):
+		hz.place_detector(P.body_pos + Vector3(-1.0 + i * 0.6, 0.6, 1.2))
+	res["three_detectors_at_most"] = hz.detectors.size() == 3 and first_node.is_queued_for_deletion()
+	hz.fake_trigger = -1.0
 	# everyone caught: the round's over; then it's all back to normal
 	for e in g.ents:
 		if e != P and e.alive and not e.infected:
@@ -2006,6 +2123,8 @@ func _horror_check() -> Dictionary:
 		and (P.paws[0] as Node3D).visible
 	res["back_to_normal_after"] = not hz.blind and m.camera.cull_mask == mask0 and not sfx.echo_on and not sfx.horror_on \
 		and sfx.wind.stream == wind0 and (lv.sky.layers & Horror.VISION) == 0 and hz.seen.is_empty() \
+		and hz.detectors.is_empty() and hz.step_until.is_empty() and hz.detect_until.is_empty() and tb.tag_label.visible \
+		and tb.tag_label.layers == Mirror.EYES_ONLY \
 		and ((P.paws[0] as VisualInstance3D).layers & Horror.VISION) == 0 and P.hand_mat.albedo_color.is_equal_approx(P.look_color())
 	# time runs out with survivors left: they win
 	g.start_countdown()
@@ -2179,6 +2298,203 @@ func _settings_check() -> Dictionary:
 	res["public_now"] = not UnderConstruction.ON and m.under_construction.allows_play() and not m.under_construction.locked()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
+	return res
+
+
+## (V2.6.0) The menu's 2 tabs (SETTINGS, UPDATE LOG) and the UPDATE LOG:
+## the newest update at the top, in the asked-for look, wrapped to fit, the
+## scroll bar, the thumbsticks, the saved copy, and no internet.
+func _updatelog_check() -> Dictionary:
+	var res := {}
+	var st: Settings = m.settings
+	var ul: UpdateLog = m.update_log
+	var keep_entries := ul.entries
+	var keep_state := ul.state
+	var keep_cache := ul.cache_path
+	ul.cache_path = "user://selftest_update_log.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ul.cache_path))
+	# newest first, whatever order they're in; not a log: nothing
+	var got = UpdateLog.parse('{"updates": [{"version": "V2.6.0", "lines": ["a"]}, {"version": "V2.10.0", "lines": ["b", " "]}, {"version": "V2.7.1", "lines": ["c"]}]}')
+	res["newest_at_the_top"] = got is Array and (got as Array).size() == 3 and got[0]["version"] == "V2.10.0" and got[1]["version"] == "V2.7.1" \
+		and got[2]["version"] == "V2.6.0" and (got[0]["lines"] as Array).size() == 1
+	res["not_a_log_nothing"] = UpdateLog.parse("<html>404</html>") == null and UpdateLog.parse('{"nope": 1}') == null
+	# the look: V2.4.0-----, • test, -----, then the older one the same way
+	var font: Font = st._log_font()
+	ul.entries = UpdateLog.parse('{"updates": [{"version": "V2.3.0", "lines": ["old test"]}, {"version": "V2.4.0", "lines": ["test"]}]}')
+	var ls := ul.lines(font, Settings.LOG_FONT, Settings.LOG_PX, Settings.LOG_W)
+	var all_dashes := func(t: String) -> bool:
+		return t.length() > 10 and t.replace("-", "") == ""
+	res["looks_like_asked"] = ls.size() == 6 and str(ls[0][0]).begins_with("V2.4.0---") and ls[0][1] == "head" and ls[1][0] == "• test" \
+		and all_dashes.call(ls[2][0]) and str(ls[3][0]).begins_with("V2.3.0---") and ls[4][0] == "• old test" and all_dashes.call(ls[5][0])
+	res["log_text"] = ls.map(func(l): return l[0])
+	# a long line wraps to fit (the next lines in a bit)
+	var long_line := "HORROR: a fuzz that comes within 5 m of a detector: it beeps, says FUZZ DETECTED! and shows that fuzz for 10 seconds"
+	var wl := UpdateLog.wrap_words("• " + long_line, font, Settings.LOG_FONT, Settings.LOG_PX, Settings.LOG_W, "   ")
+	var fits := wl.size() >= 2
+	for t in wl:
+		fits = fits and font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, Settings.LOG_FONT).x * Settings.LOG_PX <= Settings.LOG_W
+	res["long_lines_wrap_to_fit"] = fits and str(wl[1]).begins_with("   ") and " ".join(wl.map(func(t): return str(t).strip_edges())) == "• " + long_line
+	# (the real log on GitHub: it reads, and its newest is this version)
+	var repo := ProjectSettings.globalize_path("res://").path_join("../updates.json")
+	var presets := ConfigFile.new()
+	if FileAccess.file_exists(repo) and presets.load("res://export_presets.cfg") == OK:
+		var real = UpdateLog.parse(FileAccess.get_file_as_string(repo))
+		var ver := "V" + str(presets.get_value("preset.0.options", "version/name", "?"))
+		res["github_log_newest_is_this_version"] = real is Array and (real as Array).size() > 0 and real[0]["version"] == ver \
+			and (real[0]["lines"] as Array).size() > 0
+		res["this_version"] = ver
+	# the menu: 2 tabs, SETTINGS first
+	_reset(Vector3(2, 1.6, 9))
+	st.tab = 0
+	st.fake = {"menu": false}
+	st.update(DT, now)
+	now += DT
+	st.fake = {"menu": true}
+	st.update(DT, now)
+	now += DT
+	var xf: Transform3D = st.panel.global_transform
+	res["two_tabs"] = st.tab_buttons.size() == 2 and Settings.TABS == ["SETTINGS", "UPDATE LOG"] and (st.tab_buttons[0]["label"] as Label3D).text == "SETTINGS" \
+		and (st.tab_buttons[1]["label"] as Label3D).text == "UPDATE LOG"
+	res["settings_tab_first"] = st.open and st.tab == 0 and (st.pages[0] as Node3D).visible and not (st.pages[1] as Node3D).visible
+	# touch UPDATE LOG: its page (and it looks for the log)
+	var long := {"updates": []}
+	for v in range(6):
+		var lines := []
+		for k in range(4):
+			lines.append("Thing %d in this update, a long one so that it has to wrap onto the next line" % (k + 1))
+		long["updates"].append({"version": "V2.%d.0" % (6 + v), "lines": lines})
+	ul.entries = UpdateLog.parse(JSON.stringify(long))
+	ul.version += 1
+	ul.state = "ok"
+	ul.fetched_at = now
+	st.fake_hands = [Vector3(0, -100, 0), xf * Vector3(st._tab_x(1), Settings.TAB_Y, 0.01)]
+	st.update(DT, now)
+	now += DT
+	res["update_log_tab"] = st.tab == 1 and (st.pages[1] as Node3D).visible and not (st.pages[0] as Node3D).visible \
+		and ((st.tab_buttons[1]["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color == Settings.FILL
+	st.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	res["newest_on_top"] = str((st.log_labels[0] as Label3D).text).begins_with("V2.11.0---") and (st.log_labels[0] as Label3D).modulate == Settings.HEAD \
+		and str((st.log_labels[1] as Label3D).text).begins_with("• Thing 1")
+	res["scroll_bar_at_the_top"] = st.log_top == 0.0 and absf(st.scroll_thumb.position.y + st.scroll_thumb.scale.y * 0.5 - Settings.SCROLL_TOP) < 0.002 \
+		and st.scroll_thumb.scale.y < Settings.SCROLL_TOP - Settings.SCROLL_BOTTOM
+	# the music bar isn't there on this tab
+	var music0 := st.value("music")
+	st.fake_hands = [xf * Vector3(Settings.BAR_X - Settings.BAR_W * 0.5 + Settings.BAR_W * 0.2, Settings.BARS[0][1], 0.01), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	res["no_bars_on_the_log"] = st.value("music") == music0
+	st.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	# a thumbstick down: it scrolls down (older updates)
+	st.fake["stick"] = -1.0
+	for i in range(int(0.5 / DT)):
+		st.update(DT, now)
+		now += DT
+	st.fake["stick"] = 0.0
+	var top1 := st.log_top
+	res["thumbstick_scrolls"] = top1 > 3.0 and top1 < 6.0 and st.scroll_thumb.position.y < Settings.SCROLL_TOP - st.scroll_thumb.scale.y * 0.5 - 0.005 \
+		and (st.log_labels[0] as Label3D).text == st.log_lines[int(roundf(top1))][0]
+	# the scroll bar: touch it at the bottom, the oldest update shows
+	st.fake_hands = [Vector3(0, -100, 0), xf * Vector3(Settings.SCROLL_X, Settings.SCROLL_BOTTOM + 0.003, 0.01)]
+	st.update(DT, now)
+	now += DT
+	var most := float(st.log_lines.size() - Settings.LOG_LINES)
+	res["scroll_bar_to_the_bottom"] = st.log_top == most and (st.log_labels[Settings.LOG_LINES - 1] as Label3D).text == st.log_lines[-1][0] \
+		and str(st.log_lines[-1][1]) == "rule" and absf(st.scroll_thumb.position.y - st.scroll_thumb.scale.y * 0.5 - Settings.SCROLL_BOTTOM) < 0.002
+	var oldest_there := false
+	for l in st.log_labels:
+		oldest_there = oldest_there or str((l as Label3D).text).begins_with("V2.6.0---")
+	res["oldest_at_the_bottom"] = oldest_there
+	st.fake_hands = [Vector3(0, -100, 0), xf * Vector3(Settings.SCROLL_X, Settings.SCROLL_TOP - 0.003, 0.01)]
+	st.update(DT, now)
+	now += DT
+	res["scroll_bar_back_up"] = st.log_top == 0.0
+	st.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	# a mouse wheel
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	st._unhandled_input(wheel)
+	res["mouse_wheel_scrolls"] = st.log_top == 2.0
+	# the log came from the internet: shown, and a copy saved for no internet
+	var body := '{"updates": [{"version": "V2.6.0", "lines": ["menu tabs", "update log"]}]}'
+	ul._done(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body.to_utf8_buffer())
+	st.update(DT, now)
+	now += DT
+	res["download_shows"] = ul.state == "ok" and ul.entries.size() == 1 and str((st.log_labels[0] as Label3D).text).begins_with("V2.6.0---") \
+		and (st.log_labels[1] as Label3D).text == "• menu tabs" and st.log_top == 0.0
+	var ul2 := UpdateLog.new()
+	ul2.cache_path = ul.cache_path
+	ul2.setup()
+	res["saved_for_no_internet"] = ul2.entries.size() == 1 and ul2.entries[0]["version"] == "V2.6.0" and (ul2.entries[0]["lines"] as Array).size() == 2
+	ul2.free()
+	# it couldn't come (no internet, or not found): the saved copy stays
+	ul._done(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	var fail1 := ul.state == "failed" and ul.entries.size() == 1
+	ul._done(HTTPRequest.RESULT_SUCCESS, 404, PackedStringArray(), "404: Not Found".to_utf8_buffer())
+	res["no_internet_keeps_the_copy"] = fail1 and ul.state == "failed" and ul.entries.size() == 1
+	# ...and with no copy either: it says so
+	ul.entries = []
+	ul.version += 1
+	st.update(DT, now)
+	now += DT
+	res["no_internet_no_copy_says_so"] = str((st.log_labels[0] as Label3D).text).begins_with("Can't get the update log") and (st.log_labels[0] as Label3D).modulate == Settings.DIM
+	# opening the tab again looks again (it's been a while, or it failed)
+	ul.state = "ok"
+	ul.fetched_at = now - UpdateLog.STALE - 1.0
+	var keep_url := ul.url
+	ul.url = "http://127.0.0.1:9/updates.json"
+	st.select_tab(0)
+	st.select_tab(1)
+	res["looks_again_when_opened"] = ul.state == "loading" and absf(ul.fetched_at - st.clock) < 0.001
+	if ul.http:
+		ul.http.cancel_request()
+	ul.state = keep_state
+	ul.url = keep_url
+	# back to SETTINGS
+	st.fake_hands = [xf * Vector3(st._tab_x(0), Settings.TAB_Y, 0.01), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	res["back_to_settings"] = st.tab == 0 and (st.pages[0] as Node3D).visible and not (st.pages[1] as Node3D).visible
+	st.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	st.fake = {"menu": false}
+	st.update(DT, now)
+	now += DT
+	st.fake = {"menu": true}
+	st.update(DT, now)
+	now += DT
+	res["closes"] = not st.open
+	st.fake = {}
+	st.fake_hands = []
+	ul.entries = keep_entries
+	ul.version += 1
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ul.cache_path))
+	ul.cache_path = keep_cache
+	return res
+
+
+## (V2.6.0) The UPDATE LOG for real: from GitHub, over the internet.
+func _updatelog_online() -> Dictionary:
+	var res := {}
+	var ul := UpdateLog.new()
+	m.add_child(ul)
+	ul.cache_path = "user://selftest_update_log_online.json"
+	var ca := X509Certificate.new()
+	if ca.load(OS.get_environment("SSL_CERT_FILE") if OS.get_environment("SSL_CERT_FILE") != "" else "/root/.ccr/ca-bundle.crt") == OK:
+		ul.tls = TLSOptions.client(ca)
+	ul.fetch(0.0)
+	var t0 := Time.get_ticks_msec()
+	while ul.state == "loading" and Time.get_ticks_msec() - t0 < 20000:
+		await m.get_tree().process_frame
+	res["state"] = ul.state
+	res["versions"] = ul.entries.map(func(e): return e["version"])
+	res["got_it"] = ul.state == "ok" and ul.entries.size() > 0
+	res["first_lines"] = ul.entries[0]["lines"] if not ul.entries.is_empty() else []
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ul.cache_path))
+	ul.queue_free()
 	return res
 
 
@@ -6788,7 +7104,8 @@ func run(main) -> void:
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
-					"cc": _cc_check, "construction": _construction_check, "mineisland": _mine_island_check}
+					"cc": _cc_check, "construction": _construction_check, "mineisland": _mine_island_check,
+					"updatelog": _updatelog_check, "updatelogonline": _updatelog_online}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -6897,6 +7214,7 @@ func run(main) -> void:
 	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
 	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
 	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
+	print("SELFTEST_UPDATELOG ", JSON.stringify(_updatelog_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
 	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))

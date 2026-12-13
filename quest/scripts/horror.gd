@@ -12,6 +12,12 @@ extends Node3D
 ## normal again, and you're blind like it.
 ## The sound changes for the whole round: every sound and button echoes, and
 ## there's no music, just a creepy ambience.
+## (V2.6) The monster can't see a fuzz that stands still: every footstep (a
+## hand coming down on the ground) shows that fuzz for 1 second, and a fuzz
+## near the monster (3 m) shows for as long as it's that close. The monster
+## can place up to 3 fuzz detectors (right trigger, R on a computer): when a
+## fuzz comes within 5 m of one, it beeps, says FUZZ DETECTED! and shows that
+## fuzz for 10 seconds.
 
 const MONSTER := Color("#cdf3d3")
 const MONSTER_GLOW := Color("#9ee8b0")
@@ -28,17 +34,31 @@ const VISION := 1024
 ## a tap's circle: how long it lasts and how wide it gets
 const RING_LIFE := 1.2
 const RING_R := 0.9
-const RINGS := 28
+const RINGS := 48
 const AMBIENCE := "res://data/sfx/horror_ambience.ogg"
+## (V2.6) a footstep shows the fuzz this long (the last bit fades out)
+const STEP_SHOW := 1.0
+const STEP_FADE := 0.3
+## a fuzz this close to the monster shows (fading out over the next bit)
+const NEAR := 3.0
+const NEAR_FADE := 0.6
+## a fuzz detector: how far it feels, how long it shows a fuzz, how many
+const DETECT_R := 5.0
+const DETECT_SHOW := 10.0
+const DETECTORS := 3
+const DETECTOR_COLOR := Color("#ffb35c")
 ## what a monster sees of a fuzz: unlit, through any fog, brighter at the edges
+## (and see-through while it fades in and out)
 const SEEN_SHADER := """
 shader_type spatial;
-render_mode unshaded, fog_disabled, shadows_disabled;
+render_mode unshaded, fog_disabled, shadows_disabled, depth_draw_always;
 uniform vec4 color : source_color = vec4(0.86, 1.0, 0.89, 1.0);
 uniform float dim = 1.0;
+uniform float alpha = 1.0;
 void fragment() {
 	float rim = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	ALBEDO = color.rgb * dim * (0.62 + 0.65 * rim);
+	ALPHA = alpha;
 }
 """
 ## a tap's circle: a bright ring that spreads out and fades
@@ -83,6 +103,26 @@ var ring_count := 0
 var clock := 0.0
 ## (self-test) the strength of the last tap passed on
 var last_tap := -1.0
+## (V2.6) entity -> until when a footstep shows it
+var step_until := {}
+## entity -> until when a fuzz detector shows it
+var detect_until := {}
+## a bot's last footstep count (its run cycle): entity -> int
+var bot_steps := {}
+## (self-test) footsteps seen so far
+var step_count := 0
+## your fuzz detectors: [{"node", "bulb", "mat", "at", "flash", "felt": {entity: until}}]
+var detectors: Array = []
+var place_cool := 0.0
+var trig_was := false
+## when to tell a new monster how to place a detector (-1: told)
+var hint_at := -1.0
+## (self-test) FUZZ DETECTED! alerts so far
+var alerts := 0
+## (self-test) the trigger instead of the controller (0..1)
+var fake_trigger := -1.0
+var detector_mesh: Mesh
+var bulb_mesh: SphereMesh
 
 
 func setup(p_main) -> void:
@@ -99,6 +139,19 @@ func setup(p_main) -> void:
 	hand_mesh.radial_segments = 10
 	hand_mesh.rings = 5
 	sfx.on_tap = _on_tap
+	# a fuzz detector: a little stake with a glowing bulb on top
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.025
+	cyl.bottom_radius = 0.06
+	cyl.height = 0.32
+	cyl.radial_segments = 10
+	cyl.rings = 1
+	detector_mesh = cyl
+	bulb_mesh = SphereMesh.new()
+	bulb_mesh.radius = 0.055
+	bulb_mesh.height = 0.11
+	bulb_mesh.radial_segments = 12
+	bulb_mesh.rings = 6
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2.0, 2.0)
 	var rsh := Shader.new()
@@ -158,6 +211,7 @@ func update(dt: float, now: float) -> void:
 	sfx.set_echo(round_on)
 	sfx.horror_ambience(round_on, ambience)
 	if blind:
+		_update_detectors()
 		_update_seen(dt)
 	_update_rings(now)
 
@@ -224,6 +278,9 @@ func _set_blind(on: bool) -> void:
 			for c in h.node.get_children():
 				if c is VisualInstance3D:
 					(c as VisualInstance3D).layers |= VISION
+		# (in a moment) how to place a fuzz detector
+		hint_at = clock + 2.5
+		trig_was = true
 	else:
 		if cam and cam_mask >= 0:
 			cam.cull_mask = cam_mask
@@ -236,12 +293,19 @@ func _set_blind(on: bool) -> void:
 			_drop_seen(e)
 		for r in rings:
 			(r["mesh"] as Node3D).visible = false
+		step_until.clear()
+		detect_until.clear()
+		bot_steps.clear()
+		while not detectors.is_empty():
+			_drop_detector(0)
+		hint_at = -1.0
 
 
-## Every fuzz in the round, as a monster sees it (and a circle wherever one
-## of their hands hits the ground: other players' taps aren't sent over the
-## internet, and bots only make a sound when they land, so a monster watches
-## their hands).
+## Every fuzz in the round, as a monster sees it: only for a second after
+## each of its footsteps, while a fuzz detector shows it, or while it's near
+## you (and a circle wherever one of its hands comes down: other players'
+## taps aren't sent over the internet, so a monster watches their hands, and
+## a bot's footsteps follow its run).
 func _update_seen(dt: float) -> void:
 	var here := {}
 	for e in game.ents:
@@ -268,25 +332,78 @@ func _update_seen(dt: float) -> void:
 		if not seen.has(e):
 			seen[e] = _make_seen()
 		var sv: Dictionary = seen[e]
+		if e is Bot:
+			_bot_steps(e as Bot, hands)
+		else:
+			_hand_taps(e, sv, hands, dt)
+		var show := shown(e)
+		var on := show > 0.01
+		(sv["body"] as Node3D).visible = on
+		# (its name only shows with it)
+		var tag := _tag_of(e)
+		if tag:
+			tag.visible = on
+			tag.layers |= VISION
+		for i in range(2):
+			var hn: Node3D = sv["hands"][i]
+			hn.visible = on and i < hands.size()
+			if hn.visible:
+				hn.global_position = hands[i]
+		if not on:
+			continue
 		# (other monsters show as monsters, the rest as fuzzes)
 		var want_mesh: Mesh = MonsterLook.meshes()["body"] if e.infected else seen_mesh
 		if (sv["body"] as MeshInstance3D).mesh != want_mesh:
 			(sv["body"] as MeshInstance3D).mesh = want_mesh
 		(sv["body"] as Node3D).global_transform = body.global_transform
-		for i in range(2):
-			var hn: Node3D = sv["hands"][i]
-			hn.visible = i < hands.size()
-			if hn.visible:
-				hn.global_position = hands[i]
-		(sv["mat"] as ShaderMaterial).set_shader_parameter("dim", SEEN_DIM if e.infected else 1.0)
-		_hand_taps(sv, hands, dt)
+		var m := sv["mat"] as ShaderMaterial
+		m.set_shader_parameter("dim", SEEN_DIM if e.infected else 1.0)
+		m.set_shader_parameter("alpha", show)
 	for e in seen.keys():
 		if not here.has(e):
 			_drop_seen(e)
 
 
+## How much a monster sees of a fuzz right now (0 nothing .. 1 all of it):
+## after a footstep, while a fuzz detector shows it, or while it's near.
+func shown(e) -> float:
+	var a := 0.0
+	var su: float = step_until.get(e, -1.0)
+	if su > clock:
+		a = clampf((su - clock) / STEP_FADE, 0.0, 1.0)
+	var du: float = detect_until.get(e, -1.0)
+	if du > clock:
+		a = maxf(a, clampf((du - clock) / STEP_FADE, 0.0, 1.0))
+	var d: float = (e.body_pos as Vector3).distance_to(player.body_pos)
+	return maxf(a, clampf((NEAR + NEAR_FADE - d) / NEAR_FADE, 0.0, 1.0))
+
+
+## A fuzz took a step: the monster sees it for a second, and a circle there.
+func _step(e, at: Vector3, s: float) -> void:
+	step_count += 1
+	step_until[e] = maxf(float(step_until.get(e, -1.0)), clock + STEP_SHOW)
+	_ring_at(at, s)
+
+
+## A running bot's hands come down one after the other (its run cycle: one
+## hand every half turn of it), on the ground.
+func _bot_steps(b: Bot, hands: Array) -> void:
+	var n := int(floor(b.anim_phase / PI))
+	var was: int = bot_steps.get(b, n)
+	bot_steps[b] = n
+	if n == was or hands.size() < 2:
+		return
+	var grounded := clock - b.ground_time < 0.3 and not b.jumping
+	if not grounded:
+		return
+	# (hand 0 comes down on an odd half turn, hand 1 on an even one)
+	var hand: Vector3 = hands[0 if posmod(n, 2) == 1 else 1]
+	var hs := Vector2(b.vel.x, b.vel.z).length()
+	_step(b, hand, clampf(hs / 12.0, 0.15, 0.45))
+
+
 ## A hand that comes down onto something (moving, from clear of it) taps it.
-func _hand_taps(sv: Dictionary, hands: Array, dt: float) -> void:
+func _hand_taps(e, sv: Dictionary, hands: Array, dt: float) -> void:
 	var st: Array = sv.get("taps", [])
 	var ph: Phys = level.phys
 	for i in range(hands.size()):
@@ -298,7 +415,7 @@ func _hand_taps(sv: Dictionary, hands: Array, dt: float) -> void:
 		var lst := ph.gather(h.x, h.y, h.z, 0.3)
 		var d := ph.sdf(h.x, h.y, h.z, lst) if not lst.is_empty() else 1.0
 		if d < 0.09 and bool(hs["far"]) and clock >= float(hs["cool"]) and speed > 0.5:
-			_ring_at(h, clampf(speed / 6.0, 0.2, 1.0))
+			_step(e, h, clampf(speed / 6.0, 0.2, 1.0))
 			hs["cool"] = clock + 0.2
 		hs["far"] = d > 0.14
 		hs["p"] = h
@@ -331,8 +448,22 @@ func _make_seen() -> Dictionary:
 	return {"body": body, "hands": hands, "mat": m}
 
 
+## A fuzz's name tag.
+func _tag_of(e) -> Label3D:
+	if e is Bot:
+		return (e as Bot).tag_label
+	if e is RemoteAvatar:
+		return (e as RemoteAvatar).name_tag
+	return null
+
+
 func _drop_seen(e) -> void:
 	var sv: Dictionary = seen[e]
+	if is_instance_valid(e):
+		var tag := _tag_of(e)
+		if tag:
+			tag.visible = true
+			tag.layers &= ~VISION
 	(sv["body"] as Node).queue_free()
 	for h in sv["hands"]:
 		(h as Node).queue_free()
@@ -345,11 +476,33 @@ func _drop_seen(e) -> void:
 ## circle there, lying on what was tapped.
 func _on_tap(at: Vector3, s: float) -> void:
 	last_tap = s
-	if blind:
-		_ring_at(at, s)
+	if not blind:
+		return
+	_ring_at(at, s)
+	# whose was it (a bot landing, say)? that fuzz shows for a second too
+	# (not when it was you)
+	if at.distance_to(player.body_pos) < 0.9:
+		return
+	for h in player.hands:
+		if at.distance_to(h.pos) < 0.35:
+			return
+	var best = null
+	var bd := 1.3
+	for e in game.ents:
+		if e == player or not is_instance_valid(e) or not e.alive:
+			continue
+		var d := at.distance_to(e.body_pos)
+		if d < bd:
+			bd = d
+			best = e
+	if best != null:
+		step_count += 1
+		step_until[best] = maxf(float(step_until.get(best, -1.0)), clock + STEP_SHOW)
 
 
-func _ring_at(at: Vector3, s: float) -> void:
+## A circle lying on whatever's at that spot (size: how wide, in meters;
+## 0 goes by how hard the tap was).
+func _ring_at(at: Vector3, s: float, size := 0.0) -> void:
 	var ph: Phys = level.phys
 	var lst := ph.gather(at.x, at.y, at.z, 0.5)
 	var n := Vector3.UP
@@ -366,7 +519,7 @@ func _ring_at(at: Vector3, s: float) -> void:
 	var side := n.cross(Vector3.RIGHT if absf(n.x) < 0.9 else Vector3.FORWARD).normalized()
 	var basis := Basis(side, n.cross(side), n)
 	r["born"] = clock
-	r["size"] = RING_R * clampf(0.55 + s, 0.6, 1.4)
+	r["size"] = size if size > 0.0 else RING_R * clampf(0.55 + s, 0.6, 1.4)
 	mi.global_transform = Transform3D(basis, p + n * 0.012)
 	mi.scale = Vector3.ONE * 0.05
 	mi.visible = true
@@ -384,3 +537,110 @@ func _update_rings(now: float) -> void:
 		var grow := 1.0 - pow(1.0 - age, 2.0)
 		mi.scale = Vector3.ONE * maxf(0.05, float(r["size"]) * grow)
 		(r["mat"] as ShaderMaterial).set_shader_parameter("age", age)
+
+
+# ======================================================= fuzz detectors
+
+## The right trigger (R on a computer), 0..1.
+func _trigger() -> float:
+	if fake_trigger >= 0.0:
+		return fake_trigger
+	if main.mode == "desktop":
+		var typing: bool = main.flat_giver.visible or (main.wardrobe.active and main.wardrobe.view == "name")
+		return 1.0 if Input.is_key_pressed(KEY_R) and not typing else 0.0
+	var c: XRController3D = player.hands[1].controller
+	return c.get_float(&"trigger") if c != null else 0.0
+
+
+## A monster's fuzz detectors: pull the trigger to put one on the ground below
+## your right hand (3 at most: a 4th takes the oldest away). A fuzz that comes
+## within 5 m of one: it beeps, flashes, says FUZZ DETECTED! and shows that
+## fuzz for 10 seconds (again 10 seconds later if it's still there).
+func _update_detectors() -> void:
+	if hint_at > 0.0 and clock >= hint_at:
+		hint_at = -1.0
+		game.toast("Place fuzz detectors: %s" % ("press R" if main.mode == "desktop" else "RIGHT TRIGGER"), DETECTOR_COLOR)
+	var t := _trigger()
+	var down := t > 0.6
+	var in_menu: bool = main.settings.open or main.modmenu.open
+	if down and not trig_was and not in_menu and clock >= place_cool:
+		place_cool = clock + 1.0
+		place_detector(player.hands[1].pos)
+	if t < 0.3:
+		trig_was = false
+	elif down:
+		trig_was = true
+	var toasted := false
+	for d in detectors:
+		var felt: Dictionary = d["felt"]
+		var at: Vector3 = d["at"]
+		for e in game.ents:
+			if e == player or not is_instance_valid(e) or not e.alive or e.infected or not seen.has(e):
+				continue
+			if (e.body_pos as Vector3).distance_to(at) > DETECT_R or clock < float(felt.get(e, -1.0)):
+				continue
+			felt[e] = clock + DETECT_SHOW
+			detect_until[e] = maxf(float(detect_until.get(e, -1.0)), clock + DETECT_SHOW)
+			d["flash"] = clock
+			alerts += 1
+			_ring_at(at, 1.0, DETECT_R * 0.6)
+			if not toasted:
+				toasted = true
+				game.toast("FUZZ DETECTED!", DETECTOR_COLOR, true)
+				sfx.beep(true)
+				player.haptic(player.hands[1], 0.6, 0.12)
+		# the bulb: a slow glow, bright flashes for a moment after an alert
+		var since := clock - float(d["flash"])
+		var k := 0.45 + 0.15 * sin(clock * 3.0)
+		if since < 1.2:
+			k = 1.0 if fmod(since, 0.3) < 0.15 else 0.35
+		var f := 0.5 + k
+		(d["mat"] as StandardMaterial3D).albedo_color = Color(DETECTOR_COLOR.r * f, DETECTOR_COLOR.g * f, DETECTOR_COLOR.b * f)
+		(d["bulb"] as Node3D).scale = Vector3.ONE * (1.0 + (0.35 if since < 1.2 and k > 0.9 else 0.0))
+
+
+## Put a fuzz detector on the ground below a spot (false: no ground there).
+func place_detector(above: Vector3) -> bool:
+	var ph: Phys = level.phys
+	var from := above + Vector3(0, 0.3, 0)
+	var lst := ph.gather(from.x, from.y - 1.7, from.z, 2.2)
+	if lst.is_empty() or not ph.sphere_cast(lst, from, from - Vector3(0, 3.3, 0), 0.04):
+		game.toast("No ground below your hand!", DETECTOR_COLOR)
+		return false
+	var at := ph.res_pos - Vector3(0, 0.04, 0)
+	if detectors.size() >= DETECTORS:
+		_drop_detector(0)
+	var node := Node3D.new()
+	node.top_level = true
+	add_child(node)
+	node.global_position = at
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = SEEN_SHADER
+	m.shader = sh
+	m.set_shader_parameter("color", Color("#c9d6cf"))
+	var stake := MeshInstance3D.new()
+	stake.mesh = detector_mesh
+	stake.material_override = m
+	stake.position = Vector3(0, 0.16, 0)
+	stake.layers = VISION
+	stake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(stake)
+	var bm := Level.unshaded(DETECTOR_COLOR)
+	var bulb := MeshInstance3D.new()
+	bulb.mesh = bulb_mesh
+	bulb.material_override = bm
+	bulb.position = Vector3(0, 0.36, 0)
+	bulb.layers = VISION
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(bulb)
+	detectors.append({"node": node, "bulb": bulb, "mat": bm, "at": at, "flash": -10.0, "felt": {}})
+	sfx.click(at)
+	# (how far it feels)
+	_ring_at(at, 1.0, DETECT_R)
+	return true
+
+
+func _drop_detector(i: int) -> void:
+	(detectors[i]["node"] as Node).queue_free()
+	detectors.remove_at(i)

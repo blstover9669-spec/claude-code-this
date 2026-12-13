@@ -121,6 +121,8 @@ var under_construction: UnderConstruction
 ## V2.5.2: SETTINGS (the left controller's menu button): music and sound
 ## volume, your ID and PlayFab ID
 var settings: Settings
+## (V2.6.0) the UPDATE LOG (the menu's 2nd tab), from the internet
+var update_log: UpdateLog
 ## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
 var mine_island: MineIsland
 ## V2.5: the HORROR game mode's dark, blind monsters, circles and sounds
@@ -192,6 +194,9 @@ func _ready() -> void:
 		_make_web_ui(true)
 	if shot_path != "":
 		_setup_shot()
+	else:
+		# the UPDATE LOG, ready for when you open it
+		update_log.fetch(clock)
 
 
 # ===================================================================== web
@@ -869,6 +874,9 @@ func _build() -> void:
 	under_construction = UnderConstruction.new()
 	add_child(under_construction)
 	under_construction.setup(self)
+	update_log = UpdateLog.new()
+	add_child(update_log)
+	update_log.setup()
 	settings = Settings.new()
 	add_child(settings)
 	settings.setup(self)
@@ -1973,7 +1981,7 @@ func _setup_shot() -> void:
 				mi._prof_step(0.75)
 				_look(mc + Vector3(-3.4, 2.2, 4.4), pile + Vector3(0, -0.4, 0))
 			mi.terrain.build_all()
-		"horror_dark", "horror_blind", "horror_day", "horror_face":
+		"horror_dark", "horror_blind", "horror_day", "horror_face", "horror_detect":
 			# HORROR: a survivor in the dark with the monster close, the
 			# monster's blind view (fuzzes and tap circles), or the monster's
 			# look in daylight
@@ -1990,7 +1998,8 @@ func _setup_shot() -> void:
 			for e in game.ents:
 				e.infected = false
 				e.set_status_look("")
-			var blind_view := shot_view == "horror_blind"
+			var detect_view := shot_view == "horror_detect"
+			var blind_view := shot_view == "horror_blind" or detect_view
 			var mon = player if blind_view else bots[0]
 			mon.infected = true
 			mon.set_status_look("monster")
@@ -2000,6 +2009,10 @@ func _setup_shot() -> void:
 			if shot_view == "horror_face":
 				# (the monster up close, facing you)
 				hspots[0] = Vector3(2.0, 0.42, 7.7)
+			elif detect_view:
+				# (V2.6) one by your fuzz detector (it shows it), one standing
+				# still far off (hidden), one near you (it shows)
+				hspots = [Vector3(3.4, 0.36, 3.6), Vector3(-3.2, 0.36, 3.2), Vector3(0.5, 0.36, 7.4)]
 			elif not blind_view:
 				horror.dark = 1.0
 			var look_h := Basis.from_euler(Vector3(-0.2, 0.0, 0))
@@ -2016,12 +2029,16 @@ func _setup_shot() -> void:
 				# (one far off: the dark hides it, name and all)
 				bots[3].pos = Vector3(2.5, 0.36, -5.5)
 				bots[3].target = null
-				if blind_view and fmod(t, 0.2) < dt2:
+				if detect_view:
+					if horror.detectors.is_empty() and t > 0.15:
+						horror.place_detector(Vector3(2.5, 1.0, 6.0))
+				elif blind_view and fmod(t, 0.2) < dt2:
 					# (they tap the ground: circles where they do)
 					var at: Vector3 = hspots[randi() % 3]
 					sfx.tap("grass", 0.6, Vector3(at.x + randf_range(-0.7, 0.7), 0.05, at.z + randf_range(-0.7, 0.7)))
-		"settings":
-			# SETTINGS open in front of you (the left menu button)
+		"settings", "settings_log":
+			# SETTINGS open in front of you (the left menu button), or its
+			# UPDATE LOG tab (V2.6.0)
 			mode = "vrsim"
 			player.visible = true
 			player.spawn_point = Vector3(2.0, 1.5, 9.0)
@@ -2035,6 +2052,14 @@ func _setup_shot() -> void:
 				player.hands[1].local = Vector3(0.06, 1.32, -0.46)
 				frames[0] += 1
 				settings.fake = {"menu": frames[0] > 10}
+				if shot_view == "settings_log" and frames[0] == 12:
+					var f := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../updates.json"), FileAccess.READ)
+					if f:
+						var got = UpdateLog.parse(f.get_as_text())
+						if got != null:
+							update_log.entries = got
+							update_log.version += 1
+					settings.select_tab(1)
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"
