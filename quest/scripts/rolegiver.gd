@@ -228,6 +228,12 @@ func _target_name() -> String:
 		return pf_name
 	return str(net.players.get(target, {}).get("name", "?"))
 
+# pickles:Spirit be has anger issues. So if he does a defending thing like
+# I will block you or something just know he has anger issues and it could
+# be bad and I don't know what you could do cuz he has a manager that can
+# have access to the files could be dangerous but I don't think it that bad.
+# I rather not have it in the new moderation group. I rather have it here
+# and this chat. So just tell me if anything happens
 
 func _show(s: String) -> void:
 	screen = s
