@@ -49,6 +49,9 @@ var role_sent := "?"
 var worker := ""
 var busy := false
 var retry_at := 0.0
+## (V2.6.1) when to try the role tag again after the Worker said no (only the
+## role waits: the leaderboard and the rest go on)
+var role_retry_at := 0.0
 var clock := 0.0
 ## the top 10 [{name, value, me}], "" (not yet) / "ok" / "failed", and why not
 var leaderboard: Array = []
@@ -108,7 +111,7 @@ func update(now: float) -> void:
 				return
 			if _want_name() != name_sent:
 				send_name()
-			elif worker != "" and role_key() != role_sent:
+			elif worker != "" and role_key() != role_sent and now >= role_retry_at:
 				send_role()
 			elif worker != "" and (now >= lb_next or main.player.color_idx != color_sent):
 				update_leaderboard()
@@ -210,10 +213,14 @@ func send_role() -> void:
 		role_sent = key
 		main.profile.set_value("playfab", "role_sent", key)
 		main.profile.save(main.profile_path)
+		if problem.begins_with("role: "):
+			problem = ""
 		print("PlayFab: role tag " + (key if key != "" else "none"))
 	else:
 		problem = "role: " + _why(r)
-		retry_at = clock + RETRY * 4.0
+		# (V2.6.1: only the role waits; before, the leaderboard waited too,
+		# so it said Loading... for as long as the Worker said no)
+		role_retry_at = clock + RETRY * 4.0
 
 
 ## Every 30 minutes, through the Worker: your candy canes (your Shrooms) go

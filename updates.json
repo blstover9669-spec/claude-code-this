@@ -1,6 +1,14 @@
 {
   "updates": [
     {
+      "version": "V2.6.1",
+      "lines": [
+        "Fixed: the leaderboard could get stuck on Loading...",
+        "Fixed: BAN and MUTE buttons showing over the leaderboard",
+        "Fixed: PlayFab couldn't check the owner's role"
+      ]
+    },
+    {
       "version": "V2.6.0",
       "lines": [
         "The menu (☰ on your left controller) has 2 tabs now: SETTINGS and UPDATE LOG",

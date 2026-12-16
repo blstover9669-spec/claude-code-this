@@ -564,9 +564,13 @@ func set_row_icons(on: bool) -> void:
 
 
 ## Is this player on a row of the scoreboard (the first 10, not while it
-## shows a round's results)?
+## shows a round's results or the leaderboard)?
 func on_board(e: Node) -> bool:
 	if board_mesh == null or (game.state == "results" and game.results.size() > 0):
+		return false
+	# (V2.6.1) not while the board shows the leaderboard (its BAN and MUTE
+	# buttons stayed up over it)
+	if board_view != "room":
 		return false
 	var i := game.ents.find(e)
 	return i >= 0 and i < 10

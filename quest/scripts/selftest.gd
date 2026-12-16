@@ -3181,12 +3181,68 @@ func _leaderboard_check() -> Dictionary:
 	n = pf.calls.size()
 	pf.update(now + 99999.0)
 	res["no_worker_no_leaderboard_call"] = pf.calls.size() == n
+	# (V2.6.1) the Worker says no to your role (like the owner's new headset
+	# before the Worker knew it): the leaderboard still comes (it said
+	# Loading... for as long as the role kept failing)
+	var keep_profile: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	var role_no := [true]
+	pf.fake = func(url: String, body: Dictionary) -> Dictionary:
+		if url.ends_with("/role"):
+			if role_no[0]:
+				return {"net": true, "code": 403, "json": {"ok": false, "problem": "that role's stamp doesn't check out"}}
+			return {"net": true, "code": 200, "json": {"ok": true, "tag": ""}}
+		if url.ends_with("/candy"):
+			return {"net": true, "code": 200, "json": {"ok": true, "top": [{"name": "SPOREKING", "value": 512, "me": false},
+				{"name": "ME", "value": 42, "me": true}, {"name": "PIP", "value": 3, "me": false}]}}
+		return {"net": true, "code": 404, "json": {}}
+	pf.worker = "https://w.example.workers.dev"
+	pf.role_sent = "?"
+	pf.role_retry_at = 0.0
+	pf.problem = ""
+	pf.lb_state = ""
+	pf.leaderboard.clear()
+	pf.lb_next = 0.0
+	pf.retry_at = 0.0
+	pf.color_sent = P.color_idx
+	pf.calls.clear()
+	pf.update(now)
+	var role_tried := pf.calls.size() == 1 and str(pf.calls[0][0]).ends_with("/role") and pf.problem == "role: that role's stamp doesn't check out"
+	pf.update(now + 0.1)
+	res["role_refused_leaderboard_still_comes"] = role_tried and pf.lb_state == "ok" and pf.leaderboard.size() == 3 \
+		and str(pf.calls[-1][0]).ends_with("/candy")
+	res["board_says_why"] = pf.board_text().contains("that role's stamp doesn't check out") and pf.board_color() == PlayFab.YELLOW
+	n = pf.calls.size()
+	pf.update(now + 60.0)
+	var waits := pf.calls.size() == n
+	# the Worker takes it now (the new Worker code): the problem goes away
+	role_no[0] = false
+	pf.update(now + PlayFab.RETRY * 4.0 + 1.0)
+	res["role_tries_again_then_ok"] = waits and str(pf.calls[-1][0]).ends_with("/role") and pf.role_sent == pf.role_key() \
+		and pf.problem == "" and pf.board_color() == PlayFab.GREEN
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_profile
+	# (V2.6.1) a real player's BAN and MUTE buttons aren't up over the leaderboard
+	var av := RemoteAvatar.new()
+	m.net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	m.game.ents.append(av)
+	ui.board_view = "room"
+	var on_room := ui.on_board(av)
+	ui.board_view = "candy"
+	var on_candy := ui.on_board(av)
+	ui.board_view = "room"
+	res["row_buttons_not_on_the_leaderboard"] = on_room and not on_candy
+	m.game.ents.erase(av)
+	av.queue_free()
 	# (back as it was)
 	pf.fake = Callable()
 	pf.test_run = false
 	pf.state = "off"
 	pf.leaderboard.clear()
 	pf.lb_state = ""
+	pf.problem = ""
+	pf.role_retry_at = 0.0
 	pf.lb_problem = ""
 	pf.lb_next = 0.0
 	pf.ticket = ""

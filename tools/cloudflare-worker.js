@@ -12,6 +12,7 @@
 //                if the role's stamp checks out, the same check the game does
 //                (stamped by the owner, or by an OWNER the owner made, for that
 //                player's ID). pass null: no role, so role tags come off.
+//                (V2.6.1: the owner's new headset counts as the owner too.)
 //   POST /candy  {ticket, value, color}: the candy cane leaderboard. Saves this
 //                player's candy canes (with their PlayFab name), then sends
 //                back the top 10 of everyone. No value: just the top 10.
@@ -34,20 +35,29 @@ const LB_KEY = "candy_leaderboard";
 const LB_KEEP = 100;
 const ROSTER_KEY = "player_roster";
 const ROSTER_KEEP = 2000;
-// the owner's ID, in pieces like the game has it
+// the owner's IDs, in pieces like the game has them: the owner's first
+// headset's, and (since V2.5.3) the owner's new one's. Both are the owner.
 const PIECES = ["A18", "J16", "D12", "Y19", "U8", "H7", "H20", "Y4", "815", "Q1",
   "K10", "N6", "617", "G9", "214", "T3", "T2", "N13", "45", "911"];
+const PIECES_NEW = ["Z15", "Z13", "R7", "Z5", "R1", "K19", "M3", "P17", "B6", "C14",
+  "410", "28", "S18", "N11", "G20", "M2", "E9", "X16", "612", "S4"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-function ownerId(env) {
-  if (env.TEST_OWNER_ID) return env.TEST_OWNER_ID; // (only the self-test sets this)
+function solve(pieces) {
   const spots = [];
-  for (const p of PIECES) spots[parseInt(p.slice(1), 10) - 1] = p[0];
+  for (const p of pieces) spots[parseInt(p.slice(1), 10) - 1] = p[0];
   return spots.join("");
+}
+
+// Is this player ID the owner's? (either of the owner's headsets)
+function isOwner(env, id) {
+  const ids = [solve(PIECES), solve(PIECES_NEW)];
+  if (env.TEST_OWNER_ID) ids.push(env.TEST_OWNER_ID); // (only the self-test sets this)
+  return ids.includes(String(id || ""));
 }
 
 function secret(env) {
@@ -153,7 +163,7 @@ async function checkPass(env, pk, holder) {
   const body = pk.p;
   if (!holder || String(body.id || "") !== holder) return null;
   const by = String(body.by || "");
-  if ((await idOf(by)) !== ownerId(env) && !(await giverOk(env, body.proof, by))) return null;
+  if (!isOwner(env, await idOf(by)) && !(await giverOk(env, body.proof, by))) return null;
   if (!(await verify(by, canon(body), String(pk.s || "")))) return null;
   const role = String(body.role || "");
   if (!ROLES.includes(role) && role !== "CUSTOM") return null;
@@ -242,7 +252,7 @@ async function remember(env, who, color) {
 async function owner(env, ticket) {
   const who = await signedIn(env, ticket);
   if (!who) return { problem: json({ ok: false, problem: "not signed in" }, 401) };
-  if (who.gameId !== ownerId(env)) return { problem: json({ ok: false, problem: "only the owner" }, 403) };
+  if (!isOwner(env, who.gameId)) return { problem: json({ ok: false, problem: "only the owner" }, 403) };
   return { who };
 }
 
