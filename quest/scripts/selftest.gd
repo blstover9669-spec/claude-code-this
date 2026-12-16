@@ -2241,6 +2241,13 @@ func _settings_check() -> Dictionary:
 	var st: Settings = m.settings
 	var keep_path: String = m.profile_path
 	m.profile_path = "user://selftest_profile.cfg"
+	# (the bars start full, whatever was saved before; put back after)
+	var keep_vals := {}
+	for b in Settings.BARS:
+		keep_vals[b[2]] = m.profile.get_value("settings", b[2], null)
+	for i in range(st.bars.size()):
+		st.bars[i]["value"] = 1.0
+		st._apply(i)
 	_reset(Vector3(2, 1.6, 9))
 	st.fake = {"menu": false}
 	st.update(DT, now)
@@ -2295,6 +2302,13 @@ func _settings_check() -> Dictionary:
 	for i in range(st.bars.size()):
 		st.bars[i]["value"] = 1.0
 		st._apply(i)
+	# (the saved settings as they were, so a later save doesn't keep the test's)
+	for k in keep_vals:
+		if keep_vals[k] == null:
+			if m.profile.has_section_key("settings", k):
+				m.profile.erase_section_key("settings", k)
+		else:
+			m.profile.set_value("settings", k, keep_vals[k])
 	res["public_now"] = not UnderConstruction.ON and m.under_construction.allows_play() and not m.under_construction.locked()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
@@ -3226,7 +3240,8 @@ func _leaderboard_check() -> Dictionary:
 	var av := RemoteAvatar.new()
 	m.net.avatars_root.add_child(av)
 	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
-	m.game.ents.append(av)
+	# (near the top, so it's on one of the board's 10 rows)
+	m.game.ents.insert(mini(1, m.game.ents.size()), av)
 	ui.board_view = "room"
 	var on_room := ui.on_board(av)
 	ui.board_view = "candy"
