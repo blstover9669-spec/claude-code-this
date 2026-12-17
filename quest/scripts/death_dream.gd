@@ -139,6 +139,9 @@ var level: Level
 var chance := CHANCE
 ## (self-test) the next glowshroom gives this dream
 var force := false
+## (V2.8.0) started from the Developer menu: being caught can't curse you
+## (you just wake up)
+var dev_trip := false
 var active := false
 ## caught: saved forever
 var cursed := false
@@ -291,6 +294,16 @@ func maybe_start() -> bool:
 	return true
 
 
+## (V2.8.0) The Developer menu's TELEPORT TO DREAM ERROR WORLD: the dream
+## straight away, as a dev trip (caught: you wake up, no curse).
+func dev_start() -> bool:
+	if active or cursed or not _can_dream():
+		return false
+	dev_trip = true
+	start()
+	return true
+
+
 func start() -> void:
 	if main.horror:
 		main.horror.release()
@@ -348,8 +361,14 @@ func update(dt: float, now: float) -> void:
 		"caught":
 			fade = clampf((phase_t - SCARE) / 0.5, 0.0, 1.0)
 			if phase_t >= CURSE_AT:
-				_curse()
-				return
+				if dev_trip:
+					# (a dev trip: no curse, you just wake up, from the black)
+					scream.stop()
+					_phase("wake")
+					phase_t = FADE
+				else:
+					_curse()
+					return
 		"wake":
 			if phase_t < FADE:
 				fade = phase_t / FADE
@@ -361,6 +380,7 @@ func update(dt: float, now: float) -> void:
 					active = false
 					phase = ""
 					fade = 0.0
+					dev_trip = false
 	if away:
 		# your body stays where you were (you can still be tagged or melted)
 		player.body_pos = saved_body

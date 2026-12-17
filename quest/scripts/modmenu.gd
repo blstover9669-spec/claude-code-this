@@ -202,6 +202,7 @@ func set_open(v: bool) -> void:
 	panel.visible = v
 	ui.hide_watch = v
 	if v:
+		face_you(panel, player)
 		_refresh()
 	sfx.click(player.head)
 	player.haptic(player.hands[0], 0.4, 0.03)
@@ -281,6 +282,7 @@ func update(_dt: float, now: float) -> void:
 	if not full:
 		ui.hide_watch = open
 	if open:
+		face_you(panel, player)
 		_poke(now)
 	# platforms
 	for side in range(2):
@@ -320,17 +322,36 @@ func _poke(now: float) -> void:
 
 
 func _place_platform(side: int) -> void:
-	var h = player.hands[side]
-	var f := player.head_basis * Vector3(0, 0, -1)
-	var basis := Basis(Vector3.UP, atan2(-f.x, -f.z))
-	var center: Vector3 = h.pos - Vector3(0, VRPlayer.HAND_R + PLAT_HALF.y + 0.01, 0)
-	if _desktop():
-		# on a computer: right under you
-		center = player.desk_body - Vector3(0, VRPlayer.DESK_R + PLAT_HALF.y + 0.01, 0)
-	phys.set_box(plat_col[side], center, PLAT_HALF, basis)
-	plat_mesh[side].global_transform = Transform3D(basis, center)
+	var xf := platform_spot(player, side, _desktop(), PLAT_HALF)
+	phys.set_box(plat_col[side], xf.origin, PLAT_HALF, xf.basis)
+	plat_mesh[side].global_transform = xf
 	plat_mesh[side].visible = true
 	plat_on[side] = true
+
+
+## (V2.8.0) A panel on your hand turns to face your eyes, upright for you,
+## wherever the hand is turned: its words are never backwards. It stays where
+## it is on the hand. (The Modmenu, the console, Budget, Testing.)
+static func face_you(panel: Node3D, pl: VRPlayer) -> void:
+	var d := panel.global_position - pl.head
+	if d.length() < 0.05:
+		return
+	d = d.normalized()
+	var up := pl.head_basis.y
+	if absf(d.dot(up)) > 0.97:
+		up = -pl.head_basis.z
+	panel.global_basis = Basis.looking_at(d, up)
+
+
+## Where a platform goes: under that hand, turned the way you face (on a
+## computer: right under you). The Developer menu's PLATFORMS too.
+static func platform_spot(pl: VRPlayer, side: int, desktop: bool, half: Vector3) -> Transform3D:
+	var f := pl.head_basis * Vector3(0, 0, -1)
+	var basis := Basis(Vector3.UP, atan2(-f.x, -f.z))
+	var center: Vector3 = pl.hands[side].pos - Vector3(0, VRPlayer.HAND_R + half.y + 0.01, 0)
+	if desktop:
+		center = pl.desk_body - Vector3(0, VRPlayer.DESK_R + half.y + 0.01, 0)
+	return Transform3D(basis, center)
 
 
 func _drop_platform(side: int) -> void:

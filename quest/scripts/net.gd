@@ -678,6 +678,20 @@ static func _may_vent(p: Dictionary) -> bool:
 	return bool(p.get("owner", false)) or str(p.get("pass_rtype", "")) in Roles.VENT_ROLES
 
 
+## (V2.8.0) GHOSTFUZZ from the Developer menu: JUNIOR DEVELOPERs too (their
+## pass, which only the developer's stamp makes).
+static func _may_ghost(p: Dictionary) -> bool:
+	return str(p.get("pass_rtype", "")) == "JUNIOR-DEVELOPER"
+
+
+## (V2.8.0) Hosting: the changes to the map's objects so far, to someone who
+## just came in (only if there are any).
+func _send_objects(peer: int) -> void:
+	if main.devmenu == null or main.devmenu.objects.states.is_empty():
+		return
+	_send_event(peer, main.devmenu.objects.all_events())
+
+
 func _on_join_request(msg: Dictionary) -> void:
 	var from := str(msg.get("from", ""))
 	if from == "":
@@ -951,6 +965,17 @@ func send_event_all(ev: Dictionary) -> void:
 		_send_event_all(ev)
 
 
+## Hosting: to everyone but one (the one it came from).
+func send_event_except(s: int, ev: Dictionary) -> void:
+	if mode != HOSTING:
+		return
+	for o in players:
+		if o != 0 and o != s:
+			_send_event(int(players[o]["peer"]), ev)
+	for w in watchers:
+		_send_event(int(w), ev)
+
+
 func send_event_to(s: int, ev: Dictionary) -> void:
 	if mode == HOSTING and players.has(s) and s != 0:
 		_send_event(int(players[s]["peer"]), ev)
@@ -1050,6 +1075,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 					_send_roster()
 					if netgame:
 						netgame.on_watcher(peer)
+					_send_objects(peer)
 					return
 				if kicked_ids.has(pid):
 					# kicked from this room (the NonSaver's hidden menu): not back in
@@ -1080,6 +1106,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				_send_roster()
 				if netgame:
 					netgame.on_player_joined(s)
+				_send_objects(peer)
 				if not was:
 					print(Net.who_line("Player joined", p["name"], p["color"], pid, p["owner"] or p["pass_owner"]))
 					main.ui.toast(p["name"] + " joined", Color("#7bed9f"))
@@ -1104,6 +1131,11 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				# a mod's FLING HAMMER hit one of our bots (we run the bots here)
 				if s > 0 and players.has(s) and _may_vent(players[s]) and str(players[s].get("item", "")) == "hammer" and main.vents:
 					main.vents.fling_bot(int(ev.get("b", -1)), ev.get("f", []))
+			"ob":
+				# (V2.8.0) the developer changed one of the map's objects:
+				# here too, and on to everyone else (nobody else may)
+				if s > 0 and players.has(s) and str(players[s].get("role", "")) == "DEVELOPER" and main.devmenu:
+					main.devmenu.objects.host_event(s, ev)
 		return
 	if s < 0 or not players.has(s):
 		return
@@ -1130,7 +1162,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		p["wardrobe"] = (pkt[1] & 4) != 0
 		p["pose"] = unpack_pose(pkt, 2)
 		p["vents"] = (pkt[1] & 8) != 0 and (_may_vent(p) or _pickles_in_hall(p))
-		p["ghost"] = (pkt[1] & 16) != 0 and _may_vent(p)
+		p["ghost"] = (pkt[1] & 16) != 0 and (_may_vent(p) or _may_ghost(p))
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
 
@@ -1211,6 +1243,10 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			"gs", "ge", "wv":
 				if mode == JOINED and netgame:
 					netgame.client_event(ev)
+			"ob", "obs":
+				# (V2.8.0) the map's objects, as the developer changed them
+				if mode == JOINED and main.devmenu:
+					main.devmenu.objects.client_event(ev)
 		return
 	if pkt[0] == 4:
 		if mode == JOINED and netgame:

@@ -145,7 +145,8 @@ var pickles_pf := "a5a979faea3a9d27469c2489fabdf4fcf1ab7e2ace208d585324363407b97
 ## spiritB's PlayFab ID and in-game ID, hashed (vars: the self-test swaps them)
 var spirit_pf := "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a"
 var spirit_id := "7e9af11dd885543d8b6787264d4d8ca6cfc78eccffcd138297a8ebcf74fd39af"
-## GHOSTFUZZ: on from the Modmenu (ghost_on), then A hides you (ghost)
+## GHOSTFUZZ: on from the Modmenu (ghost_on), or (V2.8.0) the Developer
+## menu, then A hides you (ghost)
 var ghost_on := false
 var ghost := false
 ## your hand meshes (mitt, thumb) and the blue balls you see instead while a ghost
@@ -1030,7 +1031,8 @@ func update(dt: float, now: float) -> void:
 			set_death(false)
 		if item != "" and item != PICKLES and not BANANAS.has(item):
 			set_item("")
-		if ghost_on:
+		# (V2.8.0: the Developer menu's GHOSTFUZZ is the developers' own)
+		if ghost_on and not (main.devmenu != null and main.devmenu.allowed()):
 			set_ghost_on(false)
 		if modmenu_on:
 			set_modmenu(false)

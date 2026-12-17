@@ -128,6 +128,9 @@ const FLY_SPEED := 10.0
 var noclip := false
 ## the Modmenu's FLY on a computer: no falling, fly the way you look
 var desk_fly := false
+## (V2.8.0) the Developer menu's LONG ARMS: your hands reach this many times
+## as far from your head (1: normal)
+var arm_scale := 1.0
 ## the NonSaver's hidden menu: FAST FLY flies this many times faster, SPEED
 ## BOOST throws you this many times harder (1: normal, as everywhere else)
 var fly_mult := 1.0
@@ -447,9 +450,13 @@ func _update_head() -> void:
 func _target(h: Hand) -> Vector3:
 	var out := rig_pos + rig_basis * h.local
 	var d := out - head
+	if arm_scale != 1.0:
+		d *= arm_scale
+		out = head + d
 	var l := d.length()
-	if l > MAX_ARM:
-		out = head + d * (MAX_ARM / l)
+	var most := MAX_ARM * arm_scale
+	if l > most:
+		out = head + d * (most / l)
 	return out
 
 
@@ -690,7 +697,7 @@ func update_vr(dt: float, now: float) -> void:
 	if noclip:
 		near = PackedInt32Array()
 	else:
-		near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9 + vel.length() * dt)
+		near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM * arm_scale + 0.9 + vel.length() * dt)
 
 	# 2. hands: keep anchored hands stuck, detect new touches
 	var bounced := false
@@ -869,7 +876,7 @@ func _rope_frame(dt: float) -> void:
 	_update_head()
 	vel = rope_vel
 	rope_push = Vector3.ZERO
-	near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM + 0.9)
+	near = phys_only if not phys_only.is_empty() else phys.gather(head.x, head.y - 0.3, head.z, MAX_ARM * arm_scale + 0.9)
 	if phys.resolve_sphere(near, head, HEAD_R, vel, true):
 		rope_push = phys.rs_pos - head
 		rig_pos += rope_push

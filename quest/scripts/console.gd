@@ -111,6 +111,8 @@ func update(_dt: float, now: float) -> void:
 	if both and not both_was and _allowed():
 		set_open(not open)
 	both_was = both
+	if open:
+		ModMenu.face_you(panel, player)
 	if open and now >= poll_at:
 		poll_at = now + POLL
 		poll()
@@ -127,6 +129,8 @@ func set_open(v: bool) -> void:
 	open = v
 	panel.visible = v
 	ui.hide_watch = v
+	if v:
+		ModMenu.face_you(panel, player)
 	poll_at = 0.0
 	sfx.click(player.head)
 	player.haptic(player.hands[0], 0.4, 0.03)

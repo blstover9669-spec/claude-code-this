@@ -12,6 +12,9 @@ extends Node3D
 ##     what's new in each update, the newest at the top (it comes from the
 ##     internet: see UpdateLog). Scroll it with the scroll bar on its right
 ##     (touch it and slide), either thumbstick, or a mouse wheel.
+##   DEV SETTINGS (V2.8.0: only for the DEVELOPER and JUNIOR DEVELOPERs)
+##     DEVELOPER MENU  ON: tap B on the right controller (B on a computer)
+##                     and the Developer menu opens (see DevMenu). Saved.
 ## Touch a bar and slide along it to set it (saved). Press the menu button
 ## again to close it. It works anywhere, even in the tutorial.
 
@@ -20,12 +23,20 @@ const H := 0.46
 const BAR_W := 0.3
 const BAR_H := 0.036
 const BAR_X := 0.03
+## DEV SETTINGS: the DEVELOPER MENU switch
+const DEV_SW_X := 0.16
+const DEV_SW_Y := 0.09
+const DEV_SW_W := 0.13
+const DEV_SW_H := 0.056
 ## the bars: [name, y on the panel, profile key, bus] (V2.7.0: VOICES, how
 ## loud everyone's voices are in voice chat)
 const BARS := [["MUSIC", 0.11, "music", "Music"], ["SOUNDS", 0.04, "sfx", "Sfx"], ["VOICES", -0.03, "voices", "Voice"]]
-## the tabs along the top
+## the tabs along the top (V2.8.0: DEV SETTINGS too, for developers)
 const TABS := ["SETTINGS", "UPDATE LOG"]
+const DEV_TAB := "DEV SETTINGS"
 const TAB_W := 0.27
+## three tabs: narrower, smaller words
+const TAB_W3 := 0.185
 const TAB_H := 0.052
 const TAB_Y := 0.186
 ## the UPDATE LOG: how many lines show, where the first and last are, how
@@ -64,8 +75,15 @@ var was_down := false
 var touching := [false, false]
 var save_at := -1.0
 var clock := 0.0
-## 0 SETTINGS, 1 UPDATE LOG
+## 0 SETTINGS, 1 UPDATE LOG, 2 DEV SETTINGS
 var tab := 0
+## the tabs the panel was built with
+var built_tabs: Array = []
+## DEV SETTINGS: the DEVELOPER MENU switch {"box", "label"} and the lines under it
+var dev_switch: Dictionary = {}
+var dev_note: Label3D
+var dev_touch := [false, false]
+var dev_cool := 0.0
 ## per tab: its button {"box", "label"}, and what's on it
 var tab_buttons: Array = []
 var pages: Array = []
@@ -160,8 +178,8 @@ func update(dt: float, now: float) -> void:
 		# the tabs
 		var on_tab := -1
 		if near_it:
-			for i in range(TABS.size()):
-				if absf(lp.x - _tab_x(i)) < TAB_W * 0.5 + 0.01 and absf(lp.y - TAB_Y) < TAB_H * 0.5 + 0.012:
+			for i in range(built_tabs.size()):
+				if absf(lp.x - _tab_x(i)) < _tab_w() * 0.5 + 0.01 and absf(lp.y - TAB_Y) < TAB_H * 0.5 + 0.012:
 					on_tab = i
 		if on_tab >= 0 and on_tab != tab_touch[hi] and on_tab != tab:
 			select_tab(on_tab)
@@ -169,8 +187,10 @@ func update(dt: float, now: float) -> void:
 		tab_touch[hi] = on_tab
 		if tab == 0:
 			_bars_touch(hi, lp, near_it, now)
-		else:
+		elif tab == 1:
 			_scroll_touch(hi, lp, near_it)
+		else:
+			_dev_touch(hi, lp, near_it, now)
 	if tab == 1:
 		_log_update(dt)
 
@@ -256,7 +276,7 @@ func _thumb_h() -> float:
 
 
 func select_tab(i: int) -> void:
-	if i == tab or i < 0 or i >= TABS.size():
+	if i == tab or i < 0 or i >= built_tabs.size():
 		return
 	tab = i
 	if panel:
@@ -269,6 +289,10 @@ func select_tab(i: int) -> void:
 func toggle() -> void:
 	open = not open
 	if open:
+		# (a developer now, or not any more: the tabs change)
+		if panel and built_tabs != tabs():
+			panel.queue_free()
+			panel = null
 		_build()
 		# in front of you, a little below your eyes, facing you
 		var f := player.head_basis * Vector3(0, 0, -1)
@@ -279,6 +303,7 @@ func toggle() -> void:
 		for i in range(bars.size()):
 			_show_bar(i)
 		_ids()
+		_show_dev()
 		_show_tab()
 		if tab == 1:
 			main.update_log.refresh(clock)
@@ -313,7 +338,7 @@ func _show_bar(i: int) -> void:
 
 ## The chosen tab lit up, and what's on it.
 func _show_tab() -> void:
-	for i in range(TABS.size()):
+	for i in range(built_tabs.size()):
 		var on := i == tab
 		(pages[i] as Node3D).visible = on
 		var tb: Dictionary = tab_buttons[i]
@@ -346,7 +371,56 @@ func _show_log() -> void:
 
 
 func _tab_x(i: int) -> float:
+	if built_tabs.size() > 2:
+		return (float(i) - 1.0) * (TAB_W3 + 0.015)
 	return (float(i) - 0.5) * (TAB_W + 0.02)
+
+
+func _tab_w() -> float:
+	return TAB_W3 if built_tabs.size() > 2 else TAB_W
+
+
+## The tabs you get: DEV SETTINGS only for the DEVELOPER and JUNIOR DEVELOPERs.
+func tabs() -> Array:
+	var t: Array = TABS.duplicate()
+	if main.roles != null and main.roles.can_dev():
+		t.append(DEV_TAB)
+	return t
+
+
+## Is the DEVELOPER MENU switch on? (saved)
+func dev_menu_on() -> bool:
+	return bool(main.profile.get_value("dev", "menu", false))
+
+
+func set_dev_menu(on: bool) -> void:
+	main.profile.set_value("dev", "menu", on)
+	main.profile.save(main.profile_path)
+	_show_dev()
+	var key := "press B" if main.mode == "desktop" else "tap B"
+	main.ui.toast(("Developer menu on: %s to open it" % key) if on else "Developer menu off", Roles.DEV_COLOR, true)
+
+
+## A hand on the DEVELOPER MENU switch flips it.
+func _dev_touch(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
+	var on_it := near_it and absf(lp.x - DEV_SW_X) < DEV_SW_W * 0.5 + 0.01 and absf(lp.y - DEV_SW_Y) < DEV_SW_H * 0.5 + 0.012
+	if on_it and not dev_touch[hi] and now >= dev_cool and main.roles.can_dev():
+		dev_cool = now + 0.4
+		set_dev_menu(not dev_menu_on())
+		main.sfx.click(panel.global_position)
+		player.haptic(player.hands[hi], 0.4, 0.03)
+	dev_touch[hi] = on_it
+
+
+func _show_dev() -> void:
+	if dev_switch.is_empty():
+		return
+	var on := dev_menu_on()
+	((dev_switch["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = Color("#2ecc40") if on else Color("#ff4136")
+	(dev_switch["label"] as Label3D).text = "ON" if on else "OFF"
+	var who: String = "DEVELOPER" if main.roles.is_developer else "JUNIOR DEVELOPER"
+	var key := "press B" if main.mode == "desktop" else "tap B on your right controller"
+	dev_note.text = "You are: %s\nTurn it on, then %s\nto open the Developer menu." % [who, key]
 
 
 func _log_font() -> Font:
@@ -391,16 +465,22 @@ func _build() -> void:
 	panel.name = "Settings"
 	panel.top_level = true
 	add_child(panel)
+	built_tabs = tabs()
+	if tab >= built_tabs.size():
+		tab = 0
+	tab_buttons.clear()
+	pages.clear()
+	log_labels.clear()
 	_box(panel, Vector3(W, H, 0.012), Vector3(0, 0, -0.008), PANEL)
 	_box(panel, Vector3(W + 0.016, H + 0.016, 0.008), Vector3(0, 0, -0.014), Color("#7bdff2"))
 	# the tabs
-	for i in range(TABS.size()):
+	for i in range(built_tabs.size()):
 		var x := _tab_x(i)
-		var box := _box(panel, Vector3(TAB_W, TAB_H, 0.01), Vector3(x, TAB_Y, 0.0), TRACK)
-		var tl := _label(panel, TABS[i], 0.00062, Vector3(x, TAB_Y, 0.007), DIM)
+		var box := _box(panel, Vector3(_tab_w(), TAB_H, 0.01), Vector3(x, TAB_Y, 0.0), TRACK)
+		var tl := _label(panel, built_tabs[i], 0.00036 if built_tabs.size() > 2 else 0.00062, Vector3(x, TAB_Y, 0.007), DIM)
 		tab_buttons.append({"box": box, "label": tl})
 		var page := Node3D.new()
-		page.name = TABS[i].replace(" ", "_")
+		page.name = str(built_tabs[i]).replace(" ", "_")
 		panel.add_child(page)
 		pages.append(page)
 	# SETTINGS
@@ -435,4 +515,16 @@ func _build() -> void:
 		log_labels.append(l)
 	_box(lg, Vector3(SCROLL_W, SCROLL_TOP - SCROLL_BOTTOM, 0.006), Vector3(SCROLL_X, (SCROLL_TOP + SCROLL_BOTTOM) * 0.5, 0.0), TRACK)
 	scroll_thumb = _box(lg, Vector3(SCROLL_W + 0.008, 1.0, 0.012), Vector3(SCROLL_X, SCROLL_TOP, 0.004), FILL)
+	# DEV SETTINGS: the DEVELOPER MENU switch, and what it does
+	dev_switch = {}
+	dev_note = null
+	if built_tabs.size() > 2:
+		var dp: Node3D = pages[2]
+		var nl := _label(dp, "DEVELOPER MENU", 0.00056, Vector3(DEV_SW_X - DEV_SW_W * 0.5 - 0.03, DEV_SW_Y, 0.002), TEXT)
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var sb := _box(dp, Vector3(DEV_SW_W, DEV_SW_H, 0.01), Vector3(DEV_SW_X, DEV_SW_Y, 0.0), Color("#ff4136"))
+		var sl := _label(dp, "OFF", 0.00056, Vector3(DEV_SW_X, DEV_SW_Y, 0.007), Color.WHITE)
+		dev_switch = {"box": sb, "label": sl}
+		dev_note = _label(dp, "", 0.00042, Vector3(0, -0.04, 0.002), DIM)
+		_show_dev()
 	_label(panel, "Press the menu button again to close", 0.0004, Vector3(0, -0.212, 0.002), Color("#9f8cc9"))

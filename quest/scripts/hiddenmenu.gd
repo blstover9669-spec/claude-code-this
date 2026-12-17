@@ -293,6 +293,8 @@ func set_open(v: bool) -> void:
 	open = v
 	panel.visible = v
 	ui.hide_watch = v
+	if v:
+		ModMenu.face_you(panel, player)
 	sfx.click(player.head)
 	player.haptic(player.hands[0], 0.4, 0.03)
 
@@ -336,6 +338,7 @@ func update(_dt: float, now: float) -> void:
 		y_combo = false
 	y_was = y
 	if open:
+		ModMenu.face_you(panel, player)
 		_poke(now)
 		if page == "kick" and now >= kick_check:
 			kick_check = now + 1.0
@@ -394,44 +397,10 @@ func _poke(now: float) -> void:
 		b["inside"] = inside
 
 
-## Where a ray first meets the world (stepping by the distance to the nearest
-## shape): {"p": the point, "n": the way the surface faces}, or {} if nothing.
+## Where a ray first meets the world: {"p": the point, "n": the way the
+## surface faces}, or {} if nothing (Phys.ray).
 func ray(o: Vector3, d: Vector3, far: float) -> Dictionary:
-	if d == Vector3.ZERO:
-		return {}
-	d = d.normalized()
-	var t := 0.05
-	# (a hand resting on the ground: start past what it's touching)
-	while t < 0.6:
-		var q := o + d * t
-		var ql := phys.gather(q.x, q.y, q.z, 0.5)
-		if ql.is_empty() or phys.sdf(q.x, q.y, q.z, ql) > 0.02:
-			break
-		t += 0.05
-	var steps := 0
-	while t < far and steps < 240:
-		steps += 1
-		var p := o + d * t
-		var lst := phys.gather(p.x, p.y, p.z, 2.0)
-		var dist := 2.0
-		if not lst.is_empty():
-			dist = minf(phys.sdf(p.x, p.y, p.z, lst), 2.0)
-		if dist < 0.02:
-			return {"p": p, "n": _normal(p)}
-		t += maxf(dist * 0.9, 0.02)
-	return {}
-
-
-func _normal(p: Vector3) -> Vector3:
-	var lst := phys.gather(p.x, p.y, p.z, 0.6)
-	if lst.is_empty():
-		return Vector3.UP
-	var e := 0.02
-	var n := Vector3(
-		phys.sdf(p.x + e, p.y, p.z, lst) - phys.sdf(p.x - e, p.y, p.z, lst),
-		phys.sdf(p.x, p.y + e, p.z, lst) - phys.sdf(p.x, p.y - e, p.z, lst),
-		phys.sdf(p.x, p.y, p.z + e, lst) - phys.sdf(p.x, p.y, p.z - e, lst))
-	return n.normalized() if n.length() > 1e-6 else Vector3.UP
+	return phys.ray(o, d, far)
 
 
 ## TELE POINTER: your head goes just off the spot (above it, on a floor) and

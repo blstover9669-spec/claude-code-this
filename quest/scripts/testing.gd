@@ -161,6 +161,7 @@ func update(dt: float, now: float) -> void:
 		set_open(not open)
 	both_was = both
 	if open:
+		ModMenu.face_you(panel, player)
 		_poke(now)
 		var t := _trigger()
 		if t > 0.6 and not trig_was:
@@ -177,6 +178,8 @@ func set_open(v: bool) -> void:
 	open = v
 	panel.visible = v
 	ui.hide_watch = v
+	if v:
+		ModMenu.face_you(panel, player)
 	sfx.click(player.head)
 	player.haptic(player.hands[0], 0.4, 0.03)
 

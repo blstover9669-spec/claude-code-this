@@ -7544,7 +7544,8 @@ func run(main) -> void:
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
 					"cc": _cc_check, "construction": _construction_check, "mineisland": _mine_island_check,
 					"updatelog": _updatelog_check, "minetrap": _minetrap_check,
-					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online}
+					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online,
+					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -7653,6 +7654,7 @@ func run(main) -> void:
 	print("SELFTEST_VOICE ", JSON.stringify(_voice_check()))
 	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
 	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
+	print("SELFTEST_DEVMENU ", JSON.stringify(_devmenu_check()))
 	print("SELFTEST_UPDATELOG ", JSON.stringify(_updatelog_check()))
 	print("SELFTEST_MINETRAP ", JSON.stringify(_minetrap_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
@@ -7746,3 +7748,526 @@ func run(main) -> void:
 	# last, as it breaks the world on purpose
 	print("SELFTEST_HOLLOW ", JSON.stringify(_hollow_check()))
 	g.stop_round(true)
+
+
+## (V2.8.0) DEV SETTINGS and the Developer menu (B): who gets it, the switch,
+## B, the tabs, the mods, the Objects tab (pick, move, size, collisions,
+## delete, undo, redo, physics, the room) and the info; the DEATH dream as a
+## dev trip; hand panels always facing you.
+func _devmenu_check() -> Dictionary:
+	var res := {}
+	var dm: DevMenu = m.devmenu
+	var ob: DevObjects = dm.objects
+	var st: Settings = m.settings
+	var r: Roles = m.roles
+	var ph: Phys = m.level.phys
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_profile.cfg"
+	var keep_owner := r.is_owner
+	var keep_dev := r.is_developer
+	var keep_role: Dictionary = r.role
+	m.profile.set_value("dev", "menu", false)
+	if st.open:
+		st.toggle()
+	_reset(Vector3(2, 1.6, 9))
+	var run := func(frames: int, each := Callable()) -> void:
+		for i in range(frames):
+			if each.is_valid():
+				each.call()
+			m.modmenu.update(DT, now)
+			dm.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+	var tap_b := func(extra: Dictionary) -> void:
+		var k := {"1:by_button": true}
+		k.merge(extra)
+		dm.fake = k
+		run.call(2)
+		dm.fake = {}
+		run.call(2)
+	var poke := func(id: String) -> void:
+		var c: Dictionary = dm.by_id[id]
+		var xf: Transform3D = dm.panel.global_transform
+		dm.fake_hands = [Vector3(0, -100, 0), xf * Vector3(c["x"], c["y"], 0.01)]
+		run.call(1)
+		dm.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+		run.call(1)
+		dm.fake_hands = []
+	var type_in := func(box: String, v: float) -> void:
+		dm.press(box)
+		for ch in String.num(v, 2):
+			dm.press("k_" + ch)
+		dm.press("k_OK")
+	# players: no DEV SETTINGS, and B does nothing
+	r.is_owner = false
+	r.is_developer = false
+	r.role = {}
+	res["players_no_dev_tab"] = not st.tabs().has("DEV SETTINGS")
+	tap_b.call({})
+	res["players_b_does_nothing"] = not dm.open
+	# the developer: DEV SETTINGS, but B does nothing until it's switched on
+	r.is_owner = true
+	r.is_developer = true
+	res["developer_dev_tab"] = st.tabs() == ["SETTINGS", "UPDATE LOG", "DEV SETTINGS"]
+	tap_b.call({})
+	res["switch_off_b_does_nothing"] = not dm.open
+	# the switch, poked on the DEV SETTINGS tab
+	st.fake = {"menu": false}
+	st.update(DT, now)
+	st.fake = {"menu": true}
+	st.update(DT, now)
+	st.fake = {"menu": false}
+	st.update(DT, now)
+	st.select_tab(2)
+	res["dev_tab_shown"] = st.open and st.built_tabs.size() == 3 and (st.pages[2] as Node3D).visible \
+		and (st.tab_buttons[2]["label"] as Label3D).text == "DEV SETTINGS"
+	var sx: Transform3D = st.panel.global_transform
+	st.fake_hands = [sx * Vector3(Settings.DEV_SW_X, Settings.DEV_SW_Y, 0.01), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	st.fake_hands = []
+	res["switch_turns_it_on"] = st.dev_menu_on() and (st.dev_switch["label"] as Label3D).text == "ON" \
+		and ((st.dev_switch["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color == Color("#2ecc40")
+	st.toggle()
+	st.fake = {}
+	# B opens it in front of you, facing you; X + B is something else; B closes
+	tap_b.call({})
+	var to_panel: Vector3 = dm.panel.global_position - P.head
+	var fwd := P.head_basis * Vector3(0, 0, -1)
+	res["b_opens_in_front"] = dm.open and dm.panel.visible and to_panel.length() < 0.8 and to_panel.normalized().dot(fwd) > 0.7
+	res["faces_you_not_backwards"] = dm.panel.global_transform.basis.z.normalized().dot(-to_panel.normalized()) > 0.95
+	var tabs: Array = dm.tab_labels.map(func(l): return (l as Label3D).text)
+	res["title_and_tabs"] = tabs == ["Mods", "Objects", "Ingame\ninformation"] and dm.page == 0 \
+		and dm.panel.get_children().any(func(n): return n is Label3D and (n as Label3D).text == "Developer menu")
+	res["black_white_text"] = dm.tab_labels.all(func(l): return not (l as Label3D).double_sided)
+	tap_b.call({"0:ax_button": true})
+	res["x_and_b_not_this"] = dm.open
+	tap_b.call({})
+	res["b_closes"] = not dm.open and not dm.panel.visible
+	tap_b.call({})
+	# Mods: FLY (poked), the right trigger flies the way that hand points
+	poke.call("fly")
+	var fc: Dictionary = dm.by_id["fly"]
+	res["fly_poked_on"] = dm.fly and (fc["label"] as Label3D).text == "ON" \
+		and (fc["fill"].material_override as StandardMaterial3D).albedo_color == DevMenu.ON
+	dm.test_aim = [Vector3.ZERO, Vector3(0, 0.3, -1)]
+	dm.fake = {"1:trigger": 1.0}
+	run.call(2)
+	res["fly_right_trigger"] = P.fly_dir.normalized().dot(Vector3(0, 0.3, -1).normalized()) > 0.95
+	dm.fake = {}
+	run.call(2)
+	res["fly_stops"] = P.fly_dir == Vector3.ZERO
+	run.call(30)
+	poke.call("fly")
+	res["fly_poked_off"] = not dm.fly and (fc["label"] as Label3D).text == "OFF" \
+		and (fc["fill"].material_override as StandardMaterial3D).albedo_color == DevMenu.OFF
+	dm.test_aim = [Vector3.ZERO, Vector3.ZERO]
+	_reset(Vector3(2, 1.6, 9))
+	# PLATFORMS: a grip, or X held a moment (a tap of X is still a tap)
+	dm.press("platforms")
+	dm.fake = {"1:grip": 1.0}
+	run.call(2)
+	var hy: float = P.hands[1].pos.y
+	res["grip_platform"] = dm.plat_on[1] and ph.cy[dm.plat_col[1]] < hy and ph.cy[dm.plat_col[1]] > hy - 0.2
+	dm.fake = {}
+	run.call(2)
+	res["let_go_no_platform"] = not dm.plat_on[1] and ph.cy[dm.plat_col[1]] < -500.0
+	dm.fake = {"0:ax_button": true}
+	run.call(5)
+	var tap_no: bool = not dm.plat_on[0]
+	run.call(30)
+	res["x_held_platform"] = tap_no and dm.plat_on[0] and dm.face_busy()
+	dm.fake = {}
+	run.call(2)
+	res["x_platform_gone"] = not dm.plat_on[0] and not m.modmenu.open and not dm.face_busy()
+	dm.press("platforms")
+	# LONG ARMS
+	P.hands[1].local = P.head_local + Vector3(0.3, -0.3, -0.5)
+	dm.press("arms")
+	run.call(2)
+	var raw: Vector3 = P.rig_pos + P.rig_basis * P.hands[1].local - P.head
+	res["long_arms_reach"] = P.arm_scale == DevMenu.ARM_SCALE \
+		and absf(P._target(P.hands[1]).distance_to(P.head) / raw.length() - DevMenu.ARM_SCALE) < 0.01
+	dm.press("arms")
+	run.call(2)
+	res["long_arms_off"] = P.arm_scale == 1.0
+	_reset(Vector3(2, 1.6, 9))
+	# TELEPORT: hold the left trigger aiming at the ground ahead, let go
+	dm.press("teleport")
+	run.call(30)
+	var before: Vector3 = P.head
+	dm.test_aim = [Vector3(0.1, -0.12, -1.0).normalized(), Vector3.ZERO]
+	dm.fake = {"0:trigger": 1.0}
+	run.call(3)
+	var aimed: Dictionary = dm.tele_hit[0]
+	res["teleport_aims"] = not aimed.is_empty() and dm.line_tele.visible and dm.ring_tele.visible
+	dm.fake = {}
+	run.call(2)
+	res["teleport_lands"] = not aimed.is_empty() and P.head.distance_to(aimed["p"]) < 1.6 and P.head.distance_to(before) > 1.0
+	dm.press("teleport")
+	dm.test_aim = [Vector3.ZERO, Vector3.ZERO]
+	_reset(Vector3(2, 1.6, 9))
+	run.call(2)
+	# a JUNIOR DEVELOPER: GHOSTFUZZ stays on (and the room lets it), no Objects
+	r.is_owner = false
+	r.is_developer = false
+	r.role = {"role": "JUNIOR-DEVELOPER"}
+	dm.press("ghost")
+	m.vents.update(DT, now)
+	res["junior_ghostfuzz"] = m.vents.ghost_on and Net._may_ghost({"pass_rtype": "JUNIOR-DEVELOPER"}) \
+		and not Net._may_ghost({"pass_rtype": "CONTENT CREATOR"})
+	dm.press("ghost")
+	res["ghostfuzz_off"] = not m.vents.ghost_on
+	dm.press("tab1")
+	res["junior_no_objects"] = dm.page == 0 and dm.status_label.text.contains("only the DEVELOPER") and dm.lock_note.visible
+	dm.press("pointer")
+	res["junior_no_pointer"] = not dm.pointer_on()
+	dm.press("pointer")
+	# the developer again: Ingame information
+	r.is_owner = true
+	r.is_developer = true
+	r.role = {}
+	dm.press("tab2")
+	var iv: Array = dm.info_values.map(func(l): return (l as Label3D).text)
+	res["info_offline"] = dm.page == 2 and iv[0] == "Not in a server" and iv[1] == "Offline" and iv[2] == m.identity.id \
+		and str(iv[3]).contains(Net.clean_name(P.pname))
+	var net: Net = m.net
+	var keep_mode: int = net.mode
+	var keep_players: Dictionary = net.players
+	net.mode = Net.HOSTING
+	net.private_room = true
+	net.code = "4821"
+	net.players = {0: {"name": "pip"}, 1: {"name": "trumble"}}
+	dm._refresh_info()
+	iv = dm.info_values.map(func(l): return (l as Label3D).text)
+	res["info_in_a_room"] = iv[0] == str(net.my_id).to_upper() and iv[0] != "" and iv[1] == "Private (code 4821)" and iv[3] == "pip, trumble"
+	net.mode = keep_mode
+	net.private_room = false
+	net.code = ""
+	net.players = keep_players
+	# Objects: the pointer picks a boulder (the first one a ray from above meets first)
+	dm.press("tab1")
+	res["objects_tab"] = dm.page == 1 and (dm.pages[1] as Node3D).visible and not dm.lock_note.visible
+	dm.press("pointer")
+	ob.know_all_now()
+	var bi := -1
+	var from := Vector3.ZERO
+	var to_it := Vector3.ZERO
+	for i in range(ob.objs.size()):
+		if ob.kind(i) != "boulder" or not ob.has_cols(i):
+			continue
+		var c: Vector3 = (ob.boxes[i] as AABB).get_center()
+		var f := c + Vector3(0.0, 5.0, 0.4)
+		var got := ob.pick(f, c - f)
+		if not got.is_empty() and int(got["i"]) == i:
+			bi = i
+			from = f
+			to_it = c - f
+			break
+	dm.set_open(false)
+	dm.fake_hands = [Vector3(0, -100, 0), from]
+	dm.test_aim = [Vector3.ZERO, to_it]
+	dm.fake = {"1:trigger": 1.0}
+	run.call(1)
+	dm.fake = {}
+	run.call(1)
+	res["pointer_picks"] = bi >= 0 and ob.selected == bi and dm.obj_name.text == ob.names[bi] \
+		and ob.highlight != null and ob.highlight.visible and (ob.highlight.material_override as StandardMaterial3D).albedo_color.b > 0.9
+	res["pointer_line_blue"] = dm.line_point.visible and (dm.line_point.material_override as StandardMaterial3D).albedo_color == DevMenu.BLUE
+	dm.fake_hands = []
+	dm.test_aim = [Vector3.ZERO, Vector3.ZERO]
+	dm.set_open(true)
+	dm.press("tab1")
+	if bi < 0 or ob.selected != bi:
+		return res
+	# Position X: typed, it moves (drawn, and its collisions with it)
+	var c0 := int(ob.objs[bi]["c"][0])
+	var p0: Vector3 = ob.state(bi)["p"]
+	var want_x := snappedf(p0.x + 3.0, 0.01)
+	type_in.call("px", want_x)
+	run.call(1)
+	var st1: Dictionary = ob.state(bi)
+	var part: Dictionary = ob.parts.get(bi, {})
+	res["typed_x_moves_it"] = absf((st1["p"] as Vector3).x - want_x) < 0.001 and not part.is_empty() \
+		and (part["node"] as Node3D).global_position.distance_to(st1["p"]) < 0.001 and (part["node"] as Node3D).visible
+	var solid := m.level.get_node("world_solid") as MeshInstance3D
+	res["out_of_the_big_mesh"] = solid.mesh != m.level.meshes["world_solid"] and (part["node"] as Node).get_parent() == solid
+	var oc: Vector3 = part["snaps"][0]["c"]
+	var cp0: int = part["copies"][0]
+	var nc := oc + Vector3((st1["p"] as Vector3).x - p0.x, 0, 0)
+	res["collisions_follow"] = ph.cx[c0] > 1000.0 and Vector3(ph.cx[cp0], ph.cy[cp0], ph.cz[cp0]).distance_to(nc) < 0.01 \
+		and ph.sdf(nc.x, nc.y, nc.z, ph.gather(nc.x, nc.y, nc.z, 0.5)) < 0.0
+	# Scale Y 2, undo, redo, undo
+	type_in.call("sy", 2.0)
+	var sc: Vector3 = (part["node"] as Node3D).transform.basis.get_scale()
+	res["typed_scale"] = (ob.state(bi)["s"] as Vector3).y == 2.0 and absf(sc.y - 2.0) < 0.001 and absf(sc.x - 1.0) < 0.001
+	dm.press("undo")
+	res["undo"] = (ob.state(bi)["s"] as Vector3).y == 1.0 and dm.status_label.text.begins_with("Undid")
+	dm.press("redo")
+	res["redo"] = (ob.state(bi)["s"] as Vector3).y == 2.0
+	dm.press("undo")
+	# Collisions off and on
+	dm.press("collisions")
+	res["collisions_off"] = not ob.state(bi)["c"] and ph.cy[cp0] < -4000.0 and (dm.by_id["collisions"]["label"] as Label3D).text == "OFF"
+	dm.press("collisions")
+	res["collisions_on"] = ob.state(bi)["c"] and ph.cy[cp0] > -100.0 and (dm.by_id["collisions"]["label"] as Label3D).text == "ON"
+	# Delete, and Undo brings it back
+	dm.press("delete")
+	res["delete"] = ob.state(bi)["d"] and not (part["node"] as Node3D).visible and ph.cy[cp0] < -4000.0 and not ob.highlight.visible
+	dm.press("undo")
+	res["undo_brings_it_back"] = not ob.state(bi)["d"] and (part["node"] as Node3D).visible and ph.cy[cp0] > -100.0
+	# Physics: 3 m up, it falls and lands; a hand knocks it; the room hears
+	var lifted: Vector3 = (ob.state(bi)["p"] as Vector3) + Vector3(0, 3, 0)
+	type_in.call("py", lifted.y)
+	ob.sent.clear()
+	dm.press("physics")
+	for i in range(int(3.0 / DT)):
+		ob.update(DT, now)
+		now += DT
+	var landed: Vector3 = ob.state(bi)["p"]
+	res["physics_falls_and_lands"] = ob.state(bi)["f"] and landed.y < lifted.y - 2.0 and (part["vel"] as Vector3).length() < 0.3
+	res["physics_sent_to_room"] = ob.sent.size() >= 3 and bool(ob.sent.back()["st"]["f"])
+	var bb: AABB = ob.boxes[bi]
+	var keep_h: Vector3 = P.hands[1].pos
+	P.hands[1].pos = landed + Vector3(0, bb.size.y * 0.5, 0)
+	P.hands[1].vel = Vector3(6, 0, 0)
+	ob.update(DT, now)
+	now += DT
+	res["hand_knocks_it"] = (part["vel"] as Vector3).x > 3.0
+	P.hands[1].pos = keep_h
+	P.hands[1].vel = Vector3.ZERO
+	dm.press("physics")
+	res["physics_off_stops"] = not ob.state(bi)["f"] and not ob.sim.has(bi) and (part["vel"] as Vector3) == Vector3.ZERO
+	# the room: all of it for someone joining; the map back; the joiner's copy
+	var evs := ob.all_events()
+	var where: Vector3 = ob.state(bi)["p"]
+	res["room_gets_all"] = evs["t"] == "obs" and (evs["all"] as Array).size() == ob.states.size() and ob.states.has(bi)
+	ob.reset_all()
+	res["reset_puts_the_map_back"] = ob.states.is_empty() and ob.parts.is_empty() and solid.mesh == m.level.meshes["world_solid"] \
+		and absf(ph.cx[c0] - oc.x) < 1e-6 and ph.cy[cp0] < -4000.0
+	ob.client_event(JSON.parse_string(JSON.stringify(evs)))
+	res["joiner_sees_it"] = ob.states.has(bi) and ob.parts.has(bi) and (ob.state(bi)["p"] as Vector3).distance_to(where) < 0.01
+	ob.client_event({"t": "ob", "i": 99999, "st": DevObjects.pack(ob.base(0))})
+	ob.client_event({"t": "ob", "i": 0, "st": {"p": ["x", 0, 0], "s": [1, 1, 1]}})
+	res["bad_ones_ignored"] = not ob.states.has(0) and not ob.states.has(99999)
+	# the host takes changes from the developer only
+	ob.reset_all()
+	var ev := {"t": "ob", "i": bi, "st": DevObjects.pack({"p": p0 + Vector3(0, 1, 0), "s": Vector3.ONE, "d": false, "c": true, "f": false})}
+	var pkt := PackedByteArray([3])
+	pkt.append_array(JSON.stringify(ev).to_utf8_buffer())
+	net.players = {1: {"peer": 77, "role": "MODERATOR", "name": "mod"}}
+	net._host_packet(77, pkt, now)
+	var mod_refused := not ob.states.has(bi)
+	net.players[1]["role"] = "DEVELOPER"
+	net._host_packet(77, pkt, now)
+	res["host_takes_developer_only"] = mod_refused and ob.states.has(bi)
+	net.players = keep_players
+	ob.reset_all()
+	# no changes in the ERROR world
+	var keep_wreck = m.level.wreck
+	m.level.wreck = Wreck.new()
+	dm.press("delete")
+	res["not_in_the_error_world"] = not ob.state(bi)["d"] and dm.status_label.text.contains("ERROR world")
+	m.level.wreck = keep_wreck
+	dm.press("pointer")
+	ob.select(-1)
+	dm.set_open(false)
+	# the dream as a dev trip: caught, you just wake up (no curse)
+	var dd: DeathDream = m.death_dream
+	var dd_run := func(sec: float) -> void:
+		for i in range(int(round(sec / DT))):
+			P.update_vr(DT, now)
+			dd.update(DT, now)
+			now += DT
+	_reset(Vector3(3, 1.5, 9))
+	_steps(0.3, func(_t): pass)
+	res["dream_dev_trip"] = dd.dev_start() and dd.active and dd.dev_trip
+	dd_run.call(1.0)
+	dd.t = DeathDream.FALL_AT - 0.05
+	dd_run.call(2.0)
+	var hd: Vector3 = P.rig_pos + P.rig_basis * P.head_local
+	dd.mon_pos = Vector3(hd.x + 0.3, DeathDream.BACK_AT.y, hd.z)
+	dd_run.call(DT)
+	var caught: bool = dd.phase == "caught"
+	dd_run.call(DeathDream.CURSE_AT + DeathDream.FADE * 2.0 + 0.5)
+	res["dream_caught_no_curse"] = caught and not dd.cursed and not DeathDream.is_cursed(m.profile) and not dd.active \
+		and not dd.dev_trip and dd.back == null and not P.room_mode
+	# the hand panels face you: the Modmenu's, with the hand turned any way
+	var mm: ModMenu = m.modmenu
+	_reset(Vector3(2, 1.6, 9))
+	var keep_b: Basis = P.hands[0].basis_local
+	P.hands[0].local = P.head_local + Vector3(-0.15, -0.35, -0.35)
+	var ok := true
+	for b in [Basis.IDENTITY, Basis(Vector3.FORWARD, PI * 0.5), Basis(Vector3.FORWARD, -PI * 0.5), Basis(Vector3.UP, PI)]:
+		P.hands[0].basis_local = b
+		P.update_vr(DT, now)
+		now += DT
+		ModMenu.face_you(mm.panel, P)
+		var d: Vector3 = (P.head - mm.panel.global_position).normalized()
+		var z: Vector3 = mm.panel.global_transform.basis.z.normalized()
+		var up: Vector3 = mm.panel.global_transform.basis.y.normalized()
+		# (facing your eyes, and as upright for you as it can be)
+		var best_up: Vector3 = (P.head_basis.y - d * P.head_basis.y.dot(d)).normalized()
+		if z.dot(d) < 0.99 or up.dot(best_up) < 0.99:
+			ok = false
+	res["hand_panels_face_you"] = ok
+	P.hands[0].basis_local = keep_b
+	# all off when the switch goes off
+	m.profile.set_value("dev", "menu", false)
+	dm.press("arms")
+	run.call(2)
+	res["switch_off_all_off"] = not dm.open and P.arm_scale == 1.0 and not dm.arms
+	r.is_owner = keep_owner
+	r.is_developer = keep_dev
+	r.role = keep_role
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	return res
+
+
+## (V2.8.0, live: three games) The developer changes the map's objects in
+## someone's room: the host sees each change (moved, deleted, falling with
+## physics), someone joining later gets them all, nobody else can change
+## anything, and the map is back when you leave.
+func _mp10_objs(ob: DevObjects) -> Array:
+	var out := []
+	for i in range(ob.objs.size()):
+		if ob.kind(i) == "boulder" and ob.has_cols(i):
+			out.append(i)
+			if out.size() == 3:
+				break
+	return out
+
+
+func _mp10_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var ob: DevObjects = m.devmenu.objects
+	# (the dev copy's stamp stands in for the developer's)
+	var dk := CryptoKey.new()
+	if dk.load("user://mp10_dev.pem") != OK:
+		dk = Crypto.new().generate_rsa(2048)
+		dk.save("user://mp10_dev.pem")
+	Roles.test_owner_id = Identity.id_of(dk.save_to_string(true))
+	Roles.test_owner_name_sha = "devy".sha256_text()
+	var ids := _mp10_objs(ob)
+	var i: int = ids[0]
+	var base_i: Vector3 = ob.base(i)["p"]
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["developer_joined"] = _mp2_run(60.0, func() -> bool:
+		return net.players.values().any(func(p): return str(p.get("role", "")) == "DEVELOPER"))
+	res["sees_it_moved"] = _mp2_run(30.0, func() -> bool:
+		return ob.states.has(i) and absf((ob.state(i)["p"] as Vector3).x - (base_i.x + 2.0)) < 0.01)
+	if ob.parts.has(i):
+		var c0 := int(ob.objs[i]["c"][0])
+		var cp0: int = ob.parts[i]["copies"][0]
+		res["drawn_and_solid_there"] = (ob.parts[i]["node"] as Node3D).global_position.distance_to(ob.state(i)["p"]) < 0.01 \
+			and m.level.phys.cx[c0] > 1000.0 and m.level.phys.cy[cp0] > -100.0
+	res["sees_it_deleted"] = _mp2_run(30.0, func() -> bool: return ob.states.has(ids[1]) and bool(ob.state(ids[1])["d"]))
+	var k: int = ids[2]
+	var ys := []
+	res["sees_it_fall"] = _mp2_run(30.0, func() -> bool:
+		if ob.parts.has(k) and ob.states.has(k) and bool(ob.state(k)["f"]):
+			ys.append((ob.parts[k]["shown"] as Vector3).y)
+		return ys.size() >= 2 and float(ys[0]) - float(ys[-1]) > 1.0)
+	res["late_joined"] = _mp2_run(90.0, func() -> bool: return net.players.size() >= 3)
+	_mp2_run(8.0)
+	res["late_ones_change_refused"] = absf((ob.state(i)["p"] as Vector3).x - (base_i.x + 2.0)) < 0.01
+	res["kept_after_developer_left"] = _mp2_run(40.0, func() -> bool:
+		return not net.players.values().any(func(p): return str(p.get("role", "")) == "DEVELOPER")) and ob.states.has(i)
+	_mp2_run(20.0, func() -> bool: return net.players.size() == 1)
+	net.leave("")
+	_mp2_run(1.5)
+	res["map_back_after"] = ob.states.is_empty() and ob.parts.is_empty()
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	return res
+
+
+func _mp10_dev() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var ob: DevObjects = m.devmenu.objects
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "devy".sha256_text()
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	_mp2_setup("DEVY", Vector3(3.0, 1.5, 12.0))
+	m.roles.refresh()
+	res["developer"] = m.roles.is_developer and m.roles.can_dev_objects()
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(2.0)
+	var ids := _mp10_objs(ob)
+	var st: Dictionary = ob.state(ids[0]).duplicate()
+	st["p"] = (st["p"] as Vector3) + Vector3(2, 0, 0)
+	ob.change(ids[0], st, "Moved")
+	_mp2_run(2.0)
+	var st2: Dictionary = ob.state(ids[1]).duplicate()
+	st2["d"] = true
+	ob.change(ids[1], st2, "Deleted")
+	_mp2_run(2.0)
+	var st3: Dictionary = ob.state(ids[2]).duplicate()
+	st3["p"] = (st3["p"] as Vector3) + Vector3(0, 3, 0)
+	st3["f"] = true
+	ob.change(ids[2], st3, "Physics on:")
+	res["falls_and_rests_here"] = _mp2_run(12.0, func() -> bool: return ob.parts.has(ids[2]) and float(ob.parts[ids[2]]["rest"]) < 0.0)
+	res["sent"] = ob.sent.size() >= 5
+	# (stay until the one joining later is in)
+	res["saw_the_late_one"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 3)
+	_mp2_run(5.0)
+	net.leave("")
+	_mp2_run(1.5)
+	res["my_map_back"] = ob.states.is_empty() and ob.parts.is_empty()
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	return res
+
+
+func _mp10_late() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var ob: DevObjects = m.devmenu.objects
+	_mp2_setup("LATEY", Vector3(-2.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room_with_two"] = _mp2_run(80.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room" and int(e[1]["n"]) >= 2:
+				box["id"] = e[0]
+				return true
+		return false)
+	# (the developer's changes happen meanwhile)
+	_mp2_run(16.0)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	var ids := _mp10_objs(ob)
+	res["got_all_the_changes"] = _mp2_run(10.0, func() -> bool:
+		return ob.states.has(ids[0]) and ob.states.has(ids[1]) and ob.states.has(ids[2]) and bool(ob.state(ids[1])["d"]))
+	if ob.parts.has(ids[0]) and ob.parts.has(ids[1]):
+		res["moved_one_there"] = absf((ob.state(ids[0])["p"] as Vector3).x - ((ob.base(ids[0])["p"] as Vector3).x + 2.0)) < 0.01 \
+			and (ob.parts[ids[0]]["node"] as Node3D).visible
+		res["deleted_one_gone"] = not (ob.parts[ids[1]]["node"] as Node3D).visible
+	# not the developer: a change from here goes nowhere
+	var st: Dictionary = ob.state(ids[0]).duplicate()
+	st["p"] = (st["p"] as Vector3) + Vector3(50, 0, 0)
+	net.send_event_host({"t": "ob", "i": ids[0], "st": DevObjects.pack(st)})
+	_mp2_run(4.0)
+	res["own_change_not_echoed"] = absf((ob.state(ids[0])["p"] as Vector3).x - ((ob.base(ids[0])["p"] as Vector3).x + 2.0)) < 0.01
+	_mp2_run(10.0)
+	net.leave("")
+	_mp2_run(1.5)
+	res["map_back_after_leaving"] = ob.states.is_empty() and ob.parts.is_empty()
+	return res

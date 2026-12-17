@@ -41,6 +41,8 @@ const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
 var modmenu: ModMenu
+## (V2.8.0) the Developer menu (B), for the DEVELOPER and JUNIOR DEVELOPERs
+var devmenu: DevMenu
 ## the NonSaver's hidden ADVANCED MODS menu (null everywhere else)
 var advmenu: HiddenMenu
 var console: InGameConsole
@@ -369,6 +371,10 @@ func _exit_desktop() -> void:
 		if p.open:
 			p.set_open(false)
 		p.fake = {}
+	if devmenu:
+		if devmenu.open:
+			devmenu.set_open(false)
+		devmenu.fake = {}
 	mining.fake = {}
 	if rolegiver.open:
 		rolegiver.set_open(false)
@@ -400,6 +406,8 @@ func _desk_input() -> void:
 		modmenu.fake = _modmenu_keys(false, false)
 		if advmenu:
 			advmenu.fake = {"0:by_button": false, "1:ax_button": false, "1:by_button": false, "0:trigger": 0.0, "1:trigger": 0.0}
+		if devmenu:
+			devmenu.fake = _devmenu_keys(false, false, false)
 		desk["down"] = false
 		if tutorial.typing():
 			# (the NAME wall: the letters type, the arrow keys still walk, a click still pokes)
@@ -417,9 +425,11 @@ func _desk_input() -> void:
 	if desk_look_hint:
 		desk_look_hint.visible = not looking
 	# owner panels: 1 console, 2 Budget, 3 Testing (T spawns); F grabs the pickaxe
-	var k1 := Input.is_key_pressed(KEY_1)
-	var k2 := Input.is_key_pressed(KEY_2)
-	var k3 := Input.is_key_pressed(KEY_3)
+	# (not while typing a number in the Developer menu)
+	var dev_typing := devmenu != null and devmenu.typing()
+	var k1 := Input.is_key_pressed(KEY_1) and not dev_typing
+	var k2 := Input.is_key_pressed(KEY_2) and not dev_typing
+	var k3 := Input.is_key_pressed(KEY_3) and not dev_typing
 	console.fake = {"0": k1, "1": k1}
 	budget.fake = {"1:ax_button": k2, "0:by_button": k2}
 	testing.fake = {"0:by_button": k3, "1:by_button": k3, "trigger": 1.0 if Input.is_key_pressed(KEY_T) else 0.0}
@@ -432,6 +442,17 @@ func _desk_input() -> void:
 		var f9 := Input.is_key_pressed(KEY_F9)
 		advmenu.fake = {"0:by_button": f9, "1:ax_button": false, "1:by_button": false, "0:trigger": 0.0,
 			"1:trigger": 1.0 if looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 0.0}
+	if devmenu:
+		# (V2.8.0) the Developer menu: B opens it, the right mouse button is
+		# the right trigger (pointer, teleport), V holds a platform under you
+		devmenu.fake = _devmenu_keys(Input.is_key_pressed(KEY_B) and not typing_name and not dev_typing,
+			looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), Input.is_key_pressed(KEY_V) and not typing_name)
+
+
+## The Developer menu's controls on a computer.
+static func _devmenu_keys(b: bool, trigger: bool, plat: bool) -> Dictionary:
+	return {"1:by_button": b, "0:ax_button": false, "0:by_button": false, "1:ax_button": false,
+		"0:trigger": 0.0, "1:trigger": 1.0 if trigger else 0.0, "0:grip": 0.0, "1:grip": 1.0 if plat else 0.0}
 
 
 ## The Modmenu's controls on a computer.
@@ -826,9 +847,10 @@ func _build() -> void:
 	netgame.setup(self)
 	net.netgame = netgame
 	roles.setup(self)
-	# the owner menus: the owner, and roles allowed the test menus
+	# the owner menus: the owner, and roles allowed the test menus (not while
+	# the Developer menu's PLATFORMS has X or A held as a platform)
 	for menu in [console, budget, testing]:
-		menu.allowed = roles.can_test
+		menu.allowed = func() -> bool: return roles.can_test() and (devmenu == null or not devmenu.face_busy())
 	rolegiver = RoleGiver.new()
 	add_child(rolegiver)
 	rolegiver.setup(self)
@@ -880,6 +902,12 @@ func _build() -> void:
 	settings = Settings.new()
 	add_child(settings)
 	settings.setup(self)
+	if modmenu.full:
+		devmenu = DevMenu.new()
+		devmenu.name = "DevMenu"
+		add_child(devmenu)
+		devmenu.setup(self)
+		level.before_wreck = devmenu.objects.reset_all
 	server_board.playfab = playfab
 	ui.playfab = playfab
 	ui.xmas = xmas
@@ -1102,6 +1130,8 @@ func step(dt: float, now: float) -> void:
 			modmenu.update(dt, now)
 		if advmenu:
 			advmenu.update(dt, now)
+		if devmenu:
+			devmenu.update(dt, now)
 		console.update(dt, now)
 		budget.update(dt, now)
 		testing.update(dt, now)
@@ -1124,6 +1154,8 @@ func step(dt: float, now: float) -> void:
 			modmenu.update(dt, now)
 		if advmenu:
 			advmenu.update(dt, now)
+		if devmenu:
+			devmenu.update(dt, now)
 		console.update(dt, now)
 		budget.update(dt, now)
 		testing.update(dt, now)
@@ -1147,6 +1179,8 @@ func step(dt: float, now: float) -> void:
 		modmenu.update(dt, now)
 		if advmenu:
 			advmenu.update(dt, now)
+		if devmenu:
+			devmenu.update(dt, now)
 		player.desk_panel = console.open or budget.open or testing.open or modmenu.open or (advmenu != null and advmenu.open)
 		var wview: String = wardrobe.view if player.room_mode and wardrobe.active else ""
 		if player.room_mode and wardrobe.active and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
@@ -1242,6 +1276,8 @@ static func night_amount(t: float) -> float:
 func set_online(on: bool) -> void:
 	game.online = on
 	netgame.set_online(on)
+	if devmenu:
+		devmenu.objects.set_online(on, net.mode == Net.HOSTING)
 	ui.labels_dirty = true
 	ui.dirty = true
 
@@ -2063,6 +2099,67 @@ func _setup_shot() -> void:
 							update_log.state = "ok"
 							update_log.fetched_at = clock
 					settings.select_tab(1)
+		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand":
+			# (V2.8.0) the Developer menu open in front of you (its Mods, Objects
+			# or Ingame information tab), the DEV SETTINGS tab, or the Modmenu
+			# on your hand facing you with the hand turned palm-in
+			mode = "vrsim"
+			player.visible = true
+			player.spawn_point = Vector3(2.0, 1.5, 9.0)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.IDENTITY
+			player.needs_spawn = true
+			var frames := [0]
+			sim_step = func(_t: float, _dt: float) -> void:
+				roles.is_owner = true
+				roles.is_developer = true
+				profile.set_value("dev", "menu", true)
+				player.head_basis_local = Basis.from_euler(Vector3(-0.2, 0.0, 0))
+				player.hands[0].local = Vector3(-0.25, 1.15, -0.3)
+				player.hands[1].local = Vector3(0.12, 0.95, -0.2)
+				frames[0] += 1
+				if shot_view == "settings_dev":
+					settings.fake = {"menu": frames[0] > 10}
+					if frames[0] == 12:
+						settings.select_tab(2)
+					return
+				if shot_view == "devmenu_hand":
+					player.head_basis_local = Basis.from_euler(Vector3(-0.5, 0.25, 0))
+					player.hands[0].local = Vector3(-0.12, 1.25, -0.38)
+					player.hands[0].basis_local = Basis.from_euler(Vector3(0.0, -0.6, PI * 0.5))
+					vents.modmenu_on = true
+					roles.role = {"role": "MODERATOR"}
+					if frames[0] == 10:
+						modmenu.set_open(true)
+						modmenu.fly = true
+						modmenu._refresh()
+					return
+				devmenu.fake = {"1:by_button": frames[0] == 10}
+				if frames[0] == 14:
+					if shot_view == "devmenu_info":
+						devmenu.press("tab2")
+					elif shot_view == "devmenu_objects":
+						devmenu.press("tab1")
+						devmenu.press("pointer")
+						devmenu.objects.know_all_now()
+						# the nearest mushroom ahead, picked, and its X being typed
+						var best := -1
+						for i in range(devmenu.objects.objs.size()):
+							if devmenu.objects.kind(i) != "mushroom":
+								continue
+							var c: Vector3 = (devmenu.objects.boxes[i] as AABB).get_center()
+							if c.z < 6.0 and (best < 0 or c.distance_to(level.spawn) < (devmenu.objects.boxes[best] as AABB).get_center().distance_to(level.spawn)):
+								best = i
+						if best >= 0:
+							devmenu.objects.select(best)
+							devmenu.test_aim[1] = ((devmenu.objects.boxes[best] as AABB).get_center() - player.hands[1].pos).normalized()
+							devmenu.press("px")
+							devmenu.press("k_4")
+							devmenu.press("k_.")
+							devmenu.press("k_5")
+					else:
+						devmenu.press("fly")
+						devmenu.press("arms")
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"

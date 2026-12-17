@@ -1,0 +1,1205 @@
+class_name DevMenu
+extends Node3D
+## (V2.8.0) The Developer menu, for the DEVELOPER (the game's developer) and
+## JUNIOR DEVELOPERs (a role only the developer can give). Turn it on first:
+## menu button (☰) -> DEV SETTINGS -> DEVELOPER MENU. Then tap B on the
+## right controller (B on a computer) and it opens in front of you; tap B
+## again to close it. Black, white words, ON green and OFF red. Its tabs are
+## the words down its left side; poke them, and everything else, with either
+## hand (click on a computer).
+##   Mods
+##     FLY         hold the right trigger: you fly the way that hand points
+##     PLATFORMS   hold a grip (or hold X or A a moment): a platform under
+##                 that hand to push off, even in mid-air
+##     GHOSTFUZZ   then tap A: nobody can see you (and back)
+##     LONG ARMS   your arms reach further
+##     TELEPORT    hold either trigger: a line shows where you'll land; let
+##                 go and you're there
+##     TELEPORT TO ERROR WORLD        the Hollow One's ERROR world, the real
+##                                    one (it closes the game when it gets you)
+##     TELEPORT TO DREAM ERROR WORLD  the DEATH dream, as a dev trip: being
+##                                    caught can't curse you
+##   Objects (the DEVELOPER only: JUNIOR DEVELOPERs can't): see DevObjects.
+##     PointToObject  a blue line from your right hand: pull the trigger on
+##                    an object to pick it (it turns blue, its name shows)
+##     Position / Scale  Y X Z boxes: poke one, type on the keys, OK
+##     Physics, Collisions, Delete, Undo, Redo
+##   Ingame information
+##     the multiplayer server you're in, if it's public or private, your
+##     InGameID and who's playing (words only)
+## The right trigger is the pointer's while PointToObject is on, then FLY's,
+## then TELEPORT's; the left trigger is TELEPORT's.
+
+const W := 0.9
+const H := 0.58
+## the tabs down the left (only their words)
+const TABS := ["Mods", "Objects", "Ingame\ninformation"]
+const TAB_Y := [0.16, 0.095, 0.015]
+const TAB_X := -0.41
+const COL_X := -0.19
+const PAGE_X := -0.165
+const RIGHT_X := 0.425
+## colors
+const BG := Color("#000000")
+const TEXT := Color("#ffffff")
+const DIM := Color("#a0a0a0")
+const FAINT := Color("#5c5c5c")
+const LINE := Color("#3c3c3c")
+const EDGE := Color("#e8e8e8")
+const FILL := Color("#121212")
+const ON := Color("#2ecc40")
+const OFF := Color("#ff4136")
+const BLUE := Color("#3d8bff")
+const TELE := Color("#c59bff")
+## draw order: the menu draws over everything (nothing in the world hides it)
+const P_BACK := 70
+const P_CARD := 71
+const P_LINE := 72
+const P_BOX := 73
+const P_FILL := 74
+const P_TEXT := 77
+## the Mods page: [id, name, how]
+const MODS := [
+	["fly", "Fly", "hold the right trigger"],
+	["platforms", "Platforms", "hold a grip, or hold X or A"],
+	["ghost", "GhostFuzz", "then tap A to hide"],
+	["arms", "Long arms", "your arms reach further"],
+	["teleport", "Teleport", "hold a trigger, let go to land"],
+]
+const MOD_Y := [0.085, 0.035, -0.015, -0.065, -0.115]
+const PILL_W := 0.078
+const PILL_H := 0.034
+const PILL_X := 0.38
+## LONG ARMS: how much further
+const ARM_SCALE := 1.4
+const TELE_RANGE := 40.0
+## the pointer's line, as far as it shows when it meets nothing
+const POINT_SHOW := 12.0
+const PLAT_HALF := Vector3(0.17, 0.02, 0.17)
+const FAR := Vector3(0.0, -1000.0, 0.0)
+## X or A held this long: a platform (a quick tap is still a tap)
+const HOLD := 0.25
+## farther than this from your head: it comes back in front of you
+const FOLLOW := 1.6
+## the Objects page: the boxes (Y X Z, in that order) and the keys
+const BOX_X := [-0.035, 0.05, 0.135]
+const AXES := ["y", "x", "z"]
+const BOX_W := 0.08
+const BOX_H := 0.036
+const ROW_POS := -0.015
+const ROW_SCALE := -0.065
+const KEY_X := [0.245, 0.318, 0.391]
+const KEY_Y := [0.03, -0.018, -0.066, -0.114, -0.162]
+const KEYS := [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["-", "0", "."], ["BACK", "OK"]]
+
+var main
+var player: VRPlayer
+var roles: Roles
+var objects: DevObjects
+var open := false
+var panel: Node3D
+## 0 Mods, 1 Objects, 2 Ingame information
+var page := 0
+var pages: Array = []
+## everything you can poke: {"id", "page" (-1: every page), "x", "y", "w",
+## "h", "kind", "fill", "border", "label", "inside": [l, r], "cool"}
+var controls: Array = []
+var by_id := {}
+var tab_labels: Array = []
+var tab_marks: Array = []
+var lock_note: Label3D
+var role_label: Label3D
+var who_label: Label3D
+var fps_label: Label3D
+var status_label: Label3D
+var status_until := 0.0
+var page_title: Label3D
+var page_sub: Label3D
+## Objects: the name, its details, the boxes' words, the keys' area
+var obj_name: Label3D
+var obj_card: Label3D
+var keypad: Node3D
+var card: Node3D
+var box_values := {}
+## Ingame information: the values
+var info_values: Array = []
+var info_at := 0.0
+## the mods
+var fly := false
+var platforms := false
+var arms := false
+var teleport := false
+var pointer := false
+var plat_col := [-1, -1]
+var plat_on := [false, false]
+var plat_mesh: Array[MeshInstance3D] = []
+var face_t := [0.0, 0.0]
+var tele_held := [false, false]
+var tele_hit := [{}, {}]
+var trig_was := [false, false]
+var line_point: MeshInstance3D
+var dot_point: MeshInstance3D
+var line_tele: MeshInstance3D
+var ring_tele: MeshInstance3D
+## B: down, and whether it went with another button (a combo, not this)
+var b_was := false
+var b_combo := false
+var was_allowed := false
+## typing in a box: which ("py", "sx", ...), what's typed, and whether the
+## next key starts it over
+var editing := ""
+var typed := ""
+var fresh := false
+var clock := 0.0
+var presses := 0
+## (self-test, and the computer's keys) controls from here instead of the
+## controllers: "1:by_button", "0:trigger", ... ; hands to poke with; aim
+var fake := {}
+var fake_hands: Array = []
+var test_aim := [Vector3.ZERO, Vector3.ZERO]
+
+
+func setup(p_main) -> void:
+	main = p_main
+	player = main.player
+	roles = main.roles
+	objects = DevObjects.new()
+	objects.name = "DevObjects"
+	add_child(objects)
+	objects.setup(main)
+	var ph: Phys = main.level.phys
+	for side in range(2):
+		plat_col[side] = ph.add_box(FAR, PLAT_HALF, Basis.IDENTITY, "stone")
+		var m := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = PLAT_HALF * 2.0
+		m.mesh = pm
+		var mat := Level.lambert(Color("#1d1d1d"))
+		mat.emission_enabled = true
+		mat.emission = Color("#3d8bff") * 0.3
+		m.material_override = mat
+		m.visible = false
+		m.top_level = true
+		add_child(m)
+		plat_mesh.append(m)
+	line_point = _line(BLUE)
+	dot_point = _dot(BLUE)
+	line_tele = _line(TELE)
+	ring_tele = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.24
+	cm.bottom_radius = 0.24
+	cm.height = 0.012
+	ring_tele.mesh = cm
+	var rm := Level.unshaded(Color(TELE, 0.55))
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_tele.material_override = rm
+	ring_tele.top_level = true
+	ring_tele.visible = false
+	ring_tele.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring_tele)
+
+
+func _line(c: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.007, 0.007, 1.0)
+	mi.mesh = bm
+	mi.material_override = Level.unshaded(c)
+	mi.top_level = true
+	mi.visible = false
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers = Mirror.EYES_ONLY | Horror.VISION
+	add_child(mi)
+	return mi
+
+
+func _dot(c: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.025
+	sm.height = 0.05
+	sm.radial_segments = 12
+	sm.rings = 6
+	mi.mesh = sm
+	mi.material_override = Level.unshaded(c)
+	mi.top_level = true
+	mi.visible = false
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers = Mirror.EYES_ONLY | Horror.VISION
+	add_child(mi)
+	return mi
+
+
+static func _set_line(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+	var d := b - a
+	var l := d.length()
+	if l < 0.01:
+		mi.visible = false
+		return
+	var f := d / l
+	var up := Vector3.UP if absf(f.y) < 0.98 else Vector3.RIGHT
+	var bs := Basis.looking_at(f, up)
+	mi.global_transform = Transform3D(Basis(bs.x, bs.y, bs.z * l), (a + b) * 0.5)
+	mi.visible = true
+
+
+# ================================================================ who
+
+## May you have it? The DEVELOPER and JUNIOR DEVELOPERs, with the switch on.
+func allowed() -> bool:
+	return roles.can_dev() and bool(main.profile.get_value("dev", "menu", false))
+
+
+func can_objects() -> bool:
+	return roles.can_dev_objects()
+
+
+## Typing in a box (the computer's keys go there, not to the game).
+func typing() -> bool:
+	return open and editing != ""
+
+
+func _pressed(side: int, action: StringName) -> bool:
+	var k := "%d:%s" % [side, action]
+	if fake.has(k):
+		return bool(fake[k])
+	var c: XRController3D = player.hands[side].controller
+	return c != null and c.is_button_pressed(action)
+
+
+func _amount(side: int, action: StringName) -> float:
+	var k := "%d:%s" % [side, action]
+	if fake.has(k):
+		return float(fake[k])
+	var c: XRController3D = player.hands[side].controller
+	return c.get_float(action) if c != null else 0.0
+
+
+func _desktop() -> bool:
+	return main.mode == "desktop"
+
+
+func _hand(i: int) -> Vector3:
+	return fake_hands[i] if fake_hands.size() == 2 else player.hands[i].pos
+
+
+## Where a hand points from, and which way (a computer: from your eyes, the
+## way you look).
+func _from(side: int) -> Vector3:
+	if _desktop() and test_aim[side] == Vector3.ZERO:
+		return player.head
+	return _hand(side)
+
+
+func _aim(side: int) -> Vector3:
+	if test_aim[side] != Vector3.ZERO:
+		return (test_aim[side] as Vector3).normalized()
+	if _desktop():
+		return (player.head_basis * Vector3(0, 0, -1)).normalized()
+	var tracker := XRServer.get_tracker(VRPlayer.TRACKERS[side]) as XRPositionalTracker
+	if tracker:
+		var pose := tracker.get_pose(&"aim")
+		if pose != null and pose.has_tracking_data:
+			return (player.rig_basis * pose.get_adjusted_transform().basis * Vector3(0, 0, -1)).normalized()
+	return (player.hands[side].world_basis * Vector3(0, 0, -1)).normalized()
+
+
+# ========================================================= every frame
+
+func update(dt: float, now: float) -> void:
+	clock = now
+	objects.update(dt, now)
+	if not allowed():
+		if was_allowed:
+			_all_off()
+		was_allowed = false
+		return
+	if not was_allowed:
+		was_allowed = true
+	# B: a tap opens it or closes it (B with X, Y or A is something else)
+	var b := _pressed(1, &"by_button")
+	if b and not b_was:
+		b_combo = false
+	if b and (_pressed(0, &"ax_button") or _pressed(0, &"by_button") or _pressed(1, &"ax_button")):
+		b_combo = true
+	if not b and b_was and not b_combo:
+		set_open(not open)
+	b_was = b
+	if open:
+		if panel.global_position.distance_to(player.head) > FOLLOW:
+			_place()
+		_poke(now)
+		_refresh_live(now)
+	_platforms(dt)
+	_fly()
+	player.arm_scale = ARM_SCALE if arms and not player.room_mode else 1.0
+	_triggers()
+
+
+## Everything off (not allowed any more: the switch went off, or the role went).
+func _all_off() -> void:
+	if open:
+		set_open(false)
+	fly = false
+	platforms = false
+	arms = false
+	teleport = false
+	pointer = false
+	editing = ""
+	for side in range(2):
+		if plat_on[side]:
+			_drop_platform(side)
+		tele_held[side] = false
+	player.arm_scale = 1.0
+	var v = main.vents
+	if v != null and v.ghost_on and not (v.mod_ok() and v.modmenu_on):
+		v.set_ghost_on(false)
+	for mi in [line_point, dot_point, line_tele, ring_tele]:
+		(mi as Node3D).visible = false
+	objects.select(-1)
+
+
+func set_open(v: bool) -> void:
+	open = v
+	if v:
+		_build()
+		_place()
+		_show_page()
+		_refresh_all()
+		info_at = 0.0
+	else:
+		editing = ""
+	if panel:
+		panel.visible = v
+	main.sfx.click(player.head)
+	player.haptic(player.hands[1], 0.4, 0.03)
+
+
+## In front of you, a little below your eyes, facing you.
+func _place() -> void:
+	var f := player.head_basis * Vector3(0, 0, -1)
+	f.y = 0.0
+	f = f.normalized() if f.length() > 0.01 else Vector3(0, 0, -1)
+	var at := player.head + f * 0.55 + Vector3(0, -0.1, 0)
+	panel.global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), at)
+
+
+# ================================================================ mods
+
+func _fly() -> void:
+	var dir := Vector3.ZERO
+	if fly and not player.room_mode and not pointer_on() and _amount(1, &"trigger") > 0.5:
+		dir = _aim(1)
+	# (the Modmenu set its own this frame: this adds to it)
+	player.fly_dir += dir
+	player.desk_fly = player.desk_fly or (fly and not player.room_mode)
+
+
+func _platforms(dt: float) -> void:
+	var ghost_a: bool = main.vents != null and main.vents.ghost_on
+	for side in range(2):
+		var want := false
+		if platforms and not player.room_mode:
+			want = _amount(side, &"grip") > 0.6
+			# X (left) or A (right) held a moment (A is GhostFuzz's while that's on)
+			var face := _pressed(side, &"ax_button") and not (side == 1 and ghost_a)
+			face_t[side] = (float(face_t[side]) + dt) if face else 0.0
+			want = want or float(face_t[side]) >= HOLD
+		else:
+			face_t[side] = 0.0
+		if want and not plat_on[side]:
+			_place_platform(side)
+		elif not want and plat_on[side]:
+			_drop_platform(side)
+	# (a platform on X: the Modmenu doesn't open or close when you let go)
+	if float(face_t[0]) >= HOLD and main.modmenu:
+		main.modmenu.x_combo = true
+
+
+## X or A is a platform right now (so X + A isn't the console).
+func face_busy() -> bool:
+	return float(face_t[0]) >= HOLD or float(face_t[1]) >= HOLD
+
+
+func _place_platform(side: int) -> void:
+	var xf: Transform3D = ModMenu.platform_spot(player, side, _desktop(), PLAT_HALF)
+	main.level.phys.set_box(plat_col[side], xf.origin, PLAT_HALF, xf.basis)
+	plat_mesh[side].global_transform = xf
+	plat_mesh[side].visible = true
+	plat_on[side] = true
+
+
+func _drop_platform(side: int) -> void:
+	main.level.phys.set_box(plat_col[side], FAR, PLAT_HALF, Basis.IDENTITY)
+	plat_mesh[side].visible = false
+	plat_on[side] = false
+	for h in player.hands:
+		if h.contact and h.col == plat_col[side]:
+			h.contact = false
+
+
+func pointer_on() -> bool:
+	return pointer and can_objects()
+
+
+## The triggers: the pointer (right), then FLY (right), then TELEPORT (either).
+func _triggers() -> void:
+	for side in range(2):
+		var t := _amount(side, &"trigger") > 0.5
+		var down: bool = t and not trig_was[side]
+		trig_was[side] = t
+		var right_busy := side == 1 and (pointer_on() or fly)
+		# TELEPORT: hold to aim, let go to land
+		var aim := teleport and t and not right_busy and not player.room_mode
+		if aim:
+			tele_hit[side] = main.level.phys.ray(_from(side), _aim(side), TELE_RANGE)
+		elif tele_held[side]:
+			var hit: Dictionary = tele_hit[side]
+			if not hit.is_empty():
+				_teleport(hit["p"], hit["n"])
+			tele_hit[side] = {}
+		tele_held[side] = aim
+		if side == 1:
+			_pointer(down)
+	var showing := -1
+	for side in range(2):
+		if tele_held[side] and not (tele_hit[side] as Dictionary).is_empty():
+			showing = side
+	if showing >= 0:
+		var hit: Dictionary = tele_hit[showing]
+		_set_line(line_tele, _from(showing), hit["p"])
+		var n: Vector3 = hit["n"]
+		var up := n if n.length() > 0.1 else Vector3.UP
+		var side_v := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+		ring_tele.global_transform = Transform3D(Basis(side_v, up, side_v.cross(up)), (hit["p"] as Vector3) + up * 0.01)
+		ring_tele.visible = true
+	else:
+		line_tele.visible = false
+		ring_tele.visible = false
+
+
+## PointToObject: the blue line, and the right trigger picks what it's on.
+func _pointer(down: bool) -> void:
+	if not pointer_on() or player.room_mode:
+		line_point.visible = false
+		dot_point.visible = false
+		return
+	var o := _from(1)
+	var d := _aim(1)
+	var end := o + d * POINT_SHOW
+	var hit: Dictionary = main.level.phys.ray(o, d, POINT_SHOW)
+	if not hit.is_empty():
+		end = hit["p"]
+	# (pointing at this menu: the line stops there, and the trigger does nothing)
+	var on_menu := false
+	if open:
+		var t := _menu_hit(o, d)
+		if t >= 0.0 and t < o.distance_to(end):
+			end = o + d * t
+			on_menu = true
+	if down and not on_menu:
+		if not objects.all_known():
+			_status("Getting the objects ready... try again")
+		else:
+			var got: Dictionary = objects.pick(o, d)
+			if got.is_empty():
+				_status("Nothing to pick there")
+			else:
+				objects.select(int(got["i"]))
+				end = got["p"]
+				editing = ""
+				_status("Picked " + objects.names[int(got["i"])])
+				_refresh_objects()
+				main.sfx.click(end)
+				player.haptic(player.hands[1], 0.5, 0.05)
+	_set_line(line_point, o, end)
+	dot_point.global_position = end
+	dot_point.visible = true
+
+
+## How far along a ray it meets this menu (-1: it doesn't).
+func _menu_hit(o: Vector3, d: Vector3) -> float:
+	var inv := panel.global_transform.affine_inverse()
+	var lo := inv * o
+	var ld := inv.basis * d
+	if absf(ld.z) < 1e-6:
+		return -1.0
+	var t := -lo.z / ld.z
+	if t < 0.0:
+		return -1.0
+	var p := lo + ld * t
+	if absf(p.x) > W * 0.5 or absf(p.y) > H * 0.5:
+		return -1.0
+	return t
+
+
+## Your head just off the spot (above it, on a floor), starting from still.
+func _teleport(p: Vector3, n: Vector3) -> void:
+	var ph: Phys = main.level.phys
+	var from: Vector3 = player.head
+	var head := p + n * 0.4
+	if n.y > 0.6:
+		head = p + Vector3(0, 0.9, 0)
+	for i in range(10):
+		var lst := ph.gather(head.x, head.y, head.z, 1.0)
+		if lst.is_empty() or ph.sdf(head.x, head.y, head.z, lst) > 0.3:
+			break
+		head += (n if n != Vector3.ZERO else Vector3.UP) * 0.2
+	if _desktop():
+		player.desk_body = head
+	else:
+		player.rig_pos = head - player.rig_basis * player.head_local
+		player.reset_hands()
+	player.vel = Vector3.ZERO
+	player.hist_n = 0
+	if main.fx:
+		main.fx.burst(from, TELE, 14, 2.0, 0.4)
+		main.fx.burst(head, TELE, 14, 2.0, 0.4)
+	main.sfx.whoosh_up()
+
+
+## Why you can't go to another world from here right now ("" if you can).
+func _busy() -> String:
+	if main.hollow.active:
+		return "You're in the ERROR world already"
+	var dd = main.death_dream
+	if dd != null and (dd.active or dd.cursed):
+		return "Not during the DEATH dream"
+	if main.tutorial != null and main.tutorial.active:
+		return "Finish the tutorial first"
+	if main.wardrobe.active or player.room_mode:
+		return "Leave the wardrobe first"
+	if main.vents != null and main.vents.hidden():
+		return "Leave the vents first"
+	return ""
+
+
+func _error_world() -> void:
+	var why := _busy()
+	if why != "":
+		_status(why)
+		return
+	# (it's a world of its own: out of any room first)
+	if main.net.in_room():
+		main.net.leave()
+	set_open(false)
+	main.hollow.begin()
+
+
+func _dream_world() -> void:
+	var why := _busy()
+	if why != "":
+		_status(why)
+		return
+	if main.death_dream.dev_start():
+		set_open(false)
+	else:
+		_status("The dream can't start here")
+
+
+# ================================================================ poking
+
+func _poke(now: float) -> void:
+	var inv := panel.global_transform.affine_inverse()
+	for hi in range(2):
+		var lp: Vector3 = inv * _hand(hi)
+		var near_it := lp.z < 0.05 and lp.z > -0.05
+		for c in controls:
+			var inside := near_it and _shown(c) and _over(c, lp)
+			var was: Array = c["inside"]
+			if inside and not was[hi] and now >= float(c["cool"]):
+				c["cool"] = now + 0.25
+				was[hi] = true
+				presses += 1
+				main.sfx.click(panel.global_position)
+				player.haptic(player.hands[hi], 0.45, 0.03)
+				press(str(c["id"]))
+				# (what's under the hand now doesn't go off until it leaves)
+				for c2 in controls:
+					(c2["inside"] as Array)[hi] = near_it and _shown(c2) and _over(c2, lp)
+				return
+			was[hi] = inside
+
+
+static func _over(c: Dictionary, lp: Vector3) -> bool:
+	return absf(lp.x - float(c["x"])) < float(c["w"]) * 0.5 + 0.006 and absf(lp.y - float(c["y"])) < float(c["h"]) * 0.5 + 0.006
+
+
+func _shown(c: Dictionary) -> bool:
+	var pg := int(c["page"])
+	if pg >= 0 and pg != page:
+		return false
+	var holder: Node3D = c.get("holder")
+	return holder == null or holder.visible
+
+
+## Poke one (by its id): the self-test calls this too.
+func press(id: String) -> void:
+	if id.begins_with("tab"):
+		var i := int(id.substr(3))
+		if i == 1 and not can_objects():
+			_show_page()
+			_status("Objects: only the DEVELOPER can use them")
+			return
+		page = i
+		editing = ""
+		_show_page()
+		_refresh_all()
+		return
+	if id.begins_with("k_"):
+		_key(id.substr(2))
+		return
+	if id.length() == 2 and id[0] in ["p", "s"] and id[1] in ["x", "y", "z"]:
+		_box(id)
+		return
+	match id:
+		"fly":
+			fly = not fly
+		"platforms":
+			platforms = not platforms
+		"ghost":
+			if main.vents != null:
+				main.vents.set_ghost_on(not main.vents.ghost_on)
+		"arms":
+			arms = not arms
+		"teleport":
+			teleport = not teleport
+		"error":
+			_error_world()
+		"dream":
+			_dream_world()
+		"pointer":
+			if not can_objects():
+				_status("Objects: only the DEVELOPER can use them")
+				return
+			pointer = not pointer
+			if pointer:
+				objects.all_known()
+		"physics", "collisions", "delete":
+			_object_switch(id)
+		"undo":
+			var e: Dictionary = objects.undo_last()
+			_status(("Undid: %s %s" % [e["w"], objects.names[int(e["i"])]]) if not e.is_empty() else "Nothing to undo")
+		"redo":
+			var e: Dictionary = objects.redo_last()
+			_status(("Redid: %s %s" % [e["w"], objects.names[int(e["i"])]]) if not e.is_empty() else "Nothing to redo")
+	_refresh_all()
+
+
+func _can_edit() -> bool:
+	if not can_objects():
+		return false
+	if main.level.wreck != null:
+		_status("Objects can't change in the ERROR world")
+		return false
+	if objects.selected < 0:
+		_status("Pick an object first (PointToObject)")
+		return false
+	return true
+
+
+func _object_switch(id: String) -> void:
+	if not _can_edit():
+		return
+	var i: int = objects.selected
+	var st: Dictionary = objects.state(i).duplicate()
+	var name: String = objects.names[i]
+	match id:
+		"physics":
+			st["f"] = not st["f"]
+			objects.change(i, st, "Physics on:" if st["f"] else "Physics off:")
+			_status(("Physics on: " if st["f"] else "Physics off: ") + name)
+		"collisions":
+			st["c"] = not st["c"]
+			objects.change(i, st, "Collisions on:" if st["c"] else "Collisions off:")
+			_status(("Collisions on: " if st["c"] else "Collisions off: ") + name)
+		"delete":
+			if st["d"]:
+				_status(name + " is deleted already (Undo brings it back)")
+				return
+			st["d"] = true
+			objects.change(i, st, "Deleted")
+			_status("Deleted " + name)
+
+
+## A Y X Z box: poke it, then type.
+func _box(id: String) -> void:
+	if not _can_edit():
+		return
+	editing = id
+	typed = _value_text(id)
+	fresh = true
+
+
+func _value_text(id: String) -> String:
+	if objects.selected < 0:
+		return ""
+	var st: Dictionary = objects.state(objects.selected)
+	var v: Vector3 = st["p"] if id[0] == "p" else st["s"]
+	return String.num(snappedf(v[_axis(id[1])], 0.01), 2)
+
+
+static func _axis(a: String) -> int:
+	return 0 if a == "x" else (1 if a == "y" else 2)
+
+
+func _key(k: String) -> void:
+	if editing == "":
+		_status("Poke a Y, X or Z box first")
+		return
+	match k:
+		"BACK":
+			typed = "" if fresh else typed.left(-1)
+			fresh = false
+		"OK":
+			_commit()
+		_:
+			if fresh:
+				typed = ""
+				fresh = false
+			if k == "-" and typed != "":
+				typed = typed.substr(1) if typed.begins_with("-") else "-" + typed
+			elif k == "." and typed.contains("."):
+				pass
+			elif typed.length() < 9:
+				typed += k
+	_refresh_objects()
+
+
+## OK: the number goes in (Undo takes it back).
+func _commit() -> void:
+	if not typed.is_valid_float():
+		_status("\"%s\" isn't a number" % typed)
+		return
+	if not _can_edit():
+		editing = ""
+		return
+	var i: int = objects.selected
+	var st: Dictionary = objects.state(i).duplicate()
+	var a := _axis(editing[1])
+	var v := float(typed)
+	if editing[0] == "p":
+		var p: Vector3 = st["p"]
+		p[a] = v
+		st["p"] = p
+		objects.change(i, st, "Moved")
+		_status("Moved %s: %s %s" % [objects.names[i], editing[1].to_upper(), String.num(v, 2)])
+	else:
+		var s: Vector3 = st["s"]
+		s[a] = clampf(v, DevObjects.SCALE_MIN, DevObjects.SCALE_MAX)
+		st["s"] = s
+		objects.change(i, st, "Resized")
+		_status("Resized %s: %s %s" % [objects.names[i], editing[1].to_upper(), String.num(s[a], 2)])
+	editing = ""
+
+
+## A computer: the keys type in the box too.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not typing():
+		return
+	var ke := event as InputEventKey
+	if ke == null or not ke.pressed or ke.echo:
+		return
+	var k := ke.keycode
+	if k >= KEY_0 and k <= KEY_9:
+		_key(str(k - KEY_0))
+	elif k >= KEY_KP_0 and k <= KEY_KP_9:
+		_key(str(k - KEY_KP_0))
+	elif k == KEY_PERIOD or k == KEY_KP_PERIOD:
+		_key(".")
+	elif k == KEY_MINUS or k == KEY_KP_SUBTRACT:
+		_key("-")
+	elif k == KEY_BACKSPACE:
+		_key("BACK")
+	elif k == KEY_ENTER or k == KEY_KP_ENTER:
+		_key("OK")
+	elif k == KEY_ESCAPE:
+		editing = ""
+		_refresh_objects()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _status(t: String) -> void:
+	if status_label:
+		status_label.text = t
+	status_until = clock + 4.0
+
+
+# ============================================================ showing it
+
+func _show_page() -> void:
+	# (not the DEVELOPER any more: not on Objects)
+	if page == 1 and not can_objects():
+		page = 0
+	for i in range(pages.size()):
+		(pages[i] as Node3D).visible = i == page
+	for i in range(tab_labels.size()):
+		var lab: Label3D = tab_labels[i]
+		var locked := i == 1 and not can_objects()
+		lab.modulate = TEXT if i == page else (FAINT if locked else DIM)
+		(tab_marks[i] as Node3D).visible = i == page
+	lock_note.visible = not can_objects()
+	page_title.text = ["Mods", "Objects", "Ingame information"][page]
+	page_sub.text = ["Things to do while you play", "Pick, move, size and change the map's objects",
+		"About this game, right now"][page]
+
+
+func _refresh_all() -> void:
+	if panel == null:
+		return
+	for m in MODS:
+		_pill(m[0], is_on(m[0]))
+	_pill("pointer", pointer)
+	var dev := roles.is_developer
+	role_label.text = "DEVELOPER" if dev else "JUNIOR DEVELOPER"
+	role_label.modulate = Roles.DEV_COLOR if dev else Color(Roles.ROLE_INFO["JUNIOR-DEVELOPER"]["color"])
+	who_label.text = Net.clean_name(player.pname)
+	_refresh_objects()
+	_refresh_info()
+
+
+func is_on(id: String) -> bool:
+	match id:
+		"fly":
+			return fly
+		"platforms":
+			return platforms
+		"ghost":
+			return main.vents != null and main.vents.ghost_on
+		"arms":
+			return arms
+		"teleport":
+			return teleport
+		"pointer":
+			return pointer
+	return false
+
+
+func _pill(id: String, on: bool, off_word := "OFF", grey := false) -> void:
+	if not by_id.has(id):
+		return
+	var c: Dictionary = by_id[id]
+	(c["fill"].material_override as StandardMaterial3D).albedo_color = FAINT if grey else (ON if on else OFF)
+	(c["border"].material_override as StandardMaterial3D).albedo_color = (FAINT if grey else (ON if on else OFF)).lightened(0.35)
+	(c["label"] as Label3D).text = "--" if grey else ("ON" if on else off_word)
+
+
+func _refresh_objects() -> void:
+	if obj_name == null:
+		return
+	var i: int = objects.selected
+	var has := i >= 0
+	if has:
+		var st: Dictionary = objects.state(i)
+		obj_name.text = objects.names[i] + ("  (deleted)" if st["d"] else "")
+		_pill("physics", st["f"])
+		_pill("collisions", st["c"])
+		obj_card.text = "Kind: %s\nNumber: %d of %d\nPoints: %d\nColliders: %d%s\nChanged: %s" % [
+			DevObjects.NAMES.get(objects.kind(i), objects.kind(i)), i + 1, objects.objs.size(), objects.points(i),
+			objects.colliders(i), "" if objects.has_cols(i) else " (a box if on)", "yes" if objects.changed(i) else "no"]
+	else:
+		obj_name.text = "No object selected"
+		_pill("physics", false, "OFF", true)
+		_pill("collisions", false, "OFF", true)
+		obj_card.text = "Turn on PointToObject,\npoint the blue line at\nsomething, and pull the\nright trigger to pick it."
+	for id in box_values:
+		var lab: Label3D = box_values[id]
+		var c: Dictionary = by_id[id]
+		var active: bool = id == editing
+		if active:
+			lab.text = typed + ("|" if int(clock * 2.0) % 2 == 0 else " ")
+		else:
+			lab.text = _value_text(id) if has else "-"
+		(c["border"].material_override as StandardMaterial3D).albedo_color = EDGE if active else (FAINT if has else LINE)
+	keypad.visible = editing != ""
+	card.visible = editing == ""
+
+
+func _refresh_info() -> void:
+	if info_values.is_empty():
+		return
+	var net = main.net
+	var in_room: bool = net.in_room()
+	var room := ""
+	var avail := ""
+	if in_room:
+		room = (str(net.my_id) if net.mode == Net.HOSTING else str(net.host_id)).to_upper()
+		avail = ("Private (code %s)" % net.code) if net.private_room and net.code != "" else ("Private" if net.private_room else "Public")
+		if net.watching:
+			avail += ", watching"
+	else:
+		room = "Not in a server"
+		avail = "Offline"
+	var who := []
+	if in_room:
+		var slots: Array = net.players.keys()
+		slots.sort()
+		for s in slots:
+			who.append(str(net.players[s].get("name", "?")))
+	else:
+		who.append(Net.clean_name(player.pname) + " (just you)")
+	var gid: String = main.identity.id if main.identity.id != "" else "(getting it...)"
+	(info_values[0] as Label3D).text = room
+	(info_values[1] as Label3D).text = avail
+	(info_values[2] as Label3D).text = gid
+	(info_values[3] as Label3D).text = ", ".join(who)
+
+
+## The parts that change on their own (a few times a second).
+func _refresh_live(now: float) -> void:
+	if now >= info_at:
+		info_at = now + 0.5
+		fps_label.text = "FPS %d" % roundi(Engine.get_frames_per_second())
+		# (a role given or taken while it's open)
+		if lock_note.visible == can_objects():
+			_show_page()
+			_refresh_all()
+		if page == 2:
+			_refresh_info()
+		if page == 1:
+			_refresh_objects()
+		_pill("ghost", is_on("ghost"))
+	elif page == 1 and editing != "":
+		_refresh_objects()
+	if status_until > 0.0 and now >= status_until:
+		status_until = 0.0
+		status_label.text = _hint()
+
+
+func _hint() -> String:
+	if page == 1:
+		return "Pull the right trigger on an object to pick it" if pointer_on() else "Turn on PointToObject to pick objects"
+	return ""
+
+
+# ============================================================== building
+
+func _mat(c: Color, prio: int) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = c
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.no_depth_test = true
+	m.render_priority = prio
+	return m
+
+
+func _rect(parent: Node3D, size: Vector2, x: float, y: float, c: Color, prio: int) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = size
+	mi.mesh = q
+	mi.material_override = _mat(c, prio)
+	mi.position = Vector3(x, y, 0.0)
+	mi.layers = Mirror.EYES_ONLY | Horror.VISION
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+func _text(parent: Node3D, t: String, px: float, x: float, y: float, c: Color, font := "semibold",
+		align := HORIZONTAL_ALIGNMENT_CENTER) -> Label3D:
+	var l := Label3D.new()
+	l.font = main.fonts.get(font, main.fonts["bold"])
+	l.font_size = 64
+	l.pixel_size = px
+	l.text = t
+	l.modulate = c
+	l.outline_size = 0
+	l.horizontal_alignment = align
+	l.position = Vector3(x, y, 0.001)
+	l.no_depth_test = true
+	l.render_priority = P_TEXT
+	l.double_sided = false
+	l.layers = Mirror.EYES_ONLY | Horror.VISION
+	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(l)
+	return l
+
+
+func _control(id: String, pg: int, x: float, y: float, w: float, h: float, kind: String, holder: Node3D = null) -> Dictionary:
+	var c := {"id": id, "page": pg, "x": x, "y": y, "w": w, "h": h, "kind": kind, "inside": [false, false], "cool": 0.0}
+	if holder != null:
+		c["holder"] = holder
+	controls.append(c)
+	by_id[id] = c
+	return c
+
+
+## An ON/OFF switch.
+func _toggle(parent: Node3D, pg: int, id: String, x: float, y: float) -> void:
+	var c := _control(id, pg, x, y, PILL_W, PILL_H, "toggle")
+	c["border"] = _rect(parent, Vector2(PILL_W + 0.006, PILL_H + 0.006), x, y, OFF.lightened(0.35), P_BOX)
+	c["fill"] = _rect(parent, Vector2(PILL_W, PILL_H), x, y, OFF, P_FILL)
+	c["label"] = _text(parent, "OFF", 0.00036, x, y, TEXT, "bold")
+
+
+## A button: white edge, dark inside, white words.
+func _button(parent: Node3D, pg: int, id: String, t: String, x: float, y: float, w: float, h: float,
+		edge := EDGE, px := 0.00038, holder: Node3D = null) -> Dictionary:
+	var c := _control(id, pg, x, y, w, h, "button", holder)
+	c["border"] = _rect(parent, Vector2(w + 0.005, h + 0.005), x, y, edge, P_BOX)
+	c["fill"] = _rect(parent, Vector2(w, h), x, y, FILL, P_FILL)
+	c["label"] = _text(parent, t, px, x, y, TEXT, "semibold")
+	return c
+
+
+func _build() -> void:
+	if panel:
+		return
+	panel = Node3D.new()
+	panel.name = "DeveloperMenu"
+	panel.top_level = true
+	panel.visible = false
+	add_child(panel)
+	# the frame: a white edge, black inside, a fine inner line
+	_rect(panel, Vector2(W + 0.008, H + 0.008), 0, 0, EDGE, P_BACK - 2)
+	_rect(panel, Vector2(W, H), 0, 0, BG, P_BACK - 1)
+	_frame(panel, W - 0.024, H - 0.024, Color("#1c1c1c"))
+	# the top: its name, your role, the version
+	_text(panel, "Developer menu", 0.00062, 0, 0.245, TEXT, "bold")
+	_text(panel, "SHROOM SCRAMBLE", 0.0003, -W * 0.5 + 0.025, 0.247, DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	role_label = _text(panel, "", 0.0003, W * 0.5 - 0.025, 0.247, Roles.DEV_COLOR, "bold", HORIZONTAL_ALIGNMENT_RIGHT)
+	_rect(panel, Vector2(W - 0.04, 0.0025), 0, 0.212, EDGE, P_LINE)
+	# down the left: the tabs (just their words), then who you are
+	for i in range(TABS.size()):
+		var y: float = TAB_Y[i]
+		var lab := _text(panel, TABS[i], 0.00046, TAB_X, y, DIM, "bold", HORIZONTAL_ALIGNMENT_LEFT)
+		tab_labels.append(lab)
+		tab_marks.append(_rect(panel, Vector2(0.005, 0.034 if i < 2 else 0.06), TAB_X - 0.014, y, TEXT, P_LINE))
+		_control("tab%d" % i, -1, (TAB_X + COL_X) * 0.5 - 0.005, y, COL_X - TAB_X + 0.01, 0.05 if i < 2 else 0.075, "tab")
+	lock_note = _text(panel, "developers only", 0.00026, TAB_X, TAB_Y[1] - 0.027, FAINT, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_rect(panel, Vector2(COL_X - TAB_X + 0.01, 0.0015), (TAB_X + COL_X) * 0.5 - 0.01, -0.12, LINE, P_LINE)
+	_text(panel, "Signed in as", 0.00026, TAB_X, -0.145, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	who_label = _text(panel, "", 0.00036, TAB_X, -0.172, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	fps_label = _text(panel, "FPS", 0.00026, TAB_X, -0.205, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_rect(panel, Vector2(0.002, 0.44), COL_X, -0.02, LINE, P_LINE)
+	# each page's name, and a line under it
+	page_title = _text(panel, "", 0.00048, PAGE_X, 0.178, TEXT, "bold", HORIZONTAL_ALIGNMENT_LEFT)
+	page_sub = _text(panel, "", 0.00028, PAGE_X + 0.002, 0.148, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_rect(panel, Vector2(RIGHT_X - PAGE_X + 0.01, 0.0015), (PAGE_X + RIGHT_X) * 0.5, 0.127, LINE, P_LINE)
+	# the bottom
+	_rect(panel, Vector2(W - 0.04, 0.0015), 0, -0.245, LINE, P_LINE)
+	_text(panel, "Click to use" if _desktop() else "Poke with either hand", 0.00027, -W * 0.5 + 0.025, -0.265, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_text(panel, "B closes this menu", 0.00027, W * 0.5 - 0.025, -0.265, DIM, "regular", HORIZONTAL_ALIGNMENT_RIGHT)
+	status_label = _text(panel, "", 0.0003, 0.13, -0.265, TEXT, "semibold")
+	for i in range(TABS.size()):
+		var pg := Node3D.new()
+		pg.name = ["Mods", "Objects", "Info"][i]
+		panel.add_child(pg)
+		pages.append(pg)
+	_build_mods(pages[0])
+	_build_objects(pages[1])
+	_build_info(pages[2])
+
+
+## A fine line all around (the "detailed" look).
+func _frame(parent: Node3D, w: float, h: float, c: Color) -> void:
+	_rect(parent, Vector2(w, 0.0015), 0, h * 0.5, c, P_LINE)
+	_rect(parent, Vector2(w, 0.0015), 0, -h * 0.5, c, P_LINE)
+	_rect(parent, Vector2(0.0015, h), -w * 0.5, 0, c, P_LINE)
+	_rect(parent, Vector2(0.0015, h), w * 0.5, 0, c, P_LINE)
+	# little corner marks
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			_rect(parent, Vector2(0.022, 0.003), sx * (w * 0.5 - 0.011), sy * h * 0.5, EDGE, P_BOX)
+			_rect(parent, Vector2(0.003, 0.022), sx * w * 0.5, sy * (h * 0.5 - 0.011), EDGE, P_BOX)
+
+
+func _build_mods(pg: Node3D) -> void:
+	for k in range(MODS.size()):
+		var y: float = MOD_Y[k]
+		_text(pg, MODS[k][1], 0.00042, PAGE_X, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		_text(pg, MODS[k][2], 0.0003, -0.02, y, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+		_toggle(pg, 0, MODS[k][0], PILL_X, y)
+		if k < MODS.size() - 1:
+			_rect(pg, Vector2(RIGHT_X - PAGE_X, 0.0012), (PAGE_X + RIGHT_X) * 0.5, y - 0.025, Color("#1e1e1e"), P_LINE)
+	var bw := RIGHT_X - PAGE_X
+	var bx := (PAGE_X + RIGHT_X) * 0.5
+	var b1 := _button(pg, 0, "error", "", bx, -0.165, bw, 0.038)
+	var b2 := _button(pg, 0, "dream", "", bx, -0.212, bw, 0.038)
+	for pair in [[b1, "Teleport to ERROR world", "the real ending"],
+			[b2, "Teleport to DREAM ERROR WORLD", "no curse"]]:
+		var c: Dictionary = pair[0]
+		(c["label"] as Label3D).text = ""
+		_text(pg, pair[1], 0.00038, PAGE_X + 0.012, c["y"], TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		_text(pg, pair[2], 0.00026, RIGHT_X - 0.012, c["y"], DIM, "regular", HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _build_objects(pg: Node3D) -> void:
+	# PointToObject
+	_text(pg, "PointToObject", 0.00042, PAGE_X, 0.09, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_text(pg, "a blue line, right hand", 0.0003, 0.03, 0.09, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, 1, "pointer", PILL_X, 0.09)
+	_rect(pg, Vector2(RIGHT_X - PAGE_X, 0.0012), (PAGE_X + RIGHT_X) * 0.5, 0.065, Color("#1e1e1e"), P_LINE)
+	# what's picked
+	_text(pg, "Object", 0.0003, PAGE_X, 0.045, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	obj_name = _text(pg, "No object selected", 0.00042, -0.095, 0.045, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	# Position and Scale: Y X Z
+	for row in [["p", "Position", ROW_POS], ["s", "Scale", ROW_SCALE]]:
+		var y: float = row[2]
+		_text(pg, row[1], 0.00038, PAGE_X, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		for k in range(3):
+			var id: String = row[0] + AXES[k]
+			var x: float = BOX_X[k]
+			var c := _control(id, 1, x, y, BOX_W, BOX_H, "box")
+			c["border"] = _rect(pg, Vector2(BOX_W + 0.005, BOX_H + 0.005), x, y, LINE, P_BOX)
+			c["fill"] = _rect(pg, Vector2(BOX_W, BOX_H), x, y, Color("#0b0b0b"), P_FILL)
+			_text(pg, AXES[k].to_upper(), 0.00026, x - BOX_W * 0.5 + 0.008, y, DIM, "bold", HORIZONTAL_ALIGNMENT_LEFT)
+			box_values[id] = _text(pg, "-", 0.00032, x + BOX_W * 0.5 - 0.006, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_RIGHT)
+	# Physics and Collisions, then Delete, Undo, Redo
+	_text(pg, "Physics", 0.00038, PAGE_X, -0.115, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, 1, "physics", -0.04, -0.115)
+	_text(pg, "Collisions", 0.00036, 0.008, -0.115, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, 1, "collisions", 0.163, -0.115)
+	_button(pg, 1, "delete", "Delete", -0.115, -0.17, 0.095, 0.036, OFF)
+	_button(pg, 1, "undo", "Undo", -0.008, -0.17, 0.095, 0.036)
+	_button(pg, 1, "redo", "Redo", 0.099, -0.17, 0.095, 0.036)
+	# the right side: the keys while you type in a box, the object's card otherwise
+	keypad = Node3D.new()
+	keypad.name = "Keys"
+	pg.add_child(keypad)
+	var left: float = KEY_X[0] - 0.033
+	var right: float = KEY_X[2] + 0.033
+	var half := (right - left - 0.007) * 0.5
+	for r in range(KEYS.size()):
+		var row: Array = KEYS[r]
+		for k in range(row.size()):
+			var w := 0.066
+			var x: float = KEY_X[k]
+			if row.size() == 2:
+				# (BACK and OK: two wide keys)
+				w = half
+				x = left + half * 0.5 if k == 0 else right - half * 0.5
+			_button(keypad, 1, "k_" + str(row[k]), str(row[k]), x, KEY_Y[r], w, 0.04, ON if row[k] == "OK" else EDGE, 0.00036, keypad)
+	keypad.visible = false
+	# the object's card (where the keys go while you type)
+	card = Node3D.new()
+	card.name = "Card"
+	card.position = Vector3((left + right) * 0.5, -0.068, 0)
+	pg.add_child(card)
+	_rect(card, Vector2(right - left, 0.215), 0, 0, Color("#0d0d0d"), P_CARD)
+	_frame(card, right - left, 0.215, Color("#2a2a2a"))
+	obj_card = _text(card, "", 0.00027, -(right - left) * 0.5 + 0.012, 0, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	obj_card.line_spacing = 4.0
+
+
+func _build_info(pg: Node3D) -> void:
+	var rows := ["Multiplayer server ID:", "Availability state:", "InGameID:", "Players:"]
+	var ys := [0.09, 0.04, -0.01, -0.06]
+	for k in range(rows.size()):
+		_text(pg, rows[k], 0.00036, PAGE_X, ys[k], DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		var v := _text(pg, "", 0.00036, 0.125, ys[k], TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		info_values.append(v)
+		if k < rows.size() - 1:
+			_rect(pg, Vector2(RIGHT_X - PAGE_X, 0.0012), (PAGE_X + RIGHT_X) * 0.5, ys[k] - 0.025, Color("#1e1e1e"), P_LINE)
+	# (the players: as many lines as it takes)
+	var pl: Label3D = info_values[3]
+	pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pl.width = (RIGHT_X - 0.125) / 0.00036
+	pl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	pl.position.y = ys[3] + 0.012
+	_text(pg, "Updates by itself while this page is open", 0.00026, PAGE_X, -0.215, FAINT, "regular", HORIZONTAL_ALIGNMENT_LEFT)

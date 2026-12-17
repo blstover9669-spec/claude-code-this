@@ -499,3 +499,137 @@ func segment_clear(lst: PackedInt32Array, a: Vector3, b: Vector3, r: float, step
 		if sdf(p.x, p.y, p.z, lst) < r:
 			return false
 	return true
+
+
+## Where a ray first meets the world (stepping by the distance to the nearest
+## shape): {"p": the point, "n": the way the surface faces}, or {} if nothing
+## within `far`. (The NonSaver's TELE POINTER and, V2.8.0, the Developer
+## menu's teleport and pointer.)
+func ray(o: Vector3, d: Vector3, far: float) -> Dictionary:
+	if d == Vector3.ZERO:
+		return {}
+	d = d.normalized()
+	var t := 0.05
+	# (a hand resting on the ground: start past what it's touching)
+	while t < 0.6:
+		var q := o + d * t
+		var ql := gather(q.x, q.y, q.z, 0.5)
+		if ql.is_empty() or sdf(q.x, q.y, q.z, ql) > 0.02:
+			break
+		t += 0.05
+	var steps := 0
+	while t < far and steps < 240:
+		steps += 1
+		var p := o + d * t
+		var lst := gather(p.x, p.y, p.z, 2.0)
+		var dist := 2.0
+		if not lst.is_empty():
+			dist = minf(sdf(p.x, p.y, p.z, lst), 2.0)
+		if dist < 0.02:
+			return {"p": p, "n": surface_normal(p)}
+		t += maxf(dist * 0.9, 0.02)
+	return {}
+
+
+## The way the world's surface faces near a point (up if there's nothing).
+func surface_normal(p: Vector3) -> Vector3:
+	var lst := gather(p.x, p.y, p.z, 0.6)
+	if lst.is_empty():
+		return Vector3.UP
+	var e := 0.02
+	var n := Vector3(
+		sdf(p.x + e, p.y, p.z, lst) - sdf(p.x - e, p.y, p.z, lst),
+		sdf(p.x, p.y + e, p.z, lst) - sdf(p.x, p.y - e, p.z, lst),
+		sdf(p.x, p.y, p.z + e, lst) - sdf(p.x, p.y, p.z - e, lst))
+	return n.normalized() if n.length() > 1e-6 else Vector3.UP
+
+
+# ============================================== V2.8.0: copies that can move
+
+## Everything about collider i as it is now (to copy it, or put it back).
+func snapshot(i: int) -> Dictionary:
+	return {"t": ctype[i], "m": cmat[i], "sl": cslip[i], "bo": cbounce[i], "neg": cneg[i],
+		"c": Vector3(cx[i], cy[i], cz[i]), "br": cbr[i], "p": cp.slice(i * 13, i * 13 + 13)}
+
+
+## A new collider like a snapshot, parked until place_copy puts it somewhere
+## (it's checked one by one, so it can go anywhere and keep moving).
+func add_copy(snap: Dictionary) -> int:
+	var i := count
+	count += 1
+	ctype.append(int(snap["t"]))
+	cmat.append(str(snap["m"]))
+	cslip.append(float(snap["sl"]))
+	cbounce.append(float(snap["bo"]))
+	cx.append(0.0)
+	cy.append(-5000.0)
+	cz.append(0.0)
+	cbr.append(0.01)
+	cp.resize(cp.size() + 13)
+	cneg.append(int(snap["neg"]))
+	return i
+
+
+## Collider i shaped like `snap`, sized by `s` (each way) around `pivot`, then
+## moved so that pivot lands on `to`. Exact for moving and for even sizes;
+## sizing a tilted box or a capsule unevenly is near enough.
+func place_copy(i: int, snap: Dictionary, pivot: Vector3, to: Vector3, s: Vector3) -> void:
+	var p: PackedFloat64Array = snap["p"]
+	var o := i * 13
+	for k in range(13):
+		cp[o + k] = p[k]
+	var big := maxf(s.x, maxf(s.y, s.z))
+	var small := minf(s.x, minf(s.y, s.z))
+	var even := (s.x + s.y + s.z) / 3.0
+	match int(snap["t"]):
+		SPHERE:
+			cp[o] = p[0] * even
+		BOX:
+			# each side as long as its own axis is after sizing
+			for k in range(3):
+				var ax := Vector3(p[4 + k * 3], p[5 + k * 3], p[6 + k * 3]) * s
+				var l := ax.length()
+				if l > 1e-6:
+					cp[o + k] = p[k] * l
+					ax /= l
+					cp[o + 4 + k * 3] = ax.x
+					cp[o + 5 + k * 3] = ax.y
+					cp[o + 6 + k * 3] = ax.z
+			cp[o + 3] = p[3] * small
+		CAPSULE:
+			var a := to + (Vector3(p[0], p[1], p[2]) - pivot) * s
+			var d := Vector3(p[3], p[4], p[5]) * s
+			cp[o] = a.x
+			cp[o + 1] = a.y
+			cp[o + 2] = a.z
+			cp[o + 3] = d.x
+			cp[o + 4] = d.y
+			cp[o + 5] = d.z
+			cp[o + 6] = 1.0 / maxf(d.length_squared(), 1e-9)
+			cp[o + 7] = p[7] * even
+		CYL:
+			cp[o] = p[0] * (s.x + s.z) * 0.5
+			cp[o + 1] = p[1] * s.y
+			cp[o + 2] = p[2] * small
+		ELLIPSOID:
+			cp[o] = p[0] * s.x
+			cp[o + 1] = p[1] * s.y
+			cp[o + 2] = p[2] * s.z
+	var c: Vector3 = to + ((snap["c"] as Vector3) - pivot) * s
+	cx[i] = c.x
+	cy[i] = c.y
+	cz[i] = c.z
+	cbr[i] = float(snap["br"]) * big
+	_tail_add(i)
+
+
+## Put collider i back exactly as a snapshot of it was.
+func restore(i: int, snap: Dictionary) -> void:
+	var p: PackedFloat64Array = snap["p"]
+	for k in range(13):
+		cp[i * 13 + k] = p[k]
+	var c: Vector3 = snap["c"]
+	cx[i] = c.x
+	cy[i] = c.y
+	cz[i] = c.z
+	cbr[i] = float(snap["br"])

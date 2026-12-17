@@ -729,9 +729,16 @@ var error_dir := Vector3(0.25, 0.3, -1.0).normalized()
 var red_glow_mat: ShaderMaterial
 
 
+## (V2.8.0) called just before the wreck (the Developer menu puts the map's
+## objects back first: the wreck is made from the map as it was)
+var before_wreck: Callable
+
+
 func set_error_world(on: bool) -> void:
 	if not on:
 		return
+	if before_wreck.is_valid():
+		before_wreck.call()
 	var t0 := Time.get_ticks_usec()
 	wreck = Wreck.new()
 	wreck.apply(self)
