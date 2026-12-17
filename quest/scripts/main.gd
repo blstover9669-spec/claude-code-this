@@ -449,6 +449,23 @@ func _desk_input() -> void:
 			looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), Input.is_key_pressed(KEY_V) and not typing_name)
 
 
+## (V2.8.1) The menus open right now, for your hands to show over them:
+## [panel, the hand holding it (-1: none), how far from its middle a hand is
+## still at it].
+func open_menus() -> Array:
+	var out := []
+	if settings and settings.open and settings.panel:
+		out.append([settings.panel, -1, 0.45])
+	if devmenu and devmenu.open and devmenu.panel:
+		out.append([devmenu.panel, -1, 0.62])
+	if rolegiver and rolegiver.open and rolegiver.panel and not rolegiver.flat:
+		out.append([rolegiver.panel, -1, 0.55])
+	for p in [modmenu, console, budget, testing, advmenu]:
+		if p != null and p.open and p.panel != null:
+			out.append([p.panel, 0, 0.35])
+	return out
+
+
 ## The Developer menu's controls on a computer.
 static func _devmenu_keys(b: bool, trigger: bool, plat: bool) -> Dictionary:
 	return {"1:by_button": b, "0:ax_button": false, "0:by_button": false, "1:ax_button": false,
@@ -1214,6 +1231,9 @@ func step(dt: float, now: float) -> void:
 	net.update(dt, now)
 	playfab.update(now)
 	if mode == "vr" or mode == "vrsim" or mode == "desktop":
+		# (V2.8.1) your hands show over the menus they're at
+		player.menus = open_menus()
+		player.hands_over_menus()
 		server_board.update(dt, now)
 		rolegiver.update(dt, now)
 		voice.update(dt, now)
@@ -2099,7 +2119,7 @@ func _setup_shot() -> void:
 							update_log.state = "ok"
 							update_log.fetched_at = clock
 					settings.select_tab(1)
-		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand":
+		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke":
 			# (V2.8.0) the Developer menu open in front of you (its Mods, Objects
 			# or Ingame information tab), the DEV SETTINGS tab, or the Modmenu
 			# on your hand facing you with the hand turned palm-in
@@ -2135,6 +2155,16 @@ func _setup_shot() -> void:
 						modmenu._refresh()
 					return
 				devmenu.fake = {"1:by_button": frames[0] == 10}
+				if shot_view == "devmenu_poke" and frames[0] > 14:
+					# (V2.8.1) your right paw pushed into the Long arms switch: still seen
+					var c: Dictionary = devmenu.by_id["arms"]
+					var at: Vector3 = devmenu.panel.global_transform * Vector3(c["x"], c["y"] - 0.03, -0.01)
+					player.hands[1].local = player.rig_basis.inverse() * (at - player.rig_pos)
+				if shot_view == "devmenu_poke":
+					# (held still where you stand: nothing moves you while you poke)
+					player.room_mode = true
+					player.pinned = true
+					player.pin_at = Vector3(2.0, 1.4, 9.0)
 				if frames[0] == 14:
 					if shot_view == "devmenu_info":
 						devmenu.press("tab2")
@@ -2157,7 +2187,7 @@ func _setup_shot() -> void:
 							devmenu.press("k_4")
 							devmenu.press("k_.")
 							devmenu.press("k_5")
-					else:
+					elif shot_view == "devmenu":
 						devmenu.press("fly")
 						devmenu.press("arms")
 		"uc_room":

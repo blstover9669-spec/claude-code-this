@@ -221,6 +221,14 @@ var monk: MonkBody
 var monk_on := false
 var monk_hidden := false
 var paws: Array = []
+## (V2.8.1) The menus open right now: [panel, the hand holding it (-1: none),
+## how far from its middle a hand is still at it] (main fills it in). Menus
+## draw over the world so nothing can hide them; a hand at one is drawn over
+## the menu too, so you always see your hand on it, even pushed into it.
+var menus: Array = []
+## your paw drawn over a menu (in front of it), and pushed into it
+var hand_over_mat: StandardMaterial3D
+var hand_thru_mat: StandardMaterial3D
 
 
 func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: XRCamera3D, ctrl: Array, meshes: Dictionary) -> void:
@@ -946,6 +954,46 @@ func set_monk(on: bool) -> void:
 func set_monk_hidden(on: bool) -> void:
 	monk_hidden = on
 	_monk_show()
+
+
+## (V2.8.1) Each paw at an open menu (not the one holding it) is drawn over
+## the menu: after it, still hidden by the world in front of it; pushed into
+## the menu, over everything.
+func hands_over_menus() -> void:
+	for h in hands:
+		if h.side >= paws.size():
+			continue
+		var how := 0
+		var at: Vector3 = h.node.global_position
+		for e in menus:
+			var p = e[0]
+			if int(e[1]) == h.side or p == null or not is_instance_valid(p) or not (p as Node3D).is_visible_in_tree():
+				continue
+			var lp: Vector3 = (p as Node3D).global_transform.affine_inverse() * at
+			if absf(lp.z) < 0.25 and Vector2(lp.x, lp.y).length() < float(e[2]):
+				how = maxi(how, 2 if lp.z < 0.07 else 1)
+		var want: StandardMaterial3D = hand_mat
+		if how > 0:
+			if hand_over_mat == null:
+				hand_over_mat = _menu_paw(false)
+				hand_thru_mat = _menu_paw(true)
+			want = hand_thru_mat if how == 2 else hand_over_mat
+			want.albedo_color = hand_mat.albedo_color
+			want.emission_enabled = hand_mat.emission_enabled
+			want.emission = hand_mat.emission
+			want.emission_energy_multiplier = hand_mat.emission_energy_multiplier
+		var mitt: MeshInstance3D = paws[h.side]
+		if mitt.material_override != want:
+			mitt.material_override = want
+
+
+func _menu_paw(thru: bool) -> StandardMaterial3D:
+	var m: StandardMaterial3D = hand_mat.duplicate()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.render_priority = 121 if thru else 120
+	m.no_depth_test = thru
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+	return m
 
 
 func _monk_show() -> void:

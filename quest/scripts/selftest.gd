@@ -8112,6 +8112,37 @@ func _devmenu_check() -> Dictionary:
 			ok = false
 	res["hand_panels_face_you"] = ok
 	P.hands[0].basis_local = keep_b
+	# (V2.8.1) your paw shows over a menu it's at: in front of it, and pushed
+	# into it; the hand holding a hand menu stays under that menu
+	_reset(Vector3(2, 1.6, 9))
+	dm.set_open(true)
+	var dxf: Transform3D = dm.panel.global_transform
+	var mitt: MeshInstance3D = P.paws[1]
+	var paw_at := func(side: int, where: Vector3) -> Material:
+		P.hands[side].node.global_position = where
+		P.menus = m.open_menus()
+		P.hands_over_menus()
+		return (P.paws[side] as MeshInstance3D).material_override
+	var front: Material = paw_at.call(1, dxf * Vector3(0.1, 0.05, 0.12))
+	var into: Material = paw_at.call(1, dxf * Vector3(0.1, 0.05, -0.02))
+	var away: Material = paw_at.call(1, dxf * Vector3(0.1, 0.05, 0.6))
+	res["paw_over_menu"] = front == P.hand_over_mat and not P.hand_over_mat.no_depth_test \
+		and P.hand_over_mat.render_priority > DevMenu.P_TEXT and P.hand_over_mat.albedo_color == P.hand_mat.albedo_color
+	res["paw_into_menu"] = into == P.hand_thru_mat and P.hand_thru_mat.no_depth_test and P.hand_thru_mat.render_priority > DevMenu.P_TEXT
+	res["paw_away_normal"] = away == P.hand_mat and mitt.material_override == P.hand_mat
+	dm.set_open(false)
+	P.menus = [[mm.panel, 0, 0.35]]
+	mm.panel.visible = true
+	var hp: Transform3D = mm.panel.global_transform
+	P.hands[1].node.global_position = hp * Vector3(0, 0, 0.08)
+	P.hands_over_menus()
+	var right_over: bool = (P.paws[1] as MeshInstance3D).material_override == P.hand_over_mat
+	var left_under: bool = (P.paws[0] as MeshInstance3D).material_override == P.hand_mat
+	res["hand_menu_right_paw_over_left_under"] = right_over and left_under
+	mm.panel.visible = mm.open
+	P.menus = []
+	P.hands_over_menus()
+	res["paws_back_to_normal"] = (P.paws[0] as MeshInstance3D).material_override == P.hand_mat and (P.paws[1] as MeshInstance3D).material_override == P.hand_mat
 	# all off when the switch goes off
 	m.profile.set_value("dev", "menu", false)
 	dm.press("arms")
