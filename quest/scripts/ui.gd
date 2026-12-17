@@ -512,8 +512,14 @@ func _draw_labels() -> void:
 		if error_mode:
 			b["mat"].set_shader_parameter("color", Color("#d61f1f"))
 			label.modulate = Color("#1a0000")
-		elif b["id"] == "start":
-			b["mat"].set_shader_parameter("color", Color("#51cf66") if game.state == "free" else Color("#ff6b6b"))
+		else:
+			# (V2.6.2) back to its own color after the ERROR world (only START
+			# used to come back: the rest stayed red)
+			label.modulate = INK
+			if b["id"] == "start":
+				b["mat"].set_shader_parameter("color", Color("#51cf66") if game.state == "free" else Color("#ff6b6b"))
+			else:
+				b["mat"].set_shader_parameter("color", b["color"])
 		if b.has("swatch_mat"):
 			b["swatch_mat"].albedo_color = Color.BLACK if error_mode else player.color
 

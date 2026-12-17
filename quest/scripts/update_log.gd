@@ -1,10 +1,18 @@
 class_name UpdateLog
 extends Node
 ## The UPDATE LOG (V2.6.0), the 2nd tab of the menu (the left ☰ button):
-## what's new in each update, the newest at the top, like this:
-##   V2.6.0---------------
-##   • what's new
-##   ---------------------
+## what's new in each update, the newest at the top. Since V2.6.2 each one
+## looks like this:
+##   V2.6.2---------------
+##
+##   Fixed: what got fixed
+##
+##   Changed: what changed-----
+##
+##   Removed: Removed nothing yet   (or what got taken out)
+##
+##   Dec 17, 2026---------
+## (an update with only the old "lines" shows them as "• line"s, like V2.6.0.)
 ## It isn't inside the game (so the game doesn't get any bigger for it): it
 ## comes from updates.json on the game's GitHub page, and the last copy is
 ## kept for when there's no internet. It starts at V2.6.0, the update that
@@ -55,16 +63,28 @@ static func parse(text: String) -> Variant:
 		if not (u is Dictionary):
 			continue
 		var v := str(u.get("version", "")).strip_edges()
-		var ls = u.get("lines", [])
-		if v == "" or not (ls is Array):
+		if v == "":
 			continue
-		var lines: Array = []
+		var e := {"version": v, "lines": _texts(u.get("lines", []))}
+		# (V2.6.2) what got fixed, changed and removed, and when
+		if u.has("fixed") or u.has("changed") or u.has("removed"):
+			e["fixed"] = _texts(u.get("fixed", []))
+			e["changed"] = _texts(u.get("changed", []))
+			e["removed"] = _texts(u.get("removed", []))
+			e["date"] = str(u.get("date", "")).strip_edges()
+		out.append(e)
+	out.sort_custom(func(a, b): return newer(a["version"], b["version"]))
+	return out
+
+
+## The bits of text in a list (not a list: none).
+static func _texts(ls) -> Array:
+	var out: Array = []
+	if ls is Array:
 		for l in ls:
 			var t := str(l).strip_edges()
 			if t != "":
-				lines.append(t)
-		out.append({"version": v, "lines": lines})
-	out.sort_custom(func(a, b): return newer(a["version"], b["version"]))
+				out.append(t)
 	return out
 
 
@@ -133,14 +153,43 @@ func lines(font: Font, size: int, px: float, max_w: float) -> Array:
 		return out
 	var dash := font.get_string_size("-", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * px
 	var rule := "-".repeat(maxi(3, int(max_w / dash)))
-	for u in entries:
-		var v: String = u["version"]
-		var vw := font.get_string_size(v, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * px
-		out.append([v + "-".repeat(maxi(3, int((max_w - vw) / dash))), "head"])
-		for l in u["lines"]:
-			for t in wrap_words("• " + str(l), font, size, px, max_w, "   "):
+	var dashed := func(t: String) -> String:
+		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * px
+		return t + "-".repeat(maxi(3, int((max_w - w) / dash)))
+	for n in range(entries.size()):
+		var u: Dictionary = entries[n]
+		# (the new look has a gap between everything, between updates too)
+		if n > 0 and (u.has("fixed") or (entries[n - 1] as Dictionary).has("fixed")):
+			out.append(["", "gap"])
+		out.append([dashed.call(str(u["version"])), "head"])
+		if not u.has("fixed"):
+			# (the first look, V2.6.0: a line each, then a line under them)
+			for l in u["lines"]:
+				for t in wrap_words("• " + str(l), font, size, px, max_w, "   "):
+					out.append([t, "item"])
+			out.append([rule, "rule"])
+			continue
+		for sec in [["Fixed", "fixed"], ["Changed", "changed"], ["Removed", "removed"]]:
+			out.append(["", "gap"])
+			var items: Array = u[sec[1]]
+			if items.is_empty():
+				items = [sec[0] + " nothing yet"]
+			var rows := []
+			for it in items:
+				rows.append_array(wrap_words(sec[0] + ": " + str(it), font, size, px, max_w, "   "))
+			if sec[1] == "changed":
+				# (a line of dashes after what changed)
+				var last: String = rows[-1]
+				var with_dashes: String = dashed.call(last)
+				if font.get_string_size(with_dashes, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * px <= max_w + dash * 0.5:
+					rows[-1] = with_dashes
+				else:
+					rows.append(rule)
+			for t in rows:
 				out.append([t, "item"])
-		out.append([rule, "rule"])
+		out.append(["", "gap"])
+		var d := str(u.get("date", ""))
+		out.append([dashed.call(d) if d != "" else rule, "rule"])
 	return out
 
 

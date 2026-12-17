@@ -30,6 +30,12 @@ var web := false
 var crypto := Crypto.new()
 var task := -1
 var made_key: CryptoKey
+## (V2.6.2) making the stamp can go wrong: it tries again (3 times in the
+## background, then once more right away); still no stamp: why not
+var fails := 0
+var problem := ""
+## (self-test) the next this-many stamps come out broken
+var test_broken := 0
 ## internet time minus this headset's clock (seconds), once we've asked
 var time_offset := 0.0
 var time_known := false
@@ -45,14 +51,22 @@ func setup(on_web: bool, path := "") -> void:
 		return
 	if FileAccess.file_exists(key_path):
 		var k := CryptoKey.new()
-		if k.load(key_path, false) == OK:
-			_use(k)
+		if k.load(key_path, false) == OK and _use(k):
 			return
+		# (a broken stamp file: a new stamp, and with it a new ID)
+		push_warning("Identity: the saved stamp couldn't be read, making a new one")
 	# first start: make the stamp in the background (it takes a moment)
-	task = WorkerThreadPool.add_task(_make_key)
+	_start()
+
+
+func _start() -> void:
+	task = WorkerThreadPool.add_task(_make_key, fails > 0)
 
 
 func _make_key() -> void:
+	made_key = null
+	if test_broken > 0:
+		return
 	made_key = Crypto.new().generate_rsa(KEY_BITS)
 
 
@@ -63,26 +77,49 @@ func poll() -> void:
 	if WorkerThreadPool.is_task_completed(task):
 		WorkerThreadPool.wait_for_task_completion(task)
 		task = -1
-		if made_key:
-			made_key.save(key_path, false)
-			_use(made_key)
+		_got_key()
 
 
 ## Wait for the stamp right now (the self-test, and anything that can't wait).
 func finish() -> void:
-	if task >= 0:
+	while task >= 0:
 		WorkerThreadPool.wait_for_task_completion(task)
 		task = -1
-		if made_key:
-			made_key.save(key_path, false)
-			_use(made_key)
+		_got_key()
 
 
-func _use(k: CryptoKey) -> void:
+## The stamp just made: use it and keep it, or (it went wrong) try again.
+func _got_key() -> void:
+	if made_key != null and _use(made_key):
+		if made_key.save(key_path, false) != OK:
+			push_warning("Identity: couldn't save the stamp (a new ID next start)")
+		return
+	fails += 1
+	if test_broken > 0:
+		test_broken -= 1
+	push_warning("Identity: making the stamp went wrong (%d), trying again" % fails)
+	if fails < 3:
+		_start()
+		return
+	# (not in the background: once more right here; the game waits a moment)
+	_make_key()
+	if made_key != null and _use(made_key):
+		made_key.save(key_path, false)
+		return
+	problem = "couldn't make your ID"
+	push_error("Identity: " + problem)
+
+
+func _use(k: CryptoKey) -> bool:
+	var pem := k.save_to_string(true)
+	if pem.strip_edges() == "":
+		return false
 	key = k
-	pub_pem = k.save_to_string(true)
+	pub_pem = pem
 	id = id_of(pub_pem)
 	ready = true
+	problem = ""
+	return true
 
 
 func _web_id() -> void:

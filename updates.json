@@ -1,23 +1,64 @@
 {
   "updates": [
     {
-      "version": "V2.6.1",
+      "version": "V2.6.2",
+      "date": "Dec 17, 2026",
+      "fixed": [
+        "Cannot find In-game ID",
+        "Buttons stay red if you survive"
+      ],
+      "changed": [
+        "Revamped update log"
+      ],
+      "removed": [],
       "lines": [
-        "Fixed: the leaderboard could get stuck on Loading...",
+        "Fixed: Cannot find In-game ID",
+        "Fixed: Buttons stay red if you survive",
+        "Changed: Revamped update log",
+        "Removed: Removed nothing yet",
+        "Dec 17, 2026"
+      ]
+    },
+    {
+      "version": "V2.6.1",
+      "date": "Dec 16, 2026",
+      "fixed": [
+        "The leaderboard could get stuck on Loading...",
+        "BAN and MUTE buttons showing over the leaderboard",
+        "PlayFab couldn't check the owner's role"
+      ],
+      "changed": [],
+      "removed": [],
+      "lines": [
+        "Fixed: The leaderboard could get stuck on Loading...",
         "Fixed: BAN and MUTE buttons showing over the leaderboard",
-        "Fixed: PlayFab couldn't check the owner's role"
+        "Fixed: PlayFab couldn't check the owner's role",
+        "Changed: Changed nothing yet",
+        "Removed: Removed nothing yet",
+        "Dec 16, 2026"
       ]
     },
     {
       "version": "V2.6.0",
+      "date": "Dec 13, 2026",
+      "fixed": [
+        "The blind monster could see fuzz names"
+      ],
+      "changed": [
+        "The menu (☰ on your left controller) has 2 tabs: SETTINGS and UPDATE LOG",
+        "New UPDATE LOG: what's new in every update, newest at the top, with a scroll bar",
+        "HORROR: the monster only sees a fuzz for 1 second after each footstep, or while it's near (3 m)",
+        "HORROR: fuzz detectors! As the monster, pull the right trigger to put one down (3 at most). A fuzz within 5 m: FUZZ DETECTED! and it shows for 10 seconds"
+      ],
+      "removed": [],
       "lines": [
-        "The menu (☰ on your left controller) has 2 tabs now: SETTINGS and UPDATE LOG",
-        "UPDATE LOG: what's new in every update, newest at the top. Scroll with the scroll bar or a thumbstick",
-        "HORROR: the monster can't see a fuzz that stands still",
-        "HORROR: every footstep shows that fuzz to the monster for 1 second",
-        "HORROR: a fuzz near the monster (3 m) shows",
-        "HORROR: fuzz detectors! As the monster, pull the right trigger to put one on the ground (3 at most)",
-        "HORROR: a fuzz that comes within 5 m of a detector: it beeps, says FUZZ DETECTED! and shows that fuzz for 10 seconds"
+        "Fixed: The blind monster could see fuzz names",
+        "Changed: The menu (☰ on your left controller) has 2 tabs: SETTINGS and UPDATE LOG",
+        "Changed: New UPDATE LOG: what's new in every update, newest at the top, with a scroll bar",
+        "Changed: HORROR: the monster only sees a fuzz for 1 second after each footstep, or while it's near (3 m)",
+        "Changed: HORROR: fuzz detectors! As the monster, pull the right trigger to put one down (3 at most). A fuzz within 5 m: FUZZ DETECTED! and it shows for 10 seconds",
+        "Removed: Removed nothing yet",
+        "Dec 13, 2026"
       ]
     }
   ]

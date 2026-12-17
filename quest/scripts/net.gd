@@ -252,7 +252,10 @@ func _can_go_online() -> bool:
 		_say("You're banned from multiplayer")
 		return false
 	if not main.identity.ready or main.identity.key == null:
-		_say("Getting your ID ready... try again in a moment")
+		if main.identity.problem != "":
+			_say("Your game " + main.identity.problem + ": restart the game")
+		else:
+			_say("Getting your ID ready... try again in a moment")
 		return false
 	return true
 

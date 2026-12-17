@@ -287,7 +287,7 @@ func toggle() -> void:
 ## Your ID and your PlayFab ID (as soon as they're there).
 func _ids() -> void:
 	var my_id: String = main.identity.id
-	id_label.text = my_id if my_id != "" else "(getting it...)"
+	id_label.text = my_id if my_id != "" else ("(" + main.identity.problem + ": restart the game)" if main.identity.problem != "" else "(getting it...)")
 	var pf = main.playfab
 	var pid := ""
 	if pf != null:

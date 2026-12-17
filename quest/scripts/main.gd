@@ -2059,6 +2059,9 @@ func _setup_shot() -> void:
 						if got != null:
 							update_log.entries = got
 							update_log.version += 1
+							# (this copy, not the one on the internet)
+							update_log.state = "ok"
+							update_log.fetched_at = clock
 					settings.select_tab(1)
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)

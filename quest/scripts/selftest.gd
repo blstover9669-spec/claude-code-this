@@ -1406,6 +1406,31 @@ func _id_check() -> Dictionary:
 	c.finish()
 	res["copied_id_cant_stamp"] = not Identity.verify(c.pub_pem, "hello room 42", sig) and c.id != a.id
 	res["internet_date_read"] = Identity.parse_http_date("Fri, 04 Dec 2026 02:16:42 GMT") == 1796350602.0
+	# (V2.6.2) making the stamp goes wrong twice: it tries again and gets one
+	paths.append_array(["user://selftest_id_key3.pem", "user://selftest_id_key4.pem", "user://selftest_id_key5.pem"])
+	for p in paths.slice(2):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	var d := Identity.new()
+	d.test_broken = 2
+	d.setup(false, paths[2])
+	d.finish()
+	res["stamp_goes_wrong_tries_again"] = d.ready and d.fails == 2 and Identity.is_id(d.id) and d.problem == "" and FileAccess.file_exists(paths[2])
+	# ...every time: it says so (the menu and the SERVERS board tell you to restart)
+	var e := Identity.new()
+	e.test_broken = 99
+	e.setup(false, paths[3])
+	e.finish()
+	res["never_works_says_so"] = not e.ready and e.id == "" and e.problem != "" and e.fails == 3
+	# a broken stamp file: a new stamp (a new ID), kept for next time
+	var bad := FileAccess.open(paths[4], FileAccess.WRITE)
+	bad.store_string("-----BEGIN PRIVATE KEY-----\nnot a key\n-----END PRIVATE KEY-----\n")
+	bad.close()
+	var f := Identity.new()
+	f.setup(false, paths[4])
+	f.finish()
+	var f2 := Identity.new()
+	f2.setup(false, paths[4])
+	res["broken_file_new_id"] = f.ready and Identity.is_id(f.id) and f2.ready and f2.id == f.id
 	for p in paths:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 	m.identity.finish()
@@ -2341,6 +2366,26 @@ func _updatelog_check() -> Dictionary:
 	res["looks_like_asked"] = ls.size() == 6 and str(ls[0][0]).begins_with("V2.4.0---") and ls[0][1] == "head" and ls[1][0] == "• test" \
 		and all_dashes.call(ls[2][0]) and str(ls[3][0]).begins_with("V2.3.0---") and ls[4][0] == "• old test" and all_dashes.call(ls[5][0])
 	res["log_text"] = ls.map(func(l): return l[0])
+	# (V2.6.2) the new look: the version, then Fixed, Changed (dashes after),
+	# Removed (nothing: "Removed nothing yet") and the date, a gap between each
+	ul.entries = UpdateLog.parse('{"updates": [{"version": "V2.6.2", "date": "Dec 17, 2026", "fixed": ["thing one", "thing two"], "changed": ["the log"], "removed": [], "lines": ["old games"]}]}')
+	var ns := ul.lines(font, Settings.LOG_FONT, Settings.LOG_PX, Settings.LOG_W)
+	var tx: Array = ns.map(func(l): return l[0])
+	res["new_look"] = tx.size() == 10 and str(tx[0]).begins_with("V2.6.2---") and ns[0][1] == "head" and tx[1] == "" \
+		and tx[2] == "Fixed: thing one" and tx[3] == "Fixed: thing two" and tx[4] == "" \
+		and str(tx[5]).begins_with("Changed: the log---") and str(tx[5]).trim_prefix("Changed: the log").replace("-", "") == "" and tx[6] == "" \
+		and tx[7] == "Removed: Removed nothing yet" and tx[8] == "" and str(tx[9]).begins_with("Dec 17, 2026---") and ns[9][1] == "rule"
+	res["new_look_text"] = tx
+	# (nothing fixed or changed: it says so, like Removed; something removed: it's there)
+	ul.entries = UpdateLog.parse('{"updates": [{"version": "V9.0.0", "date": "Jan 1, 2027", "fixed": [], "changed": [], "removed": ["the moon"]}]}')
+	var es: Array = ul.lines(font, Settings.LOG_FONT, Settings.LOG_PX, Settings.LOG_W).map(func(l): return l[0])
+	res["empty_says_nothing_yet"] = es.has("Fixed: Fixed nothing yet") and str(es[es.find("Fixed: Fixed nothing yet") + 2]).begins_with("Changed: Changed nothing yet---") \
+		and es.has("Removed: the moon") and not es.has("Removed: Removed nothing yet")
+	# (no brackets or quotes from the plan show up)
+	var any_brackets := false
+	for t in tx + es:
+		any_brackets = any_brackets or str(t).contains("(") or str(t).contains("\"")
+	res["no_brackets_or_quotes"] = not any_brackets
 	# a long line wraps to fit (the next lines in a bit)
 	var long_line := "HORROR: a fuzz that comes within 5 m of a detector: it beeps, says FUZZ DETECTED! and shows that fuzz for 10 seconds"
 	var wl := UpdateLog.wrap_words("• " + long_line, font, Settings.LOG_FONT, Settings.LOG_PX, Settings.LOG_W, "   ")
@@ -2355,7 +2400,7 @@ func _updatelog_check() -> Dictionary:
 		var real = UpdateLog.parse(FileAccess.get_file_as_string(repo))
 		var ver := "V" + str(presets.get_value("preset.0.options", "version/name", "?"))
 		res["github_log_newest_is_this_version"] = real is Array and (real as Array).size() > 0 and real[0]["version"] == ver \
-			and (real[0]["lines"] as Array).size() > 0
+			and (real[0]["lines"] as Array).size() > 0 and real[0].has("fixed") and str(real[0].get("date", "")) != ""
 		res["this_version"] = ver
 	# the menu: 2 tabs, SETTINGS first
 	_reset(Vector3(2, 1.6, 9))
@@ -5546,7 +5591,12 @@ func _deathdream_check() -> Dictionary:
 	res["board_snapped_in_half"] = not ui.board_mesh.visible and dd.board_halves.size() == 2
 	res["servers_board_broken"] = sb.broken and sb.title.text == "ERROR" and dd.sb_crack != null and not sb.buttons["host"]["mesh"].visible
 	res["mirror_cracked"] = not m.spawn_mirror.enabled and (m.spawn_mirror.glass.material_override as ShaderMaterial).shader.code == Mirror.CRACK_SHADER
-	res["console_error"] = ui.error_mode
+	# (the console redraws its buttons, as it does on its next update)
+	ui._draw_labels()
+	var all_red := true
+	for b in ui.buttons:
+		all_red = all_red and (b["mat"] as ShaderMaterial).get_shader_parameter("color") == Color("#d61f1f")
+	res["console_error"] = ui.error_mode and all_red
 	res["dead_gray_world"] = (solid.material_override as ShaderMaterial).shader.code == Level.GRAY_SHADER and not m.level.sky.visible and dd.red_sun != null
 	res["others_see_you_at_home"] = (dd.home_xform() * head).distance_to(home) < 0.05
 	run.call(20.0)
@@ -5562,6 +5612,16 @@ func _deathdream_check() -> Dictionary:
 		and ph.sdf(head.x, head.y, head.z, P.phys_only) > 0.05
 	res["island_back_to_normal"] = ui.board_mesh.visible and dd.board_halves.is_empty() and not ui.error_mode and m.spawn_mirror.enabled \
 		and not sb.broken and (solid.material_override as ShaderMaterial).shader.code != Level.GRAY_SHADER
+	# (V2.6.2) every console button back to its own color (only START came back)
+	ui._draw_labels()
+	var own_colors := true
+	for b in ui.buttons:
+		var want: Color = b["color"]
+		if b["id"] == "start":
+			want = Color("#51cf66") if m.game.state == "free" else Color("#ff6b6b")
+		own_colors = own_colors and ((b["mat"] as ShaderMaterial).get_shader_parameter("color") as Color).is_equal_approx(want) \
+			and (b["label"] as Label3D).modulate == GameUI.INK
+	res["buttons_back_to_their_colors"] = own_colors
 	res["only_the_hum"] = not m.sfx.enabled and m.sfx.wind.stream_paused and dd.hum.playing and not dd.music.playing
 	var steps0: int = dd._steps_from(dd.cell_of(head))[dd._idx(dd.cell_of(dd.mon_pos))]
 	res["thing_far_away"] = dd.monster != null and steps0 >= 3
