@@ -1,6 +1,21 @@
 {
   "updates": [
     {
+      "version": "V2.8.1",
+      "date": "Dec 17, 2026",
+      "fixed": [
+        "You couldn't see your hand when you put it into a menu"
+      ],
+      "changed": [],
+      "removed": [],
+      "lines": [
+        "Fixed: You couldn't see your hand when you put it into a menu",
+        "Changed: Changed nothing yet",
+        "Removed: Removed nothing yet",
+        "Dec 17, 2026"
+      ]
+    },
+    {
       "version": "V2.8.0",
       "date": "Dec 17, 2026",
       "fixed": [],
