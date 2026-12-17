@@ -2090,6 +2090,10 @@ func _horror_check() -> Dictionary:
 	av.queue_free()
 	# a new monster hears how to place fuzz detectors
 	res["told_how_to_place_detectors"] = hz.hint_at == -1.0
+	# (every other fuzz well away, so only these two come near the detectors)
+	for e in g.ents:
+		if e is Bot and e != tb and e != mb:
+			put.call(e, P.body_pos + Vector3(40.0, 0.0, 0.0))
 	# the right trigger: a fuzz detector on the ground below your right hand
 	hz.fake_trigger = 1.0
 	hz.update(DT, now)
@@ -2126,7 +2130,10 @@ func _horror_check() -> Dictionary:
 	put.call(mb, in_at)
 	hz.update(DT, now)
 	now += DT
-	res["detector_ignores_monsters"] = hz.alerts == alerts0 + 1
+	var felt_mb := false
+	for dd in hz.detectors:
+		felt_mb = felt_mb or (dd["felt"] as Dictionary).has(mb)
+	res["detector_ignores_monsters"] = hz.alerts == alerts0 + 1 and not felt_mb and not hz.detect_until.has(mb)
 	# 3 at most (a 4th takes the oldest away)
 	var first_node: Node = det.get("node")
 	for i in range(3):
