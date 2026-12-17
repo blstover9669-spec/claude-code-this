@@ -222,7 +222,7 @@ func refresh() -> void:
 				tag += " (In wardrobe)"
 			names.append(str(p.get("name", "?")) + tag + (" (you)" if s == net.my_slot else ""))
 		info_label.text = "\n".join(names)
-		var line := ("Hosting " if net.mode == Net.HOSTING else "In ") + net.room_name + "  ·  %d/%d" % [net.players.size(), Net.MAX_PLAYERS]
+		var line := ("Hosting " if net.mode == Net.HOSTING else ("Watching " if net.watching else "In ")) + net.room_name + "  ·  %d/%d" % [net.players.size(), Net.MAX_PLAYERS]
 		if net.mode == Net.HOSTING and net.private_room:
 			line += "  ·  CODE " + net.code
 		var ping := net.ping_ms()

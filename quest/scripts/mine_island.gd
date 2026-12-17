@@ -44,6 +44,17 @@ const POCKET_GAP := 1.1
 ## a pick point this fast (m/s) into the ground digs a ball this big; then a
 ## little wait
 const DIG_R := 0.5
+## (V2.7.0) the hole it leaves is this much wider than what it reaches, so a
+## hole you can get into, your head can get back out of
+const HOLE_ROOM := 0.12
+## ...and if you're ever down in the ground with no way out that your head
+## fits through (it has 0.2 m all round), the ground opens up above you
+const HEAD_ROOM := 0.2
+## (a grid corner with this much room: a head might get past it)
+const CORNER_ROOM := 0.17
+const FREE_EVERY := 1.0
+const FREE_LOOK := 2500
+const FREE_R := 0.7
 const SWING := 1.8
 const COOL := 0.3
 const PICKS := 5
@@ -114,6 +125,10 @@ var digs := 0
 var mined := 0
 var last_dig := -1e9
 var refills := 0
+## (V2.7.0) when to look again for a way out, and how many times the ground
+## opened up for someone with none (self-test)
+var free_at := 0.0
+var freed := 0
 var fill_ms := 0.0
 var ground_from_file := false
 ## grass blades on top (gone with the ground under them) and hanging roots
@@ -720,6 +735,7 @@ func update(dt: float, now: float) -> void:
 	_roots_fall(dt)
 	_popups(dt)
 	_refill_check()
+	_keep_free()
 
 
 func _grip(side: int) -> float:
@@ -890,7 +906,7 @@ func _hits(dt: float, now: float) -> void:
 func dig(c: Vector3, r: float, by_prof := false, only := -1) -> int:
 	if broken > 0:
 		return 0
-	var changed := terrain.carve(c, r)
+	var changed := terrain.carve(c, r + HOLE_ROOM)
 	if not by_prof:
 		sfx._play3d("clink", c, 0.85, randf_range(0.85, 1.05))
 		sfx.tap("stone", 0.8, c)
@@ -1011,6 +1027,117 @@ func _popups(dt: float) -> void:
 		if float(e[1]) > 1.4:
 			l.queue_free()
 			popups.erase(e)
+
+
+# =========================================================== never trapped
+
+## Down in the ground (below where it used to be), stuck in it, or with no
+## way out your head fits through: the ground opens up above you.
+func _keep_free() -> void:
+	if clock < free_at:
+		return
+	free_at = clock + FREE_EVERY
+	var h: Vector3 = player.head
+	if Vector2(h.x - AT.x, h.z - AT.z).length() > R + 2.0 or terrain.sample0(h.x, h.y, h.z) > -HEAD_ROOM:
+		return
+	if terrain.sample(h.x, h.y, h.z) > HEAD_ROOM * 0.5 and way_out(h):
+		return
+	open_up(h)
+
+
+## Is there a way out from here, up into the open air, that a head fits
+## through all the way? Goes from grid cell to grid cell: a head can only
+## get through where one of the corners has room for it, so when this says
+## no, there really isn't one. (A very big cave counts as open.)
+func way_out(h: Vector3) -> bool:
+	var t := terrain
+	var nx := t.nx
+	var ny := t.ny
+	var nz := t.nz
+	var g := (h - t.origin) * t.inv_h
+	var cx := clampi(floori(g.x), 0, nx - 2)
+	var cy := clampi(floori(g.y), 0, ny - 2)
+	var cz := clampi(floori(g.z), 0, nz - 2)
+	var cell_n := (nx - 1) * (ny - 1)
+	var start := cx + cy * (nx - 1) + cz * cell_n
+	if not _roomy_cell(cx, cy, cz):
+		return false
+	var seen := {start: true}
+	var q := PackedInt32Array([start])
+	var k := 0
+	while k < q.size():
+		if q.size() > FREE_LOOK:
+			return true
+		var c := q[k]
+		k += 1
+		var x := c % (nx - 1)
+		var y := (c / (nx - 1)) % (ny - 1)
+		var z := c / cell_n
+		# out in the open: a corner that was never ground, with room
+		var i0 := x + y * t.sy + z * t.sz
+		for o in [0, 1, t.sy, t.sy + 1, t.sz, t.sz + 1, t.sz + t.sy, t.sz + t.sy + 1]:
+			if t.d0[i0 + o] > CORNER_ROOM and t.d[i0 + o] > CORNER_ROOM:
+				return true
+		for dir in range(6):
+			var ax := dir / 2
+			var sgn := 1 if dir % 2 == 0 else -1
+			var x2 := x + (sgn if ax == 0 else 0)
+			var y2 := y + (sgn if ax == 1 else 0)
+			var z2 := z + (sgn if ax == 2 else 0)
+			if x2 < 0 or y2 < 0 or z2 < 0 or x2 > nx - 2 or y2 > ny - 2 or z2 > nz - 2:
+				# (off the edge of the ground's grid: the open air)
+				if _face_roomy(x, y, z, ax, sgn):
+					return true
+				continue
+			var c2 := x2 + y2 * (nx - 1) + z2 * cell_n
+			if seen.has(c2) or not _face_roomy(x, y, z, ax, sgn):
+				continue
+			seen[c2] = true
+			q.append(c2)
+	return false
+
+
+## Has one of this cell's 8 corners room for a head?
+func _roomy_cell(x: int, y: int, z: int) -> bool:
+	var t := terrain
+	var i := x + y * t.sy + z * t.sz
+	for o in [0, 1, t.sy, t.sy + 1, t.sz, t.sz + 1, t.sz + t.sy, t.sz + t.sy + 1]:
+		if t.d[i + o] > CORNER_ROOM:
+			return true
+	return false
+
+
+## Has the cell's side (towards ax: 0 x, 1 y, 2 z; sgn +1 or -1) a corner
+## with room for a head?
+func _face_roomy(x: int, y: int, z: int, ax: int, sgn: int) -> bool:
+	var t := terrain
+	var i := x + y * t.sy + z * t.sz
+	var step := [1, t.sy, t.sz]
+	if sgn > 0:
+		i += step[ax]
+	var a: int = step[(ax + 1) % 3]
+	var b: int = step[(ax + 2) % 3]
+	for o in [0, a, b, a + b]:
+		if t.d[i + o] > CORNER_ROOM:
+			return true
+	return false
+
+
+## The ground opens up from where you are, straight up into the open air
+## (no ores dug out by it).
+func open_up(h: Vector3) -> void:
+	var top := h.y
+	while top < h.y + DEPTH + 2.0 and terrain.sample0(h.x, top, h.z) < HEAD_ROOM + 0.3:
+		top += 0.2
+	var y := h.y
+	while y <= top + 0.01:
+		terrain.carve(Vector3(h.x, y, h.z), FREE_R)
+		y += 0.35
+	_after_dig(Vector3(h.x, top, h.z), FREE_R)
+	freed += 1
+	sfx._play3d("clink", h, 0.6, 0.7)
+	fx.dust(h + Vector3(0, 0.6, 0), "stone", 1.0)
+	main.ui.toast("The ground opens up above you!", Color("#ffd166"))
 
 
 ## Every ore dug out (or no digging for a while), and you're off the island:

@@ -192,7 +192,7 @@ async function health(request, env) {
     works = r.ok;
     if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  const out = { worker: "shroom-scramble", version: "2.7.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
   if (catalog.problem) out.catalog_problem = catalog.problem;
   return json(out);
 }

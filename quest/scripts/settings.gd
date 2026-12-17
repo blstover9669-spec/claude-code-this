@@ -6,6 +6,7 @@ extends Node3D
 ##   SETTINGS
 ##     MUSIC   a bar: how loud the music and the background sounds are
 ##     SOUNDS  a bar: how loud every other sound and button is
+##     VOICES  a bar: how loud everyone's voices are (V2.7.0)
 ##     your ID and your PlayFab ID
 ##   UPDATE LOG
 ##     what's new in each update, the newest at the top (it comes from the
@@ -19,8 +20,9 @@ const H := 0.46
 const BAR_W := 0.3
 const BAR_H := 0.036
 const BAR_X := 0.03
-## the two bars: [name, y on the panel, profile key, bus]
-const BARS := [["MUSIC", 0.085, "music", "Music"], ["SOUNDS", -0.005, "sfx", "Sfx"]]
+## the bars: [name, y on the panel, profile key, bus] (V2.7.0: VOICES, how
+## loud everyone's voices are in voice chat)
+const BARS := [["MUSIC", 0.11, "music", "Music"], ["SOUNDS", 0.04, "sfx", "Sfx"], ["VOICES", -0.03, "voices", "Voice"]]
 ## the tabs along the top
 const TABS := ["SETTINGS", "UPDATE LOG"]
 const TAB_W := 0.27
@@ -413,10 +415,17 @@ func _build() -> void:
 		bars[i]["fill"] = fill
 		bars[i]["knob"] = knob
 		bars[i]["pct"] = pct
-	_label(sp, "Your ID", 0.00052, Vector3(0, -0.085, 0.002), DIM)
-	id_label = _label(sp, "", 0.00056, Vector3(0, -0.115, 0.002), TEXT)
-	_label(sp, "PlayFab ID", 0.00052, Vector3(0, -0.15, 0.002), DIM)
-	pf_label = _label(sp, "", 0.00056, Vector3(0, -0.18, 0.002), TEXT)
+	# your IDs, a row each: the name, then the ID
+	var id_names := [["Your ID", -0.1], ["PlayFab ID", -0.15]]
+	var id_values: Array = []
+	for row in id_names:
+		var nl := _label(sp, row[0], 0.00042, Vector3(-0.125, row[1], 0.002), DIM)
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var vl := _label(sp, "", 0.00042, Vector3(-0.105, row[1], 0.002), TEXT)
+		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		id_values.append(vl)
+	id_label = id_values[0]
+	pf_label = id_values[1]
 	# UPDATE LOG: the lines, and the scroll bar on the right
 	var lg: Node3D = pages[1]
 	var step := (LOG_TOP - LOG_BOTTOM) / float(LOG_LINES - 1)

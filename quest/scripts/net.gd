@@ -21,7 +21,7 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.8.0"
+const PROTO := "1.9.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -120,6 +120,16 @@ var host_pid := ""
 var players := {}
 var my_slot := -1
 var avatars := {}
+## (V2.7.0) the owner, watching a room without being seen (the owner's
+## SERVERS board in the mod room): you're in it, but not one of its players:
+## nobody sees you, you're not on its scoreboard or its list of players, and
+## nothing says you joined. You see and hear the room; you send nothing.
+## (The multiplayer TOS tells everyone the owner can do this.)
+var watching := false
+## hosting: the owner watching our room unseen, by peer -> {"id", "pid"}
+var watchers := {}
+## (the owner: private rooms show up on the owner's SERVERS board too)
+var private_seen := false
 ## fuzzes on their way out (dissolving blue): kept going until they're gone
 var fading: Array = []
 var send_at := 0.0
@@ -291,6 +301,42 @@ func join_room(id: String) -> void:
 	changed.emit()
 
 
+## (V2.7.0) The owner only: into a room without being seen (public or private).
+func watch_room(id: String) -> void:
+	if not main.roles.is_owner or mode != OFFLINE or not rooms.has(id) or not _can_go_online():
+		return
+	if not same_version(rooms[id]["v"]):
+		_say("That room has a different version of the game")
+		return
+	watching = true
+	mode = JOINING
+	room_name = str(rooms[id]["name"])
+	_start_join(id)
+	changed.emit()
+
+
+## (V2.7.0) The owner's SERVERS board: listen for private rooms too.
+func see_private(on: bool) -> void:
+	if on == private_seen:
+		return
+	private_seen = on
+	for b in brokers:
+		if on:
+			b.subscribe(PREFIX + "priv/+")
+		else:
+			b.unsubscribe(PREFIX + "priv/+")
+
+
+## Every room seen lately, public and private (the owner's SERVERS board):
+## [[id, room], ...] by name.
+func all_rooms() -> Array:
+	var out := []
+	for id in rooms:
+		out.append([id, rooms[id]])
+	out.sort_custom(func(a, b): return a[1]["name"] < b[1]["name"])
+	return out
+
+
 func join_code(c: String) -> void:
 	if unavailable != "":
 		_say(unavailable)
@@ -362,6 +408,8 @@ func _finish_leaving() -> void:
 	host_id = ""
 	code = ""
 	mode = OFFLINE
+	watching = false
+	watchers.clear()
 	afk = false
 	status = ""
 	main.set_online(false)
@@ -379,6 +427,7 @@ func _fail(msg: String) -> void:
 		stun_udp.close()
 	stun_udp = null
 	mode = OFFLINE
+	watching = false
 	host_id = ""
 	status = ""
 	_say(msg)
@@ -532,7 +581,7 @@ func _host_ready() -> void:
 	stun_udp.close()
 	stun_udp = null
 	enet = ENetMultiplayerPeer.new()
-	if enet.create_server(port, MAX_PLAYERS - 1) != OK:
+	if enet.create_server(port, MAX_PLAYERS) != OK:
 		_fail("Couldn't start the room")
 		return
 	enet.peer_connected.connect(_on_peer_connected)
@@ -636,7 +685,7 @@ func _on_join_request(msg: Dictionary) -> void:
 		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room has a different version of the game"})
 		return
 	var rejoin := _slot_of_id(from) >= 0
-	if players.size() >= MAX_PLAYERS and not rejoin:
+	if players.size() >= MAX_PLAYERS and not rejoin and not bool(msg.get("w", false)):
 		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room is full"})
 		return
 	var eps: Array = msg.get("eps", [])
@@ -673,6 +722,7 @@ func _on_peer_connected(peer: int) -> void:
 func _on_peer_disconnected(peer: int) -> void:
 	live_peers.erase(peer)
 	drop_at.erase(peer)
+	watchers.erase(peer)
 	if mode == HOSTING:
 		var s := _slot_of_peer(peer)
 		if s > 0:
@@ -752,6 +802,8 @@ func _send_roster() -> void:
 	for s in players:
 		if s != 0:
 			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
+	for w in watchers:
+		_send_event(int(w), {"t": "roster", "you": -1, "players": list, "room": room_name})
 	_sync_avatars()
 
 
@@ -760,7 +812,7 @@ func _send_roster() -> void:
 func _join_ready() -> void:
 	# keep the socket open: we punch through our router with it
 	join_nonce = Identity.nonce()
-	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": PROTO, "nc": join_nonce})
+	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": PROTO, "nc": join_nonce, "w": watching})
 	join_sent_at = _now()
 
 
@@ -829,6 +881,7 @@ func _on_peer_connected_client(peer: int) -> void:
 	hello["sig"] = main.identity.sign("join:" + host_nh + ":" + my_id) if not test_bad_stamp else "00ff"
 	var pk = JSON.parse_string(str(main.profile.get_value("roles", "pass", "")))
 	hello["pass"] = pk if typeof(pk) == TYPE_DICTIONARY else {}
+	hello["watch"] = watching
 	_send_event(1, hello)
 
 
@@ -881,6 +934,14 @@ func _send_event_all(ev: Dictionary) -> void:
 	for s in players:
 		if s != 0:
 			_send_event(int(players[s]["peer"]), ev)
+	for w in watchers:
+		_send_event(int(w), ev)
+
+
+## (V2.7.0) Hosting: to the owner watching unseen, by their connection.
+func send_event_peer(peer: int, ev: Dictionary) -> void:
+	if mode == HOSTING:
+		_send_event(peer, ev)
 
 
 # --- for NetGame: rounds and the shared world ---
@@ -906,6 +967,8 @@ func send_voice(b: PackedByteArray) -> void:
 		return
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	if mode == JOINED:
+		if watching:
+			return
 		enet.set_target_peer(1)
 		enet.put_packet(b)
 	elif mode == HOSTING:
@@ -914,6 +977,9 @@ func send_voice(b: PackedByteArray) -> void:
 			if s != 0 and bool(players[s].get("vents", false)) == me_vents:
 				enet.set_target_peer(int(players[s]["peer"]))
 				enet.put_packet(b)
+		for w in watchers:
+			enet.set_target_peer(int(w))
+			enet.put_packet(b)
 
 
 ## A raw packet to everyone in your room (hosting), reliable or not.
@@ -925,6 +991,9 @@ func send_all(pkt: PackedByteArray, reliable: bool) -> void:
 		if s != 0:
 			enet.set_target_peer(int(players[s]["peer"]))
 			enet.put_packet(pkt)
+	for w in watchers:
+		enet.set_target_peer(int(w))
+		enet.put_packet(pkt)
 
 
 func _read_packets(now: float) -> void:
@@ -944,6 +1013,9 @@ func _read_packets(now: float) -> void:
 
 func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 	var s := _slot_of_peer(peer)
+	if watchers.has(peer):
+		_watcher_packet(peer, pkt)
+		return
 	if pkt[0] == 3:
 		var ev = JSON.parse_string(pkt.slice(1).get_string_from_utf8())
 		if typeof(ev) != TYPE_DICTIONARY:
@@ -962,6 +1034,21 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 					_send_event(peer, {"t": "kick", "why": "Couldn't check your ID"})
 					enet.poll()
 					drop_at[peer] = now + 0.5
+					return
+				if bool(ev.get("watch", false)):
+					# (V2.7.0) the owner, watching unseen: only the owner's
+					# stamp gets in this way
+					if not Roles.is_owner_id(pid):
+						kicks += 1
+						_send_event(peer, {"t": "kick", "why": "Couldn't join that room"})
+						enet.poll()
+						drop_at[peer] = now + 0.5
+						return
+					watchers[peer] = {"id": id, "pid": pid}
+					punching.erase(id)
+					_send_roster()
+					if netgame:
+						netgame.on_watcher(peer)
 					return
 				if kicked_ids.has(pid):
 					# kicked from this room (the NonSaver's hidden menu): not back in
@@ -1029,6 +1116,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				if o != 0 and o != s and bool(players[o].get("vents", false)) == sv:
 					enet.set_target_peer(int(players[o]["peer"]))
 					enet.put_packet(pkt)
+			for w in watchers:
+				enet.set_target_peer(int(w))
+				enet.put_packet(pkt)
 		if main.voice:
 			main.voice.hear(s, pkt)
 		return
@@ -1093,7 +1183,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					_reset_afk()
 					main.set_online(true)
 					main.blink()
-					_say("You joined " + room_name)
+					_say(("Watching " + room_name + ": nobody can see you") if watching else ("You joined " + room_name))
 				changed.emit()
 			"left":
 				var s := int(ev.get("slot", -1))
@@ -1243,7 +1333,7 @@ func _send_poses(now: float) -> void:
 	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0) | (8 if main.vents and main.vents.hidden() else 0) \
 		| (16 if main.vents and main.vents.ghost else 0)
 	if mode == JOINED:
-		if test_mute:
+		if test_mute or watching:
 			return
 		var b := PackedByteArray()
 		b.resize(2 + POSE_BYTES)
@@ -1280,6 +1370,9 @@ func _send_poses(now: float) -> void:
 			if s != 0:
 				enet.set_target_peer(int(players[s]["peer"]))
 				enet.put_packet(b)
+		for w in watchers:
+			enet.set_target_peer(int(w))
+			enet.put_packet(b)
 
 
 # ================================================================== avatars
@@ -1467,7 +1560,7 @@ func _reset_afk() -> void:
 
 ## Your name/color/hat changed: tell the room.
 func profile_changed() -> void:
-	if mode == JOINED:
+	if mode == JOINED and not watching:
 		var ev := _profile_fields()
 		ev["t"] = "profile"
 		_send_event(1, ev)
@@ -1498,6 +1591,22 @@ func send_direct(to: int, msg: Dictionary) -> void:
 			_direct(msg)
 		else:
 			_send_event(1, {"t": "relay", "to": to, "m": msg})
+
+
+## (V2.7.0) Hosting: from the owner watching unseen. Only leaving, and a
+## role or a ban for someone (stamped by the owner: their game checks it).
+func _watcher_packet(peer: int, pkt: PackedByteArray) -> void:
+	if pkt[0] != 3:
+		return
+	var ev = JSON.parse_string(pkt.slice(1).get_string_from_utf8())
+	if typeof(ev) != TYPE_DICTIONARY:
+		return
+	match str(ev.get("t", "")):
+		"bye":
+			watchers.erase(peer)
+			drop_at[peer] = clock + 0.5
+		"relay":
+			_relay(-1, int(ev.get("to", -1)), ev.get("m", {}))
 
 
 ## Hosting: pass it on (or it's for us).

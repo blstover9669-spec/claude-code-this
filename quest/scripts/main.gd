@@ -2112,6 +2112,17 @@ func _setup_shot() -> void:
 			vents._load_hall()
 			vents.update(0.016, 1.0)
 			_look(Vents.HALL + Vector3(0, 1.45, Vents.HALL_W * 0.5 - 1.55), Vents.HALL + Vector3(0, 1.38, Vents.HALL_W * 0.5))
+		"servers_owner":
+			# (V2.7.0) the owner's SERVERS board in the mod room (made-up rooms)
+			mode = "freecam"
+			roles.is_owner = true
+			var t_now: float = net._now() + 9999.0
+			net.rooms = {"a1": {"name": "PIP's room", "mode": "TAG", "st": "playing", "n": 3, "max": 8, "v": Net.PROTO, "at": t_now, "private": false},
+				"b2": {"name": "MOSS's room", "mode": "HORROR", "st": "", "n": 2, "max": 8, "v": Net.PROTO, "at": t_now, "private": true},
+				"c3": {"name": "NIB's room", "mode": "LAVA RISE", "st": "", "n": 1, "max": 8, "v": "1.8.0", "at": t_now, "private": false}}
+			vents._load_hall()
+			vents.update(0.016, 1.0)
+			_look(Vents.HALL + Vector3(Vents.SV_X, 1.45, Vents.HALL_W * 0.5 - 1.25), Vents.HALL + Vector3(Vents.SV_X, 1.38, Vents.HALL_W * 0.5))
 		"pickles_board", "pickles_owner":
 			# the PICKLES BOARD: as Pickles (no mod rank: only it), or as the owner (next to the MOD BOARD)
 			mode = "freecam"

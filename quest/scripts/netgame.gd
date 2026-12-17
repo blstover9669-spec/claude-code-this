@@ -187,7 +187,7 @@ func _host_update(now: float) -> void:
 			ents_sig = sig
 			game._rebuild_ents()
 			game._changed()
-	if net.players.size() < 2:
+	if net.players.size() < 2 and net.watchers.is_empty():
 		return
 	if (game.version != sent_version and now >= snap_at) or now >= keep_at:
 		sent_version = game.version
@@ -336,7 +336,7 @@ func _rows(list: Array) -> Array:
 
 ## Hosting: something happened in the round; everyone else replays it.
 func _on_game_event(ev: Dictionary) -> void:
-	if not is_host() or net.players.size() < 2:
+	if not is_host() or (net.players.size() < 2 and net.watchers.is_empty()):
 		return
 	var out := ev.duplicate()
 	out["t"] = "ge"
@@ -521,6 +521,8 @@ func _world_tell(m: Dictionary, skip: int) -> void:
 	for s in net.players:
 		if s != 0 and s != skip:
 			net.send_event_to(s, out)
+	for w in net.watchers:
+		net.send_event_peer(int(w), out)
 
 
 ## Hosting: someone (slot s; 0 is you) did something with a shared thing.
@@ -636,6 +638,15 @@ func client_world(m: Dictionary) -> void:
 
 ## Hosting: someone new is in: the world as it stands, then the round.
 func on_player_joined(s: int) -> void:
+	_welcome(func(ev: Dictionary) -> void: net.send_event_to(s, ev))
+
+
+## (V2.7.0) Hosting: the owner is watching unseen: the same world and round.
+func on_watcher(peer: int) -> void:
+	_welcome(func(ev: Dictionary) -> void: net.send_event_peer(peer, ev))
+
+
+func _welcome(send: Callable) -> void:
 	var mi: Mining = main.mining
 	var holds := {}
 	for k in shroom_owner:
@@ -646,9 +657,9 @@ func on_player_joined(s: int) -> void:
 			side = int(main.glowshrooms.others_hold.get(k, [null, 0])[1])
 		holds[str(k)] = [shroom_owner[k], side]
 	var pick_side := mi.held if pick_owner == 0 else mi.other_side
-	net.send_event_to(s, {"t": "wv", "w": "world", "shrooms": main.glowshrooms.net_state(), "mine": mi.net_state(),
+	send.call({"t": "wv", "w": "world", "shrooms": main.glowshrooms.net_state(), "mine": mi.net_state(),
 		"pick": pick_owner, "pick_side": pick_side, "holds": holds})
-	net.send_event_to(s, snapshot())
+	send.call(snapshot())
 	sent_version = -1
 
 

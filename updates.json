@@ -1,6 +1,31 @@
 {
   "updates": [
     {
+      "version": "V2.7.0",
+      "date": "Dec 17, 2026",
+      "fixed": [
+        "Your voice sometimes didn't reach anyone after you left a room",
+        "Sometimes you couldn't hear others with VOICE ON",
+        "You could get trapped in a hole while mining"
+      ],
+      "changed": [
+        "New VOICES bar in SETTINGS: how loud everyone's voices are",
+        "New multiplayer TOS (you'll see it once more)",
+        "Everyone needs V2.7.0 to play together"
+      ],
+      "removed": [],
+      "lines": [
+        "Fixed: Your voice sometimes didn't reach anyone after you left a room",
+        "Fixed: Sometimes you couldn't hear others with VOICE ON",
+        "Fixed: You could get trapped in a hole while mining",
+        "Changed: New VOICES bar in SETTINGS: how loud everyone's voices are",
+        "Changed: New multiplayer TOS (you'll see it once more)",
+        "Changed: Everyone needs V2.7.0 to play together",
+        "Removed: Removed nothing yet",
+        "Dec 17, 2026"
+      ]
+    },
+    {
       "version": "V2.6.2",
       "date": "Dec 17, 2026",
       "fixed": [

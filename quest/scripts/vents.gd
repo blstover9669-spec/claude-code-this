@@ -90,6 +90,11 @@ const BANANA_YELLOW := Color("#ffd23f")
 ## the owner's SIGNED IN board: rows a page, and its size
 const SI_ROWS := 8
 const SI_SIZE := Vector2(2.5, 1.55)
+## (V2.7.0) the owner's SERVERS board: every room, public and private;
+## WATCH goes in without being seen (beside the SIGNED IN board)
+const SV_SIZE := Vector2(1.9, 1.3)
+const SV_X := 3.45
+const SV_ROWS := 6
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 const SWING_MIN := 2.5
 const HAMMER_R := 0.2
@@ -158,6 +163,12 @@ var sent_flings: Array = []
 ## rows, the list's version it shows, its page, and (for the self-test) the
 ## IDs shown
 var si_board: Node3D
+## (V2.7.0) the owner's SERVERS board, its rows, its page and what it shows
+var sv_board: Node3D
+var sv_rows: Node3D
+var sv_page := 0
+var sv_sig := ""
+var sv_at := 0.0
 var si_rows: Node3D
 var si_ver := -1
 var si_page := 0
@@ -459,9 +470,11 @@ func _load_hall() -> void:
 	_label(down, "UNDERGROUND", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["under"] = {"frame": down, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
-	# (only the owner) every player who's signed in, on the wall behind you
+	# (only the owner) every player who's signed in, on the wall behind you,
+	# and every room (the SERVERS board) beside it
 	if roles.is_owner:
 		_build_signed_in(hw)
+		_build_servers(hw)
 	_add_exit(hl)
 	_paint_buttons()
 
@@ -535,6 +548,9 @@ func _unload_hall() -> void:
 	hall = null
 	si_board = null
 	si_rows = null
+	sv_board = null
+	sv_rows = null
+	net.see_private(false)
 	tv_view = null
 	tv_cam = null
 	tv_screen = null
@@ -1020,6 +1036,8 @@ func press(id: String) -> void:
 		_:
 			if id.begins_with("si_"):
 				_press_signed_in(id)
+			elif id.begins_with("sv_"):
+				_press_servers(id)
 			elif ITEMS.has(id):
 				set_item("" if item == id else id)
 
@@ -1073,6 +1091,10 @@ func update(dt: float, now: float) -> void:
 		_hammer(dt, now)
 	if si_board and main.playfab.players_ver != si_ver:
 		_paint_signed_in()
+	if sv_board and now >= sv_at:
+		sv_at = now + 0.5
+		if _servers_sig() != sv_sig:
+			_paint_servers()
 	_rise_step(dt)
 	_scare_step(dt)
 	_snow_step()
@@ -1233,6 +1255,102 @@ func _build_signed_in(hw: float) -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	main.playfab.fetch_players()
 	_paint_signed_in()
+
+
+## (V2.7.0) The owner's SERVERS board: every room going (public and private:
+## the owner's game listens for the private ones too). WATCH goes into it
+## without being seen: you're not one of its players, nobody's told you came,
+## and you're on nobody's scoreboard. LEAVE comes back out.
+func _build_servers(hw: float) -> void:
+	sv_board = _board(Vector3(SV_X, 1.45, hw - 0.02), "SERVERS", SV_SIZE)
+	sv_board.rotation.y = PI
+	sv_page = 0
+	sv_sig = ""
+	net.see_private(true)
+	_paint_servers()
+
+
+## What the board shows, in short (it's painted again when this changes).
+func _servers_sig() -> String:
+	var parts := ["%d|%s|%s|%d" % [sv_page, net.mode, net.room_name, int(net.watching)]]
+	for e in net.all_rooms():
+		var r: Dictionary = e[1]
+		parts.append("%s:%s:%d:%s:%s:%s" % [e[0], r["name"], int(r["n"]), r["mode"], r["st"], str(r["private"])])
+	return ",".join(parts)
+
+
+func _sv_text(text: String, pix: float, x: float, y: float, color: Color) -> Label3D:
+	var l := _label(sv_rows, text, pix, Vector3(x, y, 0.02), color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	return l
+
+
+func _paint_servers() -> void:
+	if sv_board == null:
+		return
+	sv_sig = _servers_sig()
+	if sv_rows:
+		sv_rows.queue_free()
+	for id in buttons.keys():
+		if str(id).begins_with("sv_"):
+			buttons.erase(id)
+	sv_rows = Node3D.new()
+	sv_board.add_child(sv_rows)
+	var list := net.all_rooms()
+	var pages := maxi(1, ceili(list.size() / float(SV_ROWS)))
+	sv_page = clampi(sv_page, 0, pages - 1)
+	var white := Color("#fff7ec")
+	var dim := Color("#cbb8f0")
+	if net.watching and net.mode == Net.JOINED:
+		_sv_text("WATCHING: " + net.room_name, 0.0009, -0.86, 0.4, Color("#7bed9f"))
+		_sv_text("Nobody can see you, and nothing said you came.", 0.0007, -0.86, 0.3, dim)
+		_btn(sv_rows, "sv_leave", "LEAVE", Vector2(0, 0.08), Vector2(0.5, 0.12), Color("#ff6b6b"))
+		return
+	if list.is_empty():
+		var note := _sv_text("No rooms going right now", 0.001, -0.86, 0.3, dim)
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for i in range(SV_ROWS):
+		var k := sv_page * SV_ROWS + i
+		if k >= list.size():
+			break
+		var id: String = list[k][0]
+		var r: Dictionary = list[k][1]
+		var y := 0.38 - i * 0.13
+		var priv: bool = r["private"]
+		_sv_text(str(r["name"]), 0.00085, -0.86, y + 0.02, white)
+		var sub := "%s  ·  %d/%d%s" % [str(r["mode"]), int(r["n"]), int(r["max"]), "  ·  playing" if str(r["st"]) != "" else ""]
+		if not Net.same_version(r["v"]):
+			sub += "  ·  other version"
+		_sv_text(sub, 0.00062, -0.86, y - 0.035, dim)
+		_sv_text("PRIVATE" if priv else "PUBLIC", 0.0007, 0.18, y, Color("#ffa94d") if priv else Color("#74c0fc"))
+		_btn(sv_rows, "sv_watch:" + id, "WATCH", Vector2(0.7, y), Vector2(0.3, 0.1), Color("#7bed9f"))
+	var fy := -0.53
+	_btn(sv_rows, "sv_prev", "<", Vector2(-0.75, fy), Vector2(0.14, 0.09), Color("#b197fc"))
+	var pl := _label(sv_rows, "PAGE %d/%d  ·  %d room%s" % [sv_page + 1, pages, list.size(), "" if list.size() == 1 else "s"],
+		0.0008, Vector3(-0.2, fy, 0.02), Color("#e9d9ff"))
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_btn(sv_rows, "sv_next", ">", Vector2(0.35, fy), Vector2(0.14, 0.09), Color("#b197fc"))
+	# (a new button under your hand waits for it to come off first)
+	for bid in buttons:
+		if str(bid).begins_with("sv_"):
+			buttons[bid]["inside"] = [true, true]
+
+
+func _press_servers(id: String) -> void:
+	if not roles.is_owner:
+		return
+	if id == "sv_prev":
+		sv_page -= 1
+	elif id == "sv_next":
+		sv_page += 1
+	elif id == "sv_leave":
+		net.leave()
+	elif id.begins_with("sv_watch:"):
+		if net.mode != Net.OFFLINE:
+			main.ui.toast("Leave your room first", Color("#ffa94d"), true)
+			return
+		net.watch_room(id.substr(9))
+	_paint_servers()
 
 
 ## "2026-12-06T..." as "Dec 6, 2026".

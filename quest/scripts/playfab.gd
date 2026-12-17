@@ -348,7 +348,18 @@ func _went(r: Dictionary) -> bool:
 func _why(r: Dictionary) -> String:
 	var j := _dict(r.get("json"))
 	var why := str(j.get("errorMessage", j.get("problem", j.get("error", ""))))
-	return why if why != "" else "error %d" % int(r.get("code", 0))
+	why = why if why != "" else "error %d" % int(r.get("code", 0))
+	return why + worker_hint(why)
+
+
+## (V2.7.0) The Worker says the owner isn't the owner (or their stamp doesn't
+## check out): it still has old code, from before the owner's new headset.
+func worker_hint(why: String) -> String:
+	if main == null or main.roles == null or not main.roles.is_owner:
+		return ""
+	if why == "only the owner" or why.contains("stamp doesn't check out"):
+		return " (your Cloudflare Worker still has old code: put the new code on it and Deploy)"
+	return ""
 
 
 static func _dict(v) -> Dictionary:

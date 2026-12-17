@@ -1860,6 +1860,39 @@ func _voice_check() -> Dictionary:
 	var cfg := ConfigFile.new()
 	res["voice_button_three_ways"] = labels == [[true, false, "MIC OFF"], [false, true, "VOICE OFF"], [true, true, "VOICE ON"]]
 	res["voice_saved"] = cfg.load(m.profile_path) == OK and bool(cfg.get_value("settings", "voice", false)) and bool(cfg.get_value("settings", "mic", false))
+	# (V2.7.0) voices come out through the Voice bus (the SETTINGS VOICES bar)
+	var v7: VoiceChat.Voice = vc._voice_for(7)
+	res["voices_on_the_voice_bus"] = v7 != null and v7.player.bus == "Voice" and AudioServer.get_bus_index("Voice") >= 0
+	# (V2.7.0) someone quiet for a second whose game started over (counting
+	# from 0 again): their voice comes through (before, it all looked late)
+	var send_n := func(n: int) -> void:
+		vc.hear(7, VoiceChat.pack(7, n, loud, their))
+	var drop0 := vc.dropped
+	vc.clock = now
+	send_n.call(30)
+	vc.clock = now + 0.1
+	send_n.call(0)
+	var late_dropped := vc.dropped == drop0 + 1
+	vc.clock = now + 1.3
+	send_n.call(0)
+	res["fresh_after_a_quiet_second"] = late_dropped and vc.dropped == drop0 + 1 and v7 != null and v7.seq == 0
+	# (V2.7.0) your mic stays on after you leave a room (turning it off and on
+	# could leave it silent); MIC OFF or VOICE OFF still turn it off
+	var keep_mp = vc.mic_player
+	var keep_mode = net.mode
+	vc.mic_player = AudioStreamPlayer.new()
+	net.mode = Net.OFFLINE
+	var stays: bool = vc._mic_wanted()
+	vc.mic_on = false
+	var mic_off_stops: bool = not vc._mic_wanted()
+	vc.mic_on = true
+	vc.on = false
+	var voice_off_stops: bool = not vc._mic_wanted()
+	vc.on = true
+	vc.mic_player.free()
+	vc.mic_player = keep_mp
+	net.mode = keep_mode
+	res["mic_stays_on_after_leaving"] = stays and mic_off_stops and voice_off_stops
 	# off the scoreboard (e.g. more than 10 players): no button, no icon for them
 	m.game.ents.erase(av)
 	vc.update(0.05, now + 0.1)
@@ -2303,6 +2336,14 @@ func _settings_check() -> Dictionary:
 	now += DT
 	var sbus := AudioServer.get_bus_index("Sfx")
 	res["sounds_bar_down_mutes"] = st.value("sfx") == 0.0 and AudioServer.is_bus_mute(sbus)
+	# (V2.7.0) the VOICES bar: halfway, voices are half as loud
+	var y2: float = Settings.BARS[2][1]
+	st.fake_hands = [xf * Vector3(Settings.BAR_X, y2, 0.01), Vector3(0, -100, 0)]
+	st.update(DT, now)
+	now += DT
+	var vbus := AudioServer.get_bus_index("Voice")
+	res["voices_bar_sets_it"] = Settings.BARS[2][0] == "VOICES" and absf(st.value("voices") - 0.5) < 0.02 and vbus >= 0 \
+		and absf(AudioServer.get_bus_volume_db(vbus) - linear_to_db(0.5)) < 0.5
 	st.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
 	for i in range(int(1.0 / DT)):
 		st.update(DT, now)
@@ -2344,6 +2385,86 @@ func _settings_check() -> Dictionary:
 	res["public_now"] = not UnderConstruction.ON and m.under_construction.allows_play() and not m.under_construction.locked()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
+	return res
+
+
+## (V2.7.0) You can't get trapped in the mine: holes have room for your
+## head, an open tunnel is left alone, and with no way out (sealed in, stuck
+## in the ground, or only a gap too small for your head) the ground opens up
+## above you.
+func _minetrap_check() -> Dictionary:
+	var res := {}
+	var mi: MineIsland = m.mine_island
+	var t: VoxelTerrain = mi.terrain
+	mi.refill()
+	var keep_head := P.head
+	var base := MineIsland.AT + Vector3(1.0, 0.0, 1.5)
+	var top := base.y + 4.0
+	while top > base.y - 9.0 and t.sample(base.x, top, base.z) > 0.0:
+		top -= 0.02
+	# a dug hole: the pick reaches 0.5 m, the hole has 12 cm more room
+	var c := Vector3(base.x, top - 1.0, base.z)
+	mi.dig(c, MineIsland.DIG_R)
+	var old_c := c + Vector3(-2.5, 0.0, 0.0)
+	t.carve(old_c, MineIsland.DIG_R)
+	res["holes_have_room"] = t.sample(c.x, c.y, c.z) > MineIsland.HEAD_ROOM + 0.15 \
+		and t.sample(c.x, c.y, c.z) > t.sample(old_c.x, old_c.y, old_c.z) + 0.08
+	# a tunnel sloping down from the surface: you're down in the ground, but
+	# there's a way out, so nothing happens
+	mi.refill()
+	var mouth := Vector3(base.x, top - 0.2, base.z)
+	var low := mouth + Vector3(2.4, -2.2, 0.0)
+	for k in range(9):
+		mi.dig(mouth.lerp(low, k / 8.0), MineIsland.DIG_R, true, -2)
+	var freed0 := mi.freed
+	P.head = low
+	mi.free_at = 0.0
+	var t0 := Time.get_ticks_usec()
+	var open_ok := mi.way_out(low)
+	res["way_out_ms"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.01)
+	mi._keep_free()
+	res["open_tunnel_left_alone"] = open_ok and mi.freed == freed0 and t.sample0(low.x, low.y, low.z) < -MineIsland.HEAD_ROOM
+	# sealed in a pocket deep in the ground: it opens up above you
+	mi.refill()
+	var deep := Vector3(base.x - 1.5, top - 3.0, base.z - 1.0)
+	t.carve(deep, 0.7)
+	var sealed := not mi.way_out(deep)
+	P.head = deep
+	mi.free_at = 0.0
+	mi._keep_free()
+	var col_air := true
+	var yy := deep.y
+	while yy < top - 0.3:
+		col_air = col_air and t.sample(deep.x, yy, deep.z) > MineIsland.HEAD_ROOM
+		yy += 0.25
+	res["sealed_in_opens_up"] = sealed and mi.freed == freed0 + 1 and col_air and mi.way_out(deep)
+	# stuck in the ground itself: it opens up too
+	mi.refill()
+	var inside := Vector3(base.x + 1.0, top - 2.0, base.z + 1.0)
+	P.head = inside
+	mi.free_at = 0.0
+	mi._keep_free()
+	res["stuck_in_the_ground_opens_up"] = mi.freed == freed0 + 2 and t.sample(inside.x, inside.y, inside.z) > MineIsland.HEAD_ROOM
+	# a pocket whose only way out is a gap too small for your head: it opens up
+	mi.refill()
+	var pocket := Vector3(base.x - 1.0, top - 2.2, base.z + 1.5)
+	t.carve(pocket, 0.7)
+	var yk := pocket.y + 0.5
+	while yk < top + 0.3:
+		t.carve(Vector3(pocket.x, yk, pocket.z), 0.12)
+		yk += 0.1
+	var tiny_gap := not mi.way_out(pocket)
+	P.head = pocket
+	mi.free_at = 0.0
+	mi._keep_free()
+	res["tiny_gap_opens_up"] = tiny_gap and mi.freed == freed0 + 3 and mi.way_out(pocket)
+	# up on top of the island: nothing to do
+	P.head = Vector3(base.x, top + 1.0, base.z)
+	mi.free_at = 0.0
+	mi._keep_free()
+	res["on_top_nothing"] = mi.freed == freed0 + 3
+	mi.refill()
+	P.head = keep_head
 	return res
 
 
@@ -3288,6 +3409,20 @@ func _leaderboard_check() -> Dictionary:
 		and pf.problem == "" and pf.board_color() == PlayFab.GREEN
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_profile
+	# (V2.7.0) the owner's Worker still has old code (from before the owner's
+	# new headset): the SIGNED IN board and BAN say so, so the owner knows
+	var keep_owner: bool = m.roles.is_owner
+	m.roles.is_owner = true
+	pf.fake = func(url: String, body: Dictionary) -> Dictionary:
+		return {"net": true, "code": 403, "json": {"ok": false, "problem": "only the owner"}}
+	pf.state = "in"
+	pf.worker = "https://w.example.workers.dev"
+	pf.fetch_players()
+	var owner_hint := pf.players_problem.contains("Cloudflare Worker still has old code")
+	m.roles.is_owner = false
+	pf.fetch_players()
+	res["old_worker_says_so"] = owner_hint and pf.players_problem == "only the owner"
+	m.roles.is_owner = keep_owner
 	# (V2.6.1) a real player's BAN and MUTE buttons aren't up over the leaderboard
 	var av := RemoteAvatar.new()
 	m.net.avatars_root.add_child(av)
@@ -3990,6 +4125,100 @@ func _mp4_join() -> Dictionary:
 	return res
 
 
+## (V2.7.0) The owner watching a room unseen, live between three copies of
+## the game over a local message board: a host with a PRIVATE room, the
+## owner (a stand-in stamp) who watches it from the SERVERS board, and
+## someone else who tries the same and is turned away.
+##   live70.sh: mp9host, mp9watch, mp9snoop
+func _mp9_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var vc: VoiceChat = m.voice
+	vc.test_mode = true
+	var wk := CryptoKey.new()
+	if wk.load("user://mp9_watch.pem") != OK:
+		wk = Crypto.new().generate_rsa(2048)
+		wk.save("user://mp9_watch.pem")
+	Roles.test_owner_id = Identity.id_of(wk.save_to_string(true))
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	net.host_room(true)
+	res["hosting_private"] = _mp2_run(10.0, func() -> bool: return net.in_room()) and net.private_room
+	res["owner_watching"] = _mp2_run(60.0, func() -> bool: return net.watchers.size() == 1)
+	res["owner_not_a_player"] = net.players.size() == 1
+	res["someone_else_turned_away"] = _mp2_run(40.0, func() -> bool: return net.kicks >= 1)
+	res["still_just_us"] = net.players.size() == 1 and net.watchers.size() == 1
+	# we talk: the owner hears it
+	_mp4_talk(3.0)
+	res["we_sent"] = vc.sent >= 20
+	# the owner leaves: gone, quietly
+	res["owner_gone_quietly"] = _mp2_run(60.0, func() -> bool: return net.watchers.is_empty()) and net.players.size() == 1
+	res["never_heard_the_owner"] = vc.heard == 0
+	net.leave("")
+	_mp2_run(1.0)
+	vc.test_mode = false
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp9_watch() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var vc: VoiceChat = m.voice
+	vc.test_mode = true
+	# (this copy's stamp stands in for the owner's)
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "watchy".sha256_text()
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	_mp2_setup("WATCHY", Vector3(3.0, 1.5, 12.0))
+	m.roles.refresh()
+	res["owner"] = m.roles.is_owner
+	net.see_private(true)
+	var box := {"id": ""}
+	res["sees_the_private_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.all_rooms():
+			if e[1]["name"] == "HOSTY's room" and e[1]["private"]:
+				box["id"] = e[0]
+				return true
+		return false)
+	res["not_on_the_public_list"] = net.room_list().filter(func(e): return e[1]["name"] == "HOSTY's room").is_empty()
+	net.watch_room(box["id"])
+	res["watching"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED) and net.watching and net.my_slot == -1
+	res["sees_the_host"] = _mp2_run(10.0, func() -> bool: return net.avatars.has(0))
+	res["not_on_their_list"] = net.players.size() == 1 and net.players.has(0)
+	# the host talks: we hear it, out of the host's fuzz
+	res["heard_the_host"] = _mp2_run(60.0, func() -> bool: return vc.heard >= 20)
+	# we talk: nothing goes out (the host checks it heard nothing)
+	_mp4_talk(2.0)
+	_mp2_run(2.0)
+	net.leave("")
+	res["left"] = _mp2_run(5.0, func() -> bool: return net.mode == Net.OFFLINE) and not net.watching
+	vc.test_mode = false
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	return res
+
+
+func _mp9_snoop() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	# (not the owner: it tries anyway, as if its game had been changed)
+	_mp2_setup("SNOOPY", Vector3(-3.0, 1.5, 12.0))
+	net.see_private(true)
+	var box := {"id": ""}
+	res["sees_the_private_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.all_rooms():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.watching = true
+	net.join_room(box["id"])
+	res["turned_away"] = _mp2_run(40.0, func() -> bool: return net.mode == Net.OFFLINE) and not net.watching
+	res["never_in"] = not net.in_room()
+	return res
+
+
 ## Multiplayer part 2, live between two real copies of the game over a local
 ## message board: the whole game runs (bots, rounds, the pickaxe...).
 ##   -- --selftest --only=mp2host --brokers=ws://127.0.0.1:8883/mqtt
@@ -4590,9 +4819,10 @@ func _pickles_check() -> Dictionary:
 	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
 	net._apply_profile(q, {"name": "RANDO", "item": Vents.PICKLES})
 	res["host_drops_anyone_elses"] = q["item"] == ""
-	# multiplayer version 1.8.0 (V2.5's new voice): only the same one plays
-	# together (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.8.0" and Net.same_version("1.8.0") and not Net.same_version("1.7.9") \
+	# multiplayer version 1.9.0 (V2.7.0: every game in a room knows the owner's
+	# new headset, so the owner's bans count): only the same one plays together
+	# (older games sent a number)
+	res["multiplayer_version"] = Net.PROTO == "1.9.0" and Net.same_version("1.9.0") and not Net.same_version("1.8.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -4794,8 +5024,8 @@ func _spirit_check() -> Dictionary:
 	var pk := {"name": "PK", "color": 1, "pid": "Z9QP4RT8ZB3WN6HDK7M2", "owned": []}
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
-	# still multiplayer version 1.7.9 (older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.8.0"
+	# (multiplayer version 1.9.0 since V2.7.0; older games just don't show it)
+	res["multiplayer_version"] = Net.PROTO == "1.9.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -7243,7 +7473,8 @@ func run(main) -> void:
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
 					"cc": _cc_check, "construction": _construction_check, "mineisland": _mine_island_check,
-					"updatelog": _updatelog_check, "updatelogonline": _updatelog_online}
+					"updatelog": _updatelog_check, "minetrap": _minetrap_check,
+					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -7353,6 +7584,7 @@ func run(main) -> void:
 	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
 	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
 	print("SELFTEST_UPDATELOG ", JSON.stringify(_updatelog_check()))
+	print("SELFTEST_MINETRAP ", JSON.stringify(_minetrap_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
 	print("SELFTEST_VENTS ", JSON.stringify(_vents_check()))
 	print("SELFTEST_PLAYFAB ", JSON.stringify(_playfab_check()))

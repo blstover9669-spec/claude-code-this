@@ -44,6 +44,8 @@ const AGC_MIN := 0.6
 const START_S := 0.1
 const MAX_S := 0.45
 const AHEAD_S := 0.08
+## (V2.7.0) a voice quiet this long starts fresh (any packet number goes)
+const FRESH_S := 1.0
 ## 3D: full loudness within this far, nothing at all past this
 const NEAR_M := 3.0
 const FAR_M := 40.0
@@ -296,8 +298,12 @@ static func unpack(pkt: PackedByteArray, out: PackedFloat32Array) -> void:
 
 # ============================================================ the microphone
 
+## (V2.7.0) Once it's on it stays on (with VOICE ON and the mic on), even
+## after you leave a room: turning a microphone off and on again could leave
+## it silent, so your voice didn't reach anyone in the next room. Nothing is
+## sent while you're not in a room.
 func _mic_wanted() -> bool:
-	return on and mic_on and (net.in_room() or listen)
+	return on and mic_on and (net.in_room() or listen or mic_player != null)
 
 
 func _start_mic() -> void:
@@ -499,7 +505,9 @@ func hear(s: int, pkt: PackedByteArray) -> void:
 	if v == null:
 		return
 	var number := pkt[2]
-	if v.seq >= 0:
+	# (V2.7.0: after a second of nothing it's a fresh start; their game may
+	# have started over, counting from 0 again, and every packet looked late)
+	if v.seq >= 0 and clock - v.got < FRESH_S:
 		var gap := (number - v.seq) & 255
 		if gap == 0 or gap > 200:
 			# the same one again, or one that came too late: skip it
@@ -532,6 +540,8 @@ func _voice_for(s: int) -> Voice:
 	p.max_db = 3.0
 	p.volume_db = 3.0
 	p.attenuation_filter_cutoff_hz = 20500.0
+	# (the SETTINGS VOICES bar)
+	p.bus = "Voice"
 	p.position = Vector3(0, -0.06, 0.32)
 	a.body_root.add_child(p)
 	p.play()

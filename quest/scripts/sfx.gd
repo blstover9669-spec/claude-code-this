@@ -48,6 +48,13 @@ func setup() -> void:
 		AudioServer.add_bus(mb)
 		AudioServer.set_bus_name(mb, "Music")
 		AudioServer.set_bus_send(mb, "Master")
+	# (V2.7.0) the "Voice" bus: everyone's voices in voice chat (the SETTINGS
+	# VOICES bar sets how loud they are)
+	if AudioServer.get_bus_index("Voice") < 0:
+		var vb := AudioServer.bus_count
+		AudioServer.add_bus(vb)
+		AudioServer.set_bus_name(vb, "Voice")
+		AudioServer.set_bus_send(vb, "Master")
 	# the "Sfx" bus: its echo is off until HORROR turns it on (the SETTINGS
 	# SOUNDS bar sets how loud it is)
 	sfx_bus = AudioServer.bus_count
