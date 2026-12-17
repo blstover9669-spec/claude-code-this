@@ -1,38 +1,5 @@
 class_name Vents
 extends Node3D
-## The VENTS, only for the owner, OWNERs, CO-OWNERs and MODERATORs (nobody
-## else even sees the button). A vent on the climbing cube near the spawn:
-## poke it and you crawl into the mod vents: a lounge with wooden walls and
-## floor, a metal roof, couches and a TV.
-##   - Outside, your fuzz just vanishes (no "away"). In here, only the people
-##     in the vents see and hear you, and you only hear them.
-##   - The MOD BOARD, in the middle of the back wall. ENTITIES: Entity 1 -
-##     DEATH turns your fuzz into DEATH (ribs, huge tentacles, orange sparks,
-##     dark hands with bone claws). Get very close to a player and their game
-##     closes (a kick). COSMETICS: SCYTHE (small or medium: hit a player and
-##     their game closes) and JUMPSCARE (a picture on your hand: hit a player
-##     and their whole screen goes white with "Boo bro you got jumpscared" in
-##     the middle and a vine boom, then fades away).
-##   - MODS, on the board under ENTITIES: MODMENU. Poke it to equip it (then
-##     X opens the Modmenu on your left hand, wherever you go: PLATFORMS,
-##     FLY, GHOSTFUZZ, NOCLIP) and poke it again to take it off (the Modmenu
-##     closes and all of it turns off). GHOSTFUZZ: with it on, press A (G on
-##     a computer): nobody can see you, your hands and arms go and you see
-##     blue balls instead; press A again and you're back.
-##   - The TV, right of the board: the spawn, live (a camera there).
-##   - EXIT, at one end: back out in front of the VENTS button. Left of it,
-##     the "Testing place" vent: into TEST (see TestPlace), for everyone
-##     allowed in here.
-##   - The vent at the other end: you go under the grass and snow. Move around
-##     down there (nobody sees you), then jump: you pop up on top, right where
-##     you are.
-## The room is only there while you're in it (built when you go in, gone when
-## you leave), and only for those allowed in (anyone else gets nothing), and
-## the place under the ground only while you're there. While anyone in the
-## room is DEATH, a creepy music box
-## plays for everyone (just once, however many DEATHs) instead of the
-## Christmas music. The owner (and OWNERs) can't be kicked, and bots are left
-## alone. Kicks and jumpscares are stamped like bans, so nobody else can fake one.
 
 ## the room: far up, out of everyone's sight (only there while you're in it)
 const HALL := Vector3(0, 300, 140)
