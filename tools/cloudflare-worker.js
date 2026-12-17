@@ -13,7 +13,8 @@
 //                (stamped by the owner, or by an OWNER the owner made, for that
 //                player's ID). pass null: no role, so role tags come off.
 //                (V2.6.1: the owner's new headset counts as the owner too.
-//                V2.8.0: PICKLES is an owner too.)
+//                V2.8.0: PICKLES is an owner too, and JUNIOR DEVELOPER
+//                counts only when the developer stamped it.)
 //   POST /candy  {ticket, value, color}: the candy cane leaderboard. Saves this
 //                player's candy canes (with their PlayFab name), then sends
 //                back the top 10 of everyone. No value: just the top 10.
@@ -30,7 +31,7 @@
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
-const ROLES = ["OWNER", "CO-OWNER", "MODERATOR"];
+const ROLES = ["OWNER", "CO-OWNER", "MODERATOR", "JUNIOR-DEVELOPER"];
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const LB_KEY = "candy_leaderboard";
 const LB_KEEP = 100;
@@ -60,6 +61,14 @@ function solve(pieces) {
 // Is this player ID an owner's? (either of the owner's headsets, or PICKLES)
 function isOwner(env, id) {
   const ids = [solve(PIECES), solve(PIECES_NEW), solve(PIECES_PICKLES)];
+  if (env.TEST_OWNER_ID) ids.push(env.TEST_OWNER_ID); // (only the self-test sets this)
+  return ids.includes(String(id || ""));
+}
+
+// (V2.8.0) The developer: the owner's own headset (the only one who gives
+// JUNIOR DEVELOPER).
+function isDeveloper(env, id) {
+  const ids = [solve(PIECES_NEW)];
   if (env.TEST_OWNER_ID) ids.push(env.TEST_OWNER_ID); // (only the self-test sets this)
   return ids.includes(String(id || ""));
 }
@@ -171,6 +180,8 @@ async function checkPass(env, pk, holder) {
   if (!(await verify(by, canon(body), String(pk.s || "")))) return null;
   const role = String(body.role || "");
   if (!ROLES.includes(role) && role !== "CUSTOM") return null;
+  // (V2.8.0) JUNIOR DEVELOPER: only from the developer's own stamp
+  if (role === "JUNIOR-DEVELOPER" && !isDeveloper(env, await idOf(by))) return null;
   return body;
 }
 
