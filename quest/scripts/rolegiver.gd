@@ -290,6 +290,9 @@ func _show(s: String) -> void:
 			title.position = Vector3(-W / 2.0 + 0.03, H / 2.0 - 0.035, 0.002)
 			var list := [["G:OWNER", "OWNER", Roles.ROLE_INFO["OWNER"]["color"]], ["G:CO-OWNER", "CO-OWNER", Roles.ROLE_INFO["CO-OWNER"]["color"]],
 				["G:MODERATOR", "MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"]]]
+			# (V2.8.0) only the developer sees (and gives) JUNIOR DEVELOPER
+			if roles.is_developer:
+				list.append(["G:JUNIOR-DEVELOPER", "JUNIOR DEV", Roles.ROLE_INFO["JUNIOR-DEVELOPER"]["color"]])
 			# Content Creator: green (5 likes, 100 views) and red (15 likes, 500 views)
 			for r in ["CONTENT CREATOR", "CONTENT CREATOR+"]:
 				list.append(["G:" + r, "CC (%s)" % Roles.ROLE_INFO[r]["need"], Roles.ROLE_INFO[r]["color"]])
@@ -410,6 +413,9 @@ static func _del_ban(t: String) -> String:
 
 func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 	if not roles.can_give() or not net.players.has(target):
+		return
+	# (V2.8.0) only the developer gives JUNIOR DEVELOPER
+	if r == "JUNIOR-DEVELOPER" and not roles.is_developer:
 		return
 	var p: Dictionary = net.players[target]
 	var pid := str(p.get("pid", ""))

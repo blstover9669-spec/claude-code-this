@@ -64,10 +64,31 @@ const Q17 := "E9"
 const Q18 := "X16"
 const Q19 := "612"
 const Q20 := "S4"
+## (V2.8.0) PICKLES is an owner too: his ID, in pieces the same way
+const R1 := "K12"
+const R2 := "C19"
+const R3 := "615"
+const R4 := "N1"
+const R5 := "716"
+const R6 := "L6"
+const R7 := "Z13"
+const R8 := "A3"
+const R9 := "24"
+const R10 := "910"
+const R11 := "H20"
+const R12 := "317"
+const R13 := "N5"
+const R14 := "C2"
+const R15 := "M14"
+const R16 := "L18"
+const R17 := "X8"
+const R18 := "X7"
+const R19 := "P11"
+const R20 := "J9"
 ## the owner's names as fingerprints (the names themselves aren't in here):
-## the first one, the next one, and the one they use now
+## the first one, the next one, and the one they use now; and PICKLES
 const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018",
-	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df"]
+	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df", "3614e3639c0a98b1006a50ffe5744f054cf4499592fe8ef1b339601208e80066"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -79,7 +100,13 @@ const ROLE_INFO := {
 		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "hat": true}},
 	"CONTENT CREATOR+": {"color": Color("#fa5252"), "name": "Content Creator", "badge": "CC", "need": "15 likes 500 views",
 		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "hat": true}},
+	# V2.8.0: only the developer gives it (nobody else even sees it): the
+	# Developer menu (DEV SETTINGS), without its Objects tab
+	"JUNIOR-DEVELOPER": {"color": Color("#74c0fc"), "name": "Junior Developer", "badge": "JR DEV",
+		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "dev": true}},
 }
+## (V2.8.0) the developer: the owner's own headset (an owner too)
+const DEV_COLOR := Color("#b197fc")
 const CUSTOM_COLOR := Color("#4dabf7")
 ## who may use the VENTS (and DEATH, the scythes and the JUMPSCARE)
 const VENT_ROLES := ["OWNER", "CO-OWNER", "MODERATOR"]
@@ -94,6 +121,9 @@ static var test_owner_id := ""
 static var test_owner_name_sha := ""
 static var _owner_cache := ""
 static var _first_cache := ""
+static var _pickles_cache := ""
+## (self-test) someone else plays PICKLES
+static var test_pickles_id := ""
 
 var main
 var identity: Identity
@@ -101,6 +131,8 @@ var player: VRPlayer
 ## your role as of this start: the checked pass body ({} = none)
 var role := {}
 var is_owner := false
+## (V2.8.0) the developer: the owner, on the owner's own headset now
+var is_developer := false
 ## your ban: {"until": internet time, "by": who} ({} = none)
 var ban := {}
 ## the owner's saved custom roles: [{"name", "perms"}]
@@ -139,9 +171,23 @@ static func first_owner_id() -> String:
 	return _first_cache
 
 
-## Is this one of the owner's IDs?
+## (V2.8.0) PICKLES' ID (he's an owner too).
+static func pickles_id() -> String:
+	if test_pickles_id != "":
+		return test_pickles_id
+	if _pickles_cache == "":
+		_pickles_cache = _solve([R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20])
+	return _pickles_cache
+
+
+## Is this one of the owners' IDs? (the owner's two headsets, and PICKLES)
 static func is_owner_id(id: String) -> bool:
-	return id != "" and (id == owner_id() or id == first_owner_id())
+	return id != "" and (id == owner_id() or id == first_owner_id() or id == pickles_id())
+
+
+## (V2.8.0) Is this the developer (the owner's own headset now)?
+static func is_developer_id(id: String) -> bool:
+	return id != "" and id == owner_id()
 
 
 static func _solve(pieces: Array) -> String:
@@ -177,6 +223,7 @@ func poll() -> void:
 func refresh() -> void:
 	is_owner = identity.ready and identity.key != null and is_owner_id(identity.id) \
 		and owner_name(player.pname) and player.owned.has("owner_badge")
+	is_developer = is_owner and is_developer_id(identity.id)
 
 
 # =============================================================== your role
@@ -284,14 +331,24 @@ func my_pass() -> Dictionary:
 
 func role_name() -> String:
 	if is_owner:
-		return "OWNER"
+		return "DEVELOPER" if is_developer else "OWNER"
 	return display(role)
 
 
 func role_color() -> Color:
 	if is_owner:
-		return ROLE_INFO["OWNER"]["color"]
+		return DEV_COLOR if is_developer else ROLE_INFO["OWNER"]["color"]
 	return color_of(role)
+
+
+## (V2.8.0) The Developer menu (DEV SETTINGS): the developer and JUNIOR
+## DEVELOPERs; its Objects tab: only the developer.
+func can_dev() -> bool:
+	return is_developer or str(role.get("role", "")) == "JUNIOR-DEVELOPER"
+
+
+func can_dev_objects() -> bool:
+	return is_developer
 
 
 ## What your role's badge (and cap) says: CC for a Content Creator, else its name.
@@ -349,6 +406,9 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 		return {}
 	var r := str(body.get("role", ""))
 	if not ROLE_INFO.has(r) and r != "CUSTOM":
+		return {}
+	# (V2.8.0) JUNIOR DEVELOPER: only from the developer's own stamp
+	if r == "JUNIOR-DEVELOPER" and not is_developer_id(Identity.id_of(by)):
 		return {}
 	return body
 

@@ -1448,7 +1448,7 @@ func _roles_check() -> Dictionary:
 	res["new_owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "0481f7c022e4af5f20832db8505e9866473a3112c7a77dccb4511c1e252eee74" \
 		and Roles.is_owner_id(Roles.owner_id()) and Roles.is_owner_id(Roles.first_owner_id()) and not Roles.is_owner_id("") \
 		and not Roles.is_owner_id("ABCDEFGHJKLMNPQRSTUV")
-	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 3 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
+	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 4 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
 		and not Roles.owner_name("FUZZY")
 	Roles.test_owner_name_sha = "fuzzy".sha256_text()
 	res["owner_name_checks"] = Roles.owner_name("FUZZY") and Roles.owner_name(" fuzzy ") and not Roles.owner_name("FUZZYS")
@@ -1483,6 +1483,35 @@ func _roles_check() -> Dictionary:
 	var cb := Roles.check_pass(r_own.make_pass(mod.id, "CUSTOM", "BUILDER", {"test": false, "badge": true, "tag": true}), mod.id)
 	res["custom_role"] = Roles.display(cb) == "BUILDER" and not cb["perms"]["test"] and cb["perms"]["badge"] and not cb["perms"]["ban"] \
 		and Roles.color_of(cb) == Roles.CUSTOM_COLOR
+	# (V2.8.0) PICKLES is an owner too (his ID checked by its fingerprint), and
+	# the developer is the owner's own headset now
+	var keep_t := Roles.test_owner_id
+	Roles.test_owner_id = ""
+	res["pickles_is_an_owner"] = Identity.is_id(Roles.pickles_id()) \
+		and Roles.pickles_id().sha256_text() == "c358a78c601c71b623ae59679a8467ec190a2fd9cddbd8931b79fa08e7f4780a" \
+		and Roles.is_owner_id(Roles.pickles_id()) and Roles.owner_name("PICKLES")
+	res["developer_is_your_headset"] = Roles.is_developer_id(Roles.owner_id()) and not Roles.is_developer_id(Roles.pickles_id()) \
+		and not Roles.is_developer_id(Roles.first_owner_id()) and not Roles.is_developer_id("")
+	Roles.test_owner_id = keep_t
+	# JUNIOR DEVELOPER: from the developer (the stand-in here) it counts, with
+	# the Developer menu; from an OWNER the owner made, it doesn't
+	var jd := Roles.check_pass(r_own.make_pass(mod.id, "JUNIOR-DEVELOPER"), mod.id)
+	res["junior_dev_from_developer"] = Roles.display(jd) == "Junior Developer" and bool(jd.get("perms", {}).get("dev", false)) \
+		and not bool(jd["perms"]["ban"])
+	var co_owner_pass := r_own.make_pass(co.id, "OWNER")
+	var jbody := {"v": 1, "id": mod.id, "role": "JUNIOR-DEVELOPER", "name": "", "perms": Roles.ROLE_INFO["JUNIOR-DEVELOPER"]["perms"],
+		"at": 1, "by": co.pub_pem, "proof": co_owner_pass}
+	var jd_other := {"p": jbody, "s": co.sign(Identity.canon(jbody))}
+	res["junior_dev_from_others_refused"] = Roles.check_pass(jd_other, mod.id).is_empty() and Roles.giver_ok(co_owner_pass, co.pub_pem)
+	# the developer shows as DEVELOPER (and is still the owner); junior
+	# developers get the menu but not its Objects tab
+	r_own.is_developer = true
+	var r_jd: Roles = mk.call(mod, false)
+	r_jd.role = jd
+	res["developer_shown"] = r_own.role_name() == "DEVELOPER" and r_own.role_color() == Roles.DEV_COLOR \
+		and r_own.can_dev() and r_own.can_dev_objects()
+	res["junior_dev_no_objects"] = r_jd.can_dev() and not r_jd.can_dev_objects() and r_jd.role_name() == "Junior Developer"
+	r_own.is_developer = false
 	# bans: the owner's and a CO-OWNER's count, a MODERATOR's don't
 	var bk := r_own.make_ban(mod.id, 7 * 86400)
 	res["owner_ban_counts"] = not Roles.check_ban(bk, mod.id).is_empty()
@@ -4860,10 +4889,10 @@ func _pickles_check() -> Dictionary:
 	var q := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
 	net._apply_profile(q, {"name": "RANDO", "item": Vents.PICKLES})
 	res["host_drops_anyone_elses"] = q["item"] == ""
-	# multiplayer version 1.9.0 (V2.7.0: every game in a room knows the owner's
-	# new headset, so the owner's bans count): only the same one plays together
+	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
+	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.9.0" and Net.same_version("1.9.0") and not Net.same_version("1.8.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.10.0" and Net.same_version("1.10.0") and not Net.same_version("1.9.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5065,8 +5094,8 @@ func _spirit_check() -> Dictionary:
 	var pk := {"name": "PK", "color": 1, "pid": "Z9QP4RT8ZB3WN6HDK7M2", "owned": []}
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
-	# (multiplayer version 1.9.0 since V2.7.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.9.0"
+	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
+	res["multiplayer_version"] = Net.PROTO == "1.10.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}

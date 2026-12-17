@@ -21,7 +21,7 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.9.0"
+const PROTO := "1.10.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -629,8 +629,9 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["owner"] = Roles.is_owner_id(pid) and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
 	var perms: Dictionary = Roles.ROLE_INFO["OWNER"]["perms"] if p["owner"] else p.get("pass_perms", {})
 	p["perms"] = perms
-	p["role"] = "OWNER" if p["owner"] else str(p.get("pass_role", ""))
-	p["rc"] = (Roles.ROLE_INFO["OWNER"]["color"] as Color).to_html(false) if p["owner"] else str(p.get("pass_rc", "ffffff"))
+	var dev: bool = p["owner"] and Roles.is_developer_id(pid)
+	p["role"] = ("DEVELOPER" if dev else "OWNER") if p["owner"] else str(p.get("pass_role", ""))
+	p["rc"] = ((Roles.DEV_COLOR if dev else Roles.ROLE_INFO["OWNER"]["color"]) as Color).to_html(false) if p["owner"] else str(p.get("pass_rc", "ffffff"))
 	p["tag"] = bool(ev.get("tag", p.get("tag", false))) and bool(perms.get("tag", false))
 	# (a role's cap: only for a role that has one, like a Content Creator)
 	if p["hat"] == "role_hat" and not bool(perms.get("hat", false)):
