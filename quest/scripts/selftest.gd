@@ -3346,6 +3346,8 @@ func _leaderboard_check() -> Dictionary:
 	pf.worker = "https://w.example.workers.dev"
 	pf.lb_next = 0.0
 	pf.retry_at = 0.0
+	# (no quiet ban check in the middle of this)
+	pf.ban_check_at = 1e12
 	pf.calls.clear()
 	var was_shrooms := P.shrooms
 	P.shrooms = 42
@@ -3365,9 +3367,9 @@ func _leaderboard_check() -> Dictionary:
 	res["refused_says_why_keeps_the_last"] = pf.lb_problem.contains("PlayFab said no") and pf.leaderboard.size() == 3
 	pf.worker = ""
 	pf.lb_next = 0.0
-	n = pf.calls.size()
+	n = pf.calls.filter(func(c): return str(c[0]).ends_with("/candy")).size()
 	pf.update(now + 99999.0)
-	res["no_worker_no_leaderboard_call"] = pf.calls.size() == n
+	res["no_worker_no_leaderboard_call"] = pf.calls.filter(func(c): return str(c[0]).ends_with("/candy")).size() == n
 	# (V2.6.1) the Worker says no to your role (like the owner's new headset
 	# before the Worker knew it): the leaderboard still comes (it said
 	# Loading... for as long as the role kept failing)
@@ -3445,6 +3447,7 @@ func _leaderboard_check() -> Dictionary:
 	pf.lb_state = ""
 	pf.problem = ""
 	pf.role_retry_at = 0.0
+	pf.ban_check_at = 0.0
 	pf.lb_problem = ""
 	pf.lb_next = 0.0
 	pf.ticket = ""
@@ -4709,6 +4712,8 @@ func _signedin_check() -> Dictionary:
 	var bc: Array = pf.calls.filter(func(c): return str(c[0]).ends_with("/ban"))
 	res["ban_sent_1d"] = bc.size() == 1 and bc[0][1].get("target") == "AB12CD34EF56A001" and int(bc[0][1].get("hours", -1)) == 24 \
 		and banned.get("AB12CD34EF56A001", 0) == 24 and not rg.open
+	# (V2.8.0) it says so once the Worker answers (not before)
+	res["says_banned_after"] = m.ui.toast_text == "Banned P1 for 1d"
 	res["shows_unban"] = v.buttons.has("si_unban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A001")
 	v.press("si_unban:AB12CD34EF56A001")
 	v.update(DT, now)
@@ -4724,6 +4729,20 @@ func _signedin_check() -> Dictionary:
 	res["cancel"] = not banned.has("AB12CD34EF56A004") and not rg.open and rg.pf_target == ""
 	# (new buttons wait for your hand to come off first)
 	res["new_buttons_wait"] = v.buttons.keys().filter(func(k): return str(k).begins_with("si_")).all(func(k): return v.buttons[k]["inside"] == [true, true])
+	# (V2.8.0) the Worker says no: you're told why (and that its code is old)
+	var keep_fake: Callable = pf.fake
+	pf.fake = func(url: String, body: Dictionary) -> Dictionary:
+		if url.ends_with("/ban"):
+			return {"net": true, "code": 403, "json": {"ok": false, "problem": "only the owner"}}
+		return keep_fake.call(url, body)
+	pf.ban_player("AB12CD34EF56A005", 24, false, "P5")
+	res["ban_refused_says_why"] = m.ui.toast_text.begins_with("Couldn't ban: only the owner") and m.ui.toast_text.contains("Cloudflare Worker")
+	pf.fake = keep_fake
+	# ...and not signed in yet: you're told that too
+	pf.state = "signing_in"
+	pf.ban_player("AB12CD34EF56A005", 24, false, "P5")
+	res["not_signed_in_says_so"] = m.ui.toast_text == "Couldn't ban: PlayFab isn't signed in yet"
+	pf.state = "in"
 	v._unload_hall()
 	res["gone_with_the_room"] = v.si_board == null
 	# your color goes up with the candy canes (the Worker writes it on the list)
@@ -4740,6 +4759,28 @@ func _signedin_check() -> Dictionary:
 	pf.state = "off"
 	pf.sign_in()
 	res["banned_sign_in_closes_game"] = pf.state == "banned" and r.quit_at > 0.0 and pf.board_text() == "PlayFab: this account is banned"
+	r.quit_at = -1.0
+	# (V2.8.0) banned while already playing: the quiet check every 4 minutes
+	# finds it, and the game closes
+	pf.state = "in"
+	pf.test_run = true
+	pf.busy = false
+	pf.retry_at = 0.0
+	pf.role_retry_at = 1e9
+	pf.name_sent = pf._want_name()
+	pf.role_sent = pf.role_key()
+	pf.lb_next = 1e9
+	pf.color_sent = P.color_idx
+	pf.ban_check_at = now + PlayFab.BAN_CHECK
+	var keep_has_name: bool = m.has_saved_name
+	m.has_saved_name = true
+	pf.calls.clear()
+	pf.update(now + 10.0)
+	var not_yet := pf.calls.is_empty() and pf.state == "in"
+	pf.update(now + PlayFab.BAN_CHECK + 1.0)
+	res["banned_while_playing_closes_game"] = not_yet and pf.state == "banned" and r.quit_at > 0.0 \
+		and pf.calls.size() == 1 and str(pf.calls[0][0]).ends_with("Client/LoginWithCustomID") and pf.calls[0][1].get("CreateAccount") == false
+	m.has_saved_name = keep_has_name
 	r.quit_at = -1.0
 	r.quit_fn = was_quit
 	# (tidy up)

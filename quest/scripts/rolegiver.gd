@@ -438,8 +438,8 @@ func _ban() -> void:
 	if pf_target != "":
 		# (the SIGNED IN board: their PlayFab account; PlayFab counts whole hours)
 		var hours := maxi(1, ceili(secs / 3600.0))
-		main.playfab.ban_player(pf_target, hours)
-		main.ui.toast("Banned %s for %s" % [pf_name, Roles.fmt_left(hours * 3600)], BAN_RED, true)
+		# (it says how it went once the Worker answers)
+		main.playfab.ban_player(pf_target, hours, false, pf_name)
 		set_open(false)
 		return
 	if not net.players.has(target) or not roles.can("ban"):

@@ -52,6 +52,11 @@ var retry_at := 0.0
 ## (V2.6.1) when to try the role tag again after the Worker said no (only the
 ## role waits: the leaderboard and the rest go on)
 var role_retry_at := 0.0
+## (V2.8.0) every so often, a quiet check that this account isn't banned now
+## (a ban from the owner's SIGNED IN board closes a game that's already
+## playing, not only at the next start)
+const BAN_CHECK := 240.0
+var ban_check_at := 0.0
 var clock := 0.0
 ## the top 10 [{name, value, me}], "" (not yet) / "ok" / "failed", and why not
 var leaderboard: Array = []
@@ -115,6 +120,8 @@ func update(now: float) -> void:
 				send_role()
 			elif worker != "" and (now >= lb_next or main.player.color_idx != color_sent):
 				update_leaderboard()
+			elif now >= ban_check_at:
+				_check_banned()
 
 
 ## Sign in with your player ID (a new account the first time).
@@ -157,6 +164,7 @@ func sign_in() -> void:
 	worker = str(_dict(info.get("TitleData")).get("worker_url", "")).strip_edges()
 	state = "in"
 	retry_at = 0.0
+	ban_check_at = clock + BAN_CHECK
 	print("PlayFab: signed in" + (" (new account)" if d.get("NewlyCreated", false) else ""))
 
 
@@ -287,22 +295,53 @@ func fetch_players() -> void:
 
 
 ## The owner bans a player's PlayFab account (hours; 0: until UNBAN), or
-## lifts it; then the list again.
-func ban_player(target: String, hours: int, unban := false) -> void:
+## lifts it; then the list again. (V2.8.0: it says what happened once the
+## Worker answers, and why not when it can't.)
+func ban_player(target: String, hours: int, unban := false, who := "") -> void:
+	var verb := "unban" if unban else "ban"
 	if state != "in" or worker == "":
+		main.ui.toast("Couldn't %s: %s" % [verb, "PlayFab isn't signed in yet" if state != "in" else "the Worker isn't set up"],
+			Color("#ffa94d"), true)
 		return
 	var body := {"ticket": ticket, "target": target}
 	if unban:
 		body["unban"] = true
 	else:
 		body["hours"] = hours
+	main.ui.toast(("Unbanning " if unban else "Banning ") + (who if who != "" else "them") + "...", Color("#cbb8f0"))
 	var r: Dictionary = await _call(worker.trim_suffix("/") + "/ban", body)
 	if r.get("net", false) and int(r.get("code", 0)) == 200:
 		if unban:
 			main.ui.toast("UNBANNED", Color("#7bed9f"), true)
+		else:
+			main.ui.toast("Banned %s for %s" % [who if who != "" else "them", "good" if hours <= 0 else Roles.fmt_left(hours * 3600)],
+				Color("#ff6b6b"), true)
 	else:
-		main.ui.toast("Couldn't " + ("unban" if unban else "ban") + ": " + (_why(r) if r.get("net", false) else str(r.get("why", ""))), Color("#ffa94d"), true)
+		main.ui.toast("Couldn't " + verb + ": " + (_why(r) if r.get("net", false) else str(r.get("why", ""))), Color("#ffa94d"), true)
 	fetch_players()
+
+
+## (V2.8.0) Banned since this game signed in? A quiet sign-in tells (no new
+## account): BANNED, and the game closes.
+func _check_banned() -> void:
+	ban_check_at = clock + BAN_CHECK
+	busy = true
+	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.id, "CreateAccount": false})
+	busy = false
+	if not r.get("net", false):
+		return
+	var ej := _dict(r.get("json"))
+	if int(r.get("code", 0)) != 200 and (str(ej.get("error", "")) == "AccountBanned" or int(ej.get("errorCode", 0)) == 1002):
+		state = "banned"
+		problem = ""
+		print("PlayFab: this account was banned")
+		main.roles.playfab_banned()
+		return
+	if int(r.get("code", 0)) == 200:
+		# (a fresh ticket, while we're at it)
+		var t := str(_dict(_dict(r.get("json")).get("data")).get("SessionTicket", ""))
+		if t != "":
+			ticket = t
 
 
 ## A PlayFab name the way the game shows it: without the "-NGEW" the game
