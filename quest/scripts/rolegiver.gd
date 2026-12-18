@@ -61,10 +61,6 @@ var presses := 0
 var list_sig := ""
 ## BAN buttons on other players' name tags: slot -> {mesh, inside, cool}
 var ban_btns := {}
-## BAN from the owner's SIGNED IN board (in the mod vents): a player's PlayFab
-## account (they don't have to be playing), and their name
-var pf_target := ""
-var pf_name := ""
 ## for the self-test: X/B held ({"x": true, "b": true}) and hand positions
 var fake := {}
 var fake_hands: Array = []
@@ -131,8 +127,6 @@ func _xb() -> bool:
 func set_open(v: bool) -> void:
 	open = v
 	version += 1
-	if not v:
-		pf_target = ""
 	panel.visible = v and not flat
 	if v:
 		# a little in front of you, at chest height, facing you
@@ -148,7 +142,6 @@ func set_open(v: bool) -> void:
 ## The owner's role giver, on the list of players.
 func open_giver() -> void:
 	target = -1
-	pf_target = ""
 	_show("list")
 	set_open(true)
 
@@ -158,20 +151,6 @@ func open_ban(slot: int) -> void:
 	if not roles.can("ban") or not net.players.has(slot):
 		return
 	target = slot
-	pf_target = ""
-	typed = ""
-	_show("ban")
-	set_open(true)
-
-
-## BAN from the owner's SIGNED IN board: the same "how long?" screen, for
-## their PlayFab account (SUBMIT bans it through your Worker).
-func open_pf_ban(pfid: String, pname: String) -> void:
-	if not roles.owner_things():
-		return
-	target = -1
-	pf_target = pfid
-	pf_name = pname
 	typed = ""
 	_show("ban")
 	set_open(true)
@@ -226,8 +205,6 @@ func _text(text: String, x: float, y: float, pix: float, color: Color, align := 
 
 
 func _target_name() -> String:
-	if pf_target != "":
-		return pf_name
 	return str(net.players.get(target, {}).get("name", "?"))
 
 # pickles:Spirit be has anger issues. So if he does a defending thing like
@@ -452,13 +429,6 @@ func _ban() -> void:
 	var secs := Roles.parse_duration(typed)
 	if secs <= 0:
 		main.ui.toast("Type how long, like 7d or 2h 30m", Color("#ffa94d"))
-		return
-	if pf_target != "":
-		# (the SIGNED IN board: their PlayFab account; PlayFab counts whole hours)
-		var hours := maxi(1, ceili(secs / 3600.0))
-		# (it says how it went once the Worker answers)
-		main.playfab.ban_player(pf_target, hours, false, pf_name)
-		set_open(false)
 		return
 	if not net.players.has(target) or not roles.can("ban"):
 		return

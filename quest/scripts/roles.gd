@@ -197,6 +197,11 @@ static func is_owner_id(id: String) -> bool:
 	return id != "" and (id == owner_id() or id == first_owner_id() or id == pickles_id())
 
 
+## (V2.8.0, build 73) Is this one of the owner's own headsets (not PICKLES)?
+static func is_main_owner_id(id: String) -> bool:
+	return id != "" and (id == owner_id() or id == first_owner_id())
+
+
 ## (V2.8.0) Is this the developer (the owner's own headset now)?
 static func is_developer_id(id: String) -> bool:
 	return id != "" and id == owner_id()
@@ -378,6 +383,12 @@ func can_vent() -> bool:
 ## DEVELOPERs and CO-DEVELOPERs the developer made.
 func owner_things() -> bool:
 	return is_owner or is_dev_role(str(role.get("role", "")))
+
+
+## (V2.8.0, build 73) The owner on their own headsets (not PICKLES): both
+## friends' boards (PICKLES and SPIRITB) are theirs too.
+func main_owner() -> bool:
+	return is_owner and identity != null and is_main_owner_id(identity.id)
 
 
 ## Your own saved pass (what you send as proof), or {}.

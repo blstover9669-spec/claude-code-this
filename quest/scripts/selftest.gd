@@ -1544,7 +1544,7 @@ func _roles_check() -> Dictionary:
 	m.net._apply_profile(hp_ban, {"name": "DEVY", "item": "banana", "owned": []})
 	var hp_jar := {"pid": mod.id, "pass_rtype": "DEVELOPER", "pass_role": "DEVELOPER", "pass_perms": Roles.perms_of(dvp)}
 	m.net._apply_profile(hp_jar, {"name": "DEVY", "item": Vents.PICKLES, "owned": []})
-	res["dev_roles_no_spiritb_things"] = hp_ban["item"] == "" and hp_jar["item"] == Vents.PICKLES
+	res["dev_roles_no_spiritb_things"] = hp_ban["item"] == "" and hp_jar["item"] == ""
 	var hp_fake := {"pid": co.id, "pass_rtype": "CUSTOM", "pass_role": "DEVELOPER", "pass_perms": {"badge": true}}
 	m.net._apply_profile(hp_fake, {"name": "FAKEY", "hat": "role_hat"})
 	res["host_dev_objects_and_cap"] = bool(hp_dev["devobj"]) and hp_dev["hat"] == "role_hat" and hp_dev["badge"] == "role_badge" \
@@ -4816,7 +4816,9 @@ func _signedin_check() -> Dictionary:
 	var pf: PlayFab = m.playfab
 	var was_owner := r.is_owner
 	var was_role: Dictionary = r.role
-	var was := {"state": pf.state, "worker": pf.worker, "ticket": pf.ticket, "fake": pf.fake, "lb": pf.lb_next, "test": pf.test_run}
+	var was := {"state": pf.state, "worker": pf.worker, "ticket": pf.ticket, "fake": pf.fake, "lb": pf.lb_next, "test": pf.test_run,
+		"role_retry": pf.role_retry_at, "role_sent": pf.role_sent, "retry": pf.retry_at, "name_sent": pf.name_sent,
+		"color_sent": pf.color_sent, "ban_check": pf.ban_check_at, "busy": pf.busy}
 	var banned := {}
 	pf.fake = _si_worker(banned)
 	pf.state = "in"
@@ -4835,7 +4837,9 @@ func _signedin_check() -> Dictionary:
 	res["owner_board_behind"] = v.si_board != null and v.si_board.position.z > 1.5 \
 		and (v.si_board.global_transform.basis * Vector3(0, 0, 1)).z < -0.9
 	res["page_of_8_newest_first"] = v.si_shown.size() == 8 and v.si_shown[0] == "AB12CD34EF56A000" and v.si_shown[7] == "AB12CD34EF56A007"
-	res["ban_buttons_not_for_you"] = v.buttons.has("si_ban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A003")
+	# (V2.8.0, build 73) no BAN buttons on this board any more
+	res["no_ban_buttons"] = not v.buttons.keys().any(func(k): return str(k).begins_with("si_ban:")) \
+		and not v.buttons.has("si_unban:AB12CD34EF56A001")
 	res["day"] = Vents._day("2026-12-06T16:35:12Z") == "Dec 6, 2026"
 	# PlayFab names without the 4 letters the game added to make them unique
 	res["you_is_you"] = PlayFab.shown_name("YOU-NGEW") == "YOU" and PlayFab.shown_name("ENTITYVR-M326") == "ENTITYVR" \
@@ -4843,33 +4847,22 @@ func _signedin_check() -> Dictionary:
 	v.press("si_next")
 	res["page_2"] = v.si_shown == ["AB12CD34EF56A008", "AB12CD34EF56A009"]
 	v.press("si_prev")
-	# BAN: the same "how long?" menu as BAN on the scoreboard; SUBMIT bans
-	# their PlayFab account (through the Worker); then UNBAN
-	var rg: RoleGiver = m.rolegiver
-	v.press("si_ban:AB12CD34EF56A001")
-	res["same_ban_menu"] = rg.open and rg.screen == "ban" and rg.title.text == "BAN P1" and rg.pf_target == "AB12CD34EF56A001"
+	# someone banned (their PlayFab account, through the Worker) still gets
+	# UNBAN here, and it lets them back in
 	pf.calls.clear()
-	for k in ["B:1", "B:d", "SUBMIT"]:
-		rg.press(k)
+	pf.ban_player("AB12CD34EF56A001", 24, false, "P1")
 	v.update(DT, now)
 	var bc: Array = pf.calls.filter(func(c): return str(c[0]).ends_with("/ban"))
 	res["ban_sent_1d"] = bc.size() == 1 and bc[0][1].get("target") == "AB12CD34EF56A001" and int(bc[0][1].get("hours", -1)) == 24 \
-		and banned.get("AB12CD34EF56A001", 0) == 24 and not rg.open
+		and banned.get("AB12CD34EF56A001", 0) == 24
 	# (V2.8.0) it says so once the Worker answers (not before)
 	res["says_banned_after"] = m.ui.toast_text == "Banned P1 for 1d"
 	res["shows_unban"] = v.buttons.has("si_unban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A001")
 	v.press("si_unban:AB12CD34EF56A001")
 	v.update(DT, now)
-	res["unbanned"] = v.buttons.has("si_ban:AB12CD34EF56A001") and not banned.has("AB12CD34EF56A001")
-	# 30 minutes: PlayFab counts whole hours, so 1 hour
-	v.press("si_ban:AB12CD34EF56A002")
-	for k in ["B:3", "B:0", "B:m", "SUBMIT"]:
-		rg.press(k)
-	res["minutes_round_up_to_an_hour"] = banned.get("AB12CD34EF56A002", 0) == 1
-	# CANCEL: nothing happens
-	v.press("si_ban:AB12CD34EF56A004")
-	rg.press("CANCEL")
-	res["cancel"] = not banned.has("AB12CD34EF56A004") and not rg.open and rg.pf_target == ""
+	res["unbanned"] = not v.buttons.has("si_unban:AB12CD34EF56A001") and not v.buttons.has("si_ban:AB12CD34EF56A001") \
+		and not banned.has("AB12CD34EF56A001")
+	res["still_no_ban_buttons"] = not v.buttons.keys().any(func(k): return str(k).begins_with("si_ban:"))
 	# (new buttons wait for your hand to come off first)
 	res["new_buttons_wait"] = v.buttons.keys().filter(func(k): return str(k).begins_with("si_")).all(func(k): return v.buttons[k]["inside"] == [true, true])
 	# (V2.8.0) the Worker says no: you're told why (and that its code is old)
@@ -4933,6 +4926,13 @@ func _signedin_check() -> Dictionary:
 	pf.fake = was["fake"]
 	pf.lb_next = was["lb"]
 	pf.test_run = was["test"]
+	pf.role_retry_at = was["role_retry"]
+	pf.role_sent = was["role_sent"]
+	pf.retry_at = was["retry"]
+	pf.name_sent = was["name_sent"]
+	pf.color_sent = was["color_sent"]
+	pf.ban_check_at = was["ban_check"]
+	pf.busy = was["busy"]
 	pf.players_list.clear()
 	pf.players_state = ""
 	r.is_owner = was_owner
@@ -4991,11 +4991,26 @@ func _pickles_check() -> Dictionary:
 	pf.playfab_id = "SOMEONEELSE"
 	v.update(DT, now + 0.1)
 	res["jar_goes_for_others"] = v.item == "" and not v.inside
-	# the owner: both boards
+	# the owner (their own headset): both boards
 	r.is_owner = true
+	var keep_oid := Roles.test_owner_id
+	Roles.test_owner_id = m.identity.id
 	v._load_hall()
 	res["owner_both_boards"] = v.buttons.has("pickles") and v.buttons.has("death") and v.buttons.has("under")
 	v._unload_hall()
+	Roles.test_owner_id = keep_oid
+	# (V2.8.0, build 73) his in-game ID is his too (not just his PlayFab ID);
+	# DEVELOPERs don't get his jar
+	r.is_owner = false
+	r.role = {"role": "DEVELOPER"}
+	pf.playfab_id = "SOMEONEELSE"
+	var keep_pid := Roles.test_pickles_id
+	Roles.test_pickles_id = m.identity.id
+	var by_game_id: bool = v.is_pickles() and v.pickles_ok()
+	Roles.test_pickles_id = keep_pid
+	res["pickles_by_game_id_devs_not"] = by_game_id and not v.pickles_ok() and not v.spirit_ok()
+	r.role = was_role
+	r.is_owner = true
 	# the host: keeps the jar on for Pickles' game, not for anyone else
 	var p := {"name": "PK", "color": 1, "pid": "K7M2X9QP4RT8ZB3WN6HD", "owned": []}
 	net._apply_profile(p, {"name": "PK", "item": Vents.PICKLES, "pk": true})
@@ -5182,12 +5197,20 @@ func _spirit_check() -> Dictionary:
 	pf.playfab_id = "SOMEONEELSE"
 	v.update(DT, now + 0.1)
 	res["banana_goes_for_others"] = v.item == "" and not v.inside
-	# the owner: all three boards
+	# the owner (their own headset): all three boards; PICKLES, an owner
+	# too, doesn't get spiritB's
 	r.is_owner = true
+	var keep_oid := Roles.test_owner_id
+	Roles.test_owner_id = m.identity.id
 	v._load_hall()
 	res["owner_all_boards"] = v.buttons.has("banana") and v.buttons.has("banana_smile") and v.buttons.has("pickles") \
 		and v.buttons.has("death") and v.buttons.has("under")
 	v._unload_hall()
+	Roles.test_owner_id = keep_oid
+	var keep_pid := Roles.test_pickles_id
+	Roles.test_pickles_id = m.identity.id
+	res["pickles_no_bananas"] = not v.spirit_ok() and v.pickles_ok()
+	Roles.test_pickles_id = keep_pid
 	# the host: keeps a banana on for spiritB's game and the owner's, not for anyone else
 	var p := {"name": "SB", "color": 1, "pid": "K7M2X9QP4RT8ZB3WN6HD", "owned": []}
 	net._apply_profile(p, {"name": "SB", "item": "banana_smile", "sb": true})
@@ -8051,7 +8074,7 @@ func _devmenu_check() -> Dictionary:
 	run.call(2)
 	res["co_dev_in_the_mod_vents"] = v.inside and v.hall != null and v.buttons.has("death") and v.buttons.has("modmenu") \
 		and v.buttons.has("under") and v.buttons.has("test") and v.si_board != null and v.sv_board != null \
-		and v.buttons.has("pickles") and not Vents.BANANAS.keys().any(func(k): return v.buttons.has(k)) \
+		and not v.buttons.has("pickles") and not Vents.BANANAS.keys().any(func(k): return v.buttons.has(k)) \
 		and (v.buttons["kickable"]["mesh"] as Node3D).visible
 	v.leave()
 	run.call(2)

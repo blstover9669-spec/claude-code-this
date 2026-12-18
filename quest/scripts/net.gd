@@ -653,11 +653,12 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var it := str(ev.get("item", p.get("item", "")))
 	# (Pickles' jar: the owner, and Pickles' game, which says it's theirs;
 	# spiritB's bananas the same: the owner, and spiritB's game)
-	p["pickles"] = bool(ev.get("pk", p.get("pickles", false)))
+	p["pickles"] = bool(ev.get("pk", p.get("pickles", false))) or (pid != "" and pid == Roles.pickles_id())
 	p["spirit"] = bool(ev.get("sb", p.get("spirit", false))) or (main.vents != null and main.vents.is_spirit_pid(pid))
-	var jar: bool = it == Vents.PICKLES and (_owner_things(p) or bool(p["pickles"]))
-	# (spiritB's bananas: the owner and spiritB only, not DEVELOPERs)
-	var banana: bool = Vents.BANANAS.has(it) and (bool(p["owner"]) or bool(p["spirit"]))
+	# (the owner's own headsets get both; DEVELOPERs neither)
+	var mine: bool = bool(p["owner"]) and Roles.is_main_owner_id(pid)
+	var jar: bool = it == Vents.PICKLES and (mine or bool(p["pickles"]))
+	var banana: bool = Vents.BANANAS.has(it) and (mine or bool(p["spirit"]))
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))

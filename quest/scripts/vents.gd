@@ -1211,16 +1211,16 @@ func receive_hit(hk: Dictionary) -> String:
 
 ## Every player who's ever signed in to PlayFab (your Worker keeps the list),
 ## even if they're not playing now, newest first, 8 a page: their color,
-## name, BAN (the same "how long?" menu as BAN on the scoreboard) or UNBAN,
-## PlayFab ID and when they first signed in. Only the owner has it, on the
-## wall behind where you come in.
+## name, UNBAN (if they're banned; no BAN here since build 73), PlayFab ID
+## and when they first signed in. Only the owner has it, on the wall behind
+## where you come in.
 func _build_signed_in(hw: float) -> void:
 	si_board = _board(Vector3(0, 1.45, hw - 0.02), "SIGNED IN", SI_SIZE)
 	si_board.rotation.y = PI
 	si_page = 0
 	si_ver = -1
 	var y := 0.56
-	for col in [["COLOR", -1.2], ["NAME", -1.0], ["BAN", -0.27], ["PLAYFAB ID", 0.02], ["FIRST SIGNED IN", 0.68]]:
+	for col in [["COLOR", -1.2], ["NAME", -1.0], ["PLAYFAB ID", 0.02], ["FIRST SIGNED IN", 0.68]]:
 		var l := _label(si_board, col[0], 0.0008, Vector3(col[1], y, 0.02), Color("#ffd166"))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	main.playfab.fetch_players()
@@ -1380,12 +1380,12 @@ func _paint_signed_in() -> void:
 		si_rows.add_child(sw)
 		var banned: bool = e["banned"]
 		_si_text(str(e["name"]), 0.0009, -1.0, y, red if banned else white)
+		# (V2.8.0, build 73: no BAN button here; someone banned can still be
+		# let back in with UNBAN)
 		if e["me"]:
 			_si_text("YOU", 0.0008, -0.27, y, Color("#9f8cc9"))
 		elif banned:
 			_btn(si_rows, "si_unban:" + e["id"], "UNBAN", Vector2(-0.18, y), Vector2(0.26, 0.09), Color("#7bed9f"))
-		else:
-			_btn(si_rows, "si_ban:" + e["id"], "BAN", Vector2(-0.18, y), Vector2(0.26, 0.09), Color("#ff6b6b"))
 		_si_text(str(e["id"]), 0.0008, 0.02, y, Color("#cbb8f0"))
 		_si_text(_day(str(e["first"])), 0.0008, 0.68, y, white)
 	var fy := -0.63
@@ -1412,15 +1412,6 @@ func _press_signed_in(id: String) -> void:
 	elif id == "si_refresh":
 		pf.fetch_players()
 		return
-	elif id.begins_with("si_ban:"):
-		# the same "how long?" menu as BAN on the scoreboard
-		var pid := id.substr(7)
-		var who := pid
-		for e in pf.players_list:
-			if e["id"] == pid:
-				who = str(e["name"])
-		main.rolegiver.open_pf_ban(pid, who)
-		return
 	elif id.begins_with("si_unban:"):
 		pf.ban_player(id.substr(9), 0, true)
 		return
@@ -1429,8 +1420,11 @@ func _press_signed_in(id: String) -> void:
 
 # ========================================================== the FLING HAMMER
 
-## Pickles' own game: its PlayFab ID (known once it's signed in) is theirs.
+## Pickles' own game: its in-game ID is his (V2.8.0, build 73), or its
+## PlayFab ID (known once it's signed in) is.
 func is_pickles() -> bool:
+	if main.identity != null and main.identity.id != "" and main.identity.id == Roles.pickles_id():
+		return true
 	var pf: String = main.playfab.playfab_id if main.playfab else ""
 	return pf != "" and pf.sha256_text() == pickles_pf
 
@@ -1450,17 +1444,17 @@ func is_spirit_pid(pid: String) -> bool:
 	return pid != "" and pid.sha256_text() == spirit_id
 
 
-## The SPIRITB BOARD and its bananas: the owner and spiritB only (and the
-## NonSaver, which gets everything in the vents). Not the DEVELOPERs and
-## CO-DEVELOPERs: spiritB's things are only for the owner and spiritB.
+## The SPIRITB BOARD and its bananas: the owner (your own headsets, not
+## other owners) and spiritB only (and the NonSaver, which gets everything in
+## the vents). Not DEVELOPERs or CO-DEVELOPERs.
 func spirit_ok() -> bool:
-	return roles.is_owner or is_spirit() or free_pass()
+	return roles.main_owner() or is_spirit() or free_pass()
 
 
-## The PICKLES BOARD and its jar: the owner and Pickles only (V2.9.0: and
-## the DEVELOPERs and CO-DEVELOPERs).
+## The PICKLES BOARD and its jar: the owner (your own headsets) and Pickles
+## only (his in-game ID or PlayFab ID). Not DEVELOPERs or CO-DEVELOPERs.
 func pickles_ok() -> bool:
-	return roles.owner_things() or is_pickles() or free_pass()
+	return roles.main_owner() or is_pickles() or free_pass()
 
 
 ## Into the vents: mod ranks, Pickles (for the PICKLES BOARD) and spiritB (the SPIRITB BOARD).
