@@ -213,8 +213,9 @@ static func _solve(pieces: Array) -> String:
 ## Is this the owner's name (upper or lower case)?
 static func owner_name(n: String) -> bool:
 	var h := n.strip_edges().to_lower().sha256_text()
-	if test_owner_name_sha != "":
-		return h == test_owner_name_sha
+	# (the self-test's stand-in name counts too, alongside the real ones)
+	if test_owner_name_sha != "" and h == test_owner_name_sha:
+		return true
 	return h in OWNER_NAME_SHAS
 
 
@@ -276,8 +277,9 @@ func load_saved() -> void:
 	var p := perms()
 	for item in ["role_badge", "nametag", "role_hat"]:
 		var key: String = {"role_badge": "badge", "nametag": "tag", "role_hat": "hat"}[item]
-		# (the owner wears the OWNER badge; the developer gets the DEVELOPER one too)
-		var allowed: bool = p.get(key, false) and not (item == "role_badge" and is_owner and not is_developer)
+		# (the owner wears the OWNER badge; the developer, and an owner the
+		# developer made a DEVELOPER or CO-DEVELOPER, get that role's one too)
+		var allowed: bool = p.get(key, false) and not (item == "role_badge" and is_owner and not is_developer and dev_pass() == "")
 		if allowed and not player.owned.has(item):
 			player.owned.append(item)
 			changed = true
@@ -309,8 +311,15 @@ static func _json(s: String):
 ## badge, tag (nametag), ban, hat (the role cap), dev (the Developer menu).
 func perms() -> Dictionary:
 	if is_owner:
-		return DEV_OWNER_PERMS if is_developer else ROLE_INFO["OWNER"]["perms"]
+		return DEV_OWNER_PERMS if is_developer or dev_pass() == "DEVELOPER" else ROLE_INFO["OWNER"]["perms"]
 	return perms_of(role)
+
+
+## (V2.9.1) The DEVELOPER or CO-DEVELOPER role your pass gives you ("" if
+## not): an owner (like PICKLES) can have one too, from the developer.
+func dev_pass() -> String:
+	var r := str(role.get("role", ""))
+	return r if is_dev_role(r) else ""
 
 
 ## (V2.9.0) A role's perms: a real role's are its role's as they are now (a
@@ -379,13 +388,18 @@ func my_pass() -> Dictionary:
 
 func role_name() -> String:
 	if is_owner:
-		return "DEVELOPER" if is_developer else "OWNER"
+		if is_developer:
+			return "DEVELOPER"
+		# (V2.9.1) an owner the developer made a DEVELOPER or CO-DEVELOPER
+		return display(role) if dev_pass() != "" else "OWNER"
 	return display(role)
 
 
 func role_color() -> Color:
 	if is_owner:
-		return DEV_COLOR if is_developer else ROLE_INFO["OWNER"]["color"]
+		if is_developer:
+			return DEV_COLOR
+		return color_of(role) if dev_pass() != "" else ROLE_INFO["OWNER"]["color"]
 	return color_of(role)
 
 

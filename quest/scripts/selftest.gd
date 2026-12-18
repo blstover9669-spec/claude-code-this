@@ -1550,6 +1550,59 @@ func _roles_check() -> Dictionary:
 	res["host_keeps_developer_cap"] = bool(hp_own["owner"]) and hp_own["role"] == "DEVELOPER" and hp_own["hat"] == "role_hat" \
 		and hp_own["badge"] == "role_badge" and bool(hp_own["devobj"])
 	Roles.test_owner_name_sha = ""
+	# (V2.9.1) an owner who isn't the developer (PICKLES: here a stand-in) can
+	# be made a DEVELOPER or CO-DEVELOPER by the developer, and shows as that
+	var keep_pk := Roles.test_pickles_id
+	Roles.test_pickles_id = co.id
+	var r_pk: Roles = mk.call(co, true)
+	res["pickles_owner_not_developer"] = Roles.is_owner_id(co.id) and not Roles.is_developer_id(co.id) and r_pk.role_name() == "OWNER"
+	r_pk.role = Roles.check_pass(r_own.make_pass(co.id, "DEVELOPER"), co.id)
+	res["owner_made_developer"] = r_pk.role_name() == "DEVELOPER" and r_pk.role_color() == Roles.DEV_COLOR and r_pk.can_dev() \
+		and r_pk.can_dev_objects() and bool(r_pk.perms().get("hat", false)) and r_pk.owner_things() and r_pk.can_give()
+	r_pk.role = Roles.check_pass(r_own.make_pass(co.id, "CO-DEVELOPER"), co.id)
+	res["owner_made_co_developer"] = r_pk.role_name() == "CO-DEVELOPER" and r_pk.can_dev() and not r_pk.can_dev_objects() \
+		and not bool(r_pk.perms().get("hat", false)) and bool(r_pk.perms().get("ban", false))
+	r_pk.role = Roles.check_pass(r_own.make_pass(co.id, "MODERATOR"), co.id)
+	res["owner_other_roles_change_nothing"] = r_pk.role_name() == "OWNER" and not r_pk.can_dev()
+	# the room's host shows them as that role, with the cap and objects for DEVELOPER
+	var pk_dev := r_own.make_pass(co.id, "DEVELOPER")
+	var pk_body := Roles.check_pass(pk_dev, co.id)
+	var hp_pk := {"pid": co.id, "pass_rtype": "DEVELOPER", "pass_role": Roles.display(pk_body), "pass_rc": Roles.color_of(pk_body).to_html(false),
+		"pass_perms": Roles.perms_of(pk_body), "pass_owner": false}
+	m.net._apply_profile(hp_pk, {"name": "PICKLES", "hat": "role_hat", "badge": "role_badge", "owned": ["owner_badge", "role_hat", "role_badge"]})
+	res["host_shows_owner_developer"] = bool(hp_pk["owner"]) and hp_pk["role"] == "DEVELOPER" and hp_pk["rc"] == Roles.DEV_COLOR.to_html(false) \
+		and bool(hp_pk["devobj"]) and hp_pk["hat"] == "role_hat"
+	# the room's list: owners' IDs only in the developer's copy
+	var keep_pl: Dictionary = m.net.players
+	m.net.players = {1: {"name": "PICKLES", "color": 2, "hat": "", "badge": "", "black": false, "pid": co.id, "owner": true, "peer": 77},
+		2: {"name": "MODDY", "color": 1, "hat": "", "badge": "", "black": false, "pid": mod.id, "owner": false, "pass_owner": true, "peer": 78},
+		3: {"name": "PIP", "color": 0, "hat": "", "badge": "", "black": false, "pid": "K7M2X9QP4RT8ZB3WN6HD", "owner": false, "peer": 79}}
+	var hid: Array = m.net.roster_list(false)
+	var shw: Array = m.net.roster_list(true)
+	res["owner_ids_only_for_the_developer"] = hid[0]["pid"] == "" and hid[1]["pid"] == "" and hid[2]["pid"] != "" \
+		and shw[0]["pid"] == co.id and shw[1]["pid"] == mod.id \
+		and Net.reveal_to({"owner": true, "pid": own.id}) and not Net.reveal_to({"owner": true, "pid": co.id}) \
+		and not Net.reveal_to({"owner": false, "pid": own.id})
+	# the role giver: an owner gets DEVELOPER or CO-DEVELOPER, nothing else
+	var rgv: RoleGiver = m.rolegiver
+	var keep_r: Roles = rgv.roles
+	var keep_net_mode: int = m.net.mode
+	var keep_devflag: bool = r_own.is_developer
+	r_own.is_developer = true
+	rgv.roles = r_own
+	m.net.mode = Net.HOSTING
+	rgv.target = 1
+	m.ui.toast("")
+	rgv._give("MODERATOR", "", {})
+	var told_owner: bool = m.ui.toast_text.begins_with("They're an owner")
+	m.ui.toast("")
+	rgv._give("DEVELOPER", "", {})
+	res["role_giver_owner_dev_only"] = told_owner and m.ui.toast_text == "Gave DEVELOPER to PICKLES"
+	r_own.is_developer = keep_devflag
+	rgv.roles = keep_r
+	m.net.mode = keep_net_mode
+	m.net.players = keep_pl
+	Roles.test_pickles_id = keep_pk
 	# hats: the developer (the owner's own headset) gets the DEVELOPER cap and
 	# badge; CO-OWNERs get their cap, even with a pass given before V2.9.0
 	res["developer_cap_and_badge"] = bool(r_own.perms().get("hat", false)) and bool(r_own.perms().get("badge", false)) \
@@ -4943,7 +4996,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.11.0" and Net.same_version("1.11.0") and not Net.same_version("1.10.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.12.0" and Net.same_version("1.12.0") and not Net.same_version("1.11.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5146,7 +5199,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.11.0"
+	res["multiplayer_version"] = Net.PROTO == "1.12.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -7596,7 +7649,8 @@ func run(main) -> void:
 					"cc": _cc_check, "construction": _construction_check, "mineisland": _mine_island_check,
 					"updatelog": _updatelog_check, "minetrap": _minetrap_check,
 					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online,
-					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late}
+					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late,
+					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -8375,4 +8429,119 @@ func _mp10_late() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.5)
 	res["map_back_after_leaving"] = ob.states.is_empty() and ob.parts.is_empty()
+	return res
+
+
+## (V2.9.1, live: two games) The developer gives PICKLES (an owner) a role:
+## the room shows the developer his ID (nobody else), the role reaches his
+## game, and it's the developer's own stamp.
+func _mp11_pickles() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var dk := CryptoKey.new()
+	if dk.load("user://mp11_dev.pem") != OK:
+		dk = Crypto.new().generate_rsa(2048)
+		dk.save("user://mp11_dev.pem")
+	Roles.test_owner_id = Identity.id_of(dk.save_to_string(true))
+	Roles.test_owner_name_sha = "devy".sha256_text()
+	Roles.test_pickles_id = m.identity.id
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://mp11_pickles_profile.cfg"
+	m.profile.set_value("roles", "pass", "")
+	_mp2_setup("PICKLES", Vector3(0.0, 1.5, 15.0))
+	m.roles.refresh()
+	res["pickles_is_an_owner"] = m.roles.is_owner and not m.roles.is_developer and m.roles.role_name() == "OWNER"
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["developer_joined"] = _mp2_run(60.0, func() -> bool:
+		return net.players.values().any(func(p): return str(p.get("role", "")) == "DEVELOPER"))
+	res["got_developer"] = _mp2_run(40.0, func() -> bool:
+		var pk = JSON.parse_string(str(m.profile.get_value("roles", "pass", "")))
+		return typeof(pk) == TYPE_DICTIONARY and str(Roles.check_pass(pk, m.identity.id).get("role", "")) == "DEVELOPER")
+	res["told_to_restart"] = m.ui.toast_text.begins_with("You got DEVELOPER")
+	# (next start) an owner who's a DEVELOPER too
+	m.roles.load_saved()
+	res["now_developer_and_owner"] = m.roles.is_owner and m.roles.role_name() == "DEVELOPER" and m.roles.can_dev_objects() \
+		and m.roles.owner_things()
+	_mp2_run(20.0, func() -> bool: return net.players.size() == 1)
+	net.leave("")
+	_mp2_run(1.0)
+	m.profile.set_value("roles", "pass", "")
+	m.roles.role = {}
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	Roles.test_pickles_id = ""
+	return res
+
+
+func _mp11_dev() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var hk := CryptoKey.new()
+	res["pickles_key"] = hk.load("user://mp11_pk.pem") == OK
+	var pk_id := Identity.id_of(hk.save_to_string(true)) if res["pickles_key"] else ""
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "devy".sha256_text()
+	Roles.test_pickles_id = pk_id
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	_mp2_setup("DEVY", Vector3(3.0, 1.5, 12.0))
+	m.roles.refresh()
+	res["developer"] = m.roles.is_developer and m.roles.can_give()
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "PICKLES's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	# the room shows us his ID (he's an owner: nobody else sees it)
+	res["sees_pickles_id"] = _mp2_run(10.0, func() -> bool:
+		return net.players.has(0) and str(net.players[0].get("pid", "")) == pk_id and bool(net.players[0].get("owner", false)))
+	var rg: RoleGiver = m.rolegiver
+	rg.target = 0
+	rg._give("MODERATOR", "", {})
+	res["moderator_refused_for_an_owner"] = m.ui.toast_text.begins_with("They're an owner")
+	rg._give("DEVELOPER", "", {})
+	res["gave_developer"] = m.ui.toast_text == "Gave DEVELOPER to PICKLES"
+	_mp2_run(8.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	Roles.test_pickles_id = ""
+	return res
+
+
+## (V2.9.1, live) Someone else in PICKLES' room doesn't see his ID.
+func _mp11_other() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var hk := CryptoKey.new()
+	var pk_id := Identity.id_of(hk.save_to_string(true)) if hk.load("user://mp11_pk.pem") == OK else "?"
+	Roles.test_pickles_id = pk_id
+	_mp2_setup("JOINY", Vector3(-2.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "PICKLES's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	_mp2_run(3.0)
+	res["pickles_id_hidden"] = net.players.has(0) and str(net.players[0].get("pid", "")) == "" and bool(net.players[0].get("owner", false))
+	_mp2_run(6.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_pickles_id = ""
 	return res

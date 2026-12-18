@@ -21,7 +21,7 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.11.0"
+const PROTO := "1.12.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -628,13 +628,18 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var pid := str(p.get("pid", ""))
 	p["owner"] = Roles.is_owner_id(pid) and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
 	var dev: bool = p["owner"] and Roles.is_developer_id(pid)
+	var prt := str(p.get("pass_rtype", ""))
+	# (V2.9.1) an owner the developer made a DEVELOPER or CO-DEVELOPER (like
+	# PICKLES): shown as that, with all the owner's things still
+	var owner_dev: bool = p["owner"] and not dev and Roles.is_dev_role(prt)
 	# (V2.9.0: the developer's own perms have the DEVELOPER cap)
-	var perms: Dictionary = (Roles.DEV_OWNER_PERMS if dev else Roles.ROLE_INFO["OWNER"]["perms"]) if p["owner"] else p.get("pass_perms", {})
+	var perms: Dictionary = (Roles.DEV_OWNER_PERMS if dev or prt == "DEVELOPER" else Roles.ROLE_INFO["OWNER"]["perms"]) if p["owner"] else p.get("pass_perms", {})
 	p["perms"] = perms
 	# (V2.9.0) may change the map's objects: the developer, and DEVELOPERs
-	p["devobj"] = dev or str(p.get("pass_rtype", "")) == "DEVELOPER"
-	p["role"] = ("DEVELOPER" if dev else "OWNER") if p["owner"] else str(p.get("pass_role", ""))
-	p["rc"] = ((Roles.DEV_COLOR if dev else Roles.ROLE_INFO["OWNER"]["color"]) as Color).to_html(false) if p["owner"] else str(p.get("pass_rc", "ffffff"))
+	p["devobj"] = dev or prt == "DEVELOPER"
+	p["role"] = ("DEVELOPER" if dev else (str(p.get("pass_role", "")) if owner_dev else "OWNER")) if p["owner"] else str(p.get("pass_role", ""))
+	p["rc"] = ((Roles.DEV_COLOR if dev else Roles.ROLE_INFO["OWNER"]["color"]) as Color).to_html(false) if p["owner"] and not owner_dev \
+		else str(p.get("pass_rc", "ffffff"))
 	p["tag"] = bool(ev.get("tag", p.get("tag", false))) and bool(perms.get("tag", false))
 	# (a role's cap: only for a role that has one, like a Content Creator)
 	if p["hat"] == "role_hat" and not bool(perms.get("hat", false)):
@@ -822,24 +827,39 @@ func host_kick(s: int) -> bool:
 
 
 func _send_roster() -> void:
+	var list := roster_list(false)
+	var shown := roster_list(true)
+	for s in players:
+		if s != 0:
+			var lst: Array = shown if reveal_to(players[s]) else list
+			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": lst, "room": room_name})
+	for w in watchers:
+		var wl: Array = shown if Roles.is_developer_id(str(watchers[w].get("pid", ""))) else list
+		_send_event(int(w), {"t": "roster", "you": -1, "players": wl, "room": room_name})
+	_sync_avatars()
+
+
+## The room's list of everyone. The owner's ID stays out (and an OWNER's the
+## owner made, like the owner's computer): everyone sees "owner" instead.
+## (V2.9.1) reveal: the developer's list has them (the developer gives owners
+## like PICKLES a role too, and needs their ID for its stamp).
+func roster_list(reveal: bool) -> Array:
 	var list := []
 	for s in players:
 		var p: Dictionary = players[s]
 		var owner: bool = p.get("owner", false)
-		# the owner's ID stays out (and an OWNER's the owner made, like the
-		# owner's computer): everyone sees "owner" instead
-		var hide: bool = owner or bool(p.get("pass_owner", false))
+		var hide: bool = (owner or bool(p.get("pass_owner", false))) and not reveal
 		list.append({"slot": s, "name": p["name"], "color": p["color"], "hat": p["hat"], "badge": p["badge"], "black": p["black"],
 			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
 			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", []),
 			"death": bool(p.get("death", false)), "item": str(p.get("item", "")), "kickable": bool(p.get("kickable", false)),
 			"monk": bool(p.get("monk", false))})
-	for s in players:
-		if s != 0:
-			_send_event(int(players[s]["peer"]), {"t": "roster", "you": s, "players": list, "room": room_name})
-	for w in watchers:
-		_send_event(int(w), {"t": "roster", "you": -1, "players": list, "room": room_name})
-	_sync_avatars()
+	return list
+
+
+## (V2.9.1) Does this player get everyone's IDs? Only the developer.
+static func reveal_to(p: Dictionary) -> bool:
+	return bool(p.get("owner", false)) and Roles.is_developer_id(str(p.get("pid", "")))
 
 
 # ===================================================================== join

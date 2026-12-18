@@ -429,6 +429,11 @@ func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 	if pid == "":
 		main.ui.toast("They're the owner already", Color("#ffd166"))
 		return
+	# (V2.9.1) an owner (like PICKLES) has every other role's things already:
+	# only DEVELOPER and CO-DEVELOPER (or none) change anything for them
+	if bool(p.get("owner", false)) and r != "NONE" and not Roles.is_dev_role(r):
+		main.ui.toast("They're an owner: only DEVELOPER or CO-DEVELOPER changes anything", Color("#ffd166"))
+		return
 	var msg := {"t": "role"}
 	if r == "NONE":
 		msg["k"] = roles.make_revoke(pid)
