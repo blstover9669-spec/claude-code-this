@@ -449,6 +449,22 @@ func _desk_input() -> void:
 			looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), Input.is_key_pressed(KEY_V) and not typing_name)
 
 
+## (V2.9.2, shots) The littlest mushroom ahead of the spawn (to make huge).
+func _big_mushroom(ob: DevObjects) -> int:
+	ob.know_all_now()
+	var best := -1
+	for i in range(ob.objs.size()):
+		if ob.kind(i) != "mushroom":
+			continue
+		var b: AABB = ob.boxes[i]
+		var c := b.get_center()
+		if c.z > level.spawn.z - 2.0 or c.distance_to(level.spawn) > 30.0:
+			continue
+		if best < 0 or b.size.y < (ob.boxes[best] as AABB).size.y:
+			best = i
+	return best
+
+
 ## (V2.8.1) The menus open right now, for your hands to show over them:
 ## [panel, the hand holding it (-1: none), how far from its middle a hand is
 ## still at it].
@@ -2133,7 +2149,29 @@ func _setup_shot() -> void:
 							update_log.state = "ok"
 							update_log.fetched_at = clock
 					settings.select_tab(1)
-		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke":
+		"big_object", "big_object_near":
+			# (V2.9.2) a little mushroom made 100 times bigger, the developer's
+			# most (the menu closed), seen from far enough to see it all (or
+			# from the spawn, looking up at it)
+			mode = "freecam"
+			roles.is_owner = true
+			roles.is_developer = true
+			var ob: DevObjects = devmenu.objects
+			var bi := _big_mushroom(ob)
+			if bi >= 0:
+				var st: Dictionary = ob.state(bi).duplicate()
+				st["s"] = Vector3(100, 100, 100)
+				ob.change(bi, st, "Resized")
+				ob._rebuild()
+				var b: AABB = ob.boxes[bi]
+				var foot: Vector3 = ob.pivots[bi]
+				var tall: float = b.size.y * 100.0
+				var away := Vector3(foot.x - level.spawn.x, 0.0, foot.z - level.spawn.z).normalized()
+				if shot_view == "big_object_near":
+					_look(level.spawn + Vector3(0, 0.3, 0), foot + Vector3(0, tall * 0.55, 0))
+				else:
+					_look(foot - away * tall * 1.15 + Vector3(0, tall * 0.35, 0), foot + Vector3(0, tall * 0.42, 0))
+		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke", "devmenu_big":
 			# (V2.8.0) the Developer menu open in front of you (its Mods, Objects
 			# or Ingame information tab), the DEV SETTINGS tab, or the Modmenu
 			# on your hand facing you with the hand turned palm-in
@@ -2174,8 +2212,9 @@ func _setup_shot() -> void:
 					var c: Dictionary = devmenu.by_id["arms"]
 					var at: Vector3 = devmenu.panel.global_transform * Vector3(c["x"], c["y"] - 0.03, -0.01)
 					player.hands[1].local = player.rig_basis.inverse() * (at - player.rig_pos)
-				if shot_view == "devmenu_poke":
-					# (held still where you stand: nothing moves you while you poke)
+				if shot_view == "devmenu_poke" or shot_view == "devmenu_big":
+					# (held still where you stand: nothing moves you while you poke,
+					# nor a mushroom grown huge around you)
 					player.room_mode = true
 					player.pinned = true
 					player.pin_at = Vector3(2.0, 1.4, 9.0)
@@ -2204,6 +2243,19 @@ func _setup_shot() -> void:
 					elif shot_view == "devmenu":
 						devmenu.press("fly")
 						devmenu.press("arms")
+					elif shot_view == "devmenu_big":
+						# (V2.9.2) a little mushroom, sized 100 each way on the Scale boxes
+						devmenu.press("tab1")
+						devmenu.press("pointer")
+						devmenu.objects.know_all_now()
+						var bi := _big_mushroom(devmenu.objects)
+						if bi >= 0:
+							devmenu.objects.select(bi)
+							for ax in ["sy", "sx", "sz"]:
+								devmenu.press(ax)
+								for k in ["1", "0", "0"]:
+									devmenu.press("k_" + k)
+								devmenu.press("k_OK")
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"
