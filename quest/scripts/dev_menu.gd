@@ -1,7 +1,8 @@
 class_name DevMenu
 extends Node3D
-## (V2.8.0) The Developer menu, for the DEVELOPER (the game's developer) and
-## JUNIOR DEVELOPERs (a role only the developer can give). Turn it on first:
+## (V2.8.0) The Developer menu, for the developer (the game's developer),
+## and (V2.9.0) DEVELOPERs and CO-DEVELOPERs (roles only the developer can
+## give; V2.8.0 called CO-DEVELOPER "JUNIOR DEVELOPER"). Turn it on first:
 ## menu button (☰) -> DEV SETTINGS -> DEVELOPER MENU. Then tap B on the
 ## right controller (B on a computer) and it opens in front of you; tap B
 ## again to close it. Black, white words, ON green and OFF red. Its tabs are
@@ -19,7 +20,7 @@ extends Node3D
 ##                                    one (it closes the game when it gets you)
 ##     TELEPORT TO DREAM ERROR WORLD  the DEATH dream, as a dev trip: being
 ##                                    caught can't curse you
-##   Objects (the DEVELOPER only: JUNIOR DEVELOPERs can't): see DevObjects.
+##   Objects (the developer and DEVELOPERs: CO-DEVELOPERs can't): see DevObjects.
 ##     PointToObject  a blue line from your right hand: pull the trigger on
 ##                    an object to pick it (it turns blue, its name shows)
 ##     Position / Scale  Y X Z boxes: poke one, type on the keys, OK
@@ -246,7 +247,7 @@ static func _set_line(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 
 # ================================================================ who
 
-## May you have it? The DEVELOPER and JUNIOR DEVELOPERs, with the switch on.
+## May you have it? The developer, DEVELOPERs and CO-DEVELOPERs, with the switch on.
 func allowed() -> bool:
 	return roles.can_dev() and bool(main.profile.get_value("dev", "menu", false))
 
@@ -640,7 +641,7 @@ func press(id: String) -> void:
 		var i := int(id.substr(3))
 		if i == 1 and not can_objects():
 			_show_page()
-			_status("Objects: only the DEVELOPER can use them")
+			_status("Objects: only DEVELOPERs can use them")
 			return
 		page = i
 		editing = ""
@@ -671,7 +672,7 @@ func press(id: String) -> void:
 			_dream_world()
 		"pointer":
 			if not can_objects():
-				_status("Objects: only the DEVELOPER can use them")
+				_status("Objects: only DEVELOPERs can use them")
 				return
 			pointer = not pointer
 			if pointer:
@@ -853,9 +854,8 @@ func _refresh_all() -> void:
 	for m in MODS:
 		_pill(m[0], is_on(m[0]))
 	_pill("pointer", pointer)
-	var dev := roles.is_developer
-	role_label.text = "DEVELOPER" if dev else "JUNIOR DEVELOPER"
-	role_label.modulate = Roles.DEV_COLOR if dev else Color(Roles.ROLE_INFO["JUNIOR-DEVELOPER"]["color"])
+	role_label.text = roles.role_name()
+	role_label.modulate = roles.role_color()
 	who_label.text = Net.clean_name(player.pname)
 	_refresh_objects()
 	_refresh_info()

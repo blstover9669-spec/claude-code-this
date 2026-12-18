@@ -13,8 +13,9 @@
 //                (stamped by the owner, or by an OWNER the owner made, for that
 //                player's ID). pass null: no role, so role tags come off.
 //                (V2.6.1: the owner's new headset counts as the owner too.
-//                V2.8.0: PICKLES is an owner too, and JUNIOR DEVELOPER
-//                counts only when the developer stamped it.)
+//                V2.8.0: PICKLES is an owner too. V2.9.0: DEVELOPER and
+//                CO-DEVELOPER count only when the developer stamped them;
+//                JUNIOR-DEVELOPER, V2.8.0's name for CO-DEVELOPER, too.)
 //   POST /candy  {ticket, value, color}: the candy cane leaderboard. Saves this
 //                player's candy canes (with their PlayFab name), then sends
 //                back the top 10 of everyone. No value: just the top 10.
@@ -22,16 +23,21 @@
 //                the best 100). It also writes them on the list of players
 //                ("player_roster": name, color, first sign-in, ban), which
 //                every game since V1.3.1 calls after signing in.
-//   POST /players {ticket}: that list, for the owner only (the owner's SIGNED
-//                IN board in the mod vents): every player, even offline.
-//   POST /ban    {ticket, target, hours | unban}: the owner bans a player's
-//                PlayFab account for that many hours (from the game's BAN
-//                menu: typed like 7d or 2h 30m), or lifts it (UNBAN). A banned
-//                player's game can't sign in, and closes.
+//   POST /players {ticket, pass?}: that list, for the owner only (the owner's
+//                SIGNED IN board in the mod vents): every player, even
+//                offline. (V2.9.0: and DEVELOPERs and CO-DEVELOPERs, whose
+//                pass, stamped by the developer, comes along.)
+//   POST /ban    {ticket, pass?, target, hours | unban}: the owner bans a
+//                player's PlayFab account for that many hours (from the game's
+//                BAN menu: typed like 7d or 2h 30m), or lifts it (UNBAN). A
+//                banned player's game can't sign in, and closes. (V2.9.0:
+//                DEVELOPERs and CO-DEVELOPERs too, but never an owner.)
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
-const ROLES = ["OWNER", "CO-OWNER", "MODERATOR", "JUNIOR-DEVELOPER"];
+const ROLES = ["OWNER", "CO-OWNER", "MODERATOR", "DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"];
+// (V2.9.0) the roles only the developer gives
+const DEV_ROLES = ["DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"];
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const LB_KEY = "candy_leaderboard";
 const LB_KEEP = 100;
@@ -66,7 +72,7 @@ function isOwner(env, id) {
 }
 
 // (V2.8.0) The developer: the owner's own headset (the only one who gives
-// JUNIOR DEVELOPER).
+// DEVELOPER and CO-DEVELOPER).
 function isDeveloper(env, id) {
   const ids = [solve(PIECES_NEW)];
   if (env.TEST_OWNER_ID) ids.push(env.TEST_OWNER_ID); // (only the self-test sets this)
@@ -180,8 +186,8 @@ async function checkPass(env, pk, holder) {
   if (!(await verify(by, canon(body), String(pk.s || "")))) return null;
   const role = String(body.role || "");
   if (!ROLES.includes(role) && role !== "CUSTOM") return null;
-  // (V2.8.0) JUNIOR DEVELOPER: only from the developer's own stamp
-  if (role === "JUNIOR-DEVELOPER" && !isDeveloper(env, await idOf(by))) return null;
+  // (V2.9.0) DEVELOPER and CO-DEVELOPER: only from the developer's own stamp
+  if (DEV_ROLES.includes(role) && !isDeveloper(env, await idOf(by))) return null;
   return body;
 }
 
@@ -207,7 +213,7 @@ async function health(request, env) {
     works = r.ok;
     if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", version: "2.8.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  const out = { worker: "shroom-scramble", version: "2.9.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
   if (catalog.problem) out.catalog_problem = catalog.problem;
   return json(out);
 }
@@ -264,11 +270,17 @@ async function remember(env, who, color) {
 }
 
 // The owner's game? (their own ID, signed in on PlayFab)
-async function owner(env, ticket) {
+// The owner's calls (the SIGNED IN board): the owner, or (V2.9.0) a
+// DEVELOPER or CO-DEVELOPER whose pass the developer stamped.
+async function owner(env, ticket, pass) {
   const who = await signedIn(env, ticket);
   if (!who) return { problem: json({ ok: false, problem: "not signed in" }, 401) };
-  if (!isOwner(env, who.gameId)) return { problem: json({ ok: false, problem: "only the owner" }, 403) };
-  return { who };
+  if (isOwner(env, who.gameId)) return { who, isOwner: true };
+  if (pass) {
+    const body = await checkPass(env, pass, who.gameId);
+    if (body && DEV_ROLES.includes(String(body.role || ""))) return { who, isOwner: false };
+  }
+  return { problem: json({ ok: false, problem: "only the owner" }, 403) };
 }
 
 async function role(request, env) {
@@ -328,7 +340,7 @@ async function candy(request, env) {
 // The owner's SIGNED IN board: everyone on the list, newest first.
 async function players(request, env) {
   const b = await request.json().catch(() => ({}));
-  const o = await owner(env, b.ticket);
+  const o = await owner(env, b.ticket, b.pass);
   if (o.problem) return o.problem;
   const roster = await readRoster(env);
   if (!roster) return json({ ok: false, problem: "couldn't read the list" }, 502);
@@ -345,11 +357,19 @@ async function players(request, env) {
 // The owner bans (for some hours, or 0: until UNBAN) or unbans a player.
 async function ban(request, env) {
   const b = await request.json().catch(() => ({}));
-  const o = await owner(env, b.ticket);
+  const o = await owner(env, b.ticket, b.pass);
   if (o.problem) return o.problem;
   const target = String(b.target || "");
   if (!/^[0-9A-F]{8,20}$/.test(target)) return json({ ok: false, problem: "no such player" }, 400);
   if (target === o.who.pfid) return json({ ok: false, problem: "not yourself" }, 400);
+  if (!o.isOwner) {
+    // (V2.9.0) a DEVELOPER or CO-DEVELOPER: never an owner
+    const acct = await pf(env, "Server/GetUserAccountInfo", { PlayFabId: target });
+    if (!acct.ok) return json({ ok: false, problem: acct.error }, 502);
+    const ui = (acct.data && acct.data.UserInfo) || {};
+    const theirId = (ui.CustomIdInfo && ui.CustomIdInfo.CustomId) || "";
+    if (isOwner(env, theirId)) return json({ ok: false, problem: "not an owner" }, 403);
+  }
   let until = 0;
   if (b.unban) {
     const r = await pf(env, "Server/RevokeAllBansForUser", { PlayFabId: target });

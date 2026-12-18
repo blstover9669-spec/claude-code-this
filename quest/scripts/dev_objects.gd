@@ -1,8 +1,9 @@
 class_name DevObjects
 extends Node3D
-## (V2.8.0) The Developer menu's Objects tab (the developer only, not JUNIOR
-## DEVELOPERs). Every tree, mushroom, boulder, deck and shelf step the map is
-## made of can be picked: turn on PointToObject, point the blue line at one
+## (V2.8.0) The Developer menu's Objects tab (the developer, and V2.9.0
+## DEVELOPERs; not CO-DEVELOPERs). Every tree, mushroom, boulder, deck and
+## shelf step the map is made of can be picked: turn on PointToObject, point
+## the blue line at one
 ## and pull the right trigger (the right mouse button on a computer). It
 ## turns blue and its name shows on the menu. Then:
 ##   Position  Y X Z  where it stands (the middle of its bottom), in meters

@@ -4,8 +4,10 @@ extends Node3D
 ## more to close it). It floats in front of you:
 ##   - everyone in your room: [color] [MORE] ID NAME
 ##   - MORE: PLAYER COSMETICS (what they own) or GIVE ROLE
-##   - GIVE ROLE, "Roles": OWNER, CO-OWNER, MODERATOR, CUSTOM ROLE (name it,
-##     then pick what it can do), your saved custom roles, NONE (take it away)
+##   - GIVE ROLE, "Roles": OWNER, CO-OWNER, MODERATOR, (V2.9.0, the developer
+##     only) DEVELOPER and CO-DEVELOPER, Content Creator, CUSTOM ROLE (name
+##     it, then pick what it can do; not a real role's name), your saved
+##     custom roles, NONE (take it away)
 ## Their game gets a pass stamped with your secret stamp: "You got MODERATOR!
 ## Restart your game to receive it."
 ##
@@ -165,7 +167,7 @@ func open_ban(slot: int) -> void:
 ## BAN from the owner's SIGNED IN board: the same "how long?" screen, for
 ## their PlayFab account (SUBMIT bans it through your Worker).
 func open_pf_ban(pfid: String, pname: String) -> void:
-	if not roles.is_owner:
+	if not roles.owner_things():
 		return
 	target = -1
 	pf_target = pfid
@@ -290,9 +292,10 @@ func _show(s: String) -> void:
 			title.position = Vector3(-W / 2.0 + 0.03, H / 2.0 - 0.035, 0.002)
 			var list := [["G:OWNER", "OWNER", Roles.ROLE_INFO["OWNER"]["color"]], ["G:CO-OWNER", "CO-OWNER", Roles.ROLE_INFO["CO-OWNER"]["color"]],
 				["G:MODERATOR", "MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"]]]
-			# (V2.8.0) only the developer sees (and gives) JUNIOR DEVELOPER
+			# (V2.9.0) only the developer sees (and gives) DEVELOPER and CO-DEVELOPER
 			if roles.is_developer:
-				list.append(["G:JUNIOR-DEVELOPER", "JUNIOR DEV", Roles.ROLE_INFO["JUNIOR-DEVELOPER"]["color"]])
+				list.append(["G:DEVELOPER", "DEVELOPER", Roles.ROLE_INFO["DEVELOPER"]["color"]])
+				list.append(["G:CO-DEVELOPER", "CO-DEVELOPER", Roles.ROLE_INFO["CO-DEVELOPER"]["color"]])
 			# Content Creator: green (5 likes, 100 views) and red (15 likes, 500 views)
 			for r in ["CONTENT CREATOR", "CONTENT CREATOR+"]:
 				list.append(["G:" + r, "CC (%s)" % Roles.ROLE_INFO[r]["need"], Roles.ROLE_INFO[r]["color"]])
@@ -396,6 +399,10 @@ func press(id: String) -> void:
 				if typed.strip_edges() == "":
 					main.ui.toast("Type the role's name first", Color("#ffa94d"))
 					return
+				# (V2.9.0) not a real role's name (a custom role can't pass as one)
+				if Roles.is_real_name(typed):
+					main.ui.toast("That's a real role's name: pick another", Color("#ffa94d"))
+					return
 				_show("cperms")
 			elif screen == "ban":
 				_ban()
@@ -414,8 +421,8 @@ static func _del_ban(t: String) -> String:
 func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 	if not roles.can_give() or not net.players.has(target):
 		return
-	# (V2.8.0) only the developer gives JUNIOR DEVELOPER
-	if r == "JUNIOR-DEVELOPER" and not roles.is_developer:
+	# (V2.9.0) only the developer gives DEVELOPER and CO-DEVELOPER
+	if Roles.is_dev_role(r) and not roles.is_developer:
 		return
 	var p: Dictionary = net.players[target]
 	var pid := str(p.get("pid", ""))

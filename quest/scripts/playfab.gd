@@ -276,7 +276,7 @@ func fetch_players() -> void:
 		return
 	players_state = "loading"
 	players_ver += 1
-	var r: Dictionary = await _call(worker.trim_suffix("/") + "/players", {"ticket": ticket})
+	var r: Dictionary = await _call(worker.trim_suffix("/") + "/players", _staff_body({"ticket": ticket}))
 	var j := _dict(r.get("json"))
 	if not r.get("net", false) or int(r.get("code", 0)) != 200:
 		players_state = "failed"
@@ -303,7 +303,7 @@ func ban_player(target: String, hours: int, unban := false, who := "") -> void:
 		main.ui.toast("Couldn't %s: %s" % [verb, "PlayFab isn't signed in yet" if state != "in" else "the Worker isn't set up"],
 			Color("#ffa94d"), true)
 		return
-	var body := {"ticket": ticket, "target": target}
+	var body := _staff_body({"ticket": ticket, "target": target})
 	if unban:
 		body["unban"] = true
 	else:
@@ -394,11 +394,23 @@ func _why(r: Dictionary) -> String:
 ## (V2.7.0) The Worker says the owner isn't the owner (or their stamp doesn't
 ## check out): it still has old code, from before the owner's new headset.
 func worker_hint(why: String) -> String:
-	if main == null or main.roles == null or not main.roles.is_owner:
+	if main == null or main.roles == null or not main.roles.owner_things():
 		return ""
 	if why == "only the owner" or why.contains("stamp doesn't check out"):
-		return " (your Cloudflare Worker still has old code: put the new code on it and Deploy)"
+		if main.roles.is_owner:
+			return " (your Cloudflare Worker still has old code: put the new code on it and Deploy)"
+		return " (the game's Cloudflare Worker still has old code: ask the developer to update it)"
 	return ""
+
+
+## (V2.9.0) The owner's SIGNED IN board calls, from a DEVELOPER or a
+## CO-DEVELOPER: their pass goes along (the Worker checks it's the developer's).
+func _staff_body(body: Dictionary) -> Dictionary:
+	if main != null and main.roles != null and not main.roles.is_owner:
+		var pk: Dictionary = main.roles.my_pass()
+		if not pk.is_empty():
+			body["pass"] = pk
+	return body
 
 
 static func _dict(v) -> Dictionary:

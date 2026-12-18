@@ -41,7 +41,7 @@ const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
 var modmenu: ModMenu
-## (V2.8.0) the Developer menu (B), for the DEVELOPER and JUNIOR DEVELOPERs
+## (V2.8.0) the Developer menu (B), for the developer, DEVELOPERs and CO-DEVELOPERs
 var devmenu: DevMenu
 ## the NonSaver's hidden ADVANCED MODS menu (null everywhere else)
 var advmenu: HiddenMenu
@@ -1730,6 +1730,20 @@ func _setup_shot() -> void:
 				player.set_face_badge("role_badge")
 				player.nametag_on = true
 				player.set_tags("Content Creator", cc["color"], identity.id)
+			for a in args:
+				if a.begins_with("--role="):
+					# (V2.9.0) a role's cap, badge and nametag: DEVELOPER, CO-OWNER...
+					identity.finish()
+					ui.my_id = identity.id
+					var rn := a.substr(7)
+					var ri: Dictionary = Roles.ROLE_INFO[rn]
+					roles.role = {"role": rn, "perms": ri["perms"]}
+					player.owned = PackedStringArray(["role_badge", "nametag", "role_hat"])
+					Badges.role_badge = {"text": Roles.badge_of(Roles.display(roles.role)), "name": Roles.display(roles.role), "color": ri["color"]}
+					player.set_hat("role_hat")
+					player.set_face_badge("role_badge")
+					player.nametag_on = true
+					player.set_tags(Roles.display(roles.role), ri["color"], identity.id)
 			var turn := Basis(Vector3.UP, MIRROR_YAW)
 			var stand := MIRROR_POS + turn.z * 1.9
 			player.spawn_point = Vector3(stand.x, 1.0, stand.z)

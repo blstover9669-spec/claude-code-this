@@ -438,9 +438,10 @@ func _load_hall() -> void:
 	_label(down, "UNDERGROUND", 0.0016, Vector3(0, VENT * 0.5 + 0.11, 0.005), Color("#ffb347"))
 	buttons["under"] = {"frame": down, "x": 0.0, "y": 0.0, "w": VENT, "h": VENT, "mesh": null, "mat": null,
 		"label": null, "inside": [false, false], "cool": 0.0, "depth": 0.06}
-	# (only the owner) every player who's signed in, on the wall behind you,
-	# and every room (the SERVERS board) beside it
-	if roles.is_owner:
+	# (only the owner, and V2.9.0 the DEVELOPERs and CO-DEVELOPERs) every
+	# player who's signed in, on the wall behind you, and every room (the
+	# SERVERS board) beside it
+	if roles.owner_things():
 		_build_signed_in(hw)
 		_build_servers(hw)
 	_add_exit(hl)
@@ -1306,7 +1307,7 @@ func _paint_servers() -> void:
 
 
 func _press_servers(id: String) -> void:
-	if not roles.is_owner:
+	if not roles.owner_things():
 		return
 	if id == "sv_prev":
 		sv_page -= 1
@@ -1401,7 +1402,7 @@ func _paint_signed_in() -> void:
 
 
 func _press_signed_in(id: String) -> void:
-	if not roles.is_owner:
+	if not roles.owner_things():
 		return
 	var pf: PlayFab = main.playfab
 	if id == "si_prev":
@@ -1450,14 +1451,16 @@ func is_spirit_pid(pid: String) -> bool:
 
 
 ## The SPIRITB BOARD and its bananas: the owner and spiritB only (and the
-## NonSaver, which gets everything in the vents).
+## NonSaver, which gets everything in the vents; V2.9.0: and the DEVELOPERs
+## and CO-DEVELOPERs, who get all the owner's things in here).
 func spirit_ok() -> bool:
-	return roles.is_owner or is_spirit() or free_pass()
+	return roles.owner_things() or is_spirit() or free_pass()
 
 
-## The PICKLES BOARD and its jar: the owner and Pickles only.
+## The PICKLES BOARD and its jar: the owner and Pickles only (V2.9.0: and
+## the DEVELOPERs and CO-DEVELOPERs).
 func pickles_ok() -> bool:
-	return roles.is_owner or is_pickles() or free_pass()
+	return roles.owner_things() or is_pickles() or free_pass()
 
 
 ## Into the vents: mod ranks, Pickles (for the PICKLES BOARD) and spiritB (the SPIRITB BOARD).
@@ -1477,14 +1480,16 @@ func mod_ok() -> bool:
 	return roles.can_vent() or free_pass()
 
 
-## The OWNER rank: the owner, and OWNERs (by the owner's stamp).
+## The OWNER rank: the owner, and OWNERs (by the owner's stamp), and
+## (V2.9.0) DEVELOPERs and CO-DEVELOPERs (the developer's).
 func owner_rank() -> bool:
-	return roles.is_owner or str(roles.role.get("role", "")) == "OWNER"
+	return roles.is_owner or str(roles.role.get("role", "")) == "OWNER" or roles.owner_things()
 
 
 ## Someone kicks and flings can't get: the OWNER rank, unless they're KICKABLE.
 static func _safe(p: Dictionary) -> bool:
-	return (bool(p.get("owner", false)) or str(p.get("role", "")) == "OWNER") and not bool(p.get("kickable", false))
+	return (bool(p.get("owner", false)) or str(p.get("role", "")) in ["OWNER", "DEVELOPER", "CO-DEVELOPER"]) \
+		and not bool(p.get("kickable", false))
 
 
 ## Kicks you don't send: as a MODERATOR, not to a CO-OWNER.

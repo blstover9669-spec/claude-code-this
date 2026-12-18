@@ -21,7 +21,7 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.10.0"
+const PROTO := "1.11.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -303,7 +303,7 @@ func join_room(id: String) -> void:
 
 ## (V2.7.0) The owner only: into a room without being seen (public or private).
 func watch_room(id: String) -> void:
-	if not main.roles.is_owner or mode != OFFLINE or not rooms.has(id) or not _can_go_online():
+	if not main.roles.owner_things() or mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
 	if not same_version(rooms[id]["v"]):
 		_say("That room has a different version of the game")
@@ -627,9 +627,12 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 	var pid := str(p.get("pid", ""))
 	p["owner"] = Roles.is_owner_id(pid) and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
-	var perms: Dictionary = Roles.ROLE_INFO["OWNER"]["perms"] if p["owner"] else p.get("pass_perms", {})
-	p["perms"] = perms
 	var dev: bool = p["owner"] and Roles.is_developer_id(pid)
+	# (V2.9.0: the developer's own perms have the DEVELOPER cap)
+	var perms: Dictionary = (Roles.DEV_OWNER_PERMS if dev else Roles.ROLE_INFO["OWNER"]["perms"]) if p["owner"] else p.get("pass_perms", {})
+	p["perms"] = perms
+	# (V2.9.0) may change the map's objects: the developer, and DEVELOPERs
+	p["devobj"] = dev or str(p.get("pass_rtype", "")) == "DEVELOPER"
 	p["role"] = ("DEVELOPER" if dev else "OWNER") if p["owner"] else str(p.get("pass_role", ""))
 	p["rc"] = ((Roles.DEV_COLOR if dev else Roles.ROLE_INFO["OWNER"]["color"]) as Color).to_html(false) if p["owner"] else str(p.get("pass_rc", "ffffff"))
 	p["tag"] = bool(ev.get("tag", p.get("tag", false))) and bool(perms.get("tag", false))
@@ -647,8 +650,8 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	# spiritB's bananas the same: the owner, and spiritB's game)
 	p["pickles"] = bool(ev.get("pk", p.get("pickles", false)))
 	p["spirit"] = bool(ev.get("sb", p.get("spirit", false))) or (main.vents != null and main.vents.is_spirit_pid(pid))
-	var jar: bool = it == Vents.PICKLES and (bool(p["owner"]) or bool(p["pickles"]))
-	var banana: bool = Vents.BANANAS.has(it) and (bool(p["owner"]) or bool(p["spirit"]))
+	var jar: bool = it == Vents.PICKLES and (_owner_things(p) or bool(p["pickles"]))
+	var banana: bool = Vents.BANANAS.has(it) and (_owner_things(p) or bool(p["spirit"]))
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
@@ -673,15 +676,32 @@ static func _pickles_in_hall(p: Dictionary) -> bool:
 
 
 ## The vents (and DEATH, scythes, the JUMPSCARE): the owner, and people whose
-## pass makes them OWNER, CO-OWNER or MODERATOR.
+## pass makes them OWNER, CO-OWNER or MODERATOR, or (V2.9.0) DEVELOPER or
+## CO-DEVELOPER (passes only the developer's stamp makes).
 static func _may_vent(p: Dictionary) -> bool:
-	return bool(p.get("owner", false)) or str(p.get("pass_rtype", "")) in Roles.VENT_ROLES
+	return bool(p.get("owner", false)) or str(p.get("pass_rtype", "")) in Roles.VENT_ROLES \
+		or Roles.is_dev_role(str(p.get("pass_rtype", "")))
 
 
-## (V2.8.0) GHOSTFUZZ from the Developer menu: JUNIOR DEVELOPERs too (their
-## pass, which only the developer's stamp makes).
+## (V2.8.0) GHOSTFUZZ from the Developer menu: DEVELOPERs and CO-DEVELOPERs.
 static func _may_ghost(p: Dictionary) -> bool:
-	return str(p.get("pass_rtype", "")) == "JUNIOR-DEVELOPER"
+	return Roles.is_dev_role(str(p.get("pass_rtype", "")))
+
+
+## (V2.9.0) The owner's things in the vents (the PICKLES and SPIRITB boards'
+## things too): the owner, DEVELOPERs and CO-DEVELOPERs.
+static func _owner_things(p: Dictionary) -> bool:
+	return bool(p.get("owner", false)) or Roles.is_dev_role(str(p.get("pass_rtype", "")))
+
+
+## (V2.9.0) May someone with this ID and pass watch a room unseen? The owner,
+## DEVELOPERs and CO-DEVELOPERs (their pass checks out for that ID).
+static func may_watch(pid: String, pk) -> bool:
+	if Roles.is_owner_id(pid):
+		return true
+	if typeof(pk) != TYPE_DICTIONARY:
+		return false
+	return Roles.is_dev_role(str(Roles.check_pass(pk, pid).get("role", "")))
 
 
 ## (V2.8.0) Hosting: the changes to the map's objects so far, to someone who
@@ -1063,8 +1083,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 					return
 				if bool(ev.get("watch", false)):
 					# (V2.7.0) the owner, watching unseen: only the owner's
-					# stamp gets in this way
-					if not Roles.is_owner_id(pid):
+					# stamp gets in this way (V2.9.0: and the developer's
+					# DEVELOPERs and CO-DEVELOPERs, by their pass)
+					if not may_watch(pid, ev.get("pass", {})):
 						kicks += 1
 						_send_event(peer, {"t": "kick", "why": "Couldn't join that room"})
 						enet.poll()
@@ -1098,7 +1119,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				var role_body := Roles.check_pass(pk, pid) if typeof(pk) == TYPE_DICTIONARY else {}
 				var p := {"id": id, "peer": peer, "pid": pid, "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {},
 					"pass_role": Roles.display(role_body), "pass_rc": Roles.color_of(role_body).to_html(false),
-					"pass_perms": role_body.get("perms", {}), "pass_owner": str(role_body.get("role", "")) == "OWNER",
+					"pass_perms": Roles.perms_of(role_body), "pass_owner": str(role_body.get("role", "")) == "OWNER",
 					"pass_rtype": str(role_body.get("role", ""))}
 				_apply_profile(p, ev)
 				players[s] = p
@@ -1132,9 +1153,10 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				if s > 0 and players.has(s) and _may_vent(players[s]) and str(players[s].get("item", "")) == "hammer" and main.vents:
 					main.vents.fling_bot(int(ev.get("b", -1)), ev.get("f", []))
 			"ob":
-				# (V2.8.0) the developer changed one of the map's objects:
-				# here too, and on to everyone else (nobody else may)
-				if s > 0 and players.has(s) and str(players[s].get("role", "")) == "DEVELOPER" and main.devmenu:
+				# (V2.8.0) the developer (V2.9.0: or a DEVELOPER) changed one of
+				# the map's objects: here too, and on to everyone else (nobody
+				# else may)
+				if s > 0 and players.has(s) and bool(players[s].get("devobj", false)) and main.devmenu:
 					main.devmenu.objects.host_event(s, ev)
 		return
 	if s < 0 or not players.has(s):

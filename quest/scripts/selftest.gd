@@ -1493,25 +1493,76 @@ func _roles_check() -> Dictionary:
 	res["developer_is_your_headset"] = Roles.is_developer_id(Roles.owner_id()) and not Roles.is_developer_id(Roles.pickles_id()) \
 		and not Roles.is_developer_id(Roles.first_owner_id()) and not Roles.is_developer_id("")
 	Roles.test_owner_id = keep_t
-	# JUNIOR DEVELOPER: from the developer (the stand-in here) it counts, with
-	# the Developer menu; from an OWNER the owner made, it doesn't
+	# (V2.9.0) CO-DEVELOPER (V2.8.0's JUNIOR DEVELOPER) and DEVELOPER: from
+	# the developer (the stand-in here) they count, with the Developer menu;
+	# from an OWNER the owner made, they don't
+	var cdv := Roles.check_pass(r_own.make_pass(mod.id, "CO-DEVELOPER"), mod.id)
+	res["co_dev_from_developer"] = Roles.display(cdv) == "CO-DEVELOPER" and bool(Roles.perms_of(cdv).get("dev", false)) \
+		and not bool(Roles.perms_of(cdv)["ban"]) and not bool(Roles.perms_of(cdv).get("hat", false))
+	var dvp := Roles.check_pass(r_own.make_pass(mod.id, "DEVELOPER"), mod.id)
+	res["developer_role_from_developer"] = Roles.display(dvp) == "DEVELOPER" and Roles.color_of(dvp) == Roles.DEV_COLOR \
+		and bool(Roles.perms_of(dvp)["hat"]) and bool(Roles.perms_of(dvp)["badge"]) and bool(Roles.perms_of(dvp)["tag"])
 	var jd := Roles.check_pass(r_own.make_pass(mod.id, "JUNIOR-DEVELOPER"), mod.id)
-	res["junior_dev_from_developer"] = Roles.display(jd) == "Junior Developer" and bool(jd.get("perms", {}).get("dev", false)) \
-		and not bool(jd["perms"]["ban"])
+	res["old_junior_pass_is_co_dev"] = Roles.display(jd) == "CO-DEVELOPER" and bool(Roles.perms_of(jd).get("dev", false))
 	var co_owner_pass := r_own.make_pass(co.id, "OWNER")
-	var jbody := {"v": 1, "id": mod.id, "role": "JUNIOR-DEVELOPER", "name": "", "perms": Roles.ROLE_INFO["JUNIOR-DEVELOPER"]["perms"],
-		"at": 1, "by": co.pub_pem, "proof": co_owner_pass}
-	var jd_other := {"p": jbody, "s": co.sign(Identity.canon(jbody))}
-	res["junior_dev_from_others_refused"] = Roles.check_pass(jd_other, mod.id).is_empty() and Roles.giver_ok(co_owner_pass, co.pub_pem)
-	# the developer shows as DEVELOPER (and is still the owner); junior
-	# developers get the menu but not its Objects tab
+	var refused := true
+	for rr in ["JUNIOR-DEVELOPER", "CO-DEVELOPER", "DEVELOPER"]:
+		var jbody := {"v": 1, "id": mod.id, "role": rr, "name": "", "perms": Roles.ROLE_INFO[rr]["perms"],
+			"at": 1, "by": co.pub_pem, "proof": co_owner_pass}
+		if not Roles.check_pass({"p": jbody, "s": co.sign(Identity.canon(jbody))}, mod.id).is_empty():
+			refused = false
+	res["dev_roles_from_others_refused"] = refused and Roles.giver_ok(co_owner_pass, co.pub_pem)
+	# the developer shows as DEVELOPER (and is still the owner); CO-DEVELOPERs
+	# get the menu but not its Objects tab; DEVELOPERs get it all
 	r_own.is_developer = true
 	var r_jd: Roles = mk.call(mod, false)
-	r_jd.role = jd
+	r_jd.role = cdv
+	var r_dv: Roles = mk.call(mod, false)
+	r_dv.role = dvp
 	res["developer_shown"] = r_own.role_name() == "DEVELOPER" and r_own.role_color() == Roles.DEV_COLOR \
 		and r_own.can_dev() and r_own.can_dev_objects()
-	res["junior_dev_no_objects"] = r_jd.can_dev() and not r_jd.can_dev_objects() and r_jd.role_name() == "Junior Developer"
+	res["co_dev_no_objects"] = r_jd.can_dev() and not r_jd.can_dev_objects() and r_jd.role_name() == "CO-DEVELOPER"
+	res["given_developer_objects"] = r_dv.can_dev() and r_dv.can_dev_objects() and r_dv.role_name() == "DEVELOPER"
+	# (V2.9.0) both get the mod vents and all the owner's things there
+	res["dev_roles_get_the_vents"] = r_jd.can_vent() and r_jd.owner_things() and r_dv.can_vent() and r_dv.owner_things() \
+		and not r_jd.can_give() and not r_dv.can_give()
+	var r_m2: Roles = mk.call(mod, false)
+	r_m2.role = Roles.check_pass(pk, mod.id)
+	res["moderator_no_owner_things"] = r_m2.can_vent() and not r_m2.owner_things() and not r_m2.can_dev()
+	# the room's host: the vents, the owner's things, kick-safe, watching
+	# unseen (their pass, the developer's), and changing objects (DEVELOPERs)
+	res["host_lets_dev_roles_in"] = Net._may_vent({"pass_rtype": "CO-DEVELOPER"}) and Net._may_vent({"pass_rtype": "DEVELOPER"}) \
+		and Net._owner_things({"pass_rtype": "DEVELOPER"}) and not Net._owner_things({"pass_rtype": "MODERATOR"}) \
+		and Vents._safe({"role": "CO-DEVELOPER"}) and Vents._safe({"role": "DEVELOPER"}) and not Vents._safe({"role": "MODERATOR"})
+	res["dev_roles_watch"] = Net.may_watch(mod.id, r_own.make_pass(mod.id, "CO-DEVELOPER")) \
+		and Net.may_watch(mod.id, r_own.make_pass(mod.id, "DEVELOPER")) and not Net.may_watch(mod.id, pk) \
+		and not Net.may_watch(co.id, r_own.make_pass(mod.id, "DEVELOPER")) and not Net.may_watch(mod.id, {})
+	var hp_dev := {"pid": mod.id, "pass_rtype": "DEVELOPER", "pass_role": "DEVELOPER", "pass_perms": Roles.perms_of(dvp)}
+	m.net._apply_profile(hp_dev, {"name": "DEVY", "hat": "role_hat", "badge": "role_badge", "tag": true, "owned": ["role_hat", "role_badge", "nametag"]})
+	var hp_fake := {"pid": co.id, "pass_rtype": "CUSTOM", "pass_role": "DEVELOPER", "pass_perms": {"badge": true}}
+	m.net._apply_profile(hp_fake, {"name": "FAKEY", "hat": "role_hat"})
+	res["host_dev_objects_and_cap"] = bool(hp_dev["devobj"]) and hp_dev["hat"] == "role_hat" and hp_dev["badge"] == "role_badge" \
+		and bool(hp_dev["tag"]) and not bool(hp_fake["devobj"]) and hp_fake["hat"] == ""
+	# the developer's own game (the owner's headset): the room keeps their cap
+	Roles.test_owner_name_sha = "devy".sha256_text()
+	var hp_own := {"pid": own.id}
+	m.net._apply_profile(hp_own, {"name": "DEVY", "hat": "role_hat", "badge": "role_badge", "owned": ["owner_badge", "role_hat", "role_badge"]})
+	res["host_keeps_developer_cap"] = bool(hp_own["owner"]) and hp_own["role"] == "DEVELOPER" and hp_own["hat"] == "role_hat" \
+		and hp_own["badge"] == "role_badge" and bool(hp_own["devobj"])
+	Roles.test_owner_name_sha = ""
+	# hats: the developer (the owner's own headset) gets the DEVELOPER cap and
+	# badge; CO-OWNERs get their cap, even with a pass given before V2.9.0
+	res["developer_cap_and_badge"] = bool(r_own.perms().get("hat", false)) and bool(r_own.perms().get("badge", false)) \
+		and bool(r_own.perms().get("tag", false))
+	var old_co := Roles.check_pass(r_own.make_pass(co.id, "CO-OWNER"), co.id)
+	old_co["perms"] = {"test": true, "badge": true, "tag": true, "ban": true}
+	res["co_owner_cap"] = bool(Roles.perms_of(old_co).get("hat", false)) and not bool(Roles.perms_of({"role": "MODERATOR"}).get("hat", false)) \
+		and not bool(Roles.perms_of({"role": "OWNER"}).get("hat", false))
 	r_own.is_developer = false
+	res["owner_no_cap"] = not bool(r_own.perms().get("hat", false))
+	# custom roles can't be called like real ones
+	res["custom_names_not_real_ones"] = Roles.is_real_name("developer") and Roles.is_real_name("Co Developer") \
+		and Roles.is_real_name("CO-OWNER") and Roles.is_real_name("content creator") and not Roles.is_real_name("BUILDER")
 	# bans: the owner's and a CO-OWNER's count, a MODERATOR's don't
 	var bk := r_own.make_ban(mod.id, 7 * 86400)
 	res["owner_ban_counts"] = not Roles.check_ban(bk, mod.id).is_empty()
@@ -4892,7 +4943,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.10.0" and Net.same_version("1.10.0") and not Net.same_version("1.9.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.11.0" and Net.same_version("1.11.0") and not Net.same_version("1.10.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5095,7 +5146,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.10.0"
+	res["multiplayer_version"] = Net.PROTO == "1.11.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -7908,21 +7959,40 @@ func _devmenu_check() -> Dictionary:
 	dm.test_aim = [Vector3.ZERO, Vector3.ZERO]
 	_reset(Vector3(2, 1.6, 9))
 	run.call(2)
-	# a JUNIOR DEVELOPER: GHOSTFUZZ stays on (and the room lets it), no Objects
+	# a CO-DEVELOPER: GHOSTFUZZ stays on (and the room lets it), no Objects
 	r.is_owner = false
 	r.is_developer = false
-	r.role = {"role": "JUNIOR-DEVELOPER"}
+	r.role = {"role": "CO-DEVELOPER"}
 	dm.press("ghost")
 	m.vents.update(DT, now)
-	res["junior_ghostfuzz"] = m.vents.ghost_on and Net._may_ghost({"pass_rtype": "JUNIOR-DEVELOPER"}) \
+	res["junior_ghostfuzz"] = m.vents.ghost_on and Net._may_ghost({"pass_rtype": "CO-DEVELOPER"}) and Net._may_ghost({"pass_rtype": "JUNIOR-DEVELOPER"}) \
 		and not Net._may_ghost({"pass_rtype": "CONTENT CREATOR"})
 	dm.press("ghost")
 	res["ghostfuzz_off"] = not m.vents.ghost_on
 	dm.press("tab1")
-	res["junior_no_objects"] = dm.page == 0 and dm.status_label.text.contains("only the DEVELOPER") and dm.lock_note.visible
+	res["junior_no_objects"] = dm.page == 0 and dm.status_label.text.contains("only DEVELOPERs") and dm.lock_note.visible \
+		and dm.role_label.text == "CO-DEVELOPER"
 	dm.press("pointer")
 	res["junior_no_pointer"] = not dm.pointer_on()
 	dm.press("pointer")
+	# (V2.9.0) a CO-DEVELOPER in the mod vents: the MOD BOARD and all the
+	# owner's things (SIGNED IN, SERVERS, KICKABLE, PICKLES, SPIRITB)
+	var v: Vents = m.vents
+	var keep_np: bool = m.nonsaver
+	m.nonsaver = false
+	res["co_dev_vents_door"] = v.may_enter() and v.mod_ok() and v.owner_rank()
+	v.enter()
+	run.call(2)
+	res["co_dev_in_the_mod_vents"] = v.inside and v.hall != null and v.buttons.has("death") and v.buttons.has("modmenu") \
+		and v.buttons.has("under") and v.buttons.has("test") and v.si_board != null and v.sv_board != null \
+		and v.buttons.has("pickles") and Vents.BANANAS.keys().all(func(k): return v.buttons.has(k)) \
+		and (v.buttons["kickable"]["mesh"] as Node3D).visible
+	v.leave()
+	run.call(2)
+	m.nonsaver = keep_np
+	r.role = {"role": "MODERATOR"}
+	res["moderator_no_owner_boards"] = not v.owner_rank() and not v.pickles_ok()
+	r.role = {"role": "CO-DEVELOPER"}
 	# the developer again: Ingame information
 	r.is_owner = true
 	r.is_developer = true
@@ -8058,9 +8128,13 @@ func _devmenu_check() -> Dictionary:
 	net.players = {1: {"peer": 77, "role": "MODERATOR", "name": "mod"}}
 	net._host_packet(77, pkt, now)
 	var mod_refused := not ob.states.has(bi)
+	# (V2.9.0: a custom role named DEVELOPER isn't one; a checked DEVELOPER is)
 	net.players[1]["role"] = "DEVELOPER"
 	net._host_packet(77, pkt, now)
-	res["host_takes_developer_only"] = mod_refused and ob.states.has(bi)
+	var name_refused := not ob.states.has(bi)
+	net.players[1]["devobj"] = true
+	net._host_packet(77, pkt, now)
+	res["host_takes_developer_only"] = mod_refused and name_refused and ob.states.has(bi)
 	net.players = keep_players
 	ob.reset_all()
 	# no changes in the ERROR world

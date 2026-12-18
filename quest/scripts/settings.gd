@@ -12,7 +12,8 @@ extends Node3D
 ##     what's new in each update, the newest at the top (it comes from the
 ##     internet: see UpdateLog). Scroll it with the scroll bar on its right
 ##     (touch it and slide), either thumbstick, or a mouse wheel.
-##   DEV SETTINGS (V2.8.0: only for the DEVELOPER and JUNIOR DEVELOPERs)
+##   DEV SETTINGS (V2.8.0: only for the developer, and V2.9.0 DEVELOPERs and
+##   CO-DEVELOPERs)
 ##     DEVELOPER MENU  ON: tap B on the right controller (B on a computer)
 ##                     and the Developer menu opens (see DevMenu). Saved.
 ## Touch a bar and slide along it to set it (saved). Press the menu button
@@ -380,7 +381,7 @@ func _tab_w() -> float:
 	return TAB_W3 if built_tabs.size() > 2 else TAB_W
 
 
-## The tabs you get: DEV SETTINGS only for the DEVELOPER and JUNIOR DEVELOPERs.
+## The tabs you get: DEV SETTINGS only for the developer, DEVELOPERs and CO-DEVELOPERs.
 func tabs() -> Array:
 	var t: Array = TABS.duplicate()
 	if main.roles != null and main.roles.can_dev():
@@ -418,7 +419,7 @@ func _show_dev() -> void:
 	var on := dev_menu_on()
 	((dev_switch["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = Color("#2ecc40") if on else Color("#ff4136")
 	(dev_switch["label"] as Label3D).text = "ON" if on else "OFF"
-	var who: String = "DEVELOPER" if main.roles.is_developer else "JUNIOR DEVELOPER"
+	var who: String = main.roles.role_name()
 	var key := "press B" if main.mode == "desktop" else "tap B on your right controller"
 	dev_note.text = "You are: %s\nTurn it on, then %s\nto open the Developer menu." % [who, key]
 

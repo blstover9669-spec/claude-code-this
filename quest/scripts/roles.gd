@@ -92,7 +92,8 @@ const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
-	"CO-OWNER": {"color": Color("#ff9f43"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
+	# (V2.9.0) CO-OWNERs get a cap too (the role cap: the first staff role with one)
+	"CO-OWNER": {"color": Color("#ff9f43"), "perms": {"test": true, "badge": true, "tag": true, "ban": true, "hat": true}},
 	"MODERATOR": {"color": Color("#ff4d4d"), "perms": {"test": true, "badge": true, "tag": true, "ban": false}},
 	# V2.3: Content Creator, two of them with the same name: green (5 likes, 100
 	# views) and red (15 likes, 500 views). Badge CC, a CC cap, and the nametag.
@@ -100,11 +101,22 @@ const ROLE_INFO := {
 		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "hat": true}},
 	"CONTENT CREATOR+": {"color": Color("#fa5252"), "name": "Content Creator", "badge": "CC", "need": "15 likes 500 views",
 		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "hat": true}},
-	# V2.8.0: only the developer gives it (nobody else even sees it): the
-	# Developer menu (DEV SETTINGS), without its Objects tab
-	"JUNIOR-DEVELOPER": {"color": Color("#74c0fc"), "name": "Junior Developer", "badge": "JR DEV",
-		"perms": {"test": false, "badge": true, "tag": true, "ban": false, "dev": true}},
+	# V2.9.0: only the developer gives these two (nobody else even sees them).
+	# Both get the Developer menu (DEV SETTINGS) and the mod vents with all the
+	# owner's things in there. DEVELOPER: its Objects tab too, the nametag, the
+	# badge and the cap. CO-DEVELOPER (V2.8.0 called it JUNIOR DEVELOPER): no
+	# Objects tab, the nametag and the badge.
+	"DEVELOPER": {"color": Color("#b197fc"), "perms": {"test": true, "badge": true, "tag": true, "ban": false, "hat": true, "dev": true}},
+	"CO-DEVELOPER": {"color": Color("#74c0fc"), "perms": {"test": true, "badge": true, "tag": true, "ban": false, "dev": true}},
+	# (V2.8.0's passes for it still count: the same role, shown as CO-DEVELOPER)
+	"JUNIOR-DEVELOPER": {"color": Color("#74c0fc"), "name": "CO-DEVELOPER",
+		"perms": {"test": true, "badge": true, "tag": true, "ban": false, "dev": true}},
 }
+## (V2.9.0) the roles only the developer gives (the Developer menu's roles)
+const DEV_ROLES := ["DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"]
+## what the developer (the owner's own headset) may do: all the owner's, and
+## the DEVELOPER cap
+const DEV_OWNER_PERMS := {"test": true, "badge": true, "tag": true, "ban": true, "hat": true, "dev": true}
 ## (V2.8.0) the developer: the owner's own headset (an owner too)
 const DEV_COLOR := Color("#b197fc")
 const CUSTOM_COLOR := Color("#4dabf7")
@@ -264,7 +276,8 @@ func load_saved() -> void:
 	var p := perms()
 	for item in ["role_badge", "nametag", "role_hat"]:
 		var key: String = {"role_badge": "badge", "nametag": "tag", "role_hat": "hat"}[item]
-		var allowed: bool = p.get(key, false) and not (item == "role_badge" and is_owner)
+		# (the owner wears the OWNER badge; the developer gets the DEVELOPER one too)
+		var allowed: bool = p.get(key, false) and not (item == "role_badge" and is_owner and not is_developer)
 		if allowed and not player.owned.has(item):
 			player.owned.append(item)
 			changed = true
@@ -293,13 +306,40 @@ static func _json(s: String):
 
 
 ## What you're allowed to do: test (the console, Budget and Testing menus),
-## badge, tag (nametag), ban.
+## badge, tag (nametag), ban, hat (the role cap), dev (the Developer menu).
 func perms() -> Dictionary:
 	if is_owner:
-		return ROLE_INFO["OWNER"]["perms"]
-	if role.is_empty():
+		return DEV_OWNER_PERMS if is_developer else ROLE_INFO["OWNER"]["perms"]
+	return perms_of(role)
+
+
+## (V2.9.0) A role's perms: a real role's are its role's as they are now (a
+## role that gets more, like the CO-OWNER's cap, gets it for passes given
+## before too); a custom role's are what its pass says.
+static func perms_of(body: Dictionary) -> Dictionary:
+	if body.is_empty():
 		return {}
-	return role.get("perms", {})
+	var r := str(body.get("role", ""))
+	if ROLE_INFO.has(r):
+		return ROLE_INFO[r]["perms"]
+	var p = body.get("perms", {})
+	return p if typeof(p) == TYPE_DICTIONARY else {}
+
+
+## (V2.9.0) One of the developer's roles (DEVELOPER, CO-DEVELOPER)?
+static func is_dev_role(r: String) -> bool:
+	return r in DEV_ROLES
+
+
+## (V2.9.0) Is that the name of a real role (OWNER, DEVELOPER, CO-DEVELOPER,
+## Content Creator...)? Custom roles can't be called that.
+static func is_real_name(n: String) -> bool:
+	var k := n.strip_edges().to_upper().replace(" ", "").replace("-", "").replace("_", "")
+	for r in ROLE_INFO:
+		for shown in [str(r), str(ROLE_INFO[r].get("name", r))]:
+			if shown.to_upper().replace(" ", "").replace("-", "").replace("_", "").replace("+", "") == k.replace("+", ""):
+				return true
+	return false
 
 
 func can(what: String) -> bool:
@@ -318,9 +358,17 @@ func can_give() -> bool:
 	return is_owner or (str(role.get("role", "")) == "OWNER" and not role.has("proof"))
 
 
-## The VENTS: the owner, OWNERs, CO-OWNERs and MODERATORs (not custom roles).
+## The VENTS: the owner, OWNERs, CO-OWNERs and MODERATORs, and (V2.9.0) the
+## DEVELOPERs and CO-DEVELOPERs (not custom roles).
 func can_vent() -> bool:
-	return is_owner or str(role.get("role", "")) in VENT_ROLES
+	return is_owner or str(role.get("role", "")) in VENT_ROLES or is_dev_role(str(role.get("role", "")))
+
+
+## (V2.9.0) The owner's things in the mod vents (the SIGNED IN and SERVERS
+## boards, KICKABLE, the PICKLES and SPIRITB boards): the owner, and the
+## DEVELOPERs and CO-DEVELOPERs the developer made.
+func owner_things() -> bool:
+	return is_owner or is_dev_role(str(role.get("role", "")))
 
 
 ## Your own saved pass (what you send as proof), or {}.
@@ -341,14 +389,14 @@ func role_color() -> Color:
 	return color_of(role)
 
 
-## (V2.8.0) The Developer menu (DEV SETTINGS): the developer and JUNIOR
-## DEVELOPERs; its Objects tab: only the developer.
+## (V2.8.0) The Developer menu (DEV SETTINGS): the developer, and (V2.9.0)
+## DEVELOPERs and CO-DEVELOPERs; its Objects tab: the developer and DEVELOPERs.
 func can_dev() -> bool:
-	return is_developer or str(role.get("role", "")) == "JUNIOR-DEVELOPER"
+	return is_developer or is_dev_role(str(role.get("role", "")))
 
 
 func can_dev_objects() -> bool:
-	return is_developer
+	return is_developer or str(role.get("role", "")) == "DEVELOPER"
 
 
 ## What your role's badge (and cap) says: CC for a Content Creator, else its name.
@@ -407,8 +455,8 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 	var r := str(body.get("role", ""))
 	if not ROLE_INFO.has(r) and r != "CUSTOM":
 		return {}
-	# (V2.8.0) JUNIOR DEVELOPER: only from the developer's own stamp
-	if r == "JUNIOR-DEVELOPER" and not is_developer_id(Identity.id_of(by)):
+	# (V2.9.0) DEVELOPER and CO-DEVELOPER: only from the developer's own stamp
+	if is_dev_role(r) and not is_developer_id(Identity.id_of(by)):
 		return {}
 	return body
 
