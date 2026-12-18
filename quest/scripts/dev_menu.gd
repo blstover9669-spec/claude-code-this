@@ -23,8 +23,10 @@ extends Node3D
 ##   Objects (the developer and DEVELOPERs: CO-DEVELOPERs can't): see DevObjects.
 ##     PointToObject  a blue line from your right hand: pull the trigger on
 ##                    an object to pick it (it turns blue, its name shows)
-##     Position / Scale  Y X Z boxes: poke one, type on the keys, OK
-##     Physics, Collisions, Delete, Undo, Redo
+##     Position / Scale / Rotation  Y X Z boxes: poke one, type on the
+##                    keys, OK (Rotation in degrees; build 76)
+##     Physics, Collisions, Rotation (build 76: physics turns it too, or
+##     not), Delete, Undo, Redo
 ##   Ingame information
 ##     the multiplayer server you're in, if it's public or private, your
 ##     InGameID and who's playing (words only)
@@ -83,12 +85,17 @@ const HOLD := 0.25
 ## farther than this from your head: it comes back in front of you
 const FOLLOW := 1.6
 ## the Objects page: the boxes (Y X Z, in that order) and the keys
-const BOX_X := [-0.035, 0.05, 0.135]
+const BOX_X := [-0.025, 0.06, 0.145]
 const AXES := ["y", "x", "z"]
 const BOX_W := 0.08
 const BOX_H := 0.036
-const ROW_POS := -0.015
-const ROW_SCALE := -0.065
+const ROW_POS := -0.003
+const ROW_SCALE := -0.046
+## (build 76) the Rotation boxes, then the switches' two rows and the buttons
+const ROW_ROT := -0.089
+const ROW_SW := -0.133
+const ROW_SW2 := -0.175
+const ROW_BTN := -0.217
 const KEY_X := [0.245, 0.318, 0.391]
 const KEY_Y := [0.03, -0.018, -0.066, -0.114, -0.162]
 const KEYS := [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["-", "0", "."], ["BACK", "OK"]]
@@ -651,7 +658,7 @@ func press(id: String) -> void:
 	if id.begins_with("k_"):
 		_key(id.substr(2))
 		return
-	if id.length() == 2 and id[0] in ["p", "s"] and id[1] in ["x", "y", "z"]:
+	if id.length() == 2 and id[0] in ["p", "s", "r"] and id[1] in ["x", "y", "z"]:
 		_box(id)
 		return
 	match id:
@@ -677,7 +684,7 @@ func press(id: String) -> void:
 			pointer = not pointer
 			if pointer:
 				objects.all_known()
-		"physics", "collisions", "delete":
+		"physics", "collisions", "turns", "delete":
 			_object_switch(id)
 		"undo":
 			var e: Dictionary = objects.undo_last()
@@ -715,6 +722,11 @@ func _object_switch(id: String) -> void:
 			st["c"] = not st["c"]
 			objects.change(i, st, "Collisions on:" if st["c"] else "Collisions off:")
 			_status(("Collisions on: " if st["c"] else "Collisions off: ") + name)
+		"turns":
+			# (build 76) physics turns it too (tips, rolls, spins), or not
+			st["ro"] = not st["ro"]
+			objects.change(i, st, "Rotation on:" if st["ro"] else "Rotation off:")
+			_status(("Rotation on: physics turns " if st["ro"] else "Rotation off: physics won't turn ") + name)
 		"delete":
 			if st["d"]:
 				_status(name + " is deleted already (Undo brings it back)")
@@ -737,6 +749,9 @@ func _value_text(id: String) -> String:
 	if objects.selected < 0:
 		return ""
 	var st: Dictionary = objects.state(objects.selected)
+	if id[0] == "r":
+		# (build 76) degrees
+		return String.num(snappedf((st["r"] as Vector3)[_axis(id[1])], 0.1), 1)
 	var v: Vector3 = st["p"] if id[0] == "p" else st["s"]
 	return String.num(snappedf(v[_axis(id[1])], 0.01), 2)
 
@@ -786,6 +801,13 @@ func _commit() -> void:
 		st["p"] = p
 		objects.change(i, st, "Moved")
 		_status("Moved %s: %s %s" % [objects.names[i], editing[1].to_upper(), String.num(v, 2)])
+	elif editing[0] == "r":
+		# (build 76) turned, in degrees (-180 to 180)
+		var r: Vector3 = st["r"]
+		r[a] = DevObjects.wrap_deg(v)
+		st["r"] = r
+		objects.change(i, st, "Turned")
+		_status("Turned %s: %s %s degrees" % [objects.names[i], editing[1].to_upper(), String.num(snappedf(r[a], 0.1), 1)])
 	else:
 		var s: Vector3 = st["s"]
 		var most := objects.my_scale_max()
@@ -899,6 +921,7 @@ func _refresh_objects() -> void:
 		obj_name.text = objects.names[i] + ("  (deleted)" if st["d"] else "")
 		_pill("physics", st["f"])
 		_pill("collisions", st["c"])
+		_pill("turns", st["ro"])
 		obj_card.text = "Kind: %s\nNumber: %d of %d\nPoints: %d\nColliders: %d%s\nChanged: %s" % [
 			DevObjects.NAMES.get(objects.kind(i), objects.kind(i)), i + 1, objects.objs.size(), objects.points(i),
 			objects.colliders(i), "" if objects.has_cols(i) else " (a box if on)", "yes" if objects.changed(i) else "no"]
@@ -906,6 +929,7 @@ func _refresh_objects() -> void:
 		obj_name.text = "No object selected"
 		_pill("physics", false, "OFF", true)
 		_pill("collisions", false, "OFF", true)
+		_pill("turns", false, "OFF", true)
 		obj_card.text = "Turn on PointToObject,\npoint the blue line at\nsomething, and pull the\nright trigger to pick it."
 	for id in box_values:
 		var lab: Label3D = box_values[id]
@@ -1140,10 +1164,10 @@ func _build_objects(pg: Node3D) -> void:
 	# what's picked
 	_text(pg, "Object", 0.0003, PAGE_X, 0.045, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
 	obj_name = _text(pg, "No object selected", 0.00042, -0.095, 0.045, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
-	# Position and Scale: Y X Z
-	for row in [["p", "Position", ROW_POS], ["s", "Scale", ROW_SCALE]]:
+	# Position, Scale and (build 76) Rotation: Y X Z
+	for row in [["p", "Position", ROW_POS], ["s", "Scale", ROW_SCALE], ["r", "Rotation", ROW_ROT]]:
 		var y: float = row[2]
-		_text(pg, row[1], 0.00038, PAGE_X, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		_text(pg, row[1], 0.00036, PAGE_X, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
 		for k in range(3):
 			var id: String = row[0] + AXES[k]
 			var x: float = BOX_X[k]
@@ -1152,14 +1176,18 @@ func _build_objects(pg: Node3D) -> void:
 			c["fill"] = _rect(pg, Vector2(BOX_W, BOX_H), x, y, Color("#0b0b0b"), P_FILL)
 			_text(pg, AXES[k].to_upper(), 0.00026, x - BOX_W * 0.5 + 0.008, y, DIM, "bold", HORIZONTAL_ALIGNMENT_LEFT)
 			box_values[id] = _text(pg, "-", 0.00032, x + BOX_W * 0.5 - 0.006, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_RIGHT)
-	# Physics and Collisions, then Delete, Undo, Redo
-	_text(pg, "Physics", 0.00038, PAGE_X, -0.115, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
-	_toggle(pg, 1, "physics", -0.04, -0.115)
-	_text(pg, "Collisions", 0.00036, 0.008, -0.115, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
-	_toggle(pg, 1, "collisions", 0.163, -0.115)
-	_button(pg, 1, "delete", "Delete", -0.115, -0.17, 0.095, 0.036, OFF)
-	_button(pg, 1, "undo", "Undo", -0.008, -0.17, 0.095, 0.036)
-	_button(pg, 1, "redo", "Redo", 0.099, -0.17, 0.095, 0.036)
+	# Physics and Collisions, (build 76) Rotation (physics turns it, or not),
+	# then Delete, Undo, Redo
+	_text(pg, "Physics", 0.00038, PAGE_X, ROW_SW, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, 1, "physics", -0.04, ROW_SW)
+	_text(pg, "Collisions", 0.00036, 0.008, ROW_SW, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, 1, "collisions", 0.163, ROW_SW)
+	_text(pg, "Rotation", 0.00034, PAGE_X, ROW_SW2, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, 1, "turns", -0.03, ROW_SW2)
+	_text(pg, "physics turns it", 0.0003, 0.018, ROW_SW2, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_button(pg, 1, "delete", "Delete", -0.115, ROW_BTN, 0.095, 0.036, OFF)
+	_button(pg, 1, "undo", "Undo", -0.008, ROW_BTN, 0.095, 0.036)
+	_button(pg, 1, "redo", "Redo", 0.099, ROW_BTN, 0.095, 0.036)
 	# the right side: the keys while you type in a box, the object's card otherwise
 	keypad = Node3D.new()
 	keypad.name = "Keys"

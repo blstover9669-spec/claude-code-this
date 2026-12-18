@@ -5021,7 +5021,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.12.0" and Net.same_version("1.12.0") and not Net.same_version("1.11.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.13.0" and Net.same_version("1.13.0") and not Net.same_version("1.12.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5232,7 +5232,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.12.0"
+	res["multiplayer_version"] = Net.PROTO == "1.13.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -7684,7 +7684,7 @@ func run(main) -> void:
 					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online,
 					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late,
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
-					"updatelock": _updatelock_check}
+					"updatelock": _updatelock_check, "objphys": _objphys_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -7794,6 +7794,7 @@ func run(main) -> void:
 	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
 	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
 	print("SELFTEST_DEVMENU ", JSON.stringify(_devmenu_check()))
+	print("SELFTEST_OBJPHYS ", JSON.stringify(_objphys_check()))
 	print("SELFTEST_UPDATELOCK ", JSON.stringify(_updatelock_check()))
 	print("SELFTEST_UPDATELOG ", JSON.stringify(_updatelog_check()))
 	print("SELFTEST_MINETRAP ", JSON.stringify(_minetrap_check()))
@@ -8218,15 +8219,117 @@ func _devmenu_check() -> Dictionary:
 	P.hands[1].vel = Vector3.ZERO
 	dm.press("physics")
 	res["physics_off_stops"] = not ob.state(bi)["f"] and not ob.sim.has(bi) and (part["vel"] as Vector3) == Vector3.ZERO
+	# (build 76) Rotation: Y X Z boxes turn it (drawn, highlighted, solid and
+	# picked where it's turned to), Undo turns it back, the Rotation switch;
+	# physics turns it when it's hit off its middle (Rotation ON), not OFF
+	res["rotation_boxes"] = dm.by_id.has("ry") and dm.by_id.has("rx") and dm.by_id.has("rz") and dm.box_values.has("rz")
+	# (the fall and the knock above may have tipped it a little: straight first)
+	for ax in ["rx", "ry", "rz"]:
+		type_in.call(ax, 0.0)
+	type_in.call("ry", 90.0)
+	var rst: Dictionary = ob.state(bi)
+	var want_b := DevObjects.basis_of(Vector3(0, 90, 0))
+	var snap0: Dictionary = part["snaps"][0]
+	var want_c: Vector3 = (rst["p"] as Vector3) + want_b * ((snap0["c"] as Vector3) - ob.pivots[bi])
+	res["typed_rotation_turns_it"] = is_equal_approx((rst["r"] as Vector3).y, 90.0) \
+		and (part["node"] as Node3D).transform.basis.orthonormalized().is_equal_approx(want_b) \
+		and ob.highlight.global_transform.basis.orthonormalized().is_equal_approx(want_b) \
+		and Vector3(ph.cx[cp0], ph.cy[cp0], ph.cz[cp0]).distance_to(want_c) < 0.01 \
+		and (dm.box_values["ry"] as Label3D).text.begins_with("90") and dm.status_label.text.begins_with("Turned")
+	# (tipped over: picked where it lies now)
+	type_in.call("rx", 90.0)
+	var rst2: Dictionary = ob.state(bi)
+	var lies: Vector3 = (rst2["p"] as Vector3) + DevObjects.basis_of(rst2["r"]) * ((bb.get_center() - ob.pivots[bi]) * (rst2["s"] as Vector3))
+	var got2 := ob.pick(lies + Vector3(0.05, 4.0, 0.05), Vector3(0, -1, 0))
+	res["turned_one_picked_where_it_lies"] = not got2.is_empty() and int(got2["i"]) == bi
+	dm.press("undo")
+	dm.press("undo")
+	res["undo_turns_it_back"] = (ob.state(bi)["r"] as Vector3).is_zero_approx() \
+		and (part["node"] as Node3D).transform.basis.orthonormalized().is_equal_approx(Basis.IDENTITY)
+	dm.press("turns")
+	var ro_off: bool = not ob.state(bi)["ro"] and (dm.by_id["turns"]["label"] as Label3D).text == "OFF"
+	dm.press("turns")
+	res["rotation_switch"] = ro_off and ob.state(bi)["ro"] and (dm.by_id["turns"]["label"] as Label3D).text == "ON"
+	# physics, Rotation ON: a hand hits its top sideways, it tips
+	dm.press("physics")
+	for k in range(int(1.0 / DT)):
+		ob.update(DT, now)
+		now += DT
+	var r0: Vector3 = ob.state(bi)["r"]
+	P.hands[1].pos = (ob.state(bi)["p"] as Vector3) + Vector3(0, bb.size.y * 0.85, 0)
+	P.hands[1].vel = Vector3(5, 0, 0)
+	ob.update(DT, now)
+	now += DT
+	var spun: bool = (part["spin"] as Vector3).length() > 0.5
+	P.hands[1].pos = keep_h
+	P.hands[1].vel = Vector3.ZERO
+	for k in range(int(0.5 / DT)):
+		ob.update(DT, now)
+		now += DT
+	var r1: Vector3 = ob.state(bi)["r"]
+	var tipped := DevObjects.basis_of(r0).get_rotation_quaternion().angle_to(DevObjects.basis_of(r1).get_rotation_quaternion())
+	res["physics_turns_it"] = spun and tipped > 0.2
+	var sent_r: Vector3 = DevObjects.unpack(ob.sent.back()["st"])["r"]
+	res["physics_turn_sent"] = DevObjects.basis_of(r0).get_rotation_quaternion().angle_to(DevObjects.basis_of(sent_r).get_rotation_quaternion()) > 0.1
+	# Rotation OFF: hit off its middle again, it moves but keeps its turn
+	dm.press("turns")
+	for k in range(int(2.0 / DT)):
+		ob.update(DT, now)
+		now += DT
+	var r2: Vector3 = ob.state(bi)["r"]
+	var p2: Vector3 = ob.state(bi)["p"]
+	var cen: Vector3 = p2 + DevObjects.basis_of(r2) * ((bb.get_center() - ob.pivots[bi]) * (ob.state(bi)["s"] as Vector3))
+	P.hands[1].pos = cen + Vector3(0, 0.2, 0)
+	P.hands[1].vel = Vector3(5, 0, 0)
+	ob.update(DT, now)
+	now += DT
+	P.hands[1].pos = keep_h
+	P.hands[1].vel = Vector3.ZERO
+	for k in range(int(0.5 / DT)):
+		ob.update(DT, now)
+		now += DT
+	res["rotation_off_keeps_its_turn"] = not ob.state(bi)["ro"] and (part["spin"] as Vector3) == Vector3.ZERO \
+		and (ob.state(bi)["r"] as Vector3).is_equal_approx(r2) and (ob.state(bi)["p"] as Vector3).distance_to(p2) > 0.3
+	dm.press("turns")
+	dm.press("physics")
+	# turned cylinders and ellipsoids are solid where they're turned to (and
+	# put back, upright again)
+	var ec := Vector3(0, -3000, 0)
+	var e0 := ph.add_ellipsoid(ec, Vector3(2.0, 0.5, 0.5), "stone")
+	var esnap := ph.snapshot(e0)
+	ph.park(e0)
+	var e1 := ph.add_copy(esnap)
+	ph.place_copy(e1, esnap, ec, ec, Vector3.ONE, Basis(Vector3(0, 0, 1), PI / 2))
+	var ell_ok := ph.sdf_one(e1, ec.x, ec.y + 1.5, ec.z) < 0.0 and ph.sdf_one(e1, ec.x + 1.5, ec.y, ec.z) > 0.0
+	var csnap := {"t": Phys.CYL, "m": "wood", "sl": 0.0, "bo": 0.0, "neg": 0, "c": ec, "br": 1.6,
+		"p": PackedFloat64Array([0.3, 1.5, 0.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "rot": 0}
+	var c1 := ph.add_copy(csnap)
+	ph.place_copy(c1, csnap, ec, ec, Vector3.ONE, Basis(Vector3(1, 0, 0), PI / 2))
+	var cyl_ok := ph.sdf_one(c1, ec.x, ec.y, ec.z + 1.2) < 0.0 and ph.sdf_one(c1, ec.x, ec.y + 1.2, ec.z) > 0.0
+	ph.restore(c1, csnap)
+	var back_ok := ph.crot[c1] == 0 and ph.sdf_one(c1, ec.x, ec.y + 1.2, ec.z) < 0.0
+	ph.park(e1)
+	ph.park(c1)
+	res["turned_shapes_solid"] = ell_ok and cyl_ok and back_ok
+	# the turn goes to the room and back (and old packets mean not turned)
+	var tpk := DevObjects.pack({"p": Vector3(1, 2, 3), "s": Vector3.ONE, "r": Vector3(10, -170, 45), "d": false, "c": true, "f": true, "ro": false})
+	var tup = DevObjects.unpack(JSON.parse_string(JSON.stringify(tpk)))
+	var old_up = DevObjects.unpack({"p": [1, 2, 3], "s": [1, 1, 1], "d": false, "c": true, "f": false})
+	res["turn_sent_and_read"] = tup != null and (tup["r"] as Vector3).is_equal_approx(Vector3(10, -170, 45)) and not tup["ro"] \
+		and old_up != null and old_up["r"] == Vector3.ZERO and old_up["ro"] \
+		and DevObjects.wrap_deg(190.0) == -170.0 and DevObjects.wrap_deg(-180.0) == 180.0 and DevObjects.wrap_deg(360.0) == 0.0
 	# the room: all of it for someone joining; the map back; the joiner's copy
 	var evs := ob.all_events()
 	var where: Vector3 = ob.state(bi)["p"]
+	var where_r: Vector3 = ob.state(bi)["r"]
 	res["room_gets_all"] = evs["t"] == "obs" and (evs["all"] as Array).size() == ob.states.size() and ob.states.has(bi)
 	ob.reset_all()
 	res["reset_puts_the_map_back"] = ob.states.is_empty() and ob.parts.is_empty() and solid.mesh == m.level.meshes["world_solid"] \
 		and absf(ph.cx[c0] - oc.x) < 1e-6 and ph.cy[cp0] < -4000.0
 	ob.client_event(JSON.parse_string(JSON.stringify(evs)))
 	res["joiner_sees_it"] = ob.states.has(bi) and ob.parts.has(bi) and (ob.state(bi)["p"] as Vector3).distance_to(where) < 0.01
+	res["joiner_sees_its_turn"] = not where_r.is_zero_approx() and (ob.state(bi)["r"] as Vector3).distance_to(where_r) < 0.05 \
+		and ob.parts.has(bi) and (ob.parts[bi]["turn"] as Basis).is_equal_approx(DevObjects.basis_of(ob.state(bi)["r"]))
 	ob.client_event({"t": "ob", "i": 99999, "st": DevObjects.pack(ob.base(0))})
 	ob.client_event({"t": "ob", "i": 0, "st": {"p": ["x", 0, 0], "s": [1, 1, 1]}})
 	res["bad_ones_ignored"] = not ob.states.has(0) and not ob.states.has(99999)
@@ -8391,6 +8494,10 @@ func _mp10_host() -> Dictionary:
 		return net.players.values().any(func(p): return str(p.get("role", "")) == "DEVELOPER"))
 	res["sees_it_moved"] = _mp2_run(30.0, func() -> bool:
 		return ob.states.has(i) and absf((ob.state(i)["p"] as Vector3).x - (base_i.x + 2.0)) < 0.01)
+	# (build 76) turned 45 and 50 tall (not cut to 20), drawn turned
+	res["sees_it_turned_and_50_tall"] = ob.states.has(i) and is_equal_approx((ob.state(i)["r"] as Vector3).y, 45.0) \
+		and is_equal_approx((ob.state(i)["s"] as Vector3).y, 50.0) and ob.parts.has(i) \
+		and (ob.parts[i]["turn"] as Basis).is_equal_approx(DevObjects.basis_of(Vector3(0, 45, 0)))
 	if ob.parts.has(i):
 		var c0 := int(ob.objs[i]["c"][0])
 		var cp0: int = ob.parts[i]["copies"][0]
@@ -8443,6 +8550,9 @@ func _mp10_dev() -> Dictionary:
 	var ids := _mp10_objs(ob)
 	var st: Dictionary = ob.state(ids[0]).duplicate()
 	st["p"] = (st["p"] as Vector3) + Vector3(2, 0, 0)
+	# (build 76: turned, and bigger than the old 20)
+	st["r"] = Vector3(0, 45, 0)
+	st["s"] = Vector3(1, 50, 1)
 	ob.change(ids[0], st, "Moved")
 	_mp2_run(2.0)
 	var st2: Dictionary = ob.state(ids[1]).duplicate()
@@ -8490,6 +8600,8 @@ func _mp10_late() -> Dictionary:
 	if ob.parts.has(ids[0]) and ob.parts.has(ids[1]):
 		res["moved_one_there"] = absf((ob.state(ids[0])["p"] as Vector3).x - ((ob.base(ids[0])["p"] as Vector3).x + 2.0)) < 0.01 \
 			and (ob.parts[ids[0]]["node"] as Node3D).visible
+		res["turned_and_50_tall_here_too"] = is_equal_approx((ob.state(ids[0])["r"] as Vector3).y, 45.0) \
+			and is_equal_approx((ob.state(ids[0])["s"] as Vector3).y, 50.0)
 		res["deleted_one_gone"] = not (ob.parts[ids[1]]["node"] as Node3D).visible
 	# not the developer: a change from here goes nowhere
 	var st: Dictionary = ob.state(ids[0]).duplicate()
@@ -8684,3 +8796,132 @@ func _updatelock_check() -> Dictionary:
 	ul.fetched_at = keep[4]
 	_reset(Vector3(2, 1.6, 9))
 	return res
+
+
+## (build 76) Object physics with Rotation, on open flat ground: a shelf
+## step dropped tipped over falls flat and rests (Rotation OFF: it lands and
+## stays tipped), a boulder put down settles, a boulder hit at its top rolls
+## and stops, nothing sinks into the ground. (And how long it takes a frame.)
+func _objphys_check() -> Dictionary:
+	var res := {}
+	var ob: DevObjects = m.devmenu.objects
+	var ph: Phys = m.level.phys
+	ob.know_all_now()
+	ob.reset_all()
+	var spot := _flat_spot(ph, m.level.spawn)
+	res["flat_spot"] = spot.y > -1000.0
+	if not res["flat_spot"]:
+		return res
+	var shelf := -1
+	var boulder := -1
+	for i in range(ob.objs.size()):
+		if shelf < 0 and ob.kind(i) == "shelf" and ob.has_cols(i):
+			shelf = i
+		if boulder < 0 and ob.kind(i) == "boulder" and ob.has_cols(i):
+			boulder = i
+	res["found_them"] = shelf >= 0 and boulder >= 0
+	if not res["found_them"]:
+		return res
+	var sim_for := func(secs: float) -> void:
+		for k in range(int(secs / DT)):
+			ob.update(DT, now)
+			now += DT
+	var put := func(i: int, at: Vector3, r: Vector3, turns: bool) -> void:
+		var st: Dictionary = ob.state(i).duplicate()
+		st["p"] = at
+		st["r"] = r
+		st["f"] = true
+		st["ro"] = turns
+		ob.change(i, st, "test")
+	# (how deep its outside's deepest point is in the ground: - is inside)
+	var deepest := func(i: int) -> float:
+		var pt: Dictionary = ob.parts[i]
+		var st: Dictionary = ob.state(i)
+		var mid: Vector3 = ((ob.boxes[i] as AABB).get_center() - ob.pivots[i]) * (st["s"] as Vector3)
+		var rot: Basis = pt["turn"]
+		var com: Vector3 = (st["p"] as Vector3) + rot * mid
+		var lo := 1e9
+		for q in (pt["hull"] as PackedVector3Array):
+			var wp: Vector3 = com + rot * (q - mid)
+			var gl := ph.gather(wp.x, wp.y, wp.z, 0.3)
+			if not gl.is_empty():
+				lo = minf(lo, ph.sdf(wp.x, wp.y, wp.z, gl))
+		return lo
+	# a shelf step dropped tipped over (40 degrees): falls flat, rests
+	put.call(shelf, spot + Vector3(0, 1.5, 0), Vector3(40, 0, 0), true)
+	var t0 := Time.get_ticks_usec()
+	sim_for.call(1.0)
+	res["us_a_frame_falling"] = (Time.get_ticks_usec() - t0) / int(1.0 / DT)
+	sim_for.call(4.0)
+	var spart: Dictionary = ob.parts[shelf]
+	var up: Vector3 = (spart["turn"] as Basis).y
+	var sd: float = deepest.call(shelf)
+	res["tipped_falls_flat"] = bool(spart["sleep"]) and absf(up.y) > 0.97 and sd > -0.02 and sd < 0.05
+	res["tipped_end"] = [ob.state(shelf)["p"], ob.state(shelf)["r"], spart["sleep"], snappedf(sd, 0.001)]
+	# Rotation OFF: it lands and stays tipped
+	ob.reset_all()
+	put.call(shelf, spot + Vector3(0, 1.5, 0), Vector3(40, 0, 0), false)
+	sim_for.call(4.0)
+	spart = ob.parts[shelf]
+	sd = deepest.call(shelf)
+	res["rotation_off_lands_tipped"] = bool(spart["sleep"]) and (ob.state(shelf)["r"] as Vector3).is_equal_approx(Vector3(40, 0, 0)) \
+		and sd > -0.02 and sd < 0.05
+	res["off_end"] = [ob.state(shelf)["p"], ob.state(shelf)["r"], spart["sleep"], snappedf(sd, 0.001)]
+	# a boulder put down on the ground: settles (asleep), doesn't sink
+	ob.reset_all()
+	put.call(boulder, spot + Vector3(0, 0.05, 0), Vector3.ZERO, true)
+	sim_for.call(3.0)
+	var bpart: Dictionary = ob.parts[boulder]
+	res["boulder_shape_points"] = (bpart["pts"] as PackedVector3Array).size()
+	var bd: float = deepest.call(boulder)
+	res["put_down_settles"] = bool(bpart["sleep"]) and (ob.state(boulder)["p"] as Vector3).distance_to(spot) < 1.0 \
+		and bd > -0.02 and bd < 0.05
+	res["settle_end"] = [ob.state(boulder)["p"], ob.state(boulder)["r"], bpart["sleep"], snappedf(bd, 0.001)]
+	var t1 := Time.get_ticks_usec()
+	sim_for.call(0.5)
+	res["us_a_frame_asleep"] = (Time.get_ticks_usec() - t1) / int(0.5 / DT)
+	# hit at its top: it rolls, then stops
+	var b0: Vector3 = ob.state(boulder)["p"]
+	var bb: AABB = ob.boxes[boulder]
+	var bmid: Vector3 = b0 + DevObjects.basis_of(ob.state(boulder)["r"]) * (bb.get_center() - ob.pivots[boulder])
+	var keep_h: Vector3 = P.hands[1].pos
+	P.hands[1].pos = bmid + Vector3(0, bb.size.y * 0.35, 0)
+	P.hands[1].vel = Vector3(6, 0, 0)
+	ob.update(DT, now)
+	now += DT
+	P.hands[1].pos = keep_h
+	P.hands[1].vel = Vector3.ZERO
+	var t2 := Time.get_ticks_usec()
+	sim_for.call(1.0)
+	res["us_a_frame_rolling"] = (Time.get_ticks_usec() - t2) / int(1.0 / DT)
+	sim_for.call(7.0)
+	bd = deepest.call(boulder)
+	res["rolls_then_stops"] = bool(bpart["sleep"]) and (ob.state(boulder)["p"] as Vector3).distance_to(b0) > 0.5 \
+		and bd > -0.02 and bd < 0.05
+	res["roll_end"] = [ob.state(boulder)["p"], ob.state(boulder)["r"], b0, snappedf(bd, 0.001)]
+	ob.reset_all()
+	return res
+
+
+## Open, flat ground near a place (nothing else within a few meters), or
+## a point far below if there's none.
+func _flat_spot(ph: Phys, near: Vector3) -> Vector3:
+	for ring in range(1, 16):
+		for k in range(8 * ring):
+			var a := TAU * k / (8.0 * ring)
+			var x := near.x + cos(a) * ring * 2.5
+			var z := near.z + sin(a) * ring * 2.5
+			var hit := ph.ray(Vector3(x, near.y + 25.0, z), Vector3.DOWN, 80.0)
+			if hit.is_empty() or (hit["n"] as Vector3).y < 0.985:
+				continue
+			var p: Vector3 = hit["p"]
+			var ok := true
+			for d in [Vector3(2.5, 0, 0), Vector3(-2.5, 0, 0), Vector3(0, 0, 2.5), Vector3(0, 0, -2.5)]:
+				var h2 := ph.ray(p + d + Vector3(0, 3.0, 0), Vector3.DOWN, 6.0)
+				if h2.is_empty() or absf((h2["p"] as Vector3).y - p.y) > 0.12:
+					ok = false
+					break
+			var above := p + Vector3(0, 2.0, 0)
+			if ok and ph.sdf(above.x, above.y, above.z, ph.gather(above.x, above.y, above.z, 3.0)) > 1.9:
+				return p
+	return Vector3(0, -5000, 0)

@@ -31,6 +31,11 @@ var cbr := PackedFloat64Array()
 var cp := PackedFloat64Array()
 ## carving colliders (1): they hollow out the solids instead of adding to them
 var cneg := PackedByteArray()
+## (build 76) turned colliders (1): a rounded cylinder or an ellipsoid the
+## Developer menu's Rotation turned; its own directions are in cp (where a
+## box keeps its directions), and it's worked out in them. (Spheres, boxes and
+## capsules turn by themselves.)
+var crot := PackedByteArray()
 ## GRID colliders: their VoxelTerrain (by collider index)
 var grids := {}
 
@@ -63,6 +68,8 @@ func load_level(level: Dictionary) -> void:
 	cp.resize(count * 13)
 	cneg.resize(count)
 	cneg.fill(0)
+	crot.resize(count)
+	crot.fill(0)
 	for i in range(count):
 		var c: Dictionary = cols[i]
 		ctype[i] = int(c["t"])
@@ -167,9 +174,17 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 		return sqrt(qx * qx + qy * qy + qz * qz) - cp[o + 7]
 	elif t == CYL:
 		var dx := x - cx[i]
+		var dy := y - cy[i]
 		var dz := z - cz[i]
+		if crot[i] == 1:
+			# (turned: in its own directions)
+			var lx := dx * cp[o + 4] + dy * cp[o + 5] + dz * cp[o + 6]
+			var ly := dx * cp[o + 7] + dy * cp[o + 8] + dz * cp[o + 9]
+			dz = dx * cp[o + 10] + dy * cp[o + 11] + dz * cp[o + 12]
+			dx = lx
+			dy = ly
 		var a := sqrt(dx * dx + dz * dz) - cp[o]
-		var b := absf(y - cy[i]) - cp[o + 1]
+		var b := absf(dy) - cp[o + 1]
 		var ma := maxf(a, 0.0)
 		var mb := maxf(b, 0.0)
 		return minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2]
@@ -178,6 +193,13 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 	var ex := x - cx[i]
 	var ey := y - cy[i]
 	var ez := z - cz[i]
+	if crot[i] == 1:
+		# (turned: in its own directions)
+		var lx := ex * cp[o + 4] + ey * cp[o + 5] + ez * cp[o + 6]
+		var ly := ex * cp[o + 7] + ey * cp[o + 8] + ez * cp[o + 9]
+		ez = ex * cp[o + 10] + ey * cp[o + 11] + ez * cp[o + 12]
+		ex = lx
+		ey = ly
 	var px := ex / cp[o]
 	var py := ey / cp[o + 1]
 	var pz := ez / cp[o + 2]
@@ -212,6 +234,7 @@ func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round :=
 	cbr.append(0.0)
 	cp.resize(cp.size() + 13)
 	cneg.append(0)
+	crot.append(0)
 	set_box(i, center, half, basis, round)
 	return i
 
@@ -233,6 +256,7 @@ func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0) -> int:
 	for v in [r.x, r.y, r.z, cut, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]:
 		cp.append(v)
 	cneg.append(0)
+	crot.append(0)
 	_tail_add(i)
 	return i
 
@@ -253,6 +277,7 @@ func add_grid(vt: VoxelTerrain, mat: String) -> int:
 	cbr.append(vt.size.length() * 0.5)
 	cp.resize(cp.size() + 13)
 	cneg.append(0)
+	crot.append(0)
 	grids[i] = vt
 	_tail_add(i)
 	return i
@@ -301,6 +326,7 @@ func carve(a: Vector3, b: Vector3, r: float) -> int:
 	for v in [a.x, a.y, a.z, d.x, d.y, d.z, 1.0 / l2, r, 0.0, 0.0, 0.0, 0.0, 0.0]:
 		cp.append(v)
 	cneg.append(1)
+	crot.append(0)
 	_tail_add(i)
 	return i
 
@@ -549,7 +575,7 @@ func surface_normal(p: Vector3) -> Vector3:
 ## Everything about collider i as it is now (to copy it, or put it back).
 func snapshot(i: int) -> Dictionary:
 	return {"t": ctype[i], "m": cmat[i], "sl": cslip[i], "bo": cbounce[i], "neg": cneg[i],
-		"c": Vector3(cx[i], cy[i], cz[i]), "br": cbr[i], "p": cp.slice(i * 13, i * 13 + 13)}
+		"c": Vector3(cx[i], cy[i], cz[i]), "br": cbr[i], "p": cp.slice(i * 13, i * 13 + 13), "rot": crot[i]}
 
 
 ## A new collider like a snapshot, parked until place_copy puts it somewhere
@@ -567,17 +593,21 @@ func add_copy(snap: Dictionary) -> int:
 	cbr.append(0.01)
 	cp.resize(cp.size() + 13)
 	cneg.append(int(snap["neg"]))
+	crot.append(0)
 	return i
 
 
-## Collider i shaped like `snap`, sized by `s` (each way) around `pivot`, then
-## moved so that pivot lands on `to`. Exact for moving and for even sizes;
-## sizing a tilted box or a capsule unevenly is near enough.
-func place_copy(i: int, snap: Dictionary, pivot: Vector3, to: Vector3, s: Vector3) -> void:
+## Collider i shaped like `snap`, sized by `s` (each way) around `pivot`,
+## (build 76) turned by `rot` around it, then moved so that pivot lands on
+## `to`. Exact for moving, turning and even sizes; sizing a tilted box or a
+## capsule unevenly is near enough.
+func place_copy(i: int, snap: Dictionary, pivot: Vector3, to: Vector3, s: Vector3, rot := Basis.IDENTITY) -> void:
 	var p: PackedFloat64Array = snap["p"]
 	var o := i * 13
 	for k in range(13):
 		cp[o + k] = p[k]
+	crot[i] = 0
+	var turned := not rot.is_equal_approx(Basis.IDENTITY)
 	var big := maxf(s.x, maxf(s.y, s.z))
 	var small := minf(s.x, minf(s.y, s.z))
 	var even := (s.x + s.y + s.z) / 3.0
@@ -591,14 +621,14 @@ func place_copy(i: int, snap: Dictionary, pivot: Vector3, to: Vector3, s: Vector
 				var l := ax.length()
 				if l > 1e-6:
 					cp[o + k] = p[k] * l
-					ax /= l
+					ax = rot * (ax / l)
 					cp[o + 4 + k * 3] = ax.x
 					cp[o + 5 + k * 3] = ax.y
 					cp[o + 6 + k * 3] = ax.z
 			cp[o + 3] = p[3] * small
 		CAPSULE:
-			var a := to + (Vector3(p[0], p[1], p[2]) - pivot) * s
-			var d := Vector3(p[3], p[4], p[5]) * s
+			var a := to + rot * ((Vector3(p[0], p[1], p[2]) - pivot) * s)
+			var d := rot * (Vector3(p[3], p[4], p[5]) * s)
 			cp[o] = a.x
 			cp[o + 1] = a.y
 			cp[o + 2] = a.z
@@ -611,11 +641,15 @@ func place_copy(i: int, snap: Dictionary, pivot: Vector3, to: Vector3, s: Vector
 			cp[o] = p[0] * (s.x + s.z) * 0.5
 			cp[o + 1] = p[1] * s.y
 			cp[o + 2] = p[2] * small
+			if turned:
+				_turn(i, rot)
 		ELLIPSOID:
 			cp[o] = p[0] * s.x
 			cp[o + 1] = p[1] * s.y
 			cp[o + 2] = p[2] * s.z
-	var c: Vector3 = to + ((snap["c"] as Vector3) - pivot) * s
+			if turned:
+				_turn(i, rot)
+	var c: Vector3 = to + rot * (((snap["c"] as Vector3) - pivot) * s)
 	cx[i] = c.x
 	cy[i] = c.y
 	cz[i] = c.z
@@ -623,9 +657,19 @@ func place_copy(i: int, snap: Dictionary, pivot: Vector3, to: Vector3, s: Vector
 	_tail_add(i)
 
 
+## (build 76) A cylinder's or ellipsoid's own directions, turned by `b`.
+func _turn(i: int, b: Basis) -> void:
+	var o := i * 13
+	crot[i] = 1
+	var vals := [b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]
+	for k in range(9):
+		cp[o + 4 + k] = vals[k]
+
+
 ## Put collider i back exactly as a snapshot of it was.
 func restore(i: int, snap: Dictionary) -> void:
 	var p: PackedFloat64Array = snap["p"]
+	crot[i] = int(snap.get("rot", 0))
 	for k in range(13):
 		cp[i * 13 + k] = p[k]
 	var c: Vector3 = snap["c"]

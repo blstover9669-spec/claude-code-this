@@ -21,7 +21,9 @@ signal changed
 ## 2: rounds, bots and the shared world online (part 2)
 ## 3: player IDs checked with secret stamps, roles, bans (older can't join)
 ## the multiplayer version: only games with the same one play together
-const PROTO := "1.12.0"
+## (1.13.0, build 76: objects can be turned, and sizes go to 999.9 for
+## everyone, so older games, which cut sizes to 20, can't share a room)
+const PROTO := "1.13.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"

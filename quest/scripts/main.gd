@@ -2182,6 +2182,24 @@ func _setup_shot() -> void:
 					_look(level.spawn + Vector3(0, 0.3, 0), foot + Vector3(0, tall * 0.55, 0))
 				else:
 					_look(foot - away * tall * 1.15 + Vector3(0, tall * 0.35, 0), foot + Vector3(0, tall * 0.42, 0))
+		"turned_object":
+			# (build 76) a little mushroom made 3 times bigger and turned 35
+			# degrees on Z and 30 on Y, seen from beside it
+			mode = "freecam"
+			roles.is_owner = true
+			roles.is_developer = true
+			var ob: DevObjects = devmenu.objects
+			var bi := _big_mushroom(ob)
+			if bi >= 0:
+				var st: Dictionary = ob.state(bi).duplicate()
+				st["s"] = Vector3(3, 3, 3)
+				st["r"] = Vector3(0, 30, 35)
+				ob.change(bi, st, "Turned")
+				ob._rebuild()
+				var b: AABB = ob.boxes[bi]
+				var foot: Vector3 = ob.pivots[bi]
+				var mid: Vector3 = foot + DevObjects.basis_of(st["r"]) * ((b.get_center() - foot) * 3.0)
+				_look(mid + Vector3(2.5, 2.0, 12.0), mid + Vector3(0, -0.5, 0))
 		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke", "devmenu_big":
 			# (V2.8.0) the Developer menu open in front of you (its Mods, Objects
 			# or Ingame information tab), the DEV SETTINGS tab, or the Modmenu

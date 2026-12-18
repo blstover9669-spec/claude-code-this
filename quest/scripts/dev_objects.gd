@@ -9,9 +9,14 @@ extends Node3D
 ##   Position  Y X Z  where it stands (the middle of its bottom), in meters
 ##   Scale     Y X Z  how big it is each way (1 is its own size; up to
 ##                    999.9 for everyone who has this tab, since build 75)
+##   Rotation  Y X Z  (build 76) how far it's turned each way, in degrees,
+##                    around the middle of its bottom
 ##   Physics     it falls, lands, and hands can knock it about
 ##   Collisions  whether you bump into it (ON for anything solid; an object
 ##               with no collisions of its own gets a box around it)
+##   Rotation    (build 76) ON: physics turns it too (it tips over edges,
+##               rolls, and spins when a hand hits it off its middle); OFF:
+##               it keeps how it's turned while physics moves it
 ##   Delete, Undo, Redo
 ## In a room everyone sees every change (the host checks they come from the
 ## developer, and keeps them for anyone who joins later); they last until the
@@ -42,6 +47,16 @@ const SEND_EVERY := 0.1
 const KNOCK := 0.9
 const MAX_SPEED := 14.0
 const LOST_Y := -50.0
+## (build 76) physics turning: its top spin (turns a second, in radians),
+## how much the ground holds it back when it slides, and the directions its
+## outside is looked at in (the points it touches things with)
+const MAX_SPIN := 14.0
+const FRICTION := 0.6
+const DIRS := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(0, 0, -1),
+	Vector3(1, 1, 0), Vector3(1, -1, 0), Vector3(-1, 1, 0), Vector3(-1, -1, 0), Vector3(1, 0, 1), Vector3(1, 0, -1),
+	Vector3(-1, 0, 1), Vector3(-1, 0, -1), Vector3(0, 1, 1), Vector3(0, 1, -1), Vector3(0, -1, 1), Vector3(0, -1, -1),
+	Vector3(1, 1, 1), Vector3(1, 1, -1), Vector3(1, -1, 1), Vector3(1, -1, -1), Vector3(-1, 1, 1), Vector3(-1, 1, -1),
+	Vector3(-1, -1, 1), Vector3(-1, -1, -1)]
 const BLUE := Color("#3d8bff")
 ## undo goes back this far
 const HISTORY := 80
@@ -57,12 +72,15 @@ var names := PackedStringArray()
 ## working them all out in the background (for the pointer)
 var task := -1
 var _bg_boxes: Array = []
-## changed objects: index -> {"p": pivot position, "s": scale, "d": deleted,
-## "c": collisions, "f": physics}
+## changed objects: index -> {"p": pivot position, "s": scale, "r": how it's
+## turned (degrees, Y X Z; build 76), "d": deleted, "c": collisions, "f":
+## physics, "ro": physics may turn it (build 76)}
 var states := {}
 ## objects taken out of the map's mesh: index -> {"node", "snaps" (its
 ## colliders as they were), "copies", "extra" (a box, for one with none),
-## "vel", "shown" (where it's drawn), "home", "rest", "foot"}
+## "vel", "shown" (where it's drawn), "turn" (how it's turned as drawn),
+## "spin", "home", "home_r", "rest", "sleep", "still", "check_at", and its
+## outside's points: "pts" (once), "hull" (as big as it is now), "hull_s"}
 var parts := {}
 ## spare collider copies from before a reset, to use again
 var spare := {}
@@ -182,7 +200,7 @@ func state(i: int) -> Dictionary:
 
 func base(i: int) -> Dictionary:
 	info(i)
-	return {"p": pivots[i], "s": Vector3.ONE, "d": false, "c": has_cols(i), "f": false}
+	return {"p": pivots[i], "s": Vector3.ONE, "r": Vector3.ZERO, "d": false, "c": has_cols(i), "f": false, "ro": true}
 
 
 func changed(i: int) -> bool:
@@ -191,25 +209,30 @@ func changed(i: int) -> bool:
 
 static func _same(a: Dictionary, b: Dictionary) -> bool:
 	return (a["p"] as Vector3).is_equal_approx(b["p"]) and (a["s"] as Vector3).is_equal_approx(b["s"]) \
-		and a["d"] == b["d"] and a["c"] == b["c"] and a["f"] == b["f"]
+		and (a["r"] as Vector3).is_equal_approx(b["r"]) and a["d"] == b["d"] and a["c"] == b["c"] and a["f"] == b["f"] \
+		and a["ro"] == b["ro"]
 
 
 ## A state with everything in range.
 func _clean(st: Dictionary) -> Dictionary:
 	var p: Vector3 = st["p"]
 	var s: Vector3 = st["s"]
+	var r: Vector3 = st.get("r", Vector3.ZERO)
 	return {"p": Vector3(clampf(p.x, -MAX_XZ, MAX_XZ), clampf(p.y, MIN_Y, MAX_Y), clampf(p.z, -MAX_XZ, MAX_XZ)),
 		"s": Vector3(clampf(s.x, SCALE_MIN, SCALE_MAX), clampf(s.y, SCALE_MIN, SCALE_MAX), clampf(s.z, SCALE_MIN, SCALE_MAX)),
-		"d": bool(st["d"]), "c": bool(st["c"]), "f": bool(st["f"])}
+		"r": Vector3(wrap_deg(r.x), wrap_deg(r.y), wrap_deg(r.z)),
+		"d": bool(st["d"]), "c": bool(st["c"]), "f": bool(st["f"]), "ro": bool(st.get("ro", true))}
 
 
 ## For the room: plain numbers.
 static func pack(st: Dictionary) -> Dictionary:
 	var p: Vector3 = st["p"]
 	var s: Vector3 = st["s"]
+	var r: Vector3 = st.get("r", Vector3.ZERO)
 	return {"p": [snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001)],
 		"s": [snappedf(s.x, 0.001), snappedf(s.y, 0.001), snappedf(s.z, 0.001)],
-		"d": st["d"], "c": st["c"], "f": st["f"]}
+		"r": [snappedf(r.x, 0.01), snappedf(r.y, 0.01), snappedf(r.z, 0.01)],
+		"d": st["d"], "c": st["c"], "f": st["f"], "ro": bool(st.get("ro", true))}
 
 
 ## From the room (anything wrong: null).
@@ -218,16 +241,35 @@ static func unpack(d) -> Variant:
 		return null
 	var p = d.get("p")
 	var s = d.get("s")
-	if typeof(p) != TYPE_ARRAY or typeof(s) != TYPE_ARRAY or p.size() != 3 or s.size() != 3:
+	var r = d.get("r", [0, 0, 0])
+	if typeof(p) != TYPE_ARRAY or typeof(s) != TYPE_ARRAY or typeof(r) != TYPE_ARRAY \
+			or p.size() != 3 or s.size() != 3 or r.size() != 3:
 		return null
-	for a in [p, s]:
+	for a in [p, s, r]:
 		for v in a:
 			if typeof(v) != TYPE_FLOAT and typeof(v) != TYPE_INT:
 				return null
 			if is_nan(float(v)) or is_inf(float(v)):
 				return null
-	return {"p": Vector3(p[0], p[1], p[2]), "s": Vector3(s[0], s[1], s[2]),
-		"d": bool(d.get("d", false)), "c": bool(d.get("c", true)), "f": bool(d.get("f", false))}
+	return {"p": Vector3(p[0], p[1], p[2]), "s": Vector3(s[0], s[1], s[2]), "r": Vector3(r[0], r[1], r[2]),
+		"d": bool(d.get("d", false)), "c": bool(d.get("c", true)), "f": bool(d.get("f", false)), "ro": bool(d.get("ro", true))}
+
+
+## (build 76) A turn (degrees, Y X Z as the boxes have them) as a Basis,
+## and back; and an angle as -180 (not included) to 180.
+static func basis_of(r: Vector3) -> Basis:
+	if r == Vector3.ZERO:
+		return Basis.IDENTITY
+	return Basis.from_euler(Vector3(deg_to_rad(r.x), deg_to_rad(r.y), deg_to_rad(r.z)))
+
+
+static func degrees_of(b: Basis) -> Vector3:
+	var e := b.get_euler()
+	return Vector3(wrap_deg(rad_to_deg(e.x)), wrap_deg(rad_to_deg(e.y)), wrap_deg(rad_to_deg(e.z)))
+
+
+static func wrap_deg(a: float) -> float:
+	return 180.0 - fposmod(180.0 - a, 360.0)
 
 
 ## Put object i the way `st` says (in this game only). `snap`: drawn there
@@ -248,8 +290,11 @@ func apply(i: int, st: Dictionary, snap := true) -> void:
 	var part := _part(i)
 	if snap or fresh:
 		part["shown"] = st["p"]
+		part["turn"] = basis_of(st["r"])
 	if not st["f"]:
 		part["vel"] = Vector3.ZERO
+		part["spin"] = Vector3.ZERO
+	part["sleep"] = false
 	_show(i)
 
 
@@ -272,8 +317,11 @@ func _local(i: int, st: Dictionary) -> void:
 		sim[i] = true
 		var part: Dictionary = parts[i]
 		part["home"] = state(i)["p"]
+		part["home_r"] = state(i)["r"]
 		part["vel"] = Vector3.ZERO
+		part["spin"] = Vector3.ZERO
 		part["rest"] = 0.0
+		part["still"] = 0.0
 	else:
 		sim.erase(i)
 
@@ -429,8 +477,8 @@ func _part(i: int) -> Dictionary:
 		phys.cx[c0 + k] += AWAY
 	var b: AABB = boxes[i]
 	var part := {"node": mi, "snaps": snaps, "copies": copies, "extra": int(reuse.get("extra", -1)),
-		"vel": Vector3.ZERO, "shown": pv, "home": pv, "rest": 0.0,
-		"foot": clampf(minf(b.size.x, b.size.z) * 0.25, 0.08, 0.6)}
+		"vel": Vector3.ZERO, "shown": pv, "turn": Basis.IDENTITY, "spin": Vector3.ZERO, "home": pv,
+		"home_r": Vector3.ZERO, "rest": 0.0, "sleep": false, "still": 0.0, "check_at": 0.0}
 	parts[i] = part
 	return part
 
@@ -440,9 +488,10 @@ func _show(i: int) -> void:
 	var st := state(i)
 	var part: Dictionary = parts[i]
 	var at: Vector3 = part["shown"]
+	var rot: Basis = part["turn"]
 	var s: Vector3 = st["s"]
 	var node: MeshInstance3D = part["node"]
-	node.transform = Transform3D(Basis.from_scale(s), at)
+	node.transform = Transform3D(rot * Basis.from_scale(s), at)
 	node.visible = not st["d"]
 	var on: bool = st["c"] and not st["d"]
 	var copies: PackedInt32Array = part["copies"]
@@ -450,7 +499,7 @@ func _show(i: int) -> void:
 	var pv: Vector3 = pivots[i]
 	for k in range(snaps.size()):
 		if on:
-			phys.place_copy(copies[k], snaps[k], pv, at, s)
+			phys.place_copy(copies[k], snaps[k], pv, at, s, rot)
 		else:
 			phys.park(copies[k])
 	if snaps.is_empty():
@@ -461,7 +510,7 @@ func _show(i: int) -> void:
 				ex = phys.add_box(Vector3(0, -5000, 0), Vector3.ONE * 0.1, Basis.IDENTITY, MATS.get(kind(i), "wood"))
 				part["extra"] = ex
 			var b: AABB = boxes[i]
-			phys.set_box(ex, at + (b.get_center() - pv) * s, (b.size * 0.5 * s).max(Vector3.ONE * 0.03), Basis.IDENTITY)
+			phys.set_box(ex, at + rot * ((b.get_center() - pv) * s), (b.size * 0.5 * s).max(Vector3.ONE * 0.03), rot)
 		elif ex >= 0:
 			phys.park(ex)
 	if i == selected:
@@ -524,9 +573,10 @@ func pick(o: Vector3, d: Vector3) -> Dictionary:
 			continue
 		var s: Vector3 = st["s"]
 		var at: Vector3 = parts[i]["shown"] if parts.has(i) else st["p"]
-		# the ray, in the map's own place for it
-		var o2: Vector3 = pivots[i] + (o - at) / s
-		var d2: Vector3 = d / s
+		var back: Basis = ((parts[i]["turn"] as Basis) if parts.has(i) else basis_of(st["r"])).transposed()
+		# the ray, in the map's own place for it (turned back, then sized back)
+		var o2: Vector3 = pivots[i] + (back * (o - at)) / s
+		var d2: Vector3 = (back * d) / s
 		var t0 := _ray_box(o2, d2, boxes[i])
 		if t0 >= 0.0 and t0 <= REACH:
 			cands.append([t0, i, o2, d2])
@@ -625,7 +675,8 @@ func _place_highlight() -> void:
 		return
 	var st := state(selected)
 	var at: Vector3 = parts[selected]["shown"] if parts.has(selected) else st["p"]
-	highlight.global_transform = Transform3D(Basis.from_scale(st["s"]), at)
+	var rot: Basis = (parts[selected]["turn"] as Basis) if parts.has(selected) else basis_of(st["r"])
+	highlight.global_transform = Transform3D(rot * Basis.from_scale(st["s"]), at)
 	highlight.visible = not st["d"]
 
 
@@ -648,15 +699,27 @@ func update(dt: float, now: float) -> void:
 			_simulate(i, dt, now)
 		else:
 			sim.erase(i)
-	# others' moving objects glide to where the room says they are
+	# others' moving objects glide to where the room says they are (and turn
+	# to how it says they're turned)
 	for i in parts:
 		if sim.has(i) or not states.has(i):
 			continue
 		var part: Dictionary = parts[i]
 		var to: Vector3 = states[i]["p"]
 		var at: Vector3 = part["shown"]
+		var moved := false
 		if not at.is_equal_approx(to):
 			part["shown"] = to if at.distance_to(to) > 6.0 else at.lerp(to, 1.0 - exp(-12.0 * dt))
+			moved = true
+		var want := basis_of(states[i]["r"])
+		var turn: Basis = part["turn"]
+		if not turn.is_equal_approx(want):
+			var qa := turn.get_rotation_quaternion()
+			var qb := want.get_rotation_quaternion()
+			var gap := qa.angle_to(qb)
+			part["turn"] = want if gap < 0.002 or gap > 2.5 else Basis(qa.slerp(qb, 1.0 - exp(-12.0 * dt)))
+			moved = true
+		if moved:
 			_show(i)
 	if merged_dirty:
 		_rebuild()
@@ -693,46 +756,170 @@ func _hands(dt: float) -> void:
 			hands_last.erase(key)
 
 
-## Physics: it falls and lands on whatever is under it (a ball at its foot),
-## slides to a stop, and a hand that hits it knocks it the way it moved.
+## Physics (build 76): it falls and lands on the points of its outside (its
+## hull: wherever it really sticks out), slides to a stop, and a hand that
+## hits it knocks it the way it moved. With Rotation ON it turns like a real
+## thing too: it tips over edges, rolls, and spins when it's hit off its
+## middle. Still for a moment on the ground: it sleeps (no work) until a hand
+## hits it or what holds it up goes.
 func _simulate(i: int, dt: float, now: float) -> void:
 	var st: Dictionary = states[i]
 	var part: Dictionary = parts[i]
-	var v: Vector3 = part["vel"]
 	var s: Vector3 = st["s"]
-	var at: Vector3 = st["p"]
-	v.y -= G * dt
-	# hands
+	var turns: bool = st["ro"]
+	var rot: Basis = part["turn"]
 	var b: AABB = boxes[i]
-	var wb := AABB(at + (b.position - pivots[i]) * s, b.size * s).grow(0.06)
+	var pv: Vector3 = pivots[i]
+	var at: Vector3 = st["p"]
+	# its middle (from its pivot, as big as it is) and how hard it is to turn
+	# (a box's, for each unit of weight)
+	var mid := (b.get_center() - pv) * s
+	var half := (b.size * s * 0.5).max(Vector3.ONE * 0.02)
+	var inv_i := Vector3.ZERO
+	if turns:
+		inv_i = Vector3(3.0 / (half.y * half.y + half.z * half.z), 3.0 / (half.x * half.x + half.z * half.z),
+			3.0 / (half.x * half.x + half.y * half.y))
+	var com := at + rot * mid
+	var v: Vector3 = part["vel"]
+	var w: Vector3 = part["spin"] if turns else Vector3.ZERO
+	# hands (yours and the room's) knock it (off its middle: it spins)
+	var back := rot.transposed()
+	var box := AABB((b.position - pv) * s, b.size * s).grow(0.06)
+	var hit := false
 	for h in _hand_list:
 		var key := "%d/%s" % [i, h[0]]
-		var inside := wb.has_point(h[1])
+		var hp: Vector3 = h[1]
+		var inside := box.has_point(back * (hp - at))
 		if inside and not bool(knock_in.get(key, false)) and (h[2] as Vector3).length() > 0.8:
-			v += (h[2] as Vector3) * KNOCK
+			var push: Vector3 = (h[2] as Vector3) * KNOCK
+			v += push
+			w += _turn_by(rot, inv_i, (hp - com).cross(push))
+			hit = true
 		knock_in[key] = inside
+	if bool(part["sleep"]):
+		if not hit:
+			# (asleep: now and then, is it still held up?)
+			if now >= float(part["check_at"]):
+				part["check_at"] = now + 0.5
+				if not _touching(i, com, rot, mid, s):
+					part["sleep"] = false
+			if bool(part["sleep"]):
+				return
+		part["sleep"] = false
+	v.y -= G * dt
+	# what its outside touches (or is about to, this frame). (Not too big:
+	# what's near it is looked up once, not for each point.)
+	var contacts := []
+	var reach := half.length()
+	var shared := reach < 4.0
+	var near := PackedInt32Array()
+	var pts := _hull(i, s)
+	if shared:
+		near = _others(i, phys.gather(com.x, com.y, com.z, reach + 0.1 + (v.length() + w.length() * reach) * dt))
+		if near.is_empty():
+			# (nothing near it at all)
+			pts = PackedVector3Array()
+	for q in pts:
+		var r: Vector3 = rot * (q - mid)
+		var p := com + r
+		var vp := v + w.cross(r)
+		var margin := 0.02 + vp.length() * dt
+		var lst := near if shared else _others(i, phys.gather(p.x, p.y, p.z, margin + 0.05))
+		if lst.is_empty():
+			continue
+		var d := phys.sdf(p.x, p.y, p.z, lst)
+		if d < margin:
+			# [where from its middle, the way out, how far (- inside), pushed, rubbed]
+			contacts.append([r, phys.normal_at(phys.hit_col, p.x, p.y, p.z), d, 0.0, Vector3.ZERO])
+	# push back on it (it may come as close as the gap, not into things),
+	# and rub (no harder than FRICTION times how hard it's pressed)
+	for _it in range(6):
+		for c in contacts:
+			var r: Vector3 = c[0]
+			var n: Vector3 = c[1]
+			var vn := (v + w.cross(r)).dot(n)
+			var want := -maxf(float(c[2]), 0.0) / dt
+			var k := 1.0 + n.dot(_turn_by(rot, inv_i, r.cross(n)).cross(r))
+			var acc := maxf(float(c[3]) + (want - vn) / k, 0.0)
+			var dj := acc - float(c[3])
+			c[3] = acc
+			if dj != 0.0:
+				v += n * dj
+				w += _turn_by(rot, inv_i, r.cross(n * dj))
+			var vp := v + w.cross(r)
+			var vt := vp - n * vp.dot(n)
+			var vl := vt.length()
+			if vl > 1e-5:
+				var t := vt / vl
+				var kt := 1.0 + t.dot(_turn_by(rot, inv_i, r.cross(t)).cross(r))
+				var jt: Vector3 = (c[4] as Vector3) - t * (vl / kt)
+				var most := FRICTION * acc
+				if jt.length() > most:
+					jt = jt * (most / jt.length())
+				var djt: Vector3 = jt - (c[4] as Vector3)
+				c[4] = jt
+				v += djt
+				w += _turn_by(rot, inv_i, r.cross(djt))
+	var ground := false
+	for c in contacts:
+		if (c[1] as Vector3).y > 0.55 and float(c[3]) > 0.0:
+			ground = true
+	if ground:
+		# (on the ground: rolling and spinning die down)
+		w *= exp(-2.5 * dt)
 	if v.length() > MAX_SPEED:
 		v = v.normalized() * MAX_SPEED
-	at += v * dt
-	var r: float = float(part["foot"]) * minf(s.x, s.z)
-	r = clampf(r, 0.05, 1.5)
-	var c := at + Vector3(0, r, 0)
-	var lst := _others(i, phys.gather(c.x, c.y, c.z, r + 0.6))
-	if not lst.is_empty() and phys.resolve_sphere(lst, c, r, v, true):
-		at = phys.rs_pos - Vector3(0, r, 0)
-		v = phys.rs_vel
-		if phys.rs_ground:
-			var f := exp(-4.0 * dt)
-			v.x *= f
-			v.z *= f
+	if w.length() > MAX_SPIN:
+		w = w.normalized() * MAX_SPIN
+	# it moves and turns
+	com += v * dt
+	if turns and w.length() > 1e-6:
+		rot = (Basis(w.normalized(), w.length() * dt) * rot).orthonormalized()
+	# out of anything it's still inside (its deepest point first)
+	var out := Vector3.ZERO
+	for _it in range(3):
+		var worst := -0.003
+		var wn := Vector3.ZERO
+		for c in contacts:
+			var n: Vector3 = c[1]
+			var dn := float(c[2]) + (v + w.cross(c[0])).dot(n) * dt + out.dot(n)
+			if dn < worst:
+				worst = dn
+				wn = n
+		if wn == Vector3.ZERO:
+			break
+		out += wn * (-worst - 0.002)
+	# (one that starts buried, like the map's boulders, comes up over a few
+	# frames, not all at once)
+	if out.length() > 0.15:
+		out = out.normalized() * 0.15
+	com += out
+	at = com - rot * mid
 	if at.y < LOST_Y:
 		at = part["home"]
+		rot = basis_of(part["home_r"])
 		v = Vector3.ZERO
+		w = Vector3.ZERO
 	part["vel"] = v
-	var moving := v.length() > 0.05 or at.distance_to(st["p"]) > 0.001
+	part["spin"] = w
+	part["turn"] = rot
+	var moving := v.length() > 0.05 or w.length() > 0.05 or at.distance_to(st["p"]) > 0.001
 	st["p"] = at
+	if turns:
+		st["r"] = degrees_of(rot)
 	part["shown"] = at
 	_show(i)
+	# still on the ground for a moment: asleep
+	if ground and v.length() < 0.08 and w.length() < 0.12:
+		part["still"] = float(part["still"]) + dt
+		if float(part["still"]) > 0.4:
+			part["sleep"] = true
+			part["check_at"] = now + 0.5
+			part["vel"] = Vector3.ZERO
+			part["spin"] = Vector3.ZERO
+			moving = false
+	else:
+		part["still"] = 0.0
 	# to the room while it moves, and once more when it's still
 	if moving:
 		part["rest"] = 0.0
@@ -744,6 +931,61 @@ func _simulate(i: int, dt: float, now: float) -> void:
 		if float(part["rest"]) > 0.3:
 			part["rest"] = -1.0
 			send(i)
+
+
+## (build 76) A twist (a hit's push times how far off its middle) as a
+## change in spin: harder to turn the way it's long. (Rotation OFF: none.)
+static func _turn_by(rot: Basis, inv_i: Vector3, t: Vector3) -> Vector3:
+	if inv_i == Vector3.ZERO:
+		return Vector3.ZERO
+	return rot * ((rot.transposed() * t) * inv_i)
+
+
+## (build 76) Is any point of its outside touching something (or nearly)?
+func _touching(i: int, com: Vector3, rot: Basis, mid: Vector3, s: Vector3) -> bool:
+	for q in _hull(i, s):
+		var p: Vector3 = com + rot * (q - mid)
+		var lst := _others(i, phys.gather(p.x, p.y, p.z, 0.1))
+		if not lst.is_empty() and phys.sdf(p.x, p.y, p.z, lst) < 0.05:
+			return true
+	return false
+
+
+## (build 76) The points of its outside it touches things with: the furthest
+## point each of 26 ways, from its pivot, as big as it is now. (The corners of
+## the shape that wraps it are worked out once; the rest when its size changes.)
+func _hull(i: int, s: Vector3) -> PackedVector3Array:
+	var part: Dictionary = parts[i]
+	if part.has("hull") and (part["hull_s"] as Vector3).is_equal_approx(s):
+		return part["hull"]
+	if not part.has("pts"):
+		var pts := PackedVector3Array()
+		var am := (part["node"] as MeshInstance3D).mesh as ArrayMesh
+		var shape: ConvexPolygonShape3D = am.create_convex_shape(true, false) if am else null
+		if shape != null:
+			pts = shape.points
+		if pts.size() < 4:
+			# (no shape to wrap: its box's corners)
+			var bb: AABB = boxes[i]
+			for k in range(8):
+				pts.append(bb.get_endpoint(k) - pivots[i])
+		part["pts"] = pts
+	var all: PackedVector3Array = part["pts"]
+	var out := PackedVector3Array()
+	for d in DIRS:
+		var best := -INF
+		var got := Vector3.ZERO
+		for q in all:
+			var sq: Vector3 = q * s
+			var dd: float = sq.dot(d)
+			if dd > best:
+				best = dd
+				got = sq
+		if not out.has(got):
+			out.append(got)
+	part["hull"] = out
+	part["hull_s"] = s
+	return out
 
 
 ## A list of colliders without this object's own.
