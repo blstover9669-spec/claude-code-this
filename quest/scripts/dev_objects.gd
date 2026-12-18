@@ -7,7 +7,8 @@ extends Node3D
 ## and pull the right trigger (the right mouse button on a computer). It
 ## turns blue and its name shows on the menu. Then:
 ##   Position  Y X Z  where it stands (the middle of its bottom), in meters
-##   Scale     Y X Z  how big it is each way (1 is its own size)
+##   Scale     Y X Z  how big it is each way (1 is its own size; up to 20,
+##                    V2.9.2: up to 100 for the developer, on their own headset)
 ##   Physics     it falls, lands, and hands can knock it about
 ##   Collisions  whether you bump into it (ON for anything solid; an object
 ##               with no collisions of its own gets a box around it)
@@ -25,9 +26,12 @@ const MATS := {"mushroom": "cap", "tree": "wood", "boulder": "stone", "deck": "w
 const G := 9.8
 ## how far the pointer picks
 const REACH := 40.0
-## the sizes it can have, and how far from the middle of the map it can go
+## the sizes it can have (V2.9.2: the developer, on their own headset, up to
+## SCALE_MAX_DEV; DEVELOPERs up to SCALE_MAX), and how far from the middle of
+## the map it can go
 const SCALE_MIN := 0.05
 const SCALE_MAX := 20.0
+const SCALE_MAX_DEV := 100.0
 const MAX_XZ := 400.0
 const MIN_Y := -60.0
 const MAX_Y := 250.0
@@ -196,7 +200,7 @@ func _clean(st: Dictionary) -> Dictionary:
 	var p: Vector3 = st["p"]
 	var s: Vector3 = st["s"]
 	return {"p": Vector3(clampf(p.x, -MAX_XZ, MAX_XZ), clampf(p.y, MIN_Y, MAX_Y), clampf(p.z, -MAX_XZ, MAX_XZ)),
-		"s": Vector3(clampf(s.x, SCALE_MIN, SCALE_MAX), clampf(s.y, SCALE_MIN, SCALE_MAX), clampf(s.z, SCALE_MIN, SCALE_MAX)),
+		"s": Vector3(clampf(s.x, SCALE_MIN, SCALE_MAX_DEV), clampf(s.y, SCALE_MIN, SCALE_MAX_DEV), clampf(s.z, SCALE_MIN, SCALE_MAX_DEV)),
 		"d": bool(st["d"]), "c": bool(st["c"]), "f": bool(st["f"])}
 
 
@@ -316,8 +320,27 @@ func send(i: int) -> void:
 ## Hosting: a change from the developer (net checked who it's from). It
 ## happens here too, and goes on to everyone else.
 func host_event(s: int, ev: Dictionary) -> void:
-	if _take(ev, false):
-		main.net.send_event_except(s, ev)
+	# (V2.9.2) bigger than SCALE_MAX: only from the developer's own headset
+	var st = unpack(ev.get("st"))
+	if st == null:
+		return
+	var most := scale_max_of(main.net.players.get(s, {}))
+	var sc: Vector3 = st["s"]
+	st["s"] = Vector3(minf(sc.x, most), minf(sc.y, most), minf(sc.z, most))
+	var out := {"t": "ob", "i": ev.get("i", -1), "st": pack(st)}
+	if _take(out, false):
+		main.net.send_event_except(s, out)
+
+
+## (V2.9.2) The biggest size you may give an object: 100 for the developer
+## (the owner's own headset), 20 for DEVELOPERs.
+func my_scale_max() -> float:
+	return SCALE_MAX_DEV if main.roles.is_developer else SCALE_MAX
+
+
+## The same for someone in the room (the host checks their ID).
+static func scale_max_of(p: Dictionary) -> float:
+	return SCALE_MAX_DEV if bool(p.get("owner", false)) and Roles.is_developer_id(str(p.get("pid", ""))) else SCALE_MAX
 
 
 ## In someone's room: a change, or (just after joining) all of them.

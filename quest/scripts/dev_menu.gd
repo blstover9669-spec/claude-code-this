@@ -788,10 +788,12 @@ func _commit() -> void:
 		_status("Moved %s: %s %s" % [objects.names[i], editing[1].to_upper(), String.num(v, 2)])
 	else:
 		var s: Vector3 = st["s"]
-		s[a] = clampf(v, DevObjects.SCALE_MIN, DevObjects.SCALE_MAX)
+		var most := objects.my_scale_max()
+		s[a] = clampf(v, DevObjects.SCALE_MIN, most)
 		st["s"] = s
 		objects.change(i, st, "Resized")
-		_status("Resized %s: %s %s" % [objects.names[i], editing[1].to_upper(), String.num(s[a], 2)])
+		_status("Resized %s: %s %s%s" % [objects.names[i], editing[1].to_upper(), String.num(s[a], 2),
+			(" (%d is the most for you)" % int(most)) if v > most else ""])
 	editing = ""
 
 
