@@ -1,6 +1,21 @@
 {
   "updates": [
     {
+      "version": "V2.9.0",
+      "date": "Dec 18, 2026",
+      "fixed": [],
+      "changed": [
+        "Everyone needs V2.9.0 to play together"
+      ],
+      "removed": [],
+      "lines": [
+        "Fixed: Fixed nothing yet",
+        "Changed: Everyone needs V2.9.0 to play together",
+        "Removed: Removed nothing yet",
+        "Dec 18, 2026"
+      ]
+    },
+    {
       "version": "V2.8.1",
       "date": "Dec 17, 2026",
       "fixed": [
