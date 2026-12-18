@@ -8,7 +8,7 @@ extends Node3D
 ## turns blue and its name shows on the menu. Then:
 ##   Position  Y X Z  where it stands (the middle of its bottom), in meters
 ##   Scale     Y X Z  how big it is each way (1 is its own size; up to 20,
-##                    V2.9.2: up to 100 for the developer, on their own headset)
+##                    or up to 999.9 for the developer, on their own headset)
 ##   Physics     it falls, lands, and hands can knock it about
 ##   Collisions  whether you bump into it (ON for anything solid; an object
 ##               with no collisions of its own gets a box around it)
@@ -26,12 +26,12 @@ const MATS := {"mushroom": "cap", "tree": "wood", "boulder": "stone", "deck": "w
 const G := 9.8
 ## how far the pointer picks
 const REACH := 40.0
-## the sizes it can have (V2.9.2: the developer, on their own headset, up to
-## SCALE_MAX_DEV; DEVELOPERs up to SCALE_MAX), and how far from the middle of
-## the map it can go
+## the sizes it can have (the developer, on their own headset, up to
+## SCALE_MAX_DEV (V2.9.2: 100, build 74: 999.9); DEVELOPERs up to
+## SCALE_MAX), and how far from the middle of the map it can go
 const SCALE_MIN := 0.05
 const SCALE_MAX := 20.0
-const SCALE_MAX_DEV := 100.0
+const SCALE_MAX_DEV := 999.9
 const MAX_XZ := 400.0
 const MIN_Y := -60.0
 const MAX_Y := 250.0
@@ -332,8 +332,8 @@ func host_event(s: int, ev: Dictionary) -> void:
 		main.net.send_event_except(s, out)
 
 
-## (V2.9.2) The biggest size you may give an object: 100 for the developer
-## (the owner's own headset), 20 for DEVELOPERs.
+## (V2.9.2) The biggest size you may give an object: 999.9 for the developer
+## (the owner's own headset; 100 before build 74), 20 for DEVELOPERs.
 func my_scale_max() -> float:
 	return SCALE_MAX_DEV if main.roles.is_developer else SCALE_MAX
 

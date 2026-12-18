@@ -2159,9 +2159,10 @@ func _setup_shot() -> void:
 							update_log.fetched_at = clock
 					settings.select_tab(1)
 		"big_object", "big_object_near":
-			# (V2.9.2) a little mushroom made 100 times bigger, the developer's
-			# most (the menu closed), seen from far enough to see it all (or
-			# from the spawn, looking up at it)
+			# (V2.9.2) a little mushroom made 100 times bigger (the menu closed),
+			# seen from far enough to see it all (or from the spawn, looking up
+			# at it). (Build 74: the developer's most is 999.9, but at that size
+			# it's past the fog, and the spawn ends up inside it.)
 			mode = "freecam"
 			roles.is_owner = true
 			roles.is_developer = true
@@ -2169,12 +2170,13 @@ func _setup_shot() -> void:
 			var bi := _big_mushroom(ob)
 			if bi >= 0:
 				var st: Dictionary = ob.state(bi).duplicate()
-				st["s"] = Vector3(100, 100, 100)
+				var most := 100.0
+				st["s"] = Vector3(most, most, most)
 				ob.change(bi, st, "Resized")
 				ob._rebuild()
 				var b: AABB = ob.boxes[bi]
 				var foot: Vector3 = ob.pivots[bi]
-				var tall: float = b.size.y * 100.0
+				var tall: float = b.size.y * most
 				var away := Vector3(foot.x - level.spawn.x, 0.0, foot.z - level.spawn.z).normalized()
 				if shot_view == "big_object_near":
 					_look(level.spawn + Vector3(0, 0.3, 0), foot + Vector3(0, tall * 0.55, 0))
@@ -2253,7 +2255,8 @@ func _setup_shot() -> void:
 						devmenu.press("fly")
 						devmenu.press("arms")
 					elif shot_view == "devmenu_big":
-						# (V2.9.2) a little mushroom, sized 100 each way on the Scale boxes
+						# (V2.9.2) a little mushroom, sized 999.9 each way (build 74;
+						# 100 before) on the Scale boxes
 						devmenu.press("tab1")
 						devmenu.press("pointer")
 						devmenu.objects.know_all_now()
@@ -2262,7 +2265,7 @@ func _setup_shot() -> void:
 							devmenu.objects.select(bi)
 							for ax in ["sy", "sx", "sz"]:
 								devmenu.press(ax)
-								for k in ["1", "0", "0"]:
+								for k in ["9", "9", "9", ".", "9"]:
 									devmenu.press("k_" + k)
 								devmenu.press("k_OK")
 		"update_room":

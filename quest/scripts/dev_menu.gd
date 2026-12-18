@@ -793,7 +793,7 @@ func _commit() -> void:
 		st["s"] = s
 		objects.change(i, st, "Resized")
 		_status("Resized %s: %s %s%s" % [objects.names[i], editing[1].to_upper(), String.num(s[a], 2),
-			(" (%d is the most for you)" % int(most)) if v > most else ""])
+			(" (%s is the most for you)" % (str(int(most)) if is_equal_approx(most, roundf(most)) else String.num(most, 1))) if v > most else ""])
 	editing = ""
 
 
