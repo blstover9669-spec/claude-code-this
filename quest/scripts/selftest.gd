@@ -8165,8 +8165,8 @@ func _devmenu_check() -> Dictionary:
 	dm.press("redo")
 	res["redo"] = (ob.state(bi)["s"] as Vector3).y == 2.0
 	dm.press("undo")
-	# (V2.9.2) sizes up to 999.9 for the developer (their own headset; 100
-	# before build 74), 20 for a DEVELOPER
+	# (build 75) sizes up to 999.9 for everyone with the Objects tab: the
+	# developer and DEVELOPERs alike (before: 20, more for the developer alone)
 	type_in.call("sy", 999.9)
 	var dev_most: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9) \
 		and absf((part["node"] as Node3D).transform.basis.get_scale().y - 999.9) < 0.01
@@ -8175,12 +8175,15 @@ func _devmenu_check() -> Dictionary:
 	r.is_owner = false
 	r.is_developer = false
 	r.role = {"role": "DEVELOPER"}
-	type_in.call("sy", 100.0)
-	var given_20: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 20.0) and dm.status_label.text.contains("(20 is the most for you)")
+	type_in.call("sy", 2.0)
+	type_in.call("sy", 999.9)
+	var given_most: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9) and not dm.status_label.text.contains("is the most")
+	type_in.call("sy", 2500.0)
+	var given_capped: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9) and dm.status_label.text.contains("(999.9 is the most for you)")
 	r.is_owner = true
 	r.is_developer = true
 	r.role = {}
-	res["scale_999_9_for_you_only"] = dev_most and dev_capped and given_20 \
+	res["scale_999_9_for_everyone"] = dev_most and dev_capped and given_most and given_capped \
 		and is_equal_approx((ob._clean({"p": Vector3.ZERO, "s": Vector3(5000, 5000, 5000), "d": false, "c": true, "f": false})["s"] as Vector3).x, 999.9)
 	type_in.call("sy", 1.0)
 	# Collisions off and on
@@ -8242,18 +8245,22 @@ func _devmenu_check() -> Dictionary:
 	net.players[1]["devobj"] = true
 	net._host_packet(77, pkt, now)
 	res["host_takes_developer_only"] = mod_refused and name_refused and ob.states.has(bi)
-	# (V2.9.2) the host keeps sizes over 20 only from the developer's own headset
+	# (build 75) the host keeps sizes up to 999.9 from a DEVELOPER and from
+	# the developer, and no bigger
 	ob.reset_all()
 	var big := {"t": "ob", "i": bi, "st": DevObjects.pack({"p": p0, "s": Vector3(1, 999.9, 1), "d": false, "c": true, "f": false})}
 	net.players = {1: {"peer": 77, "owner": false, "pid": "K7M2X9QP4RT8ZB3WN6HD", "devobj": true}}
 	ob.host_event(1, big)
-	var dev_role_20: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 20.0)
+	var dev_role_kept: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9)
+	ob.host_event(1, {"t": "ob", "i": bi, "st": DevObjects.pack({"p": p0, "s": Vector3(1, 5000, 1), "d": false, "c": true, "f": false})})
+	var dev_role_capped: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9)
+	ob.reset_all()
 	net.players = {1: {"peer": 77, "owner": true, "pid": Roles.owner_id(), "devobj": true}}
 	ob.host_event(1, big)
 	var yours_kept: bool = is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9)
 	# (and no bigger than 999.9, even from you)
 	ob.host_event(1, {"t": "ob", "i": bi, "st": DevObjects.pack({"p": p0, "s": Vector3(1, 5000, 1), "d": false, "c": true, "f": false})})
-	res["host_caps_size_but_yours"] = dev_role_20 and yours_kept and is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9)
+	res["host_caps_size_at_999_9"] = dev_role_kept and dev_role_capped and yours_kept and is_equal_approx((ob.state(bi)["s"] as Vector3).y, 999.9)
 	net.players = keep_players
 	ob.reset_all()
 	# no changes in the ERROR world

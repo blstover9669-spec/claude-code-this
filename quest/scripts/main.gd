@@ -2161,8 +2161,8 @@ func _setup_shot() -> void:
 		"big_object", "big_object_near":
 			# (V2.9.2) a little mushroom made 100 times bigger (the menu closed),
 			# seen from far enough to see it all (or from the spawn, looking up
-			# at it). (Build 74: the developer's most is 999.9, but at that size
-			# it's past the fog, and the spawn ends up inside it.)
+			# at it). (Build 75: the most is 999.9, but at that size it's past
+			# the fog, and the spawn ends up inside it.)
 			mode = "freecam"
 			roles.is_owner = true
 			roles.is_developer = true
@@ -2255,8 +2255,8 @@ func _setup_shot() -> void:
 						devmenu.press("fly")
 						devmenu.press("arms")
 					elif shot_view == "devmenu_big":
-						# (V2.9.2) a little mushroom, sized 999.9 each way (build 74;
-						# 100 before) on the Scale boxes
+						# (V2.9.2) a little mushroom, sized 999.9 each way (the most,
+						# build 75) on the Scale boxes
 						devmenu.press("tab1")
 						devmenu.press("pointer")
 						devmenu.objects.know_all_now()
