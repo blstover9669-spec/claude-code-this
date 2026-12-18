@@ -433,7 +433,11 @@ func _ban() -> void:
 	if not net.players.has(target) or not roles.can("ban"):
 		return
 	var p: Dictionary = net.players[target]
-	net.send_direct(target, {"t": "ban", "k": roles.make_ban(str(p.get("pid", "")), secs)})
+	var stamp := roles.make_ban(str(p.get("pid", "")), secs)
+	net.send_direct(target, {"t": "ban", "k": stamp})
+	# (build 77) and on the message boards: the Developer menu's Bans tab
+	# lists them, with UNBAN
+	net.tell_ban(str(p.get("pid", "")), Net.clean_name(str(p.get("name", "?"))), stamp)
 	main.ui.toast("Banned %s for %s" % [str(p.get("name", "?")), Roles.fmt_left(secs)], BAN_RED, true)
 	set_open(false)
 

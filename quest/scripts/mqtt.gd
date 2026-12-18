@@ -46,12 +46,14 @@ func unsubscribe(topic: String) -> void:
 		_send(0xA2, body)
 
 
-func publish(topic: String, payload: PackedByteArray) -> void:
+## (build 77: `retain`: the board keeps it for anyone who comes later; an
+## empty kept one takes the old one away)
+func publish(topic: String, payload: PackedByteArray, retain := false) -> void:
 	if not connected:
 		return
 	var body := _str(topic)
 	body.append_array(payload)
-	_send(0x30, body)
+	_send(0x31 if retain else 0x30, body)
 
 
 func poll(now: float) -> void:

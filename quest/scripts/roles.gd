@@ -139,6 +139,9 @@ const HIT_MAX_AGE := 300.0
 ## (build 77) the roles reset: passes stamped before this (internet time) don't
 ## count, whoever stamped them; the owner gives roles again from here
 const ROLES_RESET_AT := 1797632880
+## (build 78) spiritB's bans from before this (internet time) are lifted (the
+## owner asked): his game lifts them itself
+const SPIRIT_UNBAN_AT := 1797635040
 ## (build 77) while banned: the time left is saved this often (msec), and the
 ## internet's time asked again this often, so it's right offline too
 const BAN_SAVE_EVERY := 30000
@@ -270,6 +273,9 @@ func poll() -> void:
 	# clock stops while the headset sleeps)
 	if identity.time_known and identity.asked_ago() > TIME_ASK_EVERY and main is Node:
 		identity.fetch_time(main)
+	# (build 78) spiritB's own game: a ban from before SPIRIT_UNBAN_AT is lifted
+	if not ban.is_empty() and float(ban.get("at", 0)) < SPIRIT_UNBAN_AT and main.vents != null and main.vents.is_spirit():
+		lifted(SPIRIT_UNBAN_AT)
 	# banned: the time left saved now and then (for starting offline)
 	if not ban.is_empty() and identity.net_now() > 0.0 and Time.get_ticks_msec() - left_saved_at > BAN_SAVE_EVERY:
 		left_saved_at = Time.get_ticks_msec()
@@ -707,7 +713,7 @@ func receive_ban(bk: Dictionary) -> bool:
 	var body := check_ban(bk, identity.id)
 	if body.is_empty():
 		return false
-	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0))}
+	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0)), "k": bk}
 	var t := identity.net_now()
 	ban["left"] = float(ban["until"]) - (t if t > 0.0 else identity.now_unix())
 	left_base = float(ban["left"])
@@ -751,6 +757,48 @@ func unban() -> void:
 	main.profile.set_value("roles", "ban", "")
 	main.profile.save(main.profile_path)
 	print("Unbanned")
+
+
+## (build 77) UNBAN (the Developer menu's Bans tab): stamped, with your pass
+## if you're a DEVELOPER, for that player's game to check.
+func make_unban(target_id: String) -> Dictionary:
+	var t := identity.net_now()
+	if t <= 0.0:
+		t = identity.now_unix()
+	var body := {"v": 1, "id": target_id, "unban": true, "at": int(t), "by": identity.pub_pem}
+	if not is_owner:
+		body["pass"] = my_pass()
+	return {"u": body, "s": identity.sign(Identity.canon(body))}
+
+
+## (build 77) An UNBAN, checked: for this ID, stamped by the owner's own
+## headsets or by a DEVELOPER or CO-DEVELOPER (their pass, the developer's).
+## Its body, or {}.
+static func check_unban(uk: Dictionary, my_id: String) -> Dictionary:
+	if typeof(uk.get("u")) != TYPE_DICTIONARY:
+		return {}
+	var body: Dictionary = uk["u"]
+	if my_id == "" or str(body.get("id", "")) != my_id or not bool(body.get("unban", false)):
+		return {}
+	var by := str(body.get("by", ""))
+	if not Identity.verify(by, Identity.canon(body), str(uk.get("s", ""))):
+		return {}
+	var who := Identity.id_of(by)
+	if is_main_owner_id(who):
+		return body
+	var pk = body.get("pass", {})
+	if typeof(pk) == TYPE_DICTIONARY and is_dev_role(str(check_pass(pk, who).get("role", ""))):
+		return body
+	return {}
+
+
+## (build 77) An UNBAN for you came (from the boards): your ban's gone, if
+## the unban came after it.
+func receive_unban(uk: Dictionary) -> bool:
+	var body := check_unban(uk, identity.id)
+	if body.is_empty():
+		return false
+	return lifted(float(body.get("at", 0)))
 
 
 ## (build 77) The owner or a DEVELOPER lifted your ban (the SIGNED IN board's

@@ -2208,7 +2208,7 @@ func _setup_shot() -> void:
 				var foot: Vector3 = ob.pivots[bi]
 				var mid: Vector3 = foot + DevObjects.basis_of(st["r"]) * ((b.get_center() - foot) * 3.0)
 				_look(mid + Vector3(2.5, 2.0, 12.0), mid + Vector3(0, -0.5, 0))
-		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke", "devmenu_big":
+		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke", "devmenu_big", "devmenu_bans":
 			# (V2.8.0) the Developer menu open in front of you (its Mods, Objects
 			# or Ingame information tab), the DEV SETTINGS tab, or the Modmenu
 			# on your hand facing you with the hand turned palm-in
@@ -2256,6 +2256,12 @@ func _setup_shot() -> void:
 					player.pinned = true
 					player.pin_at = Vector3(2.0, 1.4, 9.0)
 				if frames[0] == 14:
+					if shot_view == "devmenu_bans":
+						# (build 77) the Bans tab, with two made-up banned players
+						var t := Time.get_unix_time_from_system()
+						net.banned_list = {"AB12CD34EF56GH78JK9L": {"n": "TROLLY", "u": int(t) + 6 * 86400 + 5 * 3600, "at": int(t)},
+							"MN23PQ45RS67TU89VW2X": {"n": "BUGGY", "u": int(t) + 2 * 3600 + 30 * 60, "at": int(t)}}
+						devmenu.press("tab3")
 					if shot_view == "devmenu_info":
 						devmenu.press("tab2")
 					elif shot_view == "devmenu_objects":

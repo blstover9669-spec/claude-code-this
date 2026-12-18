@@ -150,10 +150,12 @@ func sign_in() -> void:
 		var ej := _dict(r.get("json"))
 		if str(ej.get("error", "")) == "AccountBanned" or int(ej.get("errorCode", 0)) == 1002:
 			# the owner banned this account (the SIGNED IN board): the game closes
+			# (build 78: not spiritB's: his bans were lifted)
 			state = "banned"
 			problem = ""
 			print("PlayFab: this account is banned")
-			main.roles.playfab_banned()
+			if not _spirit():
+				main.roles.playfab_banned()
 			return
 		state = "failed"
 		problem = _why(r)
@@ -379,13 +381,20 @@ func _check_banned() -> void:
 		state = "banned"
 		problem = ""
 		print("PlayFab: this account was banned")
-		main.roles.playfab_banned()
+		if not _spirit():
+			main.roles.playfab_banned()
 		return
 	if int(r.get("code", 0)) == 200:
 		# (a fresh ticket, while we're at it)
 		var t := str(_dict(_dict(r.get("json")).get("data")).get("SessionTicket", ""))
 		if t != "":
 			ticket = t
+
+
+## (build 78) spiritB's own game? (His bans were lifted: a PlayFab ban from
+## before doesn't close it.)
+func _spirit() -> bool:
+	return main.vents != null and main.vents.is_spirit()
 
 
 ## A PlayFab name the way the game shows it: without the "-NGEW" the game

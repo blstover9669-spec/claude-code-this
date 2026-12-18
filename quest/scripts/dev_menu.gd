@@ -30,14 +30,21 @@ extends Node3D
 ##   Ingame information
 ##     the multiplayer server you're in, if it's public or private, your
 ##     InGameID and who's playing (words only)
+##   Bans (build 77)
+##     every banned player (the owner's BAN, from the message boards) and the
+##     time they have left, each with UNBAN: their game gets it as soon as
+##     it's on, and they can play again
 ## The right trigger is the pointer's while PointToObject is on, then FLY's,
 ## then TELEPORT's; the left trigger is TELEPORT's.
 
 const W := 0.9
 const H := 0.58
 ## the tabs down the left (only their words)
-const TABS := ["Mods", "Objects", "Ingame\ninformation"]
-const TAB_Y := [0.16, 0.095, 0.015]
+const TABS := ["Mods", "Objects", "Ingame\ninformation", "Bans"]
+const TAB_Y := [0.16, 0.095, 0.015, -0.065]
+## (build 77) the Bans page: rows a page, and where they go
+const BAN_ROWS := 5
+const BAN_Y := [0.075, 0.03, -0.015, -0.06, -0.105]
 const TAB_X := -0.41
 const COL_X := -0.19
 const PAGE_X := -0.165
@@ -132,6 +139,14 @@ var box_values := {}
 ## Ingame information: the values
 var info_values: Array = []
 var info_at := 0.0
+## (build 77) Bans: each row's holder, name, time left; who's on each row;
+## the page; what the list was when last drawn
+var ban_rows: Array = []
+var ban_ids: Array = []
+var ban_page := 0
+var ban_sig := ""
+var ban_empty: Label3D
+var ban_page_label: Label3D
 ## the mods
 var fly := false
 var platforms := false
@@ -658,6 +673,14 @@ func press(id: String) -> void:
 	if id.begins_with("k_"):
 		_key(id.substr(2))
 		return
+	if id.begins_with("unban") and id.length() == 6:
+		_unban_row(int(id.substr(5)))
+		return
+	if id == "bans_prev" or id == "bans_next":
+		ban_page += -1 if id == "bans_prev" else 1
+		ban_sig = ""
+		_refresh_bans()
+		return
 	if id.length() == 2 and id[0] in ["p", "s", "r"] and id[1] in ["x", "y", "z"]:
 		_box(id)
 		return
@@ -867,9 +890,9 @@ func _show_page() -> void:
 		lab.modulate = TEXT if i == page else (FAINT if locked else DIM)
 		(tab_marks[i] as Node3D).visible = i == page
 	lock_note.visible = not can_objects()
-	page_title.text = ["Mods", "Objects", "Ingame information"][page]
+	page_title.text = ["Mods", "Objects", "Ingame information", "Bans"][page]
 	page_sub.text = ["Things to do while you play", "Pick, move, size and change the map's objects",
-		"About this game, right now"][page]
+		"About this game, right now", "Banned players: UNBAN lets them play again"][page]
 
 
 func _refresh_all() -> void:
@@ -883,6 +906,7 @@ func _refresh_all() -> void:
 	who_label.text = Net.clean_name(player.pname)
 	_refresh_objects()
 	_refresh_info()
+	_refresh_bans()
 
 
 func is_on(id: String) -> bool:
@@ -987,6 +1011,8 @@ func _refresh_live(now: float) -> void:
 			_refresh_info()
 		if page == 1:
 			_refresh_objects()
+		if page == 3:
+			_refresh_bans()
 		_pill("ghost", is_on("ghost"))
 	elif page == 1 and editing != "":
 		_refresh_objects()
@@ -1095,8 +1121,9 @@ func _build() -> void:
 		var y: float = TAB_Y[i]
 		var lab := _text(panel, TABS[i], 0.00046, TAB_X, y, DIM, "bold", HORIZONTAL_ALIGNMENT_LEFT)
 		tab_labels.append(lab)
-		tab_marks.append(_rect(panel, Vector2(0.005, 0.034 if i < 2 else 0.06), TAB_X - 0.014, y, TEXT, P_LINE))
-		_control("tab%d" % i, -1, (TAB_X + COL_X) * 0.5 - 0.005, y, COL_X - TAB_X + 0.01, 0.05 if i < 2 else 0.075, "tab")
+		var tall: bool = TABS[i].contains("\n")
+		tab_marks.append(_rect(panel, Vector2(0.005, 0.06 if tall else 0.034), TAB_X - 0.014, y, TEXT, P_LINE))
+		_control("tab%d" % i, -1, (TAB_X + COL_X) * 0.5 - 0.005, y, COL_X - TAB_X + 0.01, 0.075 if tall else 0.05, "tab")
 	lock_note = _text(panel, "developers only", 0.00026, TAB_X, TAB_Y[1] - 0.027, FAINT, "regular", HORIZONTAL_ALIGNMENT_LEFT)
 	_rect(panel, Vector2(COL_X - TAB_X + 0.01, 0.0015), (TAB_X + COL_X) * 0.5 - 0.01, -0.12, LINE, P_LINE)
 	_text(panel, "Signed in as", 0.00026, TAB_X, -0.145, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
@@ -1114,12 +1141,13 @@ func _build() -> void:
 	status_label = _text(panel, "", 0.0003, 0.13, -0.265, TEXT, "semibold")
 	for i in range(TABS.size()):
 		var pg := Node3D.new()
-		pg.name = ["Mods", "Objects", "Info"][i]
+		pg.name = ["Mods", "Objects", "Info", "Bans"][i]
 		panel.add_child(pg)
 		pages.append(pg)
 	_build_mods(pages[0])
 	_build_objects(pages[1])
 	_build_info(pages[2])
+	_build_bans(pages[3])
 
 
 ## A fine line all around (the "detailed" look).
@@ -1233,3 +1261,75 @@ func _build_info(pg: Node3D) -> void:
 	pl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	pl.position.y = ys[3] + 0.012
 	_text(pg, "Updates by itself while this page is open", 0.00026, PAGE_X, -0.215, FAINT, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+
+
+## (build 77) Bans: each banned player's name, the time they have left, and
+## UNBAN (a few a page).
+func _build_bans(pg: Node3D) -> void:
+	_text(pg, "Player", 0.0003, PAGE_X, 0.11, DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_text(pg, "Time left", 0.0003, 0.06, 0.11, DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	for k in range(BAN_ROWS):
+		var y: float = BAN_Y[k]
+		var row := Node3D.new()
+		row.name = "BanRow%d" % k
+		pg.add_child(row)
+		var nm := _text(row, "", 0.0004, PAGE_X, y, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+		var left := _text(row, "", 0.00032, 0.06, y, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+		_button(row, 3, "unban%d" % k, "UNBAN", 0.355, y, 0.12, 0.036, ON, 0.00036, row)
+		if k < BAN_ROWS - 1:
+			_rect(row, Vector2(RIGHT_X - PAGE_X, 0.0012), (PAGE_X + RIGHT_X) * 0.5, y - 0.0225, Color("#1e1e1e"), P_LINE)
+		row.visible = false
+		ban_rows.append({"node": row, "name": nm, "left": left})
+	ban_empty = _text(pg, "Nobody is banned right now", 0.00036, PAGE_X, 0.03, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	var nav := Node3D.new()
+	nav.name = "BanPages"
+	pg.add_child(nav)
+	_button(nav, 3, "bans_prev", "<", -0.13, -0.165, 0.05, 0.034, EDGE, 0.00036, nav)
+	_button(nav, 3, "bans_next", ">", 0.04, -0.165, 0.05, 0.034, EDGE, 0.00036, nav)
+	ban_page_label = _text(nav, "", 0.0003, -0.045, -0.165, DIM, "regular")
+	nav.visible = false
+	_text(pg, "Their game gets UNBAN as soon as it's on", 0.00026, PAGE_X, -0.215, FAINT, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func _refresh_bans() -> void:
+	if ban_rows.is_empty() or main.net == null:
+		return
+	var list: Array = main.net.banned_now()
+	var pages := maxi(1, ceili(list.size() / float(BAN_ROWS)))
+	ban_page = clampi(ban_page, 0, pages - 1)
+	ban_ids.clear()
+	for k in range(BAN_ROWS):
+		var i := ban_page * BAN_ROWS + k
+		var r: Dictionary = ban_rows[k]
+		var on := i < list.size()
+		(r["node"] as Node3D).visible = on
+		if on:
+			var e: Array = list[i]
+			ban_ids.append(str(e[0]))
+			(r["name"] as Label3D).text = str(e[1]["n"])
+			var t: float = main.identity.net_now()
+			if t <= 0.0:
+				t = Time.get_unix_time_from_system()
+			(r["left"] as Label3D).text = Roles.fmt_left(maxf(0.0, float(e[1]["u"]) - t))
+		else:
+			ban_ids.append("")
+	ban_empty.visible = list.is_empty()
+	var nav: Node3D = ban_page_label.get_parent()
+	nav.visible = pages > 1
+	ban_page_label.text = "%d / %d" % [ban_page + 1, pages]
+
+
+## UNBAN on a row: their game gets it (through the message boards).
+func _unban_row(k: int) -> void:
+	if k < 0 or k >= ban_ids.size() or str(ban_ids[k]) == "":
+		return
+	var id: String = ban_ids[k]
+	var who: String = str(main.net.banned_list.get(id, {}).get("n", "them"))
+	if not roles.can_unban():
+		_status("Only the owner and the developers can UNBAN")
+		return
+	if main.net.unban_player(id):
+		_status("Unbanned %s: their game gets it as soon as it's on" % who)
+	else:
+		_status("Can't reach the internet right now: try again")
+	_refresh_bans()

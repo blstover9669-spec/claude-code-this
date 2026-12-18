@@ -7799,7 +7799,8 @@ func run(main) -> void:
 					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online,
 					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late,
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
-					"updatelock": _updatelock_check, "objphys": _objphys_check}
+					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
+					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -7910,6 +7911,7 @@ func run(main) -> void:
 	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
 	print("SELFTEST_DEVMENU ", JSON.stringify(_devmenu_check()))
 	print("SELFTEST_OBJPHYS ", JSON.stringify(_objphys_check()))
+	print("SELFTEST_UNBANS ", JSON.stringify(_unbans_check()))
 	print("SELFTEST_UPDATELOCK ", JSON.stringify(_updatelock_check()))
 	print("SELFTEST_UPDATELOG ", JSON.stringify(_updatelog_check()))
 	print("SELFTEST_MINETRAP ", JSON.stringify(_minetrap_check()))
@@ -8093,7 +8095,7 @@ func _devmenu_check() -> Dictionary:
 	res["b_opens_in_front"] = dm.open and dm.panel.visible and to_panel.length() < 0.8 and to_panel.normalized().dot(fwd) > 0.7
 	res["faces_you_not_backwards"] = dm.panel.global_transform.basis.z.normalized().dot(-to_panel.normalized()) > 0.95
 	var tabs: Array = dm.tab_labels.map(func(l): return (l as Label3D).text)
-	res["title_and_tabs"] = tabs == ["Mods", "Objects", "Ingame\ninformation"] and dm.page == 0 \
+	res["title_and_tabs"] = tabs == ["Mods", "Objects", "Ingame\ninformation", "Bans"] and dm.page == 0 \
 		and dm.panel.get_children().any(func(n): return n is Label3D and (n as Label3D).text == "Developer menu")
 	res["black_white_text"] = dm.tab_labels.all(func(l): return not (l as Label3D).double_sided)
 	tap_b.call({"0:ax_button": true})
@@ -9041,3 +9043,327 @@ func _flat_spot(ph: Phys, near: Vector3) -> Vector3:
 			if ok and ph.sdf(above.x, above.y, above.z, ph.gather(above.x, above.y, above.z, 3.0)) > 1.9:
 				return p
 	return Vector3(0, -5000, 0)
+
+
+## (build 78) UNBAN without the Worker: the owner's ban is kept on the message
+## boards (banned/<ID>), the Developer menu's Bans tab lists it with UNBAN,
+## which keeps a stamped unban (unban/<ID>) their game picks up: the owner's
+## and a DEVELOPER's count, nobody else's; a ban made after an unban stays.
+## And spiritB's bans from before build 78 are lifted (his game does it).
+func _unbans_check() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var r: Roles = m.roles
+	var dm: DevMenu = m.devmenu
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_unbans.cfg"
+	var paths := ["user://selftest_ub_owner.pem", "user://selftest_ub_dev.pem", "user://selftest_ub_mod.pem"]
+	var ids := []
+	for p in paths:
+		var i := Identity.new()
+		i.setup(false, p)
+		i.finish()
+		ids.append(i)
+	var own: Identity = ids[0]
+	var dev: Identity = ids[1]
+	var mod: Identity = ids[2]
+	var keep_tid := Roles.test_owner_id
+	Roles.test_owner_id = own.id
+	var mk := func(who: Identity, owner: bool) -> Roles:
+		var rr := Roles.new()
+		rr.main = m
+		rr.identity = who
+		rr.player = P
+		rr.is_owner = owner
+		return rr
+	var r_own: Roles = mk.call(own, true)
+	var r_dev: Roles = mk.call(dev, false)
+	var dev_pass := r_own.make_pass(dev.id, "CO-DEVELOPER")
+	var r_mod: Roles = mk.call(mod, false)
+	var mod_pass := r_own.make_pass(mod.id, "MODERATOR")
+	var me: String = m.identity.id
+	# the stamps: the owner's and a CO-DEVELOPER's count; a MODERATOR's, one
+	# for someone else, or a changed one don't
+	m.profile.set_value("roles", "pass", JSON.stringify(dev_pass))
+	var u_dev := r_dev.make_unban(me)
+	m.profile.set_value("roles", "pass", JSON.stringify(mod_pass))
+	var u_mod := r_mod.make_unban(me)
+	m.profile.set_value("roles", "pass", "")
+	var u_own := r_own.make_unban(me)
+	var u_other := r_own.make_unban(mod.id)
+	var u_bad: Dictionary = u_own.duplicate(true)
+	u_bad["u"]["at"] = int(u_bad["u"]["at"]) + 5
+	res["unban_stamps"] = not Roles.check_unban(u_own, me).is_empty() and not Roles.check_unban(u_dev, me).is_empty() \
+		and Roles.check_unban(u_mod, me).is_empty() and Roles.check_unban(u_other, me).is_empty() and Roles.check_unban(u_bad, me).is_empty()
+	# this game banned (by the owner's stamp): an unban made before the ban
+	# doesn't lift it; one after does
+	var keep_ban: Dictionary = r.ban
+	var keep_quit: Callable = r.quit_fn
+	r.quit_fn = func() -> void: pass
+	var t := float(int(m.identity.now_unix()))
+	var bk := r_own.make_ban(me, 86400)
+	r.receive_ban(bk)
+	r.quit_at = -1.0
+	var old_u := {"u": u_own["u"].duplicate(), "s": ""}
+	var early: Dictionary = u_own["u"].duplicate()
+	early["at"] = int(r.ban["at"]) - 10
+	var early_u := {"u": early, "s": own.sign(Identity.canon(early))}
+	var kept := not r.receive_unban(early_u) and not r.ban.is_empty() and not r.receive_unban(old_u)
+	var later: Dictionary = u_dev["u"].duplicate()
+	later["at"] = int(r.ban["at"]) + 5
+	m.profile.set_value("roles", "pass", JSON.stringify(dev_pass))
+	var later_u := {"u": later, "s": dev.sign(Identity.canon(later))}
+	m.profile.set_value("roles", "pass", "")
+	var lifted_it: bool = r.receive_unban(later_u) and r.ban.is_empty() and m.ui.toast_text == "You were unbanned!"
+	res["unban_after_the_ban_lifts_it"] = kept and lifted_it
+	# the boards: our own ban kept there while it lasts (with the owner's
+	# stamp), taken off after
+	var keep_online := net.fake_online
+	net.fake_online = true
+	net.board_sent.clear()
+	net.bans_followed = ""
+	net.ban_told = ""
+	r.receive_ban(r_own.make_ban(me, 3600))
+	r.quit_at = -1.0
+	net._bans_update(now)
+	var told: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + me and e[2] == true)
+	var told_ok := told.size() == 1 and str(told[0][1]).contains('"b":') and net.bans_followed == me
+	r.unban()
+	net._bans_update(now + 1.0)
+	var cleared: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + me and e[1] == "" and e[2] == true)
+	res["own_ban_kept_on_the_boards"] = told_ok and cleared.size() == 1 and net.ban_told == ""
+	# others' bans from the boards: the owner's stamp, for that ID: listed;
+	# made up (no stamp, someone else's stamp, for another ID): not; taken
+	# off: gone; run out: not shown
+	net.banned_list.clear()
+	var b1 := r_own.make_ban(mod.id, 7200)
+	net.on_ban_message(Net.PREFIX + "banned/" + mod.id, JSON.stringify({"k": "banned", "n": "MODDY", "b": b1}).to_utf8_buffer())
+	var fake_b := r_mod.make_ban(dev.id, 7200)
+	net.on_ban_message(Net.PREFIX + "banned/" + dev.id, JSON.stringify({"k": "banned", "n": "FAKE", "b": fake_b}).to_utf8_buffer())
+	net.on_ban_message(Net.PREFIX + "banned/" + dev.id, JSON.stringify({"k": "banned", "n": "WRONG", "b": b1}).to_utf8_buffer())
+	net.on_ban_message(Net.PREFIX + "banned/" + dev.id, JSON.stringify({"k": "banned", "n": "NONE"}).to_utf8_buffer())
+	var listed := net.banned_list.has(mod.id) and str(net.banned_list[mod.id]["n"]) == "MODDY" and not net.banned_list.has(dev.id)
+	var gone_b := r_own.make_ban(own.id, -5)
+	net.on_ban_message(Net.PREFIX + "banned/" + own.id, JSON.stringify({"k": "banned", "n": "OLDY", "b": gone_b}).to_utf8_buffer())
+	var shown: Array = net.banned_now().map(func(e): return e[0])
+	res["boards_list_real_bans"] = listed and shown == [mod.id]
+	# the Bans tab: the row, then UNBAN: a stamped unban kept for them, their
+	# ban off the boards, the row gone
+	dm._build()
+	dm.press("tab3")
+	dm._refresh_bans()
+	var row_ok: bool = (dm.ban_rows[0]["node"] as Node3D).visible and (dm.ban_rows[0]["name"] as Label3D).text == "MODDY" \
+		and not (dm.ban_rows[1]["node"] as Node3D).visible and str(dm.ban_ids[0]) == mod.id and not dm.ban_empty.visible
+	var keep_owner := r.is_owner
+	var keep_dev := r.is_developer
+	r.is_owner = true
+	r.is_developer = true
+	# (this game is the owner now, for its stamp)
+	Roles.test_owner_id = me
+	net.board_sent.clear()
+	dm.press("unban0")
+	var sent_u: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "unban/" + mod.id and e[2] == true)
+	var u_ok := false
+	if sent_u.size() == 1:
+		var um = JSON.parse_string(str(sent_u[0][1]))
+		u_ok = typeof(um) == TYPE_DICTIONARY and not Roles.check_unban(um.get("u", {}), mod.id).is_empty()
+	var off: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + mod.id and e[1] == "" and e[2] == true)
+	res["bans_tab_unban"] = row_ok and u_ok and off.size() == 1 and not net.banned_list.has(mod.id) \
+		and dm.status_label.text.begins_with("Unbanned MODDY") and dm.ban_empty.visible
+	# offline: it says so, and nothing's sent
+	net.fake_online = false
+	net.banned_list[mod.id] = {"n": "MODDY", "u": int(t) + 3600, "at": int(t)}
+	dm._refresh_bans()
+	net.board_sent.clear()
+	dm.press("unban0")
+	res["bans_tab_offline_says_so"] = net.board_sent.is_empty() and dm.status_label.text.begins_with("Can't reach the internet")
+	net.banned_list.clear()
+	dm.press("tab0")
+	dm.status_label.text = ""
+	r.is_owner = keep_owner
+	r.is_developer = keep_dev
+	Roles.test_owner_id = own.id
+	# the role giver's BAN keeps it on the boards too
+	net.fake_online = true
+	net.board_sent.clear()
+	var rgv: RoleGiver = m.rolegiver
+	var keep_players: Dictionary = net.players
+	var keep_r: Roles = rgv.roles
+	rgv.roles = r_own
+	net.players = {5: {"name": "TROLLY", "pid": mod.id, "peer": 90}}
+	rgv.target = 5
+	rgv.typed = "1d"
+	rgv._ban()
+	var rg_told: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + mod.id and e[2] == true)
+	res["ban_goes_on_the_boards"] = rg_told.size() == 1 and str(rg_told[0][1]).contains("TROLLY")
+	rgv.roles = keep_r
+	net.players = keep_players
+	rgv.set_open(false)
+	net.fake_online = keep_online
+	# (build 78) spiritB's own game: a ban from before build 78 is lifted; one
+	# after stays; a PlayFab ban doesn't close his game
+	var v: Vents = m.vents
+	var keep_sid: String = v.spirit_id
+	v.spirit_id = me.sha256_text()
+	r.ban = {"until": int(t) + 86400 * 30, "at": Roles.SPIRIT_UNBAN_AT - 600, "left": 86400.0 * 30}
+	m.ui.toast("")
+	r.poll()
+	var lifted_old: bool = r.ban.is_empty() and m.ui.toast_text == "You were unbanned!"
+	r.ban = {"until": Roles.SPIRIT_UNBAN_AT + 86400 * 30, "at": Roles.SPIRIT_UNBAN_AT + 60, "left": 86400.0}
+	r.poll()
+	var new_stays := not r.ban.is_empty()
+	r.ban = {}
+	var pf: PlayFab = m.playfab
+	var keep_fake: Callable = pf.fake
+	var keep_state: String = pf.state
+	pf.fake = func(_url: String, _body: Dictionary) -> Dictionary:
+		return {"net": true, "code": 400, "json": {"code": 400, "error": "AccountBanned", "errorCode": 1002}}
+	r.quit_at = -1.0
+	pf.state = "off"
+	pf.sign_in()
+	var spirit_stays_in := pf.state == "banned" and r.quit_at < 0.0
+	v.spirit_id = keep_sid
+	pf.state = "off"
+	pf.sign_in()
+	var others_close := pf.state == "banned" and r.quit_at > 0.0
+	r.quit_at = -1.0
+	pf.fake = keep_fake
+	pf.state = keep_state
+	res["spirit_unbanned"] = lifted_old and new_stays and spirit_stays_in and others_close
+	r.ban = keep_ban
+	r.quit_fn = keep_quit
+	Roles.test_owner_id = keep_tid
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	for p in paths:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	return res
+
+
+## (build 78, live: three games) UNBAN without the Worker: the developer
+## (BOSSY) bans PLAYY in BOSSY's room; a CO-DEVELOPER (DEVYY) who comes along
+## later sees the ban (kept on the board) in the Bans tab and presses UNBAN;
+## PLAYY's game gets it and can play again.
+func _mp12_boss() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "bossy".sha256_text()
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	_mp2_setup("BOSSY", Vector3(0.0, 1.5, 15.0))
+	m.roles.refresh()
+	res["developer_bans"] = m.roles.is_developer and m.roles.can("ban")
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	var slot := {"s": -1}
+	res["playy_joined"] = _mp2_run(60.0, func() -> bool:
+		for s2 in net.players:
+			if str(net.players[s2].get("name", "")) == "PLAYY" and str(net.players[s2].get("pid", "")) != "":
+				slot["s"] = s2
+				return true
+		return false)
+	if int(slot["s"]) < 0:
+		return res
+	var pid := str(net.players[slot["s"]].get("pid", ""))
+	var rg: RoleGiver = m.rolegiver
+	rg.target = int(slot["s"])
+	rg.typed = "1d"
+	rg._ban()
+	res["ban_on_the_board"] = _mp2_run(10.0, func() -> bool: return net.banned_list.has(pid))
+	# (the CO-DEVELOPER's UNBAN takes it off the board)
+	res["unban_took_it_off"] = _mp2_run(170.0, func() -> bool: return not net.banned_list.has(pid))
+	if net.in_room():
+		net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	return res
+
+
+func _mp12_play() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var bk := CryptoKey.new()
+	res["boss_key"] = _mp2_run(20.0, func() -> bool: return bk.load("user://mp12_boss.pem") == OK)
+	Roles.test_owner_id = Identity.id_of(bk.save_to_string(true))
+	Roles.test_owner_name_sha = "bossy".sha256_text()
+	var keep_quit: Callable = m.roles.quit_fn
+	m.roles.quit_fn = func() -> void: pass
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://mp12_play_profile.cfg"
+	m.profile.set_value("roles", "ban", "")
+	m.roles.ban = {}
+	_mp2_setup("PLAYY", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "BOSSY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	res["got_banned"] = _mp2_run(40.0, func() -> bool: return not m.roles.ban.is_empty())
+	m.roles.quit_at = -1.0
+	_mp2_run(3.0)
+	if net.in_room():
+		net.leave("")
+	_mp2_run(1.0)
+	res["banned_no_rooms"] = m.roles.ban_left() > 0.0 and not net._can_go_online()
+	res["unbanned"] = _mp2_run(170.0, func() -> bool: return m.roles.ban.is_empty())
+	res["told_unbanned"] = m.ui.toast_text == "You were unbanned!"
+	res["can_play_again"] = net._can_go_online()
+	m.roles.quit_fn = keep_quit
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	return res
+
+
+func _mp12_dev() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var bk := CryptoKey.new()
+	res["boss_key"] = _mp2_run(20.0, func() -> bool: return bk.load("user://mp12_boss.pem") == OK)
+	Roles.test_owner_id = Identity.id_of(bk.save_to_string(true))
+	Roles.test_owner_name_sha = "bossy".sha256_text()
+	# a CO-DEVELOPER: a pass from the developer's (BOSSY's) stamp
+	var bi := Identity.new()
+	bi.setup(false, "user://mp12_boss.pem")
+	bi.finish()
+	var rb := Roles.new()
+	rb.main = m
+	rb.identity = bi
+	rb.player = P
+	rb.is_owner = true
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://mp12_dev_profile.cfg"
+	_mp2_setup("DEVYY", Vector3(-2.0, 1.5, 12.0))
+	m.profile.set_value("roles", "pass", JSON.stringify(rb.make_pass(m.identity.id, "CO-DEVELOPER")))
+	m.roles.load_saved()
+	res["co_developer"] = m.roles.role_name() == "CO-DEVELOPER" and m.roles.can_unban() and not m.roles.can("ban")
+	# the ban came before we did: kept on the board, it shows in the Bans tab
+	res["sees_the_ban"] = _mp2_run(120.0, func() -> bool:
+		return net.banned_now().any(func(e): return str(e[1]["n"]) == "PLAYY"))
+	var dm: DevMenu = m.devmenu
+	dm._build()
+	dm.press("tab3")
+	dm._refresh_bans()
+	var k := -1
+	for i in range(dm.ban_ids.size()):
+		if str(net.banned_list.get(str(dm.ban_ids[i]), {}).get("n", "")) == "PLAYY":
+			k = i
+	res["row_for_playy"] = k >= 0
+	if k >= 0:
+		dm.press("unban%d" % k)
+	res["pressed_unban"] = dm.status_label.text.begins_with("Unbanned PLAYY")
+	_mp2_run(10.0)
+	m.profile.set_value("roles", "pass", "")
+	m.roles.role = {}
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	return res

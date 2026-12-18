@@ -60,6 +60,20 @@ var my_id := ""
 var brokers: Array[MqttClient] = []
 var broker_urls: Array = []
 var seen := {}
+## (build 77) bans on the message boards (no Worker needed): the owner's
+## stamped ban for someone, kept at banned/<their ID> with their name, so the
+## owner and the developers see every banned player (the Developer menu's
+## Bans tab); UNBAN keeps a stamped unban at unban/<their ID>, which their
+## game gets whenever it's on. ID -> {"n": name, "u": until, "at": made}
+var banned_list := {}
+var bans_ver := 0
+## whose unbans we listen for (our ID, once it's ready), and our own ban as
+## told to the boards ("until:at", "" none) and when to tell it again
+var bans_followed := ""
+var ban_told := ""
+var ban_tell_at := 0.0
+## (self-test) what went to the boards lately: [topic, payload text, kept]
+var board_sent: Array = []
 ## host id -> {name, mode, n, max, v, at}
 var rooms := {}
 var private_room := false
@@ -194,14 +208,25 @@ func in_room() -> bool:
 
 # =============================================================== the boards
 
-func _publish(topic: String, msg: Dictionary) -> void:
+func _publish(topic: String, msg: Dictionary, retain := false) -> void:
 	msg["mid"] = Crypto.new().generate_random_bytes(5).hex_encode()
-	var data := JSON.stringify(msg).to_utf8_buffer()
+	_publish_raw(topic, JSON.stringify(msg).to_utf8_buffer(), retain)
+
+
+func _publish_raw(topic: String, data: PackedByteArray, retain := false) -> void:
+	board_sent.append([topic, data.get_string_from_utf8(), retain])
+	if board_sent.size() > 40:
+		board_sent.pop_front()
 	for c in brokers:
-		c.publish(topic, data)
+		c.publish(topic, data, retain)
 
 
 func _on_message(topic: String, payload: PackedByteArray) -> void:
+	# (build 77) bans and unbans: kept messages (they come again on every
+	# connect, so not skipped as already seen)
+	if topic.begins_with(PREFIX + "banned/") or topic.begins_with(PREFIX + "unban/"):
+		on_ban_message(topic, payload)
+		return
 	var msg = JSON.parse_string(payload.get_string_from_utf8())
 	if typeof(msg) != TYPE_DICTIONARY:
 		return
@@ -220,6 +245,89 @@ func _on_message(topic: String, payload: PackedByteArray) -> void:
 			_on_join_ok(msg)
 		elif k == "no" and mode == JOINING and str(msg.get("from", "")) == host_id:
 			_fail(str(msg.get("why", "Couldn't join that room")))
+
+
+# ============================================== (build 77) bans and unbans
+
+## Listen for unbans of our ID and for everyone's bans; keep our own ban on
+## the boards while it lasts (told again every few minutes), off after.
+func _bans_update(now: float) -> void:
+	var id: String = main.identity.id if main.identity != null and main.identity.ready else ""
+	if id != "" and bans_followed != id:
+		bans_followed = id
+		for c in brokers:
+			c.subscribe(PREFIX + "banned/+")
+			c.subscribe(PREFIX + "unban/" + id)
+	if id == "" or main.roles == null:
+		return
+	var r: Roles = main.roles
+	var key := ""
+	if r.ban_left() > 0.0 and typeof(r.ban.get("k")) == TYPE_DICTIONARY:
+		key = "%d:%d" % [int(r.ban.get("until", 0)), int(r.ban.get("at", 0))]
+	if (key != ban_told or (key != "" and now >= ban_tell_at)) and online_ok():
+		if key != "":
+			tell_ban(id, clean_name(player.pname), r.ban["k"])
+		elif ban_told != "":
+			_publish_raw(PREFIX + "banned/" + id, PackedByteArray(), true)
+		ban_told = key
+		ban_tell_at = now + 300.0
+
+
+## Keep a ban (the owner's stamp) on the boards for the owner and the
+## developers to see (the banned game does it, and the owner's when banning).
+func tell_ban(id: String, pname: String, stamp: Dictionary) -> void:
+	_publish(PREFIX + "banned/" + id, {"k": "banned", "n": pname, "b": stamp}, true)
+
+
+## A ban or an unban from the boards.
+func on_ban_message(topic: String, payload: PackedByteArray) -> void:
+	if topic.begins_with(PREFIX + "unban/"):
+		if payload.is_empty() or main.identity == null or topic != PREFIX + "unban/" + main.identity.id:
+			return
+		var um = JSON.parse_string(payload.get_string_from_utf8())
+		if typeof(um) == TYPE_DICTIONARY and typeof(um.get("u")) == TYPE_DICTIONARY:
+			main.roles.receive_unban(um["u"])
+		return
+	var id := topic.substr((PREFIX + "banned/").length())
+	if payload.is_empty():
+		if banned_list.erase(id):
+			bans_ver += 1
+		return
+	var msg = JSON.parse_string(payload.get_string_from_utf8())
+	if typeof(msg) != TYPE_DICTIONARY or typeof(msg.get("b")) != TYPE_DICTIONARY:
+		return
+	# (only the owner's real stamp, for this very ID)
+	var body := Roles.check_ban(msg["b"], id)
+	if body.is_empty() or str(body.get("id", "")) != id:
+		return
+	banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(body.get("until", 0)), "at": int(body.get("at", 0))}
+	bans_ver += 1
+
+
+## Banned players whose ban hasn't run out: [[ID, {n, u, at}], ...], the
+## soonest to end first.
+func banned_now() -> Array:
+	var t: float = main.identity.net_now() if main.identity != null else -1.0
+	if t <= 0.0:
+		t = Time.get_unix_time_from_system()
+	var out := []
+	for id in banned_list:
+		if float(banned_list[id]["u"]) > t:
+			out.append([id, banned_list[id]])
+	out.sort_custom(func(a, b): return int(a[1]["u"]) < int(b[1]["u"]))
+	return out
+
+
+## UNBAN (the owner, or a DEVELOPER): a stamped unban kept for their game,
+## and their ban off the boards. False if no board can be reached.
+func unban_player(id: String) -> bool:
+	if not online_ok():
+		return false
+	_publish(PREFIX + "unban/" + id, {"k": "unban", "u": main.roles.make_unban(id)}, true)
+	_publish_raw(PREFIX + "banned/" + id, PackedByteArray(), true)
+	if banned_list.erase(id):
+		bans_ver += 1
+	return true
 
 
 func _on_room(topic: String, msg: Dictionary) -> void:
@@ -1511,6 +1619,7 @@ func update(dt: float, now: float) -> void:
 	clock = now
 	for c in brokers:
 		c.poll(now)
+	_bans_update(now)
 	for mid in seen.keys():
 		if now - float(seen[mid]) > 30.0:
 			seen.erase(mid)
