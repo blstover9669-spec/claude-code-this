@@ -120,6 +120,8 @@ var og_stand: OGStand
 var death_dream: DeathDream
 ## V2.3: Under construction until Monday (everyone but the owner)
 var under_construction: UnderConstruction
+## (V2.8.0, build 72) the update detector: PLEASE UPDATE YOUR GAME
+var update_lock: UpdateLock
 ## V2.5.2: SETTINGS (the left controller's menu button): music and sound
 ## volume, your ID and PlayFab ID
 var settings: Settings
@@ -932,6 +934,10 @@ func _build() -> void:
 	update_log = UpdateLog.new()
 	add_child(update_log)
 	update_log.setup()
+	update_lock = UpdateLock.new()
+	update_lock.name = "UpdateLock"
+	add_child(update_lock)
+	update_lock.setup(self)
 	settings = Settings.new()
 	add_child(settings)
 	settings.setup(self)
@@ -1152,7 +1158,8 @@ func step(dt: float, now: float) -> void:
 	roles.poll()
 	if mode == "vr":
 		player.read_xr()
-		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5) and under_construction.allows_play():
+		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5) and under_construction.allows_play() \
+				and not (update_lock and update_lock.inside):
 			pending_first_room = false
 			_first_room()
 		if keep_head and not player.needs_spawn and not player.room_mode:
@@ -1263,6 +1270,8 @@ func step(dt: float, now: float) -> void:
 		og_stand.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
+		if update_lock:
+			update_lock.update(dt, now)
 		settings.update(dt, now)
 		if not hollow.active:
 			mine_island.update(dt, now)
@@ -2256,6 +2265,15 @@ func _setup_shot() -> void:
 								for k in ["1", "0", "0"]:
 									devmenu.press("k_" + k)
 								devmenu.press("k_OK")
+		"update_room":
+			# (V2.8.0, build 72) the update detector's room: an older copy's
+			# PLEASE UPDATE YOUR GAME and its UPDATE button
+			mode = "freecam"
+			update_lock.force = 1
+			update_log.build_known = true
+			update_log.newest_build = UpdateLock.BUILD + 1
+			update_lock.enter()
+			_look(UpdateLock.ROOM + Vector3(0, 1.4, 1.6), UpdateLock.ROOM + Vector3(0, 1.35, -0.6))
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"

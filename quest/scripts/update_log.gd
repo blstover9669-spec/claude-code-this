@@ -35,6 +35,11 @@ var version := 0
 var http: HTTPRequest
 ## (self-test) the certificates to trust instead of the usual ones
 var tls: TLSOptions
+## (V2.8.0, build 72) what the file says the game's newest build is and where
+## its APK is (UpdateLock), once the internet has said it (not the saved copy)
+var newest_build := 0
+var apk := ""
+var build_known := false
 
 
 func setup() -> void:
@@ -74,6 +79,19 @@ static func parse(text: String) -> Variant:
 			e["date"] = str(u.get("date", "")).strip_edges()
 		out.append(e)
 	out.sort_custom(func(a, b): return newer(a["version"], b["version"]))
+	return out
+
+
+## (V2.8.0, build 72) The game's newest build and its APK, from an
+## updates.json: {"build": 0 if it doesn't say, "apk": "" if it doesn't}.
+static func parse_meta(text: String) -> Dictionary:
+	var data = JSON.parse_string(text)
+	var out := {"build": 0, "apk": ""}
+	if data is Dictionary:
+		var b = data.get("build", 0)
+		if (typeof(b) == TYPE_INT or typeof(b) == TYPE_FLOAT) and float(b) > 0.0 and float(b) < 1e6:
+			out["build"] = int(b)
+		out["apk"] = str(data.get("apk", "")).strip_edges()
 	return out
 
 
@@ -130,6 +148,10 @@ func _done(result: int, code: int, _headers: PackedStringArray, body: PackedByte
 	state = "ok"
 	entries = got
 	version += 1
+	var meta := parse_meta(text)
+	newest_build = int(meta["build"])
+	apk = str(meta["apk"])
+	build_known = newest_build > 0
 	var f := FileAccess.open(cache_path, FileAccess.WRITE)
 	if f:
 		f.store_string(text)

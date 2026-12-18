@@ -1539,6 +1539,12 @@ func _roles_check() -> Dictionary:
 		and not Net.may_watch(co.id, r_own.make_pass(mod.id, "DEVELOPER")) and not Net.may_watch(mod.id, {})
 	var hp_dev := {"pid": mod.id, "pass_rtype": "DEVELOPER", "pass_role": "DEVELOPER", "pass_perms": Roles.perms_of(dvp)}
 	m.net._apply_profile(hp_dev, {"name": "DEVY", "hat": "role_hat", "badge": "role_badge", "tag": true, "owned": ["role_hat", "role_badge", "nametag"]})
+	# (spiritB's bananas: not for DEVELOPERs)
+	var hp_ban := {"pid": mod.id, "pass_rtype": "DEVELOPER", "pass_role": "DEVELOPER", "pass_perms": Roles.perms_of(dvp)}
+	m.net._apply_profile(hp_ban, {"name": "DEVY", "item": "banana", "owned": []})
+	var hp_jar := {"pid": mod.id, "pass_rtype": "DEVELOPER", "pass_role": "DEVELOPER", "pass_perms": Roles.perms_of(dvp)}
+	m.net._apply_profile(hp_jar, {"name": "DEVY", "item": Vents.PICKLES, "owned": []})
+	res["dev_roles_no_spiritb_things"] = hp_ban["item"] == "" and hp_jar["item"] == Vents.PICKLES
 	var hp_fake := {"pid": co.id, "pass_rtype": "CUSTOM", "pass_role": "DEVELOPER", "pass_perms": {"badge": true}}
 	m.net._apply_profile(hp_fake, {"name": "FAKEY", "hat": "role_hat"})
 	res["host_dev_objects_and_cap"] = bool(hp_dev["devobj"]) and hp_dev["hat"] == "role_hat" and hp_dev["badge"] == "role_badge" \
@@ -2660,6 +2666,10 @@ func _updatelog_check() -> Dictionary:
 	if FileAccess.file_exists(repo) and presets.load("res://export_presets.cfg") == OK:
 		var real = UpdateLog.parse(FileAccess.get_file_as_string(repo))
 		var ver := "V" + str(presets.get_value("preset.0.options", "version/name", "?"))
+		# (V2.8.0, build 72) and it says this copy's build is the newest, with its APK
+		var meta := UpdateLog.parse_meta(FileAccess.get_file_as_string(repo))
+		res["github_log_build_is_this_build"] = int(meta["build"]) == UpdateLock.BUILD \
+			and int(presets.get_value("preset.0.options", "version/code", -1)) == UpdateLock.BUILD and meta["apk"] == UpdateLock.APK_URL
 		res["github_log_newest_is_this_version"] = real is Array and (real as Array).size() > 0 and real[0]["version"] == ver \
 			and (real[0]["lines"] as Array).size() > 0 and real[0].has("fixed") and str(real[0].get("date", "")) != ""
 		res["this_version"] = ver
@@ -7650,7 +7660,8 @@ func run(main) -> void:
 					"updatelog": _updatelog_check, "minetrap": _minetrap_check,
 					"mp9host": _mp9_host, "mp9watch": _mp9_watch, "mp9snoop": _mp9_snoop, "updatelogonline": _updatelog_online,
 					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late,
-					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other}
+					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
+					"updatelock": _updatelock_check}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -7760,6 +7771,7 @@ func run(main) -> void:
 	print("SELFTEST_HORROR ", JSON.stringify(_horror_check()))
 	print("SELFTEST_SETTINGS ", JSON.stringify(_settings_check()))
 	print("SELFTEST_DEVMENU ", JSON.stringify(_devmenu_check()))
+	print("SELFTEST_UPDATELOCK ", JSON.stringify(_updatelock_check()))
 	print("SELFTEST_UPDATELOG ", JSON.stringify(_updatelog_check()))
 	print("SELFTEST_MINETRAP ", JSON.stringify(_minetrap_check()))
 	print("SELFTEST_NOTALONE ", JSON.stringify(_notalone_check()))
@@ -8039,7 +8051,7 @@ func _devmenu_check() -> Dictionary:
 	run.call(2)
 	res["co_dev_in_the_mod_vents"] = v.inside and v.hall != null and v.buttons.has("death") and v.buttons.has("modmenu") \
 		and v.buttons.has("under") and v.buttons.has("test") and v.si_board != null and v.sv_board != null \
-		and v.buttons.has("pickles") and Vents.BANANAS.keys().all(func(k): return v.buttons.has(k)) \
+		and v.buttons.has("pickles") and not Vents.BANANAS.keys().any(func(k): return v.buttons.has(k)) \
 		and (v.buttons["kickable"]["mesh"] as Node3D).visible
 	v.leave()
 	run.call(2)
@@ -8569,4 +8581,71 @@ func _mp11_other() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.0)
 	Roles.test_pickles_id = ""
+	return res
+
+
+
+## (V2.8.0, build 72) The update detector: a copy older than the newest build
+## on GitHub goes to the PLEASE UPDATE YOUR GAME room, and UPDATE opens the
+## new APK's download (only on the game's GitHub); up to date, nothing.
+func _updatelock_check() -> Dictionary:
+	var res := {}
+	var ul: UpdateLog = m.update_log
+	var lk: UpdateLock = m.update_lock
+	var meta := UpdateLog.parse_meta('{"build": 75, "apk": "https://github.com/blstover9669-spec/x.apk", "updates": []}')
+	res["reads_build_and_apk"] = meta["build"] == 75 and meta["apk"] == "https://github.com/blstover9669-spec/x.apk"
+	res["bad_build_ignored"] = UpdateLog.parse_meta('{"build": "lots"}')["build"] == 0 and UpdateLog.parse_meta("nope")["build"] == 0 \
+		and UpdateLog.parse_meta('{"updates": []}')["build"] == 0
+	res["tests_and_computers_dont_check"] = not lk.checks() and not lk.outdated()
+	var keep := [ul.build_known, ul.newest_build, ul.apk, ul.state, ul.fetched_at]
+	# (nothing fetched while this runs)
+	ul.state = "ok"
+	ul.fetched_at = now + 1e6
+	lk.force = 1
+	ul.build_known = true
+	ul.newest_build = UpdateLock.BUILD
+	_reset(Vector3(2, 1.6, 9))
+	lk.check_at = 0.0
+	lk.update(DT, now)
+	res["newest_no_room"] = not lk.inside and not P.room_mode
+	# a newer build is out: the room, the red box, UPDATE
+	ul.newest_build = UpdateLock.BUILD + 1
+	ul.apk = "https://evil.example/x.apk"
+	lk.check_at = 0.0
+	lk.update(DT, now)
+	P.update_room(DT, now)
+	var at := UpdateLock.ROOM + Vector3(0, 1.4, 1.2)
+	res["older_goes_to_the_room"] = lk.inside and lk.room.visible and P.room_mode and P.head.distance_to(at) < 0.3
+	res["red_box_says"] = lk.room.get_children().any(func(n): return n is Label3D and (n as Label3D).text == "PLEASE UPDATE YOUR GAME") \
+		and lk.room.get_children().any(func(n): return n is Label3D and (n as Label3D).text == "UPDATE")
+	var opened := []
+	lk.opener = func(u: String) -> void: opened.append(u)
+	var bt: Transform3D = lk.button.global_transform
+	lk.fake_hands = [bt * Vector3(0, 0, 0.07), Vector3(0, -100, 0)]
+	lk.update(DT, now + 0.1)
+	lk.fake_hands = [Vector3(0, -100, 0), Vector3(0, -100, 0)]
+	lk.update(DT, now + 0.2)
+	res["update_opens_the_download"] = opened.size() == 1 and opened[0] == UpdateLock.APK_URL and lk.hint.text.contains("Install it over")
+	ul.apk = "https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/main/releases/new.apk"
+	res["file_apk_on_github_used"] = lk.url() == ul.apk
+	# no way out: anything that moves you, you're put back
+	P.rig_pos += Vector3(40, 0, 0)
+	P.update_room(DT, now)
+	lk.update(DT, now + 0.3)
+	P.update_room(DT, now)
+	res["no_way_out"] = P.head.distance_to(at) < 0.3 and P.room_mode
+	# the file says this is the newest after all: back to the island
+	ul.newest_build = UpdateLock.BUILD
+	lk.check_at = 0.0
+	lk.update(DT, now + 0.4)
+	res["back_when_up_to_date"] = not lk.inside and not lk.room.visible and not P.room_mode
+	lk.force = -1
+	lk.opener = Callable()
+	lk.fake_hands = []
+	ul.build_known = keep[0]
+	ul.newest_build = keep[1]
+	ul.apk = keep[2]
+	ul.state = keep[3]
+	ul.fetched_at = keep[4]
+	_reset(Vector3(2, 1.6, 9))
 	return res

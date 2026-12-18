@@ -1451,10 +1451,10 @@ func is_spirit_pid(pid: String) -> bool:
 
 
 ## The SPIRITB BOARD and its bananas: the owner and spiritB only (and the
-## NonSaver, which gets everything in the vents; V2.9.0: and the DEVELOPERs
-## and CO-DEVELOPERs, who get all the owner's things in here).
+## NonSaver, which gets everything in the vents). Not the DEVELOPERs and
+## CO-DEVELOPERs: spiritB's things are only for the owner and spiritB.
 func spirit_ok() -> bool:
-	return roles.owner_things() or is_spirit() or free_pass()
+	return roles.is_owner or is_spirit() or free_pass()
 
 
 ## The PICKLES BOARD and its jar: the owner and Pickles only (V2.9.0: and

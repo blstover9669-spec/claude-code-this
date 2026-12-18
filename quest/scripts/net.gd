@@ -656,7 +656,8 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["pickles"] = bool(ev.get("pk", p.get("pickles", false)))
 	p["spirit"] = bool(ev.get("sb", p.get("spirit", false))) or (main.vents != null and main.vents.is_spirit_pid(pid))
 	var jar: bool = it == Vents.PICKLES and (_owner_things(p) or bool(p["pickles"]))
-	var banana: bool = Vents.BANANAS.has(it) and (_owner_things(p) or bool(p["spirit"]))
+	# (spiritB's bananas: the owner and spiritB only, not DEVELOPERs)
+	var banana: bool = Vents.BANANAS.has(it) and (bool(p["owner"]) or bool(p["spirit"]))
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
