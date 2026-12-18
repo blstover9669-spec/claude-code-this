@@ -9132,6 +9132,16 @@ func _unbans_check() -> Dictionary:
 	net._bans_update(now + 1.0)
 	var cleared: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + me and e[1] == "" and e[2] == true)
 	res["own_ban_kept_on_the_boards"] = told_ok and cleared.size() == 1 and net.ban_told == ""
+	# (a ban saved before build 78, without its stamp: told with its times)
+	net.board_sent.clear()
+	r.ban = {"until": int(t) + 3600, "at": int(t) - 60, "left": 3600.0}
+	r.left_base = 3600.0
+	r.left_ticks = Time.get_ticks_msec()
+	net._bans_update(now + 2.0)
+	var old_told: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + me and e[2] == true and str(e[1]).contains('"u":'))
+	res["old_ban_told_too"] = old_told.size() == 1
+	r.ban = {}
+	net._bans_update(now + 3.0)
 	# others' bans from the boards: the owner's stamp, for that ID: listed;
 	# made up (no stamp, someone else's stamp, for another ID): not; taken
 	# off: gone; run out: not shown
@@ -9147,6 +9157,15 @@ func _unbans_check() -> Dictionary:
 	net.on_ban_message(Net.PREFIX + "banned/" + own.id, JSON.stringify({"k": "banned", "n": "OLDY", "b": gone_b}).to_utf8_buffer())
 	var shown: Array = net.banned_now().map(func(e): return e[0])
 	res["boards_list_real_bans"] = listed and shown == [mod.id]
+	# (build 78) a ban from before build 78 (no stamp kept): its game tells
+	# its times, and it's listed too (not with a made-up ID or a silly time)
+	net.on_ban_message(Net.PREFIX + "banned/" + dev.id, JSON.stringify({"k": "banned", "n": "OLDBAN", "u": int(t) + 5000, "at": int(t) - 100}).to_utf8_buffer())
+	net.on_ban_message(Net.PREFIX + "banned/notanid", JSON.stringify({"k": "banned", "n": "JUNK", "u": int(t) + 5000, "at": 1}).to_utf8_buffer())
+	net.on_ban_message(Net.PREFIX + "banned/" + own.id, JSON.stringify({"k": "banned", "n": "FOREVER", "u": int(t) + 9999999999, "at": 1}).to_utf8_buffer())
+	res["old_bans_listed_too"] = net.banned_list.has(dev.id) and str(net.banned_list[dev.id]["n"]) == "OLDBAN" \
+		and not net.banned_list.has("notanid") and not (net.banned_list.has(own.id) and str(net.banned_list[own.id]["n"]) == "FOREVER")
+	net.banned_list.erase(dev.id)
+	net.banned_list.erase(own.id)
 	# the Bans tab: the row, then UNBAN: a stamped unban kept for them, their
 	# ban off the boards, the row gone
 	dm._build()

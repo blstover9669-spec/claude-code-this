@@ -262,11 +262,15 @@ func _bans_update(now: float) -> void:
 		return
 	var r: Roles = main.roles
 	var key := ""
-	if r.ban_left() > 0.0 and typeof(r.ban.get("k")) == TYPE_DICTIONARY:
+	if r.ban_left() > 0.0:
 		key = "%d:%d" % [int(r.ban.get("until", 0)), int(r.ban.get("at", 0))]
 	if (key != ban_told or (key != "" and now >= ban_tell_at)) and online_ok():
-		if key != "":
+		if key != "" and typeof(r.ban.get("k")) == TYPE_DICTIONARY:
 			tell_ban(id, clean_name(player.pname), r.ban["k"])
+		elif key != "":
+			# (a ban from before build 78: its stamp wasn't kept, just its times)
+			_publish(PREFIX + "banned/" + id, {"k": "banned", "n": clean_name(player.pname),
+				"u": int(r.ban.get("until", 0)), "at": int(r.ban.get("at", 0))}, true)
 		elif ban_told != "":
 			_publish_raw(PREFIX + "banned/" + id, PackedByteArray(), true)
 		ban_told = key
@@ -294,7 +298,20 @@ func on_ban_message(topic: String, payload: PackedByteArray) -> void:
 			bans_ver += 1
 		return
 	var msg = JSON.parse_string(payload.get_string_from_utf8())
-	if typeof(msg) != TYPE_DICTIONARY or typeof(msg.get("b")) != TYPE_DICTIONARY:
+	if typeof(msg) != TYPE_DICTIONARY:
+		return
+	if typeof(msg.get("b")) != TYPE_DICTIONARY:
+		# (a ban from before build 78, told by the banned game itself: no stamp
+		# kept, so just its times; UNBAN still needs the owner's or a
+		# developer's stamp)
+		var u = msg.get("u")
+		var at = msg.get("at")
+		if not Identity.is_id(id) or not (typeof(u) in [TYPE_INT, TYPE_FLOAT]) or not (typeof(at) in [TYPE_INT, TYPE_FLOAT]):
+			return
+		if float(u) > Time.get_unix_time_from_system() + 20.0 * 31536000.0:
+			return
+		banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(u), "at": int(at), "old": true}
+		bans_ver += 1
 		return
 	# (only the owner's real stamp, for this very ID)
 	var body := Roles.check_ban(msg["b"], id)
