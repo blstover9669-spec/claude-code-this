@@ -67,6 +67,12 @@ var pass_raw := "?"
 var pass_key := ""
 ## your color as sent last (with the candy canes; the owner's SIGNED IN board shows it)
 var color_sent := -1
+## (build 77) your ban as last told to the Worker ("until:at", "" none, "?"
+## not yet this start), and when to ask again while you're banned (has the
+## owner or a DEVELOPER lifted it?)
+var myban_sent := "?"
+var myban_at := 0.0
+const MYBAN_EVERY := 60.0
 ## the owner's SIGNED IN board: every player on the Worker's list [{id, name,
 ## color, first, banned, until, me}], "" / "loading" / "ok" / "failed", why
 ## not, and a number that goes up when the list changes
@@ -118,6 +124,8 @@ func update(now: float) -> void:
 				send_name()
 			elif worker != "" and role_key() != role_sent and now >= role_retry_at:
 				send_role()
+			elif worker != "" and (myban_key() != myban_sent or (myban_key() != "" and now >= myban_at)):
+				send_myban()
 			elif worker != "" and (now >= lb_next or main.player.color_idx != color_sent):
 				update_leaderboard()
 			elif now >= ban_check_at:
@@ -299,6 +307,10 @@ func fetch_players() -> void:
 ## Worker answers, and why not when it can't.)
 func ban_player(target: String, hours: int, unban := false, who := "") -> void:
 	var verb := "unban" if unban else "ban"
+	# (build 77) banning: the owner only; lifting: the owner and the DEVELOPERs
+	if main.roles != null and not (main.roles.can_unban() if unban else main.roles.can("ban")):
+		main.ui.toast("Couldn't %s: that's only for the owner" % verb if not unban else "Couldn't unban: only the owner and the DEVELOPERs can", Color("#ffa94d"), true)
+		return
 	if state != "in" or worker == "":
 		main.ui.toast("Couldn't %s: %s" % [verb, "PlayFab isn't signed in yet" if state != "in" else "the Worker isn't set up"],
 			Color("#ffa94d"), true)
@@ -319,6 +331,38 @@ func ban_player(target: String, hours: int, unban := false, who := "") -> void:
 	else:
 		main.ui.toast("Couldn't " + verb + ": " + (_why(r) if r.get("net", false) else str(r.get("why", ""))), Color("#ffa94d"), true)
 	fetch_players()
+
+
+## (build 77) Your ban (the owner's BAN from a name tag, saved in this game),
+## as the Worker gets it: "until:at", or "" for none.
+func myban_key() -> String:
+	var b: Dictionary = main.roles.ban
+	if b.is_empty() or main.roles.ban_left() <= 0.0:
+		return ""
+	return "%d:%d" % [int(b.get("until", 0)), int(b.get("at", 0))]
+
+
+## (build 77) Tell the Worker your ban (so the SIGNED IN board shows it, with
+## UNBAN for the owner and the DEVELOPERs), and hear back whether one of them
+## has lifted it since it was made: then it's gone here too.
+func send_myban() -> void:
+	var key := myban_key()
+	myban_at = clock + MYBAN_EVERY
+	var b: Dictionary = main.roles.ban
+	var body := {"ticket": ticket, "until": int(b.get("until", 0)) if key != "" else 0, "at": int(b.get("at", 0)) if key != "" else 0}
+	busy = true
+	var r: Dictionary = await _call(worker.trim_suffix("/") + "/myban", body)
+	busy = false
+	if not _went(r):
+		return
+	# (an older Worker doesn't know this: not again until the ban changes)
+	myban_sent = key
+	if int(r.get("code", 0)) != 200:
+		return
+	var lifted := float(_dict(r.get("json")).get("unbanned", 0))
+	if key != "" and lifted > 0.0 and main.roles.lifted(lifted):
+		# (and the list hears it's gone)
+		myban_sent = "?"
 
 
 ## (V2.8.0) Banned since this game signed in? A quiet sign-in tells (no new

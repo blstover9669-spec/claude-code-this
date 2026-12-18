@@ -496,6 +496,14 @@ static func _modmenu_keys(x: bool, plat: bool) -> Dictionary:
 		"0:trigger": 0.0, "1:trigger": 0.0}
 
 
+## (build 77) Back from the headset sleeping (or the game in the background):
+## the internet's time is asked again (this game's own clock stopped meanwhile).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if identity != null and identity.time_known:
+			identity.fetch_time(self)
+
+
 func _input(event: InputEvent) -> void:
 	var ke := event as InputEventKey
 	var key_down := ke != null and ke.pressed and not ke.echo

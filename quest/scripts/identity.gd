@@ -39,6 +39,12 @@ var test_broken := 0
 ## internet time minus this headset's clock (seconds), once we've asked
 var time_offset := 0.0
 var time_known := false
+## (build 77) the internet's time when it last told us, and this game's own
+## clock then (msec): the internet's time now, without the headset's clock
+var net_at := 0.0
+var net_ticks := 0
+## (self-test) pretend the internet's time is this (0: don't)
+var test_net_now := 0.0
 var http: HTTPRequest
 
 
@@ -219,6 +225,22 @@ func now_unix() -> float:
 	return Time.get_unix_time_from_system() + time_offset
 
 
+## (build 77) Now by the internet's clock only: what it said last time we
+## asked, plus how long this game's own clock says it's been since (changing
+## the headset's clock does nothing to it). -1 before the internet has told us.
+func net_now() -> float:
+	if test_net_now > 0.0:
+		return test_net_now
+	if not time_known:
+		return -1.0
+	return net_at + (Time.get_ticks_msec() - net_ticks) * 0.001
+
+
+## (build 77) Asked more than this long ago (msec of this game's clock)?
+func asked_ago() -> int:
+	return Time.get_ticks_msec() - net_ticks if time_known else 1 << 30
+
+
 ## Ask a website what time it is (its reply carries the date).
 func fetch_time(parent: Node) -> void:
 	if web or http != null:
@@ -239,6 +261,8 @@ func _on_time(_result: int, _code: int, headers: PackedStringArray, _body: Packe
 			if t > 0.0:
 				time_offset = t - Time.get_unix_time_from_system()
 				time_known = true
+				net_at = t
+				net_ticks = Time.get_ticks_msec()
 	if http:
 		http.queue_free()
 		http = null

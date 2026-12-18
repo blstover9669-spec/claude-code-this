@@ -155,7 +155,8 @@ func refresh() -> void:
 	if left > 0.0:
 		for id in buttons:
 			_show(id, false)
-		_show("unban", roles.can_give())
+		# (build 77: the DEVELOPERs and CO-DEVELOPERs can lift their own too)
+		_show("unban", roles.can_unban_self())
 		title.text = "---------Banned---------"
 		title.pixel_size = 0.0021
 		title.modulate = Color("#ff6b6b")
@@ -325,7 +326,7 @@ func press(id: String, hand := 1) -> void:
 		"voice":
 			net.main.cycle_voice()
 		"unban":
-			if net.main.roles.can_give():
+			if net.main.roles.can_unban_self():
 				net.main.roles.unban()
 				net.main.ui.toast("Unbanned", Color("#ffd43b"), true)
 		"kDEL":

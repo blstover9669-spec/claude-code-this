@@ -30,12 +30,25 @@
 //   POST /ban    {ticket, pass?, target, hours | unban}: the owner bans a
 //                player's PlayFab account for that many hours (from the game's
 //                BAN menu: typed like 7d or 2h 30m), or lifts it (UNBAN). A
-//                banned player's game can't sign in, and closes. (V2.9.0:
-//                DEVELOPERs and CO-DEVELOPERs too, but never an owner.)
+//                banned player's game can't sign in, and closes. (3.0.0: only
+//                the owner bans; the owner, DEVELOPERs and CO-DEVELOPERs
+//                UNBAN, which lifts the game's own ban too: see /myban.)
+//   POST /myban  {ticket, until, at}: (3.0.0) a player's game tells its own
+//                ban (the owner's BAN from a name tag, kept in their game;
+//                until 0: none). It goes on the list, so the SIGNED IN board
+//                shows it with UNBAN, and back comes when the owner or a
+//                DEVELOPER last pressed UNBAN for them ("unbanned"): a ban
+//                made before that is gone in their game too.
+//
+// 3.0.0 (the game's build 77): every role stamped before ROLES_RESET_AT
+// stopped counting, and PICKLES isn't an owner any more.
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
 const ROLES = ["OWNER", "CO-OWNER", "MODERATOR", "DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"];
+// (3.0.0) the roles reset: passes stamped before this (seconds, internet
+// time) don't count, whoever stamped them (the same as the game)
+const ROLES_RESET_AT = 1797632880;
 // (V2.9.0) the roles only the developer gives
 const DEV_ROLES = ["DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"];
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -49,9 +62,6 @@ const PIECES = ["A18", "J16", "D12", "Y19", "U8", "H7", "H20", "Y4", "815", "Q1"
   "K10", "N6", "617", "G9", "214", "T3", "T2", "N13", "45", "911"];
 const PIECES_NEW = ["Z15", "Z13", "R7", "Z5", "R1", "K19", "M3", "P17", "B6", "C14",
   "410", "28", "S18", "N11", "G20", "M2", "E9", "X16", "612", "S4"];
-// (V2.8.0) PICKLES is an owner too: his ID, in pieces the same way
-const PIECES_PICKLES = ["K12", "C19", "615", "N1", "716", "L6", "Z13", "A3", "24", "910",
-  "H20", "317", "N5", "C2", "M14", "L18", "X8", "X7", "P11", "J9"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -64,9 +74,10 @@ function solve(pieces) {
   return spots.join("");
 }
 
-// Is this player ID an owner's? (either of the owner's headsets, or PICKLES)
+// Is this player ID the owner's? (either of the owner's headsets; PICKLES
+// was an owner from V2.8.0 until 3.0.0)
 function isOwner(env, id) {
-  const ids = [solve(PIECES), solve(PIECES_NEW), solve(PIECES_PICKLES)];
+  const ids = [solve(PIECES), solve(PIECES_NEW)];
   if (env.TEST_OWNER_ID) ids.push(env.TEST_OWNER_ID); // (only the self-test sets this)
   return ids.includes(String(id || ""));
 }
@@ -181,6 +192,8 @@ async function checkPass(env, pk, holder) {
   if (!pk || typeof pk.p !== "object" || pk.p === null || Array.isArray(pk.p)) return null;
   const body = pk.p;
   if (!holder || String(body.id || "") !== holder) return null;
+  // (3.0.0) the roles reset: stamped before it, it doesn't count
+  if (!(Number(body.at) >= ROLES_RESET_AT)) return null;
   const by = String(body.by || "");
   if (!isOwner(env, await idOf(by)) && !(await giverOk(env, body.proof, by))) return null;
   if (!(await verify(by, canon(body), String(pk.s || "")))) return null;
@@ -213,7 +226,7 @@ async function health(request, env) {
     works = r.ok;
     if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", version: "2.9.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  const out = { worker: "shroom-scramble", version: "3.0.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
   if (catalog.problem) out.catalog_problem = catalog.problem;
   return json(out);
 }
@@ -346,29 +359,37 @@ async function players(request, env) {
   if (!roster) return json({ ok: false, problem: "couldn't read the list" }, 502);
   const now = Math.floor(Date.now() / 1000);
   const list = Object.entries(roster).map(([id, e]) => {
-    const until = Number(e.b) || 0;
+    let until = Number(e.b) || 0;
+    // (3.0.0) the game's own ban, as their game told it (not lifted since)
+    const own = Number(e.s) || 0;
+    const ownBanned = own > now && !lifted(e);
+    if (ownBanned && until !== -1 && own > until) until = own;
     return { id, name: String(e.n || "?"), color: Number.isInteger(e.c) ? e.c : -1, first: String(e.f || ""),
-      banned: until === -1 || until > now, until, me: id === o.who.pfid };
+      banned: until === -1 || until > now || ownBanned, until, me: id === o.who.pfid };
   });
   list.sort((x, y) => y.first.localeCompare(x.first));
   return json({ ok: true, players: list.slice(0, 500) });
 }
 
+// (3.0.0) Did the owner or a DEVELOPER press UNBAN for them after their
+// game's own ban was made?
+function lifted(e) {
+  const u = Number(e.u) || 0;
+  return u > 0 && u >= (Number(e.sa) || 0);
+}
+
 // The owner bans (for some hours, or 0: until UNBAN) or unbans a player.
+// (3.0.0: only the owner bans; the owner, DEVELOPERs and CO-DEVELOPERs unban,
+// themselves too.)
 async function ban(request, env) {
   const b = await request.json().catch(() => ({}));
   const o = await owner(env, b.ticket, b.pass);
   if (o.problem) return o.problem;
   const target = String(b.target || "");
   if (!/^[0-9A-F]{8,20}$/.test(target)) return json({ ok: false, problem: "no such player" }, 400);
-  if (target === o.who.pfid) return json({ ok: false, problem: "not yourself" }, 400);
-  if (!o.isOwner) {
-    // (V2.9.0) a DEVELOPER or CO-DEVELOPER: never an owner
-    const acct = await pf(env, "Server/GetUserAccountInfo", { PlayFabId: target });
-    if (!acct.ok) return json({ ok: false, problem: acct.error }, 502);
-    const ui = (acct.data && acct.data.UserInfo) || {};
-    const theirId = (ui.CustomIdInfo && ui.CustomIdInfo.CustomId) || "";
-    if (isOwner(env, theirId)) return json({ ok: false, problem: "not an owner" }, 403);
+  if (!b.unban) {
+    if (!o.isOwner) return json({ ok: false, problem: "only the owner bans" }, 403);
+    if (target === o.who.pfid) return json({ ok: false, problem: "not yourself" }, 400);
   }
   let until = 0;
   if (b.unban) {
@@ -384,11 +405,45 @@ async function ban(request, env) {
   }
   const roster = await readRoster(env);
   if (roster && roster[target]) {
-    if (until) roster[target].b = until;
-    else delete roster[target].b;
+    const e = roster[target];
+    if (until) e.b = until;
+    else delete e.b;
+    if (b.unban) {
+      // (3.0.0) and the game's own ban: lifted now (their game hears it)
+      e.u = Math.floor(Date.now() / 1000);
+      delete e.s;
+      delete e.sa;
+    }
     await saveRoster(env, roster);
   }
   return json({ ok: true, until });
+}
+
+// (3.0.0) A player's game tells its own ban (until 0: none): on the list for
+// the SIGNED IN board; back comes when it was last lifted.
+async function myban(request, env) {
+  const b = await request.json().catch(() => ({}));
+  const who = await signedIn(env, b.ticket);
+  if (!who) return json({ ok: false, problem: "not signed in" }, 401);
+  const roster = await readRoster(env);
+  if (!roster) return json({ ok: false, problem: "couldn't read the list" }, 502);
+  const e = roster[who.pfid] || { n: who.name || "?", f: who.first || new Date().toISOString() };
+  const now = Math.floor(Date.now() / 1000);
+  const until = Math.max(0, Math.floor(Number(b.until) || 0));
+  const at = Math.max(0, Math.floor(Number(b.at) || 0));
+  const had = JSON.stringify([e.s, e.sa]);
+  if (until > now && !(Number(e.u) >= at && Number(e.u) > 0)) {
+    e.s = until;
+    e.sa = at;
+  } else {
+    delete e.s;
+    delete e.sa;
+  }
+  if (!roster[who.pfid] || JSON.stringify([e.s, e.sa]) !== had) {
+    roster[who.pfid] = e;
+    await saveRoster(env, roster);
+  }
+  return json({ ok: true, unbanned: Number(e.u) || 0 });
 }
 
 export default {
@@ -400,6 +455,7 @@ export default {
       if (request.method === "POST" && path === "/candy") return await candy(request, env);
       if (request.method === "POST" && path === "/players") return await players(request, env);
       if (request.method === "POST" && path === "/ban") return await ban(request, env);
+      if (request.method === "POST" && path === "/myban") return await myban(request, env);
       if (request.method === "GET" && path === "/") return await health(request, env);
       return json({ ok: false, problem: "nothing here" }, 404);
     } catch (e) {

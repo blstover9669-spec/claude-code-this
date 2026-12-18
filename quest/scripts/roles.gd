@@ -18,6 +18,16 @@ extends RefCounted
 ## Bans are stamped too, by the owner or a CO-OWNER: the banned player's game
 ## checks the stamp, saves the ban and closes. Until it runs out (internet
 ## time, online or offline) the SERVERS board is a red screen: no multiplayer.
+##
+## (Build 77) Every role given before ROLES_RESET_AT stopped counting (the
+## owner's own headsets are the owner by their IDs, so nothing changed for
+## them), and PICKLES isn't an owner any more (his jar and board stay). Only
+## the owner's own stamp bans now (nobody else sets how long someone can't
+## play), and the time left goes by the internet's clock counted by the
+## game's own clock: changing the headset's clock does nothing, online or
+## offline. The owner and the DEVELOPERs and CO-DEVELOPERs can lift a ban
+## (the SIGNED IN board's UNBAN reaches the player's game through the
+## Worker), and the DEVELOPERs and CO-DEVELOPERs can lift their own.
 
 ## The owner's ID as puzzle pieces: a letter and its place, mixed up. The
 ## game puts each letter in its place to get the ID back.
@@ -86,14 +96,16 @@ const R18 := "X7"
 const R19 := "P11"
 const R20 := "J9"
 ## the owner's names as fingerprints (the names themselves aren't in here):
-## the first one, the next one, and the one they use now; and PICKLES
+## the first one, the next one, and the one they use now (build 77: PICKLES'
+## came out with his owner rank)
 const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018",
-	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df", "3614e3639c0a98b1006a50ffe5744f054cf4499592fe8ef1b339601208e80066"]
+	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
-	# (V2.9.0) CO-OWNERs get a cap too (the role cap: the first staff role with one)
-	"CO-OWNER": {"color": Color("#ff9f43"), "perms": {"test": true, "badge": true, "tag": true, "ban": true, "hat": true}},
+	# (V2.9.0) CO-OWNERs get a cap too (the role cap: the first staff role with
+	# one). (Build 77: no bans: only the owner sets how long someone can't play.)
+	"CO-OWNER": {"color": Color("#ff9f43"), "perms": {"test": true, "badge": true, "tag": true, "ban": false, "hat": true}},
 	"MODERATOR": {"color": Color("#ff4d4d"), "perms": {"test": true, "badge": true, "tag": true, "ban": false}},
 	# V2.3: Content Creator, two of them with the same name: green (5 likes, 100
 	# views) and red (15 likes, 500 views). Badge CC, a CC cap, and the nametag.
@@ -124,12 +136,21 @@ const CUSTOM_COLOR := Color("#4dabf7")
 const VENT_ROLES := ["OWNER", "CO-OWNER", "MODERATOR"]
 ## how old a kick or jumpscare may be (seconds, the internet's clock)
 const HIT_MAX_AGE := 300.0
+## (build 77) the roles reset: passes stamped before this (internet time) don't
+## count, whoever stamped them; the owner gives roles again from here
+const ROLES_RESET_AT := 1797632880
+## (build 77) while banned: the time left is saved this often (msec), and the
+## internet's time asked again this often, so it's right offline too
+const BAN_SAVE_EVERY := 30000
+const TIME_ASK_EVERY := 300000
 ## y, mo (months), d, h, m, s in seconds
 const UNITS := {"y": 31536000, "mo": 2592000, "d": 86400, "h": 3600, "m": 60, "s": 1}
 const UNIT_ORDER := ["y", "mo", "d", "h", "m", "s"]
 
-## for the self-test only: someone else plays the owner
+## for the self-test only: someone else plays the owner (and, build 77, the
+## owner's first headset on its own: an owner who isn't the developer)
 static var test_owner_id := ""
+static var test_first_owner_id := ""
 static var test_owner_name_sha := ""
 static var _owner_cache := ""
 static var _first_cache := ""
@@ -145,8 +166,14 @@ var role := {}
 var is_owner := false
 ## (V2.8.0) the developer: the owner, on the owner's own headset now
 var is_developer := false
-## your ban: {"until": internet time, "by": who} ({} = none)
+## your ban: {"until": internet time, "at": when it was made, "left": seconds
+## left the last time the internet's clock said (build 77)} ({} = none)
 var ban := {}
+## (build 77) the ban's time left as last worked out, and this game's clock
+## then (msec): offline it counts down from there, by the game's own clock
+var left_base := 0.0
+var left_ticks := 0
+var left_saved_at := 0
 ## the owner's saved custom roles: [{"name", "perms"}]
 var customs: Array = []
 ## closes the game when you get banned (the self-test swaps it out)
@@ -176,6 +203,8 @@ static func owner_id() -> String:
 
 ## The owner's first ID (its passes, bans and kicks still count).
 static func first_owner_id() -> String:
+	if test_first_owner_id != "":
+		return test_first_owner_id
 	if test_owner_id != "":
 		return test_owner_id
 	if _first_cache == "":
@@ -183,7 +212,7 @@ static func first_owner_id() -> String:
 	return _first_cache
 
 
-## (V2.8.0) PICKLES' ID (he's an owner too).
+## (V2.8.0) PICKLES' ID (his jar and his board; build 77: not an owner).
 static func pickles_id() -> String:
 	if test_pickles_id != "":
 		return test_pickles_id
@@ -192,12 +221,14 @@ static func pickles_id() -> String:
 	return _pickles_cache
 
 
-## Is this one of the owners' IDs? (the owner's two headsets, and PICKLES)
+## Is this one of the owners' IDs? (the owner's two headsets; PICKLES' was
+## one until build 77)
 static func is_owner_id(id: String) -> bool:
-	return id != "" and (id == owner_id() or id == first_owner_id() or id == pickles_id())
+	return id != "" and (id == owner_id() or id == first_owner_id())
 
 
-## (V2.8.0, build 73) Is this one of the owner's own headsets (not PICKLES)?
+## (V2.8.0, build 73) Is this one of the owner's own headsets? (Build 77: the
+## same as is_owner_id, now PICKLES isn't an owner.)
 static func is_main_owner_id(id: String) -> bool:
 	return id != "" and (id == owner_id() or id == first_owner_id())
 
@@ -235,6 +266,16 @@ func poll() -> void:
 		offset_saved = true
 		main.profile.set_value("roles", "time_offset", identity.time_offset)
 		main.profile.save(main.profile_path)
+	# (build 77) the internet's time, asked again now and then (this game's own
+	# clock stops while the headset sleeps)
+	if identity.time_known and identity.asked_ago() > TIME_ASK_EVERY and main is Node:
+		identity.fetch_time(main)
+	# banned: the time left saved now and then (for starting offline)
+	if not ban.is_empty() and identity.net_now() > 0.0 and Time.get_ticks_msec() - left_saved_at > BAN_SAVE_EVERY:
+		left_saved_at = Time.get_ticks_msec()
+		ban["left"] = ban_left()
+		main.profile.set_value("roles", "ban", JSON.stringify(ban))
+		main.profile.save(main.profile_path)
 
 
 ## Who you are, checked again (your name or badge may have changed).
@@ -265,6 +306,11 @@ func load_saved() -> void:
 	if not identity.time_known:
 		# the internet's time from last time, until we hear it again
 		identity.time_offset = float(prof.get_value("roles", "time_offset", 0.0))
+	# (build 77) offline, the ban counts down from what was left the last time
+	# the internet's clock said (a ban from before build 77: from its end)
+	if not ban.is_empty():
+		left_base = float(ban.get("left", float(ban.get("until", 0)) - identity.now_unix()))
+		left_ticks = Time.get_ticks_msec()
 	var changed := false
 	if is_owner_id(identity.id):
 		if not player.owned.has("owner_badge"):
@@ -315,9 +361,15 @@ static func _json(s: String):
 ## What you're allowed to do: test (the console, Budget and Testing menus),
 ## badge, tag (nametag), ban, hat (the role cap), dev (the Developer menu).
 func perms() -> Dictionary:
+	var p: Dictionary = perms_of(role)
 	if is_owner:
-		return DEV_OWNER_PERMS if is_developer or dev_pass() == "DEVELOPER" else ROLE_INFO["OWNER"]["perms"]
-	return perms_of(role)
+		p = DEV_OWNER_PERMS if is_developer or dev_pass() == "DEVELOPER" else ROLE_INFO["OWNER"]["perms"]
+	# (build 77) bans (how long someone can't play): the owner's own headsets
+	# only, whatever a pass says
+	if bool(p.get("ban", false)) != main_owner():
+		p = p.duplicate()
+		p["ban"] = main_owner()
+	return p
 
 
 ## (V2.9.1) The DEVELOPER or CO-DEVELOPER role your pass gives you ("" if
@@ -370,6 +422,18 @@ func can_test() -> bool:
 ## stamp made an OWNER.
 func can_give() -> bool:
 	return is_owner or (str(role.get("role", "")) == "OWNER" and not role.has("proof"))
+
+
+## (build 77) Can you lift your own ban (the SERVERS board's UNBAN)? The
+## owner, an OWNER the owner made, and the DEVELOPERs and CO-DEVELOPERs.
+func can_unban_self() -> bool:
+	return can_give() or is_dev_role(str(role.get("role", "")))
+
+
+## (build 77) Can you lift other players' bans (the SIGNED IN board's UNBAN)?
+## The owner, and the DEVELOPERs and CO-DEVELOPERs.
+func can_unban() -> bool:
+	return owner_things()
 
 
 ## The VENTS: the owner, OWNERs, CO-OWNERs and MODERATORs, and (V2.9.0) the
@@ -471,6 +535,9 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 		return {}
 	var body: Dictionary = pk["p"]
 	if str(body.get("id", "")) != holder_id or holder_id == "":
+		return {}
+	# (build 77) the roles reset: stamped before it, it doesn't count
+	if float(body.get("at", 0)) < ROLES_RESET_AT:
 		return {}
 	var by := str(body.get("by", ""))
 	if not is_owner_id(Identity.id_of(by)) and not giver_ok(body.get("proof"), by):
@@ -606,16 +673,18 @@ static func hit_role(body: Dictionary) -> String:
 
 
 func make_ban(target_id: String, seconds: int, p_pass := {}) -> Dictionary:
-	var body := {"v": 1, "id": target_id, "until": int(identity.now_unix()) + seconds, "at": int(identity.now_unix()),
-		"by": identity.pub_pem}
+	var t := identity.net_now()
+	if t <= 0.0:
+		t = identity.now_unix()
+	var body := {"v": 1, "id": target_id, "until": int(t) + seconds, "at": int(t), "by": identity.pub_pem}
 	if not is_owner:
 		body["pass"] = p_pass if not p_pass.is_empty() else my_pass()
 	return {"b": body, "s": identity.sign(Identity.canon(body))}
 
 
-## A ban, checked: stamped by the owner (or a CO-OWNER whose pass checks
-## out), for this ID ("" when they couldn't see it, like an owner's). Its
-## body, or {}.
+## A ban, checked: stamped by the owner (build 77: only the owner's own
+## headsets' stamp), for this ID ("" when they couldn't see it, like an
+## owner's). Its body, or {}.
 static func check_ban(bk: Dictionary, my_id: String) -> Dictionary:
 	if typeof(bk.get("b")) != TYPE_DICTIONARY:
 		return {}
@@ -626,16 +695,11 @@ static func check_ban(bk: Dictionary, my_id: String) -> Dictionary:
 	var by := str(body.get("by", ""))
 	if not Identity.verify(by, Identity.canon(body), str(bk.get("s", ""))):
 		return {}
-	var banner := Identity.id_of(by)
-	if is_owner_id(banner):
+	# (build 77) only the owner's own stamp: nobody else sets how long
+	# someone can't play
+	if is_main_owner_id(Identity.id_of(by)):
 		return body
-	var pk = body.get("pass", {})
-	if typeof(pk) != TYPE_DICTIONARY:
-		return {}
-	var pass_body := check_pass(pk, banner)
-	if pass_body.is_empty() or not bool(pass_body.get("perms", {}).get("ban", false)):
-		return {}
-	return body
+	return {}
 
 
 ## You got banned: saved, and the game closes.
@@ -644,6 +708,10 @@ func receive_ban(bk: Dictionary) -> bool:
 	if body.is_empty():
 		return false
 	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0))}
+	var t := identity.net_now()
+	ban["left"] = float(ban["until"]) - (t if t > 0.0 else identity.now_unix())
+	left_base = float(ban["left"])
+	left_ticks = Time.get_ticks_msec()
 	main.profile.set_value("roles", "ban", JSON.stringify(ban))
 	main.profile.set_value("roles", "time_offset", identity.time_offset)
 	main.profile.save(main.profile_path)
@@ -661,19 +729,38 @@ func playfab_banned() -> void:
 	quit_at = Time.get_ticks_msec() * 0.001 + 1.2
 
 
-## Seconds of ban left (0: none), by the internet's clock.
+## Seconds of ban left (0: none), by the internet's clock. (Build 77: online,
+## the internet's time counted on by this game's own clock, so changing the
+## headset's clock does nothing; offline, what was left the last time the
+## internet said, counting down while the game runs.)
 func ban_left() -> float:
 	if ban.is_empty():
 		return 0.0
-	return maxf(0.0, float(ban.get("until", 0)) - identity.now_unix())
+	var t := identity.net_now()
+	if t > 0.0:
+		left_base = float(ban.get("until", 0)) - t
+		left_ticks = Time.get_ticks_msec()
+		return maxf(0.0, left_base)
+	return maxf(0.0, left_base - (Time.get_ticks_msec() - left_ticks) * 0.001)
 
 
-## The owner (and an OWNER the owner made) can always unban themselves.
+## The owner (and an OWNER the owner made, and build 77: the DEVELOPERs and
+## CO-DEVELOPERs) can always unban themselves.
 func unban() -> void:
 	ban = {}
 	main.profile.set_value("roles", "ban", "")
 	main.profile.save(main.profile_path)
 	print("Unbanned")
+
+
+## (build 77) The owner or a DEVELOPER lifted your ban (the SIGNED IN board's
+## UNBAN; the Worker says when): gone, if it's the one they lifted.
+func lifted(at_unix: float) -> bool:
+	if ban.is_empty() or at_unix < float(ban.get("at", 0)):
+		return false
+	unban()
+	main.ui.toast("You were unbanned!", Color("#7bed9f"), true, 4.0)
+	return true
 
 
 ## "7d", "2h 30m", "1y 2mo"... -> seconds (0 if there's nothing in it).
