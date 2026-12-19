@@ -24,8 +24,9 @@ signal changed
 ## (1.13.0, build 76: objects can be turned, and sizes go to 999.9 for
 ## everyone, so older games, which cut sizes to 20, can't share a room;
 ## 1.14.0, build 77: the roles reset and only the owner bans, so older games,
-## which still believe the old roles and bans, can't either)
-const PROTO := "1.14.0"
+## which still believe the old roles and bans, can't either; 1.15.0, build 80:
+## PICKLES is an owner again, which older games don't know)
+const PROTO := "1.15.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"

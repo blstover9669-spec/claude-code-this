@@ -21,7 +21,8 @@ extends RefCounted
 ##
 ## (Build 77) Every role given before ROLES_RESET_AT stopped counting (the
 ## owner's own headsets are the owner by their IDs, so nothing changed for
-## them), and PICKLES isn't an owner any more (his jar and board stay). Only
+## them), and PICKLES wasn't an owner for a while (build 80: he is again,
+## by his ID; still no bans and no spiritB things: those are the owner's). Only
 ## the owner's own stamp bans now (nobody else sets how long someone can't
 ## play), and the time left goes by the internet's clock counted by the
 ## game's own clock: changing the headset's clock does nothing, online or
@@ -96,10 +97,10 @@ const R18 := "X7"
 const R19 := "P11"
 const R20 := "J9"
 ## the owner's names as fingerprints (the names themselves aren't in here):
-## the first one, the next one, and the one they use now (build 77: PICKLES'
-## came out with his owner rank)
+## the first one, the next one, and the one they use now; and PICKLES (build
+## 77 took his out with his owner rank, build 80 put both back)
 const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018",
-	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df"]
+	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df", "3614e3639c0a98b1006a50ffe5744f054cf4499592fe8ef1b339601208e80066"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -215,7 +216,8 @@ static func first_owner_id() -> String:
 	return _first_cache
 
 
-## (V2.8.0) PICKLES' ID (his jar and his board; build 77: not an owner).
+## (V2.8.0) PICKLES' ID (he's an owner: build 77 took it away, build 80 put
+## it back; and his jar and his board).
 static func pickles_id() -> String:
 	if test_pickles_id != "":
 		return test_pickles_id
@@ -224,14 +226,14 @@ static func pickles_id() -> String:
 	return _pickles_cache
 
 
-## Is this one of the owners' IDs? (the owner's two headsets; PICKLES' was
-## one until build 77)
+## Is this one of the owners' IDs? (the owner's two headsets, and PICKLES:
+## out in build 77, back in build 80)
 static func is_owner_id(id: String) -> bool:
-	return id != "" and (id == owner_id() or id == first_owner_id())
+	return id != "" and (id == owner_id() or id == first_owner_id() or id == pickles_id())
 
 
-## (V2.8.0, build 73) Is this one of the owner's own headsets? (Build 77: the
-## same as is_owner_id, now PICKLES isn't an owner.)
+## (V2.8.0, build 73) Is this one of the owner's own headsets (not PICKLES)?
+## Bans and spiritB's things are theirs only.
 static func is_main_owner_id(id: String) -> bool:
 	return id != "" and (id == owner_id() or id == first_owner_id())
 
@@ -771,9 +773,9 @@ func make_unban(target_id: String) -> Dictionary:
 	return {"u": body, "s": identity.sign(Identity.canon(body))}
 
 
-## (build 77) An UNBAN, checked: for this ID, stamped by the owner's own
-## headsets or by a DEVELOPER or CO-DEVELOPER (their pass, the developer's).
-## Its body, or {}.
+## (build 77) An UNBAN, checked: for this ID, stamped by an owner (build 80:
+## PICKLES too) or by a DEVELOPER or CO-DEVELOPER (their pass, the
+## developer's). Its body, or {}.
 static func check_unban(uk: Dictionary, my_id: String) -> Dictionary:
 	if typeof(uk.get("u")) != TYPE_DICTIONARY:
 		return {}
@@ -784,7 +786,7 @@ static func check_unban(uk: Dictionary, my_id: String) -> Dictionary:
 	if not Identity.verify(by, Identity.canon(body), str(uk.get("s", ""))):
 		return {}
 	var who := Identity.id_of(by)
-	if is_main_owner_id(who):
+	if is_owner_id(who):
 		return body
 	var pk = body.get("pass", {})
 	if typeof(pk) == TYPE_DICTIONARY and is_dev_role(str(check_pass(pk, who).get("role", ""))):

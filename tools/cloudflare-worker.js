@@ -41,7 +41,9 @@
 //                made before that is gone in their game too.
 //
 // 3.0.0 (the game's build 77): every role stamped before ROLES_RESET_AT
-// stopped counting, and PICKLES isn't an owner any more.
+// stopped counting, and PICKLES wasn't an owner. 3.0.1 (build 80): PICKLES
+// is an owner again (the SIGNED IN board, UNBAN), but only the owner's own
+// headsets ban.
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
@@ -62,6 +64,10 @@ const PIECES = ["A18", "J16", "D12", "Y19", "U8", "H7", "H20", "Y4", "815", "Q1"
   "K10", "N6", "617", "G9", "214", "T3", "T2", "N13", "45", "911"];
 const PIECES_NEW = ["Z15", "Z13", "R7", "Z5", "R1", "K19", "M3", "P17", "B6", "C14",
   "410", "28", "S18", "N11", "G20", "M2", "E9", "X16", "612", "S4"];
+// (V2.8.0; out in 3.0.0, back in 3.0.1) PICKLES is an owner too: his ID, in
+// pieces the same way
+const PIECES_PICKLES = ["K12", "C19", "615", "N1", "716", "L6", "Z13", "A3", "24", "910",
+  "H20", "317", "N5", "C2", "M14", "L18", "X8", "X7", "P11", "J9"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -74,9 +80,13 @@ function solve(pieces) {
   return spots.join("");
 }
 
-// Is this player ID the owner's? (either of the owner's headsets; PICKLES
-// was an owner from V2.8.0 until 3.0.0)
+// Is this player ID an owner's? (either of the owner's headsets, or PICKLES)
 function isOwner(env, id) {
+  return isMainOwner(env, id) || String(id || "") === solve(PIECES_PICKLES);
+}
+
+// (3.0.1) The owner's own headsets (not PICKLES): only they ban.
+function isMainOwner(env, id) {
   const ids = [solve(PIECES), solve(PIECES_NEW)];
   if (env.TEST_OWNER_ID) ids.push(env.TEST_OWNER_ID); // (only the self-test sets this)
   return ids.includes(String(id || ""));
@@ -226,7 +236,7 @@ async function health(request, env) {
     works = r.ok;
     if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", version: "3.0.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  const out = { worker: "shroom-scramble", version: "3.0.1", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
   if (catalog.problem) out.catalog_problem = catalog.problem;
   return json(out);
 }
@@ -288,7 +298,7 @@ async function remember(env, who, color) {
 async function owner(env, ticket, pass) {
   const who = await signedIn(env, ticket);
   if (!who) return { problem: json({ ok: false, problem: "not signed in" }, 401) };
-  if (isOwner(env, who.gameId)) return { who, isOwner: true };
+  if (isOwner(env, who.gameId)) return { who, isOwner: true, mainOwner: isMainOwner(env, who.gameId) };
   if (pass) {
     const body = await checkPass(env, pass, who.gameId);
     if (body && DEV_ROLES.includes(String(body.role || ""))) return { who, isOwner: false };
@@ -388,7 +398,7 @@ async function ban(request, env) {
   const target = String(b.target || "");
   if (!/^[0-9A-F]{8,20}$/.test(target)) return json({ ok: false, problem: "no such player" }, 400);
   if (!b.unban) {
-    if (!o.isOwner) return json({ ok: false, problem: "only the owner bans" }, 403);
+    if (!o.mainOwner) return json({ ok: false, problem: "only the owner bans" }, 403);
     if (target === o.who.pfid) return json({ ok: false, problem: "not yourself" }, 400);
   }
   let until = 0;

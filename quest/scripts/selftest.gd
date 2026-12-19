@@ -1448,7 +1448,7 @@ func _roles_check() -> Dictionary:
 	res["new_owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "0481f7c022e4af5f20832db8505e9866473a3112c7a77dccb4511c1e252eee74" \
 		and Roles.is_owner_id(Roles.owner_id()) and Roles.is_owner_id(Roles.first_owner_id()) and not Roles.is_owner_id("") \
 		and not Roles.is_owner_id("ABCDEFGHJKLMNPQRSTUV")
-	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 3 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
+	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 4 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
 		and not Roles.owner_name("FUZZY")
 	Roles.test_owner_name_sha = "fuzzy".sha256_text()
 	res["owner_name_checks"] = Roles.owner_name("FUZZY") and Roles.owner_name(" fuzzy ") and not Roles.owner_name("FUZZYS")
@@ -1483,14 +1483,14 @@ func _roles_check() -> Dictionary:
 	var cb := Roles.check_pass(r_own.make_pass(mod.id, "CUSTOM", "BUILDER", {"test": false, "badge": true, "tag": true}), mod.id)
 	res["custom_role"] = Roles.display(cb) == "BUILDER" and not cb["perms"]["test"] and cb["perms"]["badge"] and not cb["perms"]["ban"] \
 		and Roles.color_of(cb) == Roles.CUSTOM_COLOR
-	# (V2.8.0) PICKLES' ID (checked by its fingerprint; build 77: not an owner
-	# any more, not by his ID nor his name), and the developer is the owner's
-	# own headset now
+	# (V2.8.0) PICKLES is an owner too (his ID checked by its fingerprint; out
+	# in build 77, back in build 80), not one of the owner's own headsets; and
+	# the developer is the owner's own headset now
 	var keep_t := Roles.test_owner_id
 	Roles.test_owner_id = ""
-	res["pickles_not_an_owner"] = Identity.is_id(Roles.pickles_id()) \
+	res["pickles_is_an_owner"] = Identity.is_id(Roles.pickles_id()) \
 		and Roles.pickles_id().sha256_text() == "c358a78c601c71b623ae59679a8467ec190a2fd9cddbd8931b79fa08e7f4780a" \
-		and not Roles.is_owner_id(Roles.pickles_id()) and not Roles.owner_name("PICKLES")
+		and Roles.is_owner_id(Roles.pickles_id()) and Roles.owner_name("PICKLES") and not Roles.is_main_owner_id(Roles.pickles_id())
 	res["developer_is_your_headset"] = Roles.is_developer_id(Roles.owner_id()) and not Roles.is_developer_id(Roles.pickles_id()) \
 		and not Roles.is_developer_id(Roles.first_owner_id()) and not Roles.is_developer_id("")
 	Roles.test_owner_id = keep_t
@@ -5136,7 +5136,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.14.0" and Net.same_version("1.14.0") and not Net.same_version("1.13.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.15.0" and Net.same_version("1.15.0") and not Net.same_version("1.14.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5347,7 +5347,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.14.0"
+	res["multiplayer_version"] = Net.PROTO == "1.15.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -8733,10 +8733,10 @@ func _mp10_late() -> Dictionary:
 	return res
 
 
-## (V2.9.1, live: three games; build 77: PICKLES isn't an owner any more)
-## The developer gives PICKLES a role: the room shows his ID like anyone's,
-## the role (a pass stamped after the roles reset) reaches his game, it's the
-## developer's own stamp, and as a DEVELOPER he can lift his own ban.
+## (V2.9.1, live: three games; build 80: PICKLES is an owner again) The
+## developer gives PICKLES (an owner) a role: the room shows the developer his
+## ID (nobody else), the role (a pass stamped after the roles reset) reaches
+## his game, it's the developer's own stamp, and he can't ban.
 func _mp11_pickles() -> Dictionary:
 	var res := {}
 	var net: Net = m.net
@@ -8747,12 +8747,14 @@ func _mp11_pickles() -> Dictionary:
 	Roles.test_owner_id = Identity.id_of(dk.save_to_string(true))
 	Roles.test_owner_name_sha = "devy".sha256_text()
 	Roles.test_pickles_id = m.identity.id
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
 	var keep_path: String = m.profile_path
 	m.profile_path = "user://mp11_pickles_profile.cfg"
 	m.profile.set_value("roles", "pass", "")
 	_mp2_setup("PICKLES", Vector3(0.0, 1.5, 15.0))
-	m.roles.load_saved()
-	res["pickles_not_an_owner"] = not m.roles.is_owner and m.roles.role_name() == "" and not P.owned.has("owner_badge")
+	m.roles.refresh()
+	res["pickles_is_an_owner"] = m.roles.is_owner and not m.roles.is_developer and m.roles.role_name() == "OWNER"
 	net.host_room(false)
 	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
 	res["developer_joined"] = _mp2_run(60.0, func() -> bool:
@@ -8763,11 +8765,11 @@ func _mp11_pickles() -> Dictionary:
 	var got = JSON.parse_string(str(m.profile.get_value("roles", "pass", "")))
 	res["stamped_after_the_reset"] = typeof(got) == TYPE_DICTIONARY and float(got["p"].get("at", 0)) >= Roles.ROLES_RESET_AT
 	res["told_to_restart"] = m.ui.toast_text.begins_with("You got DEVELOPER")
-	# (next start) a DEVELOPER: the Developer menu, the owner's things in the
-	# vents, and he can lift his own ban (not set anyone's)
+	# (next start) an owner who's a DEVELOPER too (build 80: an owner again;
+	# still no bans: only the owner's own headsets ban)
 	m.roles.load_saved()
-	res["now_developer"] = not m.roles.is_owner and m.roles.role_name() == "DEVELOPER" and m.roles.can_dev_objects() \
-		and m.roles.owner_things() and m.roles.can_unban_self() and m.roles.can_unban() and not m.roles.can("ban")
+	res["now_developer_and_owner"] = m.roles.is_owner and m.roles.role_name() == "DEVELOPER" and m.roles.can_dev_objects() \
+		and m.roles.owner_things() and m.roles.can_unban() and not m.roles.can("ban")
 	_mp2_run(20.0, func() -> bool: return net.players.size() == 1)
 	net.leave("")
 	_mp2_run(1.0)
@@ -8806,11 +8808,13 @@ func _mp11_dev() -> Dictionary:
 	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
 	if not res["joined"]:
 		return res
-	# (build 77) not an owner: his ID shows like anyone's
-	res["sees_pickles_id_not_owner"] = _mp2_run(10.0, func() -> bool:
-		return net.players.has(0) and str(net.players[0].get("pid", "")) == pk_id and not bool(net.players[0].get("owner", false)))
+	# the room shows us his ID (he's an owner: nobody else sees it)
+	res["sees_pickles_id"] = _mp2_run(10.0, func() -> bool:
+		return net.players.has(0) and str(net.players[0].get("pid", "")) == pk_id and bool(net.players[0].get("owner", false)))
 	var rg: RoleGiver = m.rolegiver
 	rg.target = 0
+	rg._give("MODERATOR", "", {})
+	res["moderator_refused_for_an_owner"] = m.ui.toast_text.begins_with("They're an owner")
 	rg._give("DEVELOPER", "", {})
 	res["gave_developer"] = m.ui.toast_text == "Gave DEVELOPER to PICKLES"
 	_mp2_run(8.0)
@@ -8822,8 +8826,7 @@ func _mp11_dev() -> Dictionary:
 	return res
 
 
-## (V2.9.1, live; build 77) Someone else in PICKLES' room: his ID shows like
-## anyone's now (he isn't an owner).
+## (V2.9.1, live) Someone else in PICKLES' room doesn't see his ID.
 func _mp11_other() -> Dictionary:
 	var res := {}
 	var net: Net = m.net
@@ -8841,7 +8844,7 @@ func _mp11_other() -> Dictionary:
 	net.join_room(box["id"])
 	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
 	_mp2_run(3.0)
-	res["pickles_id_like_anyones"] = net.players.has(0) and str(net.players[0].get("pid", "")) == pk_id and not bool(net.players[0].get("owner", false))
+	res["pickles_id_hidden"] = net.players.has(0) and str(net.players[0].get("pid", "")) == "" and bool(net.players[0].get("owner", false))
 	_mp2_run(6.0)
 	net.leave("")
 	_mp2_run(1.0)
@@ -9095,6 +9098,14 @@ func _unbans_check() -> Dictionary:
 	u_bad["u"]["at"] = int(u_bad["u"]["at"]) + 5
 	res["unban_stamps"] = not Roles.check_unban(u_own, me).is_empty() and not Roles.check_unban(u_dev, me).is_empty() \
 		and Roles.check_unban(u_mod, me).is_empty() and Roles.check_unban(u_other, me).is_empty() and Roles.check_unban(u_bad, me).is_empty()
+	# (build 80) PICKLES (an owner again; a stand-in here): his UNBAN counts,
+	# his BAN doesn't
+	var keep_pk := Roles.test_pickles_id
+	Roles.test_pickles_id = mod.id
+	var r_pk: Roles = mk.call(mod, true)
+	res["pickles_unbans_not_bans"] = not Roles.check_unban(u_mod, me).is_empty() and r_pk.can_unban() and not r_pk.can("ban") \
+		and Roles.check_ban(r_pk.make_ban(me, 60), me).is_empty()
+	Roles.test_pickles_id = keep_pk
 	# this game banned (by the owner's stamp): an unban made before the ban
 	# doesn't lift it; one after does
 	var keep_ban: Dictionary = r.ban
