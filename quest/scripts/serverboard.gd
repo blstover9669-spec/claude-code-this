@@ -151,18 +151,25 @@ func refresh() -> void:
 	# banned: a red screen with the time left (counting down), and nothing else
 	var roles: Roles = net.main.roles
 	var left := roles.ban_left()
+	info_label.pixel_size = 0.0021
+	info_label.position.y = 0.03
 	face_mat.set_shader_parameter("color", Color("#4a0b10") if left > 0.0 else Color("#1c1034"))
 	if left > 0.0:
 		for id in buttons:
 			_show(id, false)
 		# (build 77: the DEVELOPERs and CO-DEVELOPERs can lift their own too)
 		_show("unban", roles.can_unban_self())
-		title.text = "---------Banned---------"
+		# (build 81) the reason and the time left
+		title.text = "You have been banned"
 		title.pixel_size = 0.0021
 		title.modulate = Color("#ff6b6b")
 		status_label.text = ""
 		net_label.text = ""
-		info_label.text = "You cannot play multiplayer until the ban expires.\n\nTime left: " + Roles.fmt_left(left)
+		var why := roles.ban_reason()
+		# (a bit smaller and lower than usual, under the title)
+		info_label.pixel_size = 0.0018
+		info_label.position.y = -0.01
+		info_label.text = "You can not play until the ban expires\n\nReason: %s\nTime: %s" % [why if why != "" else "not given", Roles.fmt_left(left)]
 		return
 	if broken:
 		for id in buttons:

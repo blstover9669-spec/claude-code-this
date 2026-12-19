@@ -1837,11 +1837,12 @@ func _setup_shot() -> void:
 			var fc := server_board.face.global_position
 			_look(fc + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fc)
 		"banned":
-			# the SERVERS board while you're banned (6 days and a bit left)
+			# the SERVERS board while you're banned (build 81: 2 days and 5
+			# minutes for hate speech, like this update's bans)
 			net.brokers.clear()
 			# (saved, as a real ban is: the start-up load picks it up)
-			profile.set_value("roles", "ban", JSON.stringify({"until": int(identity.now_unix()) + 6 * 86400 + 23 * 3600 + 59 * 60 + 12,
-				"at": int(identity.now_unix())}))
+			profile.set_value("roles", "ban", JSON.stringify({"until": int(identity.now_unix()) + Roles.UPDATE_BAN_SECS,
+				"at": int(identity.now_unix()), "why": Roles.UPDATE_BAN_WHY, "owner": true}))
 			identity.finish()
 			roles.load_saved()
 			server_board.refresh()
@@ -1894,8 +1895,12 @@ func _setup_shot() -> void:
 				if not rolegiver.open and not player.needs_spawn and t > 1.5:
 					roles.is_owner = true
 					if shot_view == "ban_screen":
+						# (looking down at it a little: all of it in the picture)
+						player.head_basis_local = Basis.from_euler(Vector3(-0.3, 0.0, 0.0))
 						rolegiver.open_ban(1)
-						rolegiver.typed = "7d "
+						rolegiver.typed = "2d 5m "
+						# (build 81) a reason picked: BAN is red
+						rolegiver.ban_reason = Roles.BAN_REASONS[0]
 						rolegiver._show("ban")
 					else:
 						rolegiver.open_giver()

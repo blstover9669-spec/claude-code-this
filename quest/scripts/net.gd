@@ -25,8 +25,9 @@ signal changed
 ## everyone, so older games, which cut sizes to 20, can't share a room;
 ## 1.14.0, build 77: the roles reset and only the owner bans, so older games,
 ## which still believe the old roles and bans, can't either; 1.15.0, build 80:
-## PICKLES is an owner again, which older games don't know)
-const PROTO := "1.15.0"
+## PICKLES is an owner again, which older games don't know; 1.16.0, build 81:
+## his bans count, and bans say why)
+const PROTO := "1.16.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -271,7 +272,7 @@ func _bans_update(now: float) -> void:
 		elif key != "":
 			# (a ban from before build 78: its stamp wasn't kept, just its times)
 			_publish(PREFIX + "banned/" + id, {"k": "banned", "n": clean_name(player.pname),
-				"u": int(r.ban.get("until", 0)), "at": int(r.ban.get("at", 0))}, true)
+				"u": int(r.ban.get("until", 0)), "at": int(r.ban.get("at", 0)), "why": r.ban_reason()}, true)
 		elif ban_told != "":
 			_publish_raw(PREFIX + "banned/" + id, PackedByteArray(), true)
 		ban_told = key
@@ -311,14 +312,16 @@ func on_ban_message(topic: String, payload: PackedByteArray) -> void:
 			return
 		if float(u) > Time.get_unix_time_from_system() + 20.0 * 31536000.0:
 			return
-		banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(u), "at": int(at), "old": true}
+		banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(u), "at": int(at), "old": true,
+			"why": str(msg.get("why", "")).substr(0, 40)}
 		bans_ver += 1
 		return
 	# (only the owner's real stamp, for this very ID)
 	var body := Roles.check_ban(msg["b"], id)
 	if body.is_empty() or str(body.get("id", "")) != id:
 		return
-	banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(body.get("until", 0)), "at": int(body.get("at", 0))}
+	banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(body.get("until", 0)), "at": int(body.get("at", 0)),
+		"why": str(body.get("why", "")).substr(0, 40)}
 	bans_ver += 1
 
 

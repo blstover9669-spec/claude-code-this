@@ -140,9 +140,21 @@ const HIT_MAX_AGE := 300.0
 ## (build 77) the roles reset: passes stamped before this (internet time) don't
 ## count, whoever stamped them; the owner gives roles again from here
 const ROLES_RESET_AT := 1797632880
-## (build 78) spiritB's bans from before this (internet time) are lifted (the
-## owner asked): his game lifts them itself
-const SPIRIT_UNBAN_AT := 1797635040
+## (build 81) why someone's banned: the BAN menu's reasons (one must be picked)
+const BAN_REASONS := ["Hate speech (slurs or racial)", "Toxicity", "Cheating", "Harassment"]
+## (build 81) banned by this update (the owner): spiritB's and EntityVR's
+## accounts, by their PlayFab IDs and spiritB's in-game ID (hashed: the IDs
+## themselves aren't in here), for 2 days and 5 minutes from when their game
+## gets it; once a game has had it, never again (UPDATE_BAN_KEY)
+const UPDATE_BANS := ["9c3ad54bf9cbd5d26a2af2ad08840afc7cfec2c40dbdbab291885a05229597d4",
+	"78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a",
+	"b7e026a2cdaf88afe6c2c6acc6d2d47333bf4902fbad792fe03decac27743333",
+	"c84f973fcd9f42c360bc1813abc74723e11ac7f76c99ce90a44037891b75ec4c",
+	"10877f8abe0f4cfddc6347e4414bc0d09052e3fd35fc02b15fa84f2b7de414f4",
+	"7e9af11dd885543d8b6787264d4d8ca6cfc78eccffcd138297a8ebcf74fd39af"]
+const UPDATE_BAN_SECS := 2 * 86400 + 5 * 60
+const UPDATE_BAN_WHY := "Hate speech (slurs or racial)"
+const UPDATE_BAN_KEY := "b81"
 ## (build 77) while banned: the time left is saved this often (msec), and the
 ## internet's time asked again this often, so it's right offline too
 const BAN_SAVE_EVERY := 30000
@@ -161,6 +173,8 @@ static var _first_cache := ""
 static var _pickles_cache := ""
 ## (self-test) someone else plays PICKLES
 static var test_pickles_id := ""
+## (self-test) more hashed IDs this update bans
+static var test_update_bans: Array = []
 
 var main
 var identity: Identity
@@ -178,6 +192,8 @@ var ban := {}
 var left_base := 0.0
 var left_ticks := 0
 var left_saved_at := 0
+## (build 81) the IDs last checked against this update's bans
+var update_checked := ""
 ## the owner's saved custom roles: [{"name", "perms"}]
 var customs: Array = []
 ## closes the game when you get banned (the self-test swaps it out)
@@ -275,9 +291,9 @@ func poll() -> void:
 	# clock stops while the headset sleeps)
 	if identity.time_known and identity.asked_ago() > TIME_ASK_EVERY and main is Node:
 		identity.fetch_time(main)
-	# (build 78) spiritB's own game: a ban from before SPIRIT_UNBAN_AT is lifted
-	if not ban.is_empty() and float(ban.get("at", 0)) < SPIRIT_UNBAN_AT and main.vents != null and main.vents.is_spirit():
-		lifted(SPIRIT_UNBAN_AT)
+	# (build 81) banned by this update? (checked again once PlayFab says who
+	# this is)
+	check_update_ban()
 	# banned: the time left saved now and then (for starting offline)
 	if not ban.is_empty() and identity.net_now() > 0.0 and Time.get_ticks_msec() - left_saved_at > BAN_SAVE_EVERY:
 		left_saved_at = Time.get_ticks_msec()
@@ -372,11 +388,11 @@ func perms() -> Dictionary:
 	var p: Dictionary = perms_of(role)
 	if is_owner:
 		p = DEV_OWNER_PERMS if is_developer or dev_pass() == "DEVELOPER" else ROLE_INFO["OWNER"]["perms"]
-	# (build 77) bans (how long someone can't play): the owner's own headsets
-	# only, whatever a pass says
-	if bool(p.get("ban", false)) != main_owner():
+	# (build 77) bans (how long someone can't play): the owners only (build
+	# 81: PICKLES too), whatever a pass says
+	if bool(p.get("ban", false)) != is_owner:
 		p = p.duplicate()
-		p["ban"] = main_owner()
+		p["ban"] = is_owner
 	return p
 
 
@@ -433,9 +449,17 @@ func can_give() -> bool:
 
 
 ## (build 77) Can you lift your own ban (the SERVERS board's UNBAN)? The
-## owner, an OWNER the owner made, and the DEVELOPERs and CO-DEVELOPERs.
+## owner, an OWNER the owner made, the DEVELOPERs and CO-DEVELOPERs, and
+## (build 81) spiritB. Not a ban from the owner's own headsets: those hold.
 func can_unban_self() -> bool:
-	return can_give() or is_dev_role(str(role.get("role", "")))
+	if bool(ban.get("owner", false)):
+		return false
+	return can_give() or is_dev_role(str(role.get("role", ""))) or (main.vents != null and main.vents.is_spirit())
+
+
+## (build 81) Why you're banned ("" if the ban didn't say).
+func ban_reason() -> String:
+	return str(ban.get("why", ""))
 
 
 ## (build 77) Can you lift other players' bans (the SIGNED IN board's UNBAN)?
@@ -680,19 +704,22 @@ static func hit_role(body: Dictionary) -> String:
 	return str(check_pass(pk, who).get("role", "")) if typeof(pk) == TYPE_DICTIONARY else ""
 
 
-func make_ban(target_id: String, seconds: int, p_pass := {}) -> Dictionary:
+func make_ban(target_id: String, seconds: int, p_pass := {}, why := "") -> Dictionary:
 	var t := identity.net_now()
 	if t <= 0.0:
 		t = identity.now_unix()
 	var body := {"v": 1, "id": target_id, "until": int(t) + seconds, "at": int(t), "by": identity.pub_pem}
+	# (build 81) why (one of BAN_REASONS)
+	if why != "":
+		body["why"] = why.substr(0, 40)
 	if not is_owner:
 		body["pass"] = p_pass if not p_pass.is_empty() else my_pass()
 	return {"b": body, "s": identity.sign(Identity.canon(body))}
 
 
-## A ban, checked: stamped by the owner (build 77: only the owner's own
-## headsets' stamp), for this ID ("" when they couldn't see it, like an
-## owner's). Its body, or {}.
+## A ban, checked: stamped by an owner (build 77: only the owner's own
+## headsets' stamp; build 81: PICKLES' too), for this ID ("" when they
+## couldn't see it, like an owner's). Its body, or {}.
 static func check_ban(bk: Dictionary, my_id: String) -> Dictionary:
 	if typeof(bk.get("b")) != TYPE_DICTIONARY:
 		return {}
@@ -703,9 +730,9 @@ static func check_ban(bk: Dictionary, my_id: String) -> Dictionary:
 	var by := str(body.get("by", ""))
 	if not Identity.verify(by, Identity.canon(body), str(bk.get("s", ""))):
 		return {}
-	# (build 77) only the owner's own stamp: nobody else sets how long
-	# someone can't play
-	if is_main_owner_id(Identity.id_of(by)):
+	# (build 77) only an owner's stamp: nobody else sets how long someone
+	# can't play
+	if is_owner_id(Identity.id_of(by)):
 		return body
 	return {}
 
@@ -715,7 +742,9 @@ func receive_ban(bk: Dictionary) -> bool:
 	var body := check_ban(bk, identity.id)
 	if body.is_empty():
 		return false
-	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0)), "k": bk}
+	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0)), "k": bk,
+		# (build 81) why, and whether it's from the owner's own headsets (those hold)
+		"why": str(body.get("why", "")).substr(0, 40), "owner": is_main_owner_id(Identity.id_of(str(body.get("by", ""))))}
 	var t := identity.net_now()
 	ban["left"] = float(ban["until"]) - (t if t > 0.0 else identity.now_unix())
 	left_base = float(ban["left"])
@@ -727,6 +756,37 @@ func receive_ban(bk: Dictionary) -> bool:
 	main.ui.toast("BANNED", Color("#ff4d4d"), true, 3.0)
 	quit_at = Time.get_ticks_msec() * 0.001 + 1.2
 	return true
+
+
+## (build 81) Banned by this update (UPDATE_BANS: its in-game ID or, once
+## signed in, its PlayFab ID, hashed): 2 days and 5 minutes from now, hate
+## speech, from the owner (no lifting it yourself). Once a game has had it,
+## never again (even if it's lifted early).
+func check_update_ban() -> void:
+	if identity == null or not identity.ready or main.profile.get_value("roles", "update_ban", "") == UPDATE_BAN_KEY:
+		return
+	var pf: String = main.playfab.playfab_id if main.playfab != null else ""
+	var key := identity.id + "/" + pf
+	if key == update_checked:
+		return
+	update_checked = key
+	var list: Array = UPDATE_BANS + test_update_bans
+	if not (identity.id.sha256_text() in list or (pf != "" and pf.sha256_text() in list)):
+		return
+	var t := identity.net_now()
+	if t <= 0.0:
+		t = identity.now_unix()
+	main.profile.set_value("roles", "update_ban", UPDATE_BAN_KEY)
+	if ban.is_empty() or float(ban.get("until", 0)) < t + UPDATE_BAN_SECS:
+		ban = {"until": int(t) + UPDATE_BAN_SECS, "at": int(t), "left": float(UPDATE_BAN_SECS), "why": UPDATE_BAN_WHY, "owner": true}
+		left_base = float(UPDATE_BAN_SECS)
+		left_ticks = Time.get_ticks_msec()
+		main.profile.set_value("roles", "ban", JSON.stringify(ban))
+		print("You were banned: " + UPDATE_BAN_WHY)
+		main.ui.toast("You have been banned", Color("#ff4d4d"), true, 4.0)
+		if main.net != null and main.net.in_room():
+			main.net.leave("")
+	main.profile.save(main.profile_path)
 
 
 ## The owner banned this PlayFab account (the SIGNED IN board): BANNED, and

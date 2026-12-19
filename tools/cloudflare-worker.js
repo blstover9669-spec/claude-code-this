@@ -43,7 +43,7 @@
 // 3.0.0 (the game's build 77): every role stamped before ROLES_RESET_AT
 // stopped counting, and PICKLES wasn't an owner. 3.0.1 (build 80): PICKLES
 // is an owner again (the SIGNED IN board, UNBAN), but only the owner's own
-// headsets ban.
+// headsets ban. 3.0.2 (build 81): PICKLES bans too.
 
 const TITLE = "1A8E9A";
 const API = `https://${TITLE}.playfabapi.com/`;
@@ -236,7 +236,7 @@ async function health(request, env) {
     works = r.ok;
     if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", version: "3.0.1", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  const out = { worker: "shroom-scramble", version: "3.0.2", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
   if (catalog.problem) out.catalog_problem = catalog.problem;
   return json(out);
 }
@@ -398,7 +398,7 @@ async function ban(request, env) {
   const target = String(b.target || "");
   if (!/^[0-9A-F]{8,20}$/.test(target)) return json({ ok: false, problem: "no such player" }, 400);
   if (!b.unban) {
-    if (!o.mainOwner) return json({ ok: false, problem: "only the owner bans" }, 403);
+    if (!o.isOwner) return json({ ok: false, problem: "only the owner bans" }, 403);
     if (target === o.who.pfid) return json({ ok: false, problem: "not yourself" }, 400);
   }
   let until = 0;

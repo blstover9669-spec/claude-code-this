@@ -1267,7 +1267,7 @@ func _build_info(pg: Node3D) -> void:
 ## UNBAN (a few a page).
 func _build_bans(pg: Node3D) -> void:
 	_text(pg, "Player", 0.0003, PAGE_X, 0.11, DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
-	_text(pg, "Time left", 0.0003, 0.06, 0.11, DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_text(pg, "Time left  ·  why", 0.0003, 0.06, 0.11, DIM, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
 	for k in range(BAN_ROWS):
 		var y: float = BAN_Y[k]
 		var row := Node3D.new()
@@ -1310,7 +1310,10 @@ func _refresh_bans() -> void:
 			var t: float = main.identity.net_now()
 			if t <= 0.0:
 				t = Time.get_unix_time_from_system()
-			(r["left"] as Label3D).text = Roles.fmt_left(maxf(0.0, float(e[1]["u"]) - t))
+			# (build 81) the time left, and why (short)
+			var why := str(e[1].get("why", ""))
+			var short := why.get_slice(" (", 0) if why != "" else ""
+			(r["left"] as Label3D).text = Roles.fmt_left(maxf(0.0, float(e[1]["u"]) - t)) + ("  ·  " + short if short != "" else "")
 		else:
 			ban_ids.append("")
 	ban_empty.visible = list.is_empty()

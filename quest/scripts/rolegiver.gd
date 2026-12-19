@@ -15,9 +15,11 @@ extends Node3D
 ## FlatRoleGiver); the owner's private .exe opens it with Shift+F1.
 ##
 ## Also here: the red BAN button at the right of other players' name tags,
-## for the owner and CO-OWNERs. BAN asks how long (typed like 7d or 2h 30m);
-## SUBMIT and their game closes, and they can't play multiplayer until it
-## runs out (online or offline, by the internet's clock).
+## for the owners. BAN asks how long (typed like 7d or 2h 30m) and (build 81)
+## why: Hate speech (slurs or racial), Toxicity, Cheating or Harassment; the
+## BAN button is gray and does nothing until a reason is picked. Then their
+## game closes, and they can't play multiplayer until it runs out (online or
+## offline, by the internet's clock).
 
 const W := 0.64
 const H := 0.5
@@ -48,6 +50,8 @@ var open := false
 var screen := "list"
 var target := -1
 var typed := ""
+## (build 81) the BAN screen's reason ("" none picked yet)
+var ban_reason := ""
 var perms := {"test": true, "badge": true, "tag": true}
 var combo_times: Array = []
 ## on a computer: no floating panel, the flat window shows it (FlatRoleGiver)
@@ -152,6 +156,7 @@ func open_ban(slot: int) -> void:
 		return
 	target = slot
 	typed = ""
+	ban_reason = ""
 	_show("ban")
 	set_open(true)
 
@@ -316,7 +321,13 @@ func _show(s: String) -> void:
 					Color("#ffd166") if i >= 10 else Color("#e9d9ff"))
 			_btn("DEL", "DEL", 0.17, top - 0.075 - 2 * 0.065, 0.13, 0.055, Color("#ffa94d"))
 			info.text = ""
-			_btn("SUBMIT", "SUBMIT", 0.12, -H / 2.0 + 0.045, 0.2, 0.055, BAN_RED)
+			# (build 81) why: one has to be picked
+			for i in range(Roles.BAN_REASONS.size()):
+				var on: bool = ban_reason == Roles.BAN_REASONS[i]
+				_btn("R:%d" % i, Roles.BAN_REASONS[i], -0.155 + (i % 2) * 0.31, -0.095 - (i / 2) * 0.052, 0.3, 0.044,
+					Color("#ff8787") if on else Color("#6c6680"))
+			# BAN: gray (and nothing happens) until a reason is picked
+			_btn("SUBMIT", "BAN", 0.12, -H / 2.0 + 0.045, 0.2, 0.055, BAN_RED if ban_reason != "" else Color("#7a7585"))
 			_btn("CANCEL", "CANCEL", -0.12, -H / 2.0 + 0.045, 0.2, 0.055, Color("#b197fc"))
 
 
@@ -338,6 +349,12 @@ func press(id: String) -> void:
 		var k := id.substr(2)
 		# a unit after a number: a space after it, ready for the next one
 		typed = (typed + k + (" " if k.length() > 1 or not k.is_valid_int() else "")).substr(0, 24)
+		_show("ban")
+		return
+	if id.begins_with("R:"):
+		var ri := int(id.substr(2))
+		if ri >= 0 and ri < Roles.BAN_REASONS.size():
+			ban_reason = Roles.BAN_REASONS[ri]
 		_show("ban")
 		return
 	if id.begins_with("P:"):
@@ -426,6 +443,9 @@ func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 
 
 func _ban() -> void:
+	# (build 81) no reason picked: BAN is gray and does nothing
+	if ban_reason == "":
+		return
 	var secs := Roles.parse_duration(typed)
 	if secs <= 0:
 		main.ui.toast("Type how long, like 7d or 2h 30m", Color("#ffa94d"))
@@ -433,12 +453,12 @@ func _ban() -> void:
 	if not net.players.has(target) or not roles.can("ban"):
 		return
 	var p: Dictionary = net.players[target]
-	var stamp := roles.make_ban(str(p.get("pid", "")), secs)
+	var stamp := roles.make_ban(str(p.get("pid", "")), secs, {}, ban_reason)
 	net.send_direct(target, {"t": "ban", "k": stamp})
 	# (build 77) and on the message boards: the Developer menu's Bans tab
 	# lists them, with UNBAN
 	net.tell_ban(str(p.get("pid", "")), Net.clean_name(str(p.get("name", "?"))), stamp)
-	main.ui.toast("Banned %s for %s" % [str(p.get("name", "?")), Roles.fmt_left(secs)], BAN_RED, true)
+	main.ui.toast("Banned %s for %s (%s)" % [str(p.get("name", "?")), Roles.fmt_left(secs), ban_reason], BAN_RED, true)
 	set_open(false)
 
 

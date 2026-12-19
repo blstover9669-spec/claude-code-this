@@ -1635,6 +1635,14 @@ func _roles_check() -> Dictionary:
 	res["coowner_ban_refused"] = Roles.check_ban(r_co.make_ban(mod.id, 3600, co_pass), mod.id).is_empty() \
 		and Roles.check_ban(r_co.make_ban("", 60, co_pass), own.id).is_empty()
 	res["only_the_owner_bans"] = r_own.can("ban") and not r_co.can("ban") and not bool(Roles.ROLE_INFO["CO-OWNER"]["perms"]["ban"])
+	# (build 81) a ban says why; PICKLES (an owner; a stand-in here) bans too
+	var bw := Roles.check_ban(r_own.make_ban(mod.id, 60, {}, "Cheating"), mod.id)
+	var keep_pk2 := Roles.test_pickles_id
+	Roles.test_pickles_id = co.id
+	var r_pk2: Roles = mk.call(co, true)
+	res["ban_says_why_pickles_bans"] = str(bw.get("why", "")) == "Cheating" and r_pk2.can("ban") \
+		and not Roles.check_ban(r_pk2.make_ban(mod.id, 60, {}, "Toxicity"), mod.id).is_empty()
+	Roles.test_pickles_id = keep_pk2
 	# (build 77) the roles reset: a pass stamped before it doesn't count
 	var old_body := {"v": 1, "id": mod.id, "role": "MODERATOR", "name": "", "perms": Roles.ROLE_INFO["MODERATOR"]["perms"],
 		"at": Roles.ROLES_RESET_AT - 60, "by": own.pub_pem}
@@ -1796,6 +1804,28 @@ func _roles_check() -> Dictionary:
 	res["flat_ban_typing"] = Roles.parse_duration(rg.typed) == 2 * 3600 + 30 * 60
 	fg.key(KEY_O)
 	res["flat_m_then_o_is_months"] = rg.typed.ends_with("mo ")
+	# (build 81) the reasons; BAN gray and doing nothing until one is picked
+	rg.typed = "1h"
+	rg.ban_reason = ""
+	rg._show("ban")
+	fg._process(0.0)
+	var bnames: Array = buttons_now.call()
+	var gray_ban: Dictionary = rg.buttons.filter(func(b): return b["id"] == "SUBMIT")[0]
+	var gray_col: Color = (gray_ban["mat"] as ShaderMaterial).get_shader_parameter("color")
+	var keep_pl2: Dictionary = m.net.players
+	m.net.players = {4: {"name": "TROLLY", "pid": "K7M2X9QP4RT8ZB3WN6HD", "peer": 91}}
+	rg.target = 4
+	var sends_before: String = m.ui.toast_text
+	fg.key(KEY_ENTER)
+	var nothing_without: bool = rg.open and rg.screen == "ban" and m.ui.toast_text == sends_before
+	fg.click("R:0")
+	fg._process(0.0)
+	var red_ban: Dictionary = rg.buttons.filter(func(b): return b["id"] == "SUBMIT")[0]
+	var red_col: Color = (red_ban["mat"] as ShaderMaterial).get_shader_parameter("color")
+	res["ban_needs_a_reason"] = bnames.has("Hate speech (slurs or racial)") and bnames.has("Toxicity") and bnames.has("Cheating") \
+		and bnames.has("Harassment") and bnames.has("BAN") and gray_col.s < 0.2 and nothing_without \
+		and rg.ban_reason == "Hate speech (slurs or racial)" and red_col.r > 0.9 and red_col.g < 0.5
+	m.net.players = keep_pl2
 	fg.key(KEY_ESCAPE)
 	fg._process(0.0)
 	res["flat_esc_closes"] = not rg.open and not fg.visible
@@ -4706,6 +4736,8 @@ func _mp3_host() -> Dictionary:
 	_mp2_run(4.0)
 	m.rolegiver.target = s
 	m.rolegiver.typed = "1m"
+	# (build 81) a reason has to be picked
+	m.rolegiver.ban_reason = Roles.BAN_REASONS[1]
 	m.rolegiver._ban()
 	res["banned_one_left"] = _mp2_run(15.0, func() -> bool: return net.players.size() == 1)
 	net.leave("")
@@ -4766,7 +4798,8 @@ func _mp3_join() -> Dictionary:
 	_mp2_run(2.0)
 	res["game_closed"] = quits[0] > 0
 	m.server_board.refresh()
-	res["board_red"] = m.server_board.title.text == "---------Banned---------" and m.server_board.info_label.text.contains("Time left:")
+	res["board_red"] = m.server_board.title.text == "You have been banned" and m.server_board.info_label.text.begins_with("You can not play until the ban expires") \
+		and m.server_board.info_label.text.contains("Reason: Toxicity") and m.server_board.info_label.text.contains("Time: ")
 	res["board_text"] = m.server_board.info_label.text
 	net.leave("")
 	_mp2_run(1.0)
@@ -5136,7 +5169,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.15.0" and Net.same_version("1.15.0") and not Net.same_version("1.14.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.16.0" and Net.same_version("1.16.0") and not Net.same_version("1.15.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5347,7 +5380,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.15.0"
+	res["multiplayer_version"] = Net.PROTO == "1.16.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -8769,7 +8802,7 @@ func _mp11_pickles() -> Dictionary:
 	# still no bans: only the owner's own headsets ban)
 	m.roles.load_saved()
 	res["now_developer_and_owner"] = m.roles.is_owner and m.roles.role_name() == "DEVELOPER" and m.roles.can_dev_objects() \
-		and m.roles.owner_things() and m.roles.can_unban() and not m.roles.can("ban")
+		and m.roles.owner_things() and m.roles.can_unban() and m.roles.can("ban")
 	_mp2_run(20.0, func() -> bool: return net.players.size() == 1)
 	net.leave("")
 	_mp2_run(1.0)
@@ -9103,8 +9136,8 @@ func _unbans_check() -> Dictionary:
 	var keep_pk := Roles.test_pickles_id
 	Roles.test_pickles_id = mod.id
 	var r_pk: Roles = mk.call(mod, true)
-	res["pickles_unbans_not_bans"] = not Roles.check_unban(u_mod, me).is_empty() and r_pk.can_unban() and not r_pk.can("ban") \
-		and Roles.check_ban(r_pk.make_ban(me, 60), me).is_empty()
+	res["pickles_bans_and_unbans"] = not Roles.check_unban(u_mod, me).is_empty() and r_pk.can_unban() and r_pk.can("ban") \
+		and not Roles.check_ban(r_pk.make_ban(me, 60), me).is_empty()
 	Roles.test_pickles_id = keep_pk
 	# this game banned (by the owner's stamp): an unban made before the ban
 	# doesn't lift it; one after does
@@ -9223,6 +9256,7 @@ func _unbans_check() -> Dictionary:
 	net.players = {5: {"name": "TROLLY", "pid": mod.id, "peer": 90}}
 	rgv.target = 5
 	rgv.typed = "1d"
+	rgv.ban_reason = Roles.BAN_REASONS[2]
 	rgv._ban()
 	var rg_told: Array = net.board_sent.filter(func(e): return e[0] == Net.PREFIX + "banned/" + mod.id and e[2] == true)
 	res["ban_goes_on_the_boards"] = rg_told.size() == 1 and str(rg_told[0][1]).contains("TROLLY")
@@ -9230,18 +9264,31 @@ func _unbans_check() -> Dictionary:
 	net.players = keep_players
 	rgv.set_open(false)
 	net.fake_online = keep_online
-	# (build 78) spiritB's own game: a ban from before build 78 is lifted; one
-	# after stays; a PlayFab ban doesn't close his game
+	# (build 81) spiritB's own game: the owner's ban holds (no UNBAN for him),
+	# another owner's (PICKLES') he can lift himself; a PlayFab ban closes his
+	# game again; the same for a DEVELOPER
 	var v: Vents = m.vents
 	var keep_sid: String = v.spirit_id
 	v.spirit_id = me.sha256_text()
-	r.ban = {"until": int(t) + 86400 * 30, "at": Roles.SPIRIT_UNBAN_AT - 600, "left": 86400.0 * 30}
-	m.ui.toast("")
-	r.poll()
-	var lifted_old: bool = r.ban.is_empty() and m.ui.toast_text == "You were unbanned!"
-	r.ban = {"until": Roles.SPIRIT_UNBAN_AT + 86400 * 30, "at": Roles.SPIRIT_UNBAN_AT + 60, "left": 86400.0}
-	r.poll()
-	var new_stays := not r.ban.is_empty()
+	var keep_pk3 := Roles.test_pickles_id
+	Roles.test_pickles_id = mod.id
+	r.receive_ban(r_own.make_ban(me, 3600, {}, "Hate speech (slurs or racial)"))
+	r.quit_at = -1.0
+	var owner_holds: bool = bool(r.ban.get("owner", false)) and not r.can_unban_self() and r.ban_reason() == "Hate speech (slurs or racial)"
+	var r_pickles: Roles = mk.call(mod, true)
+	r.receive_ban(r_pickles.make_ban(me, 3600, {}, "Toxicity"))
+	r.quit_at = -1.0
+	var others_he_lifts: bool = not bool(r.ban.get("owner", true)) and r.can_unban_self()
+	v.spirit_id = keep_sid
+	var keep_role2: Dictionary = r.role
+	r.role = {"role": "CO-DEVELOPER"}
+	var dev_lifts_others: bool = r.can_unban_self()
+	r.receive_ban(r_own.make_ban(me, 3600, {}, "Cheating"))
+	r.quit_at = -1.0
+	var dev_not_owners: bool = not r.can_unban_self()
+	r.role = keep_role2
+	Roles.test_pickles_id = keep_pk3
+	v.spirit_id = me.sha256_text()
 	r.ban = {}
 	var pf: PlayFab = m.playfab
 	var keep_fake: Callable = pf.fake
@@ -9251,15 +9298,47 @@ func _unbans_check() -> Dictionary:
 	r.quit_at = -1.0
 	pf.state = "off"
 	pf.sign_in()
-	var spirit_stays_in := pf.state == "banned" and r.quit_at < 0.0
-	v.spirit_id = keep_sid
-	pf.state = "off"
-	pf.sign_in()
-	var others_close := pf.state == "banned" and r.quit_at > 0.0
+	var spirit_closes := pf.state == "banned" and r.quit_at > 0.0
 	r.quit_at = -1.0
 	pf.fake = keep_fake
 	pf.state = keep_state
-	res["spirit_unbanned"] = lifted_old and new_stays and spirit_stays_in and others_close
+	v.spirit_id = keep_sid
+	res["owner_bans_hold"] = owner_holds and others_he_lifts and dev_lifts_others and dev_not_owners and spirit_closes
+	# (build 81) banned by this update: by its in-game ID or its PlayFab ID
+	# (hashed), 2 days 5 minutes, hate speech, the owner's (no lifting it
+	# yourself); once, not again after it's lifted
+	res["update_bans_spirit_and_entity"] = Roles.UPDATE_BANS.size() == 6 and Roles.UPDATE_BANS.has(keep_sid) \
+		and Roles.UPDATE_BANS.has(v.spirit_pf) and Roles.UPDATE_BAN_SECS == 2 * 86400 + 5 * 60 \
+		and Roles.UPDATE_BAN_WHY == "Hate speech (slurs or racial)" and not Roles.UPDATE_BANS.has(me.sha256_text())
+	r.ban = {}
+	m.profile.set_value("roles", "update_ban", "")
+	r.update_checked = ""
+	r.check_update_ban()
+	var not_us := r.ban.is_empty()
+	Roles.test_update_bans = [me.sha256_text()]
+	r.update_checked = ""
+	r.check_update_ban()
+	var tnow: float = m.identity.now_unix()
+	var applied: bool = not r.ban.is_empty() and absf(float(r.ban["until"]) - (tnow + Roles.UPDATE_BAN_SECS)) < 5.0 \
+		and r.ban_reason() == Roles.UPDATE_BAN_WHY and bool(r.ban.get("owner", false)) and not r.can_unban_self() \
+		and m.ui.toast_text == "You have been banned"
+	r.unban()
+	r.update_checked = ""
+	r.check_update_ban()
+	var once: bool = r.ban.is_empty()
+	# (by the PlayFab ID, once signed in)
+	m.profile.set_value("roles", "update_ban", "")
+	var keep_pfid: String = pf.playfab_id
+	pf.playfab_id = "AB12CD34EF56A0FF"
+	Roles.test_update_bans = ["AB12CD34EF56A0FF".sha256_text()]
+	r.update_checked = ""
+	r.check_update_ban()
+	var by_pf: bool = not r.ban.is_empty()
+	pf.playfab_id = keep_pfid
+	Roles.test_update_bans = []
+	r.ban = {}
+	m.profile.set_value("roles", "update_ban", "")
+	res["update_ban_works"] = not_us and applied and once and by_pf
 	r.ban = keep_ban
 	r.quit_fn = keep_quit
 	Roles.test_owner_id = keep_tid
@@ -9299,6 +9378,7 @@ func _mp12_boss() -> Dictionary:
 	var rg: RoleGiver = m.rolegiver
 	rg.target = int(slot["s"])
 	rg.typed = "1d"
+	rg.ban_reason = Roles.BAN_REASONS[3]
 	rg._ban()
 	res["ban_on_the_board"] = _mp2_run(10.0, func() -> bool: return net.banned_list.has(pid))
 	# (the CO-DEVELOPER's UNBAN takes it off the board)
