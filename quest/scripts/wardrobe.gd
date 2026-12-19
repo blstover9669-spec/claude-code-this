@@ -33,7 +33,7 @@ const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa
 const TOS_VERSION := 2
 const TOS_WAIT := 10.0
 const TOS_GAME := "-Shroom Scramble-TOS-\n\nThis game is made by AI to test if this AI called \"Claude\" can make APKs (Android Package Kits), which... turned out to become a game for the original prompter, who can be called \"he/him/person\".\n\nAny other APKs of this game from a different link can be a virus."
-const TOS_MULTI := "-Shroom Scramble-Multiplayer TOS-\n\nAny mods that are used/abused in a server will result in a ban from that server. Doing it again can result in a 7-day tempBan.\n\nAllowed menus: mod checkers and TexturePacks.\n\nMod checkers must be named ModChecker or TexturePack.\n\nRooms can be checked for moderation."
+const TOS_MULTI := "-Shroom Scramble-Multiplayer TOS-\n\nAny mods that are used/abused in a server will result in a ban from that server. Doing it again can result in a 7-day tempBan \n\nMod checkers must be named ModChecker or TexturePack.\n\nRooms can be checked for moderation."
 ## the OWNER badge was free to grab in V1.0.2 only; it's out of the shop now
 ## (whoever got it keeps it: saves survive updates)
 const OWNER_IN_SHOP := false
