@@ -5403,6 +5403,63 @@ func _spirit_check() -> Dictionary:
 	return res
 
 
+## (SteamVR copy) VR on computers: the SteamVR copy keeps OpenXR on (the
+## keyboard copies turn it off with their own tag, "noxr": every computer
+## has the "pc" tag, so turning it off for "pc" turned it off for SteamVR
+## too), real OpenGL (VR can't use ANGLE), and the controllers SteamVR uses
+## have their buttons (Index: the menu on the left trackpad, its system
+## button is SteamVR's).
+func _steamvr_check() -> Dictionary:
+	var res := {}
+	res["openxr_on_by_default"] = bool(ProjectSettings.get_setting("xr/openxr/enabled"))
+	res["not_off_for_every_computer"] = not ProjectSettings.has_setting("xr/openxr/enabled.pc") \
+		and ProjectSettings.has_setting("xr/openxr/enabled.noxr") and not bool(ProjectSettings.get_setting("xr/openxr/enabled.noxr"))
+	res["steamvr_real_opengl"] = ProjectSettings.has_setting("rendering/gl_compatibility/fallback_to_angle.steamvr") \
+		and not bool(ProjectSettings.get_setting("rendering/gl_compatibility/fallback_to_angle.steamvr")) \
+		and (ProjectSettings.get_setting("rendering/gl_compatibility/force_angle_on_devices.steamvr", [0]) as Array).is_empty()
+	var cf := ConfigFile.new()
+	var presets := {}
+	if cf.load("res://export_presets.cfg") == OK:
+		for sec in cf.get_sections():
+			if cf.has_section_key(sec, "name"):
+				presets[str(cf.get_value(sec, "name"))] = {"features": str(cf.get_value(sec, "custom_features", "")).split(","), "sec": sec}
+	var svr: Dictionary = presets.get("WindowsSteamVR", {})
+	var sf: PackedStringArray = svr.get("features", PackedStringArray())
+	res["steamvr_preset"] = sf.has("steamvr") and sf.has("owner_exe") and not sf.has("noxr") \
+		and str(cf.get_value(str(svr.get("sec", "")), "platform", "")) == "Windows Desktop" \
+		and int(cf.get_value(str(svr.get("sec", "")) + ".options", "application/export_angle", 0)) == 2
+	var flat := true
+	for n in ["Windows", "WindowsOwner"]:
+		flat = flat and (presets.get(n, {}).get("features", PackedStringArray()) as PackedStringArray).has("noxr")
+	var quest_vr := true
+	for n in ["Quest", "QuestMod", "QuestNonSaver"]:
+		quest_vr = quest_vr and presets.has(n) and not (presets[n]["features"] as PackedStringArray).has("noxr")
+	res["keyboard_copies_no_vr_quest_vr"] = flat and quest_vr
+	# the controllers' buttons
+	var am: OpenXRActionMap = load("res://openxr_action_map.tres")
+	var bound := {}
+	for ip in am.get_interaction_profiles():
+		var prof: OpenXRInteractionProfile = ip
+		var acts := {}
+		for i in range(prof.get_binding_count()):
+			var b: OpenXRIPBinding = prof.get_binding(i)
+			if b.action:
+				acts[b.action.resource_name] = acts.get(b.action.resource_name, []) + [str(b.get("binding_path"))]
+		bound[prof.interaction_profile_path] = acts
+	var all := ["grip", "trigger", "primary", "ax_button", "by_button", "menu_button"]
+	var need := {"/interaction_profiles/oculus/touch_controller": all, "/interaction_profiles/valve/index_controller": all,
+		"/interaction_profiles/htc/vive_controller": ["grip", "trigger", "primary", "menu_button"],
+		"/interaction_profiles/microsoft/motion_controller": ["grip", "trigger", "primary", "menu_button"]}
+	var ok := true
+	for path in need:
+		for a in need[path]:
+			ok = ok and bound.has(path) and (bound[path] as Dictionary).has(a)
+	res["steamvr_controllers_bound"] = ok
+	res["index_menu_on_left_trackpad"] = bound.get("/interaction_profiles/valve/index_controller", {}).get("menu_button", []).has("/user/hand/left/input/trackpad/force")
+	res["a_computer"] = m.pc
+	return res
+
+
 ## (build 82) FIN: an owner like PICKLES by his ID (here in the game: no pass,
 ## nothing on the Worker), with the developer's things (the Developer menu,
 ## its Objects tab, the DEVELOPER cap) but the OWNER nametag; his SHARK FIN
@@ -6257,6 +6314,10 @@ func _og_check() -> Dictionary:
 	m.profile_path = "user://selftest_profile.cfg"
 	if m.profile.has_section("og"):
 		m.profile.erase_section("og")
+	# (and what the stand loaded at the start: this computer's own save may
+	# already say it's gone, now that it's past the 14th)
+	var keep_gone: bool = o.gone
+	o.gone = false
 	var at := func(y: int, mo: int, d: int, hr: int, mi: int, sec: int) -> float:
 		return float(Time.get_unix_time_from_datetime_dict({"year": y, "month": mo, "day": d, "hour": hr, "minute": mi, "second": sec}))
 	var texts := [OGStand.leaves_text(at.call(2026, 12, 11, 15, 0, 0)), OGStand.leaves_text(at.call(2026, 12, 12, 9, 0, 0)),
@@ -6364,6 +6425,9 @@ func _og_check() -> Dictionary:
 	m.profile_path = keep_path
 	P.owned = keep_owned
 	P.set_face_badge(keep_face)
+	o.gone = keep_gone
+	o.fake_now = -1.0
+	o._check()
 	return res
 
 
@@ -8047,7 +8111,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -8186,6 +8250,7 @@ func run(main) -> void:
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 	print("SELFTEST_SPIRIT ", JSON.stringify(_spirit_check()))
 	print("SELFTEST_FIN ", JSON.stringify(_fin_check()))
+	print("SELFTEST_STEAMVR ", JSON.stringify(_steamvr_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))

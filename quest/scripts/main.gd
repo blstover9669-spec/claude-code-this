@@ -105,6 +105,11 @@ var desk_view_was := ""
 var pc := false
 ## the owner's private .exe: Shift+F1 opens the role giver as a flat window
 var owner_exe := false
+## the SteamVR copy for computers: VR through SteamVR (OpenXR); with no
+## headset it plays like the computer version
+var steamvr := false
+## (VR) what the headset's session went through (begun, visible, focussed)
+var xr_states: Array = []
 var flat_giver: FlatRoleGiver
 ## voice chat in rooms, and the "You're not alone" scare (private rooms)
 var voice: VoiceChat
@@ -144,7 +149,9 @@ const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hol
 func _ready() -> void:
 	args = OS.get_cmdline_user_args()
 	web = OS.has_feature("web")
-	pc = not web and (OS.has_feature("pc") or "--pc" in args)
+	# (the SteamVR copy is a computer version too, but with VR on)
+	steamvr = OS.has_feature("steamvr") or "--steamvr" in args
+	pc = not web and (OS.has_feature("pc") or steamvr or "--pc" in args)
 	owner_exe = OS.has_feature("owner_exe") or "--owner-exe" in args
 	if OS.has_feature("nonsaver") or "--nonsaver" in args:
 		nonsaver_start()
@@ -154,6 +161,10 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		xr_on = true
 		xr_interface.connect("pose_recentered", _on_recentered)
+		# (the SteamVR copy's check: what the headset's session went through)
+		for sig in ["session_begun", "session_visible", "session_focussed"]:
+			if xr_interface.has_signal(sig):
+				xr_interface.connect(sig, func() -> void: xr_states.append(sig))
 	_make_fonts()
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
@@ -189,6 +200,9 @@ func _ready() -> void:
 		pending_first_room = not has_saved_name or tos_needed() or tutorial_needed()
 		if not pending_first_room:
 			get_tree().create_timer(2.5).timeout.connect(_hello)
+		for a in args:
+			if a.begins_with("--vrprobe="):
+				get_tree().create_timer(float(a.substr(10))).timeout.connect(_vr_probe)
 	else:
 		mode = "attract"
 		player.visible = false
@@ -239,7 +253,14 @@ func _make_web_ui(pc_card := false) -> void:
 	card.add_child(box)
 	var title := _web_label("SHROOM SCRAMBLE", 46, Color("#ffd166"))
 	box.add_child(title)
-	box.add_child(_web_label("On your computer: keyboard and mouse" if pc_card else "Mode 2: New  ·  the Quest app in your browser", 20, Color("#e9d9ff")))
+	var sub := "On your computer: keyboard and mouse" if pc_card else "Mode 2: New  ·  the Quest app in your browser"
+	if pc_card and steamvr:
+		# (the SteamVR copy, but VR didn't start)
+		sub = "No VR headset found. Turn on your headset and SteamVR, then open the game again. Or play here with keyboard and mouse."
+	var sub_label := _web_label(sub, 20, Color("#e9d9ff"))
+	sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub_label.custom_minimum_size = Vector2(460, 0)
+	box.add_child(sub_label)
 	if not pc_card:
 		web_vr_btn = _web_button("Checking for VR...", Color("#51cf66"))
 		web_vr_btn.disabled = true
@@ -961,7 +982,7 @@ func _build() -> void:
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
 	_christmas_badge()
-	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else ("a computer" if pc else "the web"), "on" if xmas else "off"])
+	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else (("a computer in SteamVR" if xr_on else "a computer") if pc else "the web"), "on" if xmas else "off"])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 
@@ -1136,6 +1157,21 @@ func _on_player_respawn() -> void:
 	# during a round the void knocks you out; otherwise you just pop back in
 	if not game.on_fell(player):
 		ui.toast("Whoops! Back to the meadow", Color("#7bdff2"))
+
+
+## (the SteamVR copy, tested on a computer with a pretend headset) How VR is
+## going: the session, the head, the hands and their controllers, the frames.
+func _vr_probe() -> void:
+	var hands := []
+	for h in player.hands:
+		var tr := XRServer.get_tracker(VRPlayer.TRACKERS[h.side]) as XRPositionalTracker
+		hands.append({"tracked": h.tracked, "pose": str(h.pose_name), "profile": tr.profile if tr else "",
+			"at": [snappedf(h.local.x, 0.01), snappedf(h.local.y, 0.01), snappedf(h.local.z, 0.01)]})
+	print("VRPROBE ", JSON.stringify({"xr_on": xr_on, "mode": mode, "steamvr": steamvr, "states": xr_states,
+		"head_y": snappedf(player.head_local.y, 0.01), "spawned": not player.needs_spawn, "in_world": player.rig_pos.y > -50.0,
+		"room_mode": player.room_mode, "hands": hands, "frames": Engine.get_frames_drawn(), "fps": Engine.get_frames_per_second(),
+		"refresh": xr_interface.get("display_refresh_rate") if xr_interface else 0.0, "use_xr": get_viewport().use_xr}))
+	get_tree().quit()
 
 
 func _on_recentered() -> void:

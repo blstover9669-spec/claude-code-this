@@ -36,11 +36,13 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.969, 0.788, 0.678, 1)
+gl_compatibility/fallback_to_angle.steamvr=false
+gl_compatibility/force_angle_on_devices.steamvr=[]
 
 [xr]
 
 openxr/enabled=true
-openxr/enabled.pc=false
+openxr/enabled.noxr=false
 openxr/reference_space=2
 openxr/foveation_level=3
 openxr/foveation_dynamic=true
