@@ -165,6 +165,11 @@ func _ready() -> void:
 		for sig in ["session_begun", "session_visible", "session_focussed"]:
 			if xr_interface.has_signal(sig):
 				xr_interface.connect(sig, func() -> void: xr_states.append(sig))
+	# (the SteamVR copy) VR didn't start: this computer's VR runtime may be
+	# another one (the Meta Quest Link app makes itself the computer's), so
+	# open again with SteamVR's own, once
+	if steamvr and not xr_on and not web and _steamvr_retry():
+		return
 	_make_fonts()
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
@@ -210,6 +215,8 @@ func _ready() -> void:
 		_web_setup()
 	elif pc and not xr_on and shot_path == "":
 		_make_web_ui(true)
+		if steamvr:
+			print("VR didn't start: " + vr_why().replace("\n", " | "))
 	if shot_path != "":
 		_setup_shot()
 	else:
@@ -256,11 +263,18 @@ func _make_web_ui(pc_card := false) -> void:
 	var sub := "On your computer: keyboard and mouse" if pc_card else "Mode 2: New  ·  the Quest app in your browser"
 	if pc_card and steamvr:
 		# (the SteamVR copy, but VR didn't start)
-		sub = "No VR headset found. Turn on your headset and SteamVR, then open the game again. Or play here with keyboard and mouse."
+		sub = "VR didn't start.\n1. Put your headset on and connect it to SteamVR.\n2. In SteamVR: Settings, OpenXR, Set SteamVR as OpenXR runtime.\n3. Open the game again.\nOr press PLAY to play with keyboard and mouse."
 	var sub_label := _web_label(sub, 20, Color("#e9d9ff"))
 	sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub_label.custom_minimum_size = Vector2(460, 0)
+	sub_label.custom_minimum_size = Vector2(560 if pc_card and steamvr else 460, 0)
 	box.add_child(sub_label)
+	if pc_card and steamvr:
+		# why (for a picture to send): this computer's VR runtime and what
+		# OpenXR said
+		var why := _web_label(vr_why(), 13, Color("#a99bc9"))
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		why.custom_minimum_size = Vector2(560, 0)
+		box.add_child(why)
 	if not pc_card:
 		web_vr_btn = _web_button("Checking for VR...", Color("#51cf66"))
 		web_vr_btn.disabled = true
@@ -1157,6 +1171,76 @@ func _on_player_respawn() -> void:
 	# during a round the void knocks you out; otherwise you just pop back in
 	if not game.on_fell(player):
 		ui.toast("Whoops! Back to the meadow", Color("#7bdff2"))
+
+
+## (the SteamVR copy) SteamVR's own VR runtime file (steamxr_win64.json):
+## where SteamVR says it is, or Steam's usual folder ("" if not found).
+## (--steamvr-json= for testing on other computers.)
+func steamvr_runtime_json() -> String:
+	var tries := []
+	for a in args:
+		if a.begins_with("--steamvr-json="):
+			tries.append(a.substr(15))
+	if tries.is_empty() and OS.get_name() == "Windows":
+		var la := OS.get_environment("LOCALAPPDATA")
+		if la != "":
+			var f := FileAccess.open(la.path_join("openvr").path_join("openvrpaths.vrpath"), FileAccess.READ)
+			if f:
+				var j = JSON.parse_string(f.get_as_text())
+				if typeof(j) == TYPE_DICTIONARY and typeof(j.get("runtime")) == TYPE_ARRAY:
+					for r in j["runtime"]:
+						tries.append(str(r).path_join("steamxr_win64.json"))
+		for pf in [OS.get_environment("ProgramFiles(x86)"), OS.get_environment("ProgramFiles")]:
+			if pf != "":
+				tries.append(str(pf).path_join("Steam").path_join("steamapps").path_join("common").path_join("SteamVR").path_join("steamxr_win64.json"))
+	for t in tries:
+		if FileAccess.file_exists(t):
+			return t
+	return ""
+
+
+## (the SteamVR copy) Opens the game again with SteamVR's runtime for VR
+## (only once: --xr-retry), and this one closes. False if it can't.
+func _steamvr_retry() -> bool:
+	if "--xr-retry" in args:
+		return false
+	var json := steamvr_runtime_json()
+	if json == "" or OS.get_environment("XR_RUNTIME_JSON") == json:
+		return false
+	OS.set_environment("XR_RUNTIME_JSON", json)
+	var again := PackedStringArray(["--", "--xr-retry"])
+	again.append_array(args)
+	var pid := OS.create_process(OS.get_executable_path(), again)
+	if pid <= 0:
+		return false
+	print("VR didn't start: opening again with SteamVR's runtime (%s)" % json)
+	get_tree().quit()
+	return true
+
+
+## (the SteamVR copy) Why VR didn't start: this computer's VR runtime, and
+## the last things OpenXR said (from the game's log).
+func vr_why() -> String:
+	var lines := []
+	if OS.get_name() == "Windows":
+		var out := []
+		var rt := "none set"
+		if OS.execute("reg", ["query", "HKLM\\SOFTWARE\\Khronos\\OpenXR\\1", "/v", "ActiveRuntime"], out) == 0 and not out.is_empty():
+			var t := str(out[0]).to_lower()
+			rt = "SteamVR" if t.contains("steamxr") else ("Meta Quest Link" if t.contains("oculus") else ("Virtual Desktop" if t.contains("virtualdesktop") \
+				else ("Windows Mixed Reality" if t.contains("mixedreality") else str(out[0]).strip_edges().get_file())))
+		lines.append("This PC's VR runtime: " + rt)
+	var env_rt := OS.get_environment("XR_RUNTIME_JSON")
+	if env_rt != "":
+		lines.append("Tried: " + env_rt.get_file())
+	var f := FileAccess.open("user://logs/godot.log", FileAccess.READ)
+	if f:
+		var said := []
+		for l in f.get_as_text().split("\n"):
+			if l.contains("OpenXR") or l.contains("XR_ERROR"):
+				said.append(l.strip_edges().substr(0, 110))
+		lines.append_array(said.slice(-3))
+	return "\n".join(lines)
 
 
 ## (the SteamVR copy, tested on a computer with a pretend headset) How VR is

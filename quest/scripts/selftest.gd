@@ -5457,6 +5457,18 @@ func _steamvr_check() -> Dictionary:
 	res["steamvr_controllers_bound"] = ok
 	res["index_menu_on_left_trackpad"] = bound.get("/interaction_profiles/valve/index_controller", {}).get("menu_button", []).has("/user/hand/left/input/trackpad/force")
 	res["a_computer"] = m.pc
+	# VR didn't start: SteamVR's runtime file is found (there: opens again
+	# with it, once); not there: no opening again, the card says why
+	var keep_args = m.args
+	m.args = PackedStringArray(["--steamvr-json=res://project.godot"])
+	var found: bool = m.steamvr_runtime_json() == "res://project.godot"
+	m.args = PackedStringArray(["--steamvr-json=res://no_such_runtime.json"])
+	var not_found: bool = m.steamvr_runtime_json() == "" and not m._steamvr_retry()
+	m.args = PackedStringArray(["--xr-retry", "--steamvr-json=res://project.godot"])
+	var only_once: bool = not m._steamvr_retry()
+	m.args = keep_args
+	res["steamvr_runtime_found_once"] = found and not_found and only_once
+	res["card_says_why"] = m.vr_why() is String
 	return res
 
 
