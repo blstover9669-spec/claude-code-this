@@ -1518,6 +1518,22 @@ func _fake_room() -> void:
 		av.update(0.016, t + 0.6)
 
 
+## (build 82, shots) You're FIN: his ID (a stand-in: this game's own), his
+## name and the OWNER badge, so an owner with the developer's things; his
+## SHARK FIN, and a hat he can't wear (it stays off).
+func _shot_fin() -> void:
+	identity.finish()
+	ui.my_id = identity.id
+	Roles.test_fin_id = identity.id
+	player.pname = "FIN"
+	player.owned = PackedStringArray(["owner_badge", "horns"])
+	roles.load_saved()
+	roles.keep_fin_things()
+	player.nametag_on = true
+	# (no ID line: it's the stand-in's, not his)
+	player.set_tags(roles.role_name(), roles.role_color(), "")
+
+
 func _setup_shot() -> void:
 	sfx.enabled = false
 	profile_path = "user://shot_profile.cfg" # never touch the real profile from test renders
@@ -1729,6 +1745,10 @@ func _setup_shot() -> void:
 					player.set_tags("MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"], identity.id)
 					ui.my_id = identity.id # (so the start-up check doesn't reset the shot)
 					wardrobe.tab = "BADGES" if shot_view == "badges_tab" else "NAMETAGS"
+				if "--fin" in args:
+					# (build 82) FIN's wardrobe: only his own things
+					_shot_fin()
+					player.set_hat(Vents.SHARK_FIN)
 				wardrobe._show_view("cosmetics")
 			var look2 := Basis.from_euler(Vector3(-0.42 if not (shot_view == "cosmetics" or shot_view.ends_with("_tab") or shot_view.begins_with("tos") or shot_view == "tut_guide2") else (-0.12 if shot_view.begins_with("tos") or shot_view == "tut_guide2" else -0.3), 0, 0))
 			var away := shot_view != "room" # hands off the cards (touching one tries it on)
@@ -1763,6 +1783,11 @@ func _setup_shot() -> void:
 				player.set_face_badge("role_badge")
 				player.nametag_on = true
 				player.set_tags("Content Creator", cc["color"], identity.id)
+			if "--fin" in args:
+				# (build 82) FIN: his SHARK FIN (or --cap: the DEVELOPER cap) and
+				# the OWNER nametag
+				_shot_fin()
+				player.set_hat("role_hat" if "--cap" in args else Vents.SHARK_FIN)
 			for a in args:
 				if a.begins_with("--role="):
 					# (V2.9.0) a role's cap, badge and nametag: DEVELOPER, CO-OWNER...
@@ -2476,6 +2501,46 @@ func _setup_shot() -> void:
 				_look(Vents.HALL + Vector3(1.0, 1.5, 1.6), Vents.HALL + Vector3(1.0, 1.3, -Vents.HALL_W * 0.5))
 			else:
 				_look(Vents.HALL + Vector3(0, 1.45, -Vents.HALL_W * 0.5 + 1.2), Vents.HALL + Vector3(0, 1.36, -Vents.HALL_W * 0.5))
+		"special_owner", "special_fin":
+			# (build 82) the SPECIAL BOARD: as the owner (everyone's special
+			# things), or as FIN (only his SHARK FIN), left of the MOD BOARD
+			mode = "freecam"
+			if shot_view == "special_fin":
+				_shot_fin()
+			else:
+				identity.finish()
+				ui.my_id = identity.id
+				Roles.test_owner_id = identity.id
+				Roles.test_owner_name_sha = "ownershot".sha256_text()
+				player.pname = "OWNERSHOT"
+				player.owned = PackedStringArray(["owner_badge"])
+				roles.load_saved()
+				roles.keep_fin_things()
+			vents._load_hall()
+			vents.set_item(Vents.PICKLES if shot_view == "special_owner" else "")
+			if shot_view == "special_fin":
+				player.set_hat(Vents.SHARK_FIN)
+				vents._paint_buttons()
+			var sbz := -Vents.HALL_W * 0.5
+			_look(Vents.HALL + Vector3(-3.5, 1.45, sbz + 1.45), Vents.HALL + Vector3(-3.5, 1.4, sbz))
+		"fin_avatar", "fin_avatar_cap":
+			# (build 82) FIN as everyone else sees him: the SHARK FIN (or his
+			# DEVELOPER cap) and the OWNER nametag
+			mode = "freecam"
+			var fav := RemoteAvatar.new()
+			add_child(fav)
+			fav.setup(level.meshes, fonts, level.phys, fx)
+			fav.set_role("", true, "OWNER", Roles.ROLE_INFO["OWNER"]["color"], true, true)
+			fav.set_profile("FIN", 0, "role_hat" if shot_view == "fin_avatar_cap" else Vents.SHARK_FIN, "", false)
+			var fh := Vector3(0.5, ground_y(0.5, 15.2) + 0.95, 15.2)
+			var fq := Quaternion(Vector3.UP, PI * 0.8)
+			var fb := Basis(fq)
+			for k in range(6):
+				fav.push_pose(100.0 + k * 0.066, {"h": fh, "hq": fq, "l": fh + fb * Vector3(-0.42, -0.4, -0.1), "lq": fq,
+					"r": fh + fb * Vector3(0.42, -0.4, -0.1), "rq": fq})
+			fav.blink_at = 1e9
+			fav.update(0.016, 100.6)
+			_look(fh + fb * Vector3(0.9, 0.3, -1.5), fh + Vector3(0, 0.08, 0))
 		"banana_held", "banana_hand", "banana_hand2":
 			# a banana in someone's hand (hand: up close; hand2: the plain one, from the other side)
 			mode = "freecam"

@@ -21,13 +21,13 @@ const CARD_H := 0.095
 const PILL_W := 0.125
 const PILL_H := 0.04
 ## everything in the shop, in order (cards that aren't available are hidden)
-const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "badge", "xmas_badge", "owner_badge",
-	"og_badge", "role_badge", "nametag"]
+const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin", "badge", "xmas_badge",
+	"owner_badge", "og_badge", "role_badge", "nametag"]
 const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE",
-	"og_badge": "OG BADGE", "role_badge": "ROLE BADGE", "nametag": "NAMETAG"}
+	"og_badge": "OG BADGE", "role_badge": "ROLE BADGE", "nametag": "NAMETAG", "sharkfin": "SHARK FIN"}
 const FACE_BADGES := ["xmas_badge", "owner_badge", "og_badge", "role_badge"]
 ## COSMETICS has three tabs
-const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat"],
+const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin"],
 	"BADGES": ["badge", "xmas_badge", "owner_badge", "og_badge", "role_badge"], "NAMETAGS": ["nametag"]}
 ## the Terms of Service, shown once (and again whenever they change: bump this)
 const TOS_VERSION := 2
@@ -106,6 +106,10 @@ var role_badge_text := ""
 var role_cap_stand: Node3D
 var role_cap_key := ""
 var nametag_label: Label3D
+## (build 82) FIN: only these show (and can be worn); empty: everything
+var only := PackedStringArray()
+## (build 82) FIN's SHARK FIN: yours to wear (FIN, and the owner's headsets)
+var fin_hat_ok := false
 
 
 func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_on_save: Callable) -> void:
@@ -353,13 +357,20 @@ func _price(id: String) -> int:
 
 func _item_name(id: String) -> String:
 	if id == "role_hat":
-		return "%s CAP" % str(Badges.role_badge.get("text", "ROLE"))
+		# (build 82: FIN's says DEVELOPER, though his nametag says OWNER)
+		return "%s CAP" % str(Badges.role_badge.get("cap", Badges.role_badge.get("text", "ROLE")))
 	return NAMES.get(id, id.to_upper())
 
 
 ## Seasonal items only show up in season, the OWNER badge while it's in the
 ## shop; anything you own always stays (with EQUIP).
 func _available(id: String) -> bool:
+	# (build 82) FIN: only his own things (the SHARK FIN, his cap, his nametag)
+	if not only.is_empty() and not only.has(id):
+		return false
+	# (build 82) the SHARK FIN: FIN's and the owner's only
+	if id == Vents.SHARK_FIN:
+		return fin_hat_ok and player.owned.has(id)
 	if player.owned.has(id):
 		return true
 	match id:
@@ -446,14 +457,17 @@ func _refresh_role_cards() -> void:
 			var bw: float = ((mini.get_child(0) as MeshInstance3D).mesh as BoxMesh).size.x
 			mini.scale = Vector3.ONE * minf(1.0, 0.11 / bw)
 			role_badge_stand.add_child(mini)
-	# the cap: its words on the front, in the role's color
-	var ck := "%s|%s" % [want, (rb.get("color", Color.WHITE) as Color).to_html(false)] if want != "" else ""
+	# the cap: its words on the front, in the role's color (build 82: FIN's
+	# is the DEVELOPER cap)
+	var cap_words := str(rb.get("cap", want))
+	var cap_col: Color = rb.get("cap_color", rb.get("color", Color.WHITE))
+	var ck := "%s|%s" % [cap_words, cap_col.to_html(false)] if want != "" else ""
 	if role_cap_stand and ck != role_cap_key:
 		role_cap_key = ck
 		for ch in role_cap_stand.get_children():
 			ch.queue_free()
 		if want != "":
-			var cap := Badges.role_cap(want, rb.get("color", Color.WHITE), fonts["bold"], false)
+			var cap := Badges.role_cap(cap_words, cap_col, fonts["bold"], false)
 			cap.scale = Vector3.ONE * 0.2
 			cap.position = Vector3(0, -0.36 * 0.2, 0)
 			role_cap_stand.add_child(cap)
@@ -490,6 +504,9 @@ func _save_shop() -> void:
 
 
 func _tap_item(id: String) -> void:
+	# (build 82) nothing that isn't shown to you (FIN: only his own things)
+	if not _available(id):
+		return
 	if id == "nametag":
 		if player.owned.has("nametag"):
 			player.nametag_on = not player.nametag_on
@@ -522,6 +539,8 @@ func _tap_item(id: String) -> void:
 
 
 func _start_hold(id: String, hand) -> void:
+	if not _available(id):
+		return
 	if id == "badge" or player.owned.has(id):
 		_tap_item(id)
 		return

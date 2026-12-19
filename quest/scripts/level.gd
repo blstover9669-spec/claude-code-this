@@ -118,6 +118,9 @@ void fragment() {
 ## V2.0: world-space detail on everything (from data/detail.png): bigger soft
 ## patches, fine grain, and little flowers dotted in the grass
 const DETAIL_PIC := "res://data/detail.png"
+## (build 82) FIN's SHARK FIN hat: his model's fin, gray-blue, in the fuzz
+## body's space like the other hats
+const SHARK_FIN_MESH := "res://data/shark_fin.res"
 const DETAIL_FN := """// V2.0: patches, grain and meadow flowers, in world space
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform float detail_k = 1.0;
@@ -282,6 +285,8 @@ func build() -> void:
 	sun_dir = Vector3(sd[0], sd[1], sd[2]).normalized()
 	_load_meshes()
 	_build_christmas_meshes()
+	# (build 82) FIN's SHARK FIN (from his model, already in the body's space)
+	meshes["hatonly_" + Vents.SHARK_FIN] = load(SHARK_FIN_MESH)
 	_build_static()
 	_build_environment()
 	load_ms = Time.get_ticks_msec() - t0

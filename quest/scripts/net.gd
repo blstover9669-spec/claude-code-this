@@ -26,8 +26,9 @@ signal changed
 ## 1.14.0, build 77: the roles reset and only the owner bans, so older games,
 ## which still believe the old roles and bans, can't either; 1.15.0, build 80:
 ## PICKLES is an owner again, which older games don't know; 1.16.0, build 81:
-## his bans count, and bans say why)
-const PROTO := "1.16.0"
+## his bans count, and bans say why; 1.17.0, build 82: FIN is an owner, and
+## the SHARK FIN, which older games don't know)
+const PROTO := "1.17.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -745,7 +746,8 @@ func _me_entry() -> Dictionary:
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
 		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
 		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on,
-		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost}
+		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost,
+		"fin": roles.is_fin, "fn": main.vents != null and main.vents.is_fin(), "fin_me": main.vents != null and main.vents.is_fin()}
 
 
 ## Hosting: what someone's hello or profile says, checked. Their role comes
@@ -761,15 +763,21 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var pid := str(p.get("pid", ""))
 	p["owner"] = Roles.is_owner_id(pid) and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
 	var dev: bool = p["owner"] and Roles.is_developer_id(pid)
+	# (build 82) FIN, as an owner: the developer's perms (the Developer menu,
+	# the DEVELOPER cap), shown as OWNER
+	var fin: bool = p["owner"] and Roles.is_fin_id(pid)
+	p["fin"] = fin
 	var prt := str(p.get("pass_rtype", ""))
 	# (V2.9.1) an owner the developer made a DEVELOPER or CO-DEVELOPER (like
 	# PICKLES): shown as that, with all the owner's things still
 	var owner_dev: bool = p["owner"] and not dev and Roles.is_dev_role(prt)
 	# (V2.9.0: the developer's own perms have the DEVELOPER cap)
-	var perms: Dictionary = (Roles.DEV_OWNER_PERMS if dev or prt == "DEVELOPER" else Roles.ROLE_INFO["OWNER"]["perms"]) if p["owner"] else p.get("pass_perms", {})
+	var perms: Dictionary = (Roles.DEV_OWNER_PERMS if dev or fin or prt == "DEVELOPER" else Roles.ROLE_INFO["OWNER"]["perms"]) \
+		if p["owner"] else p.get("pass_perms", {})
 	p["perms"] = perms
 	# (V2.9.0) may change the map's objects: the developer, and DEVELOPERs
-	p["devobj"] = dev or prt == "DEVELOPER"
+	# (build 82: and FIN)
+	p["devobj"] = dev or fin or prt == "DEVELOPER"
 	p["role"] = ("DEVELOPER" if dev else (str(p.get("pass_role", "")) if owner_dev else "OWNER")) if p["owner"] else str(p.get("pass_role", ""))
 	p["rc"] = ((Roles.DEV_COLOR if dev else Roles.ROLE_INFO["OWNER"]["color"]) as Color).to_html(false) if p["owner"] and not owner_dev \
 		else str(p.get("pass_rc", "ffffff"))
@@ -777,8 +785,20 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	# (a role's cap: only for a role that has one, like a Content Creator)
 	if p["hat"] == "role_hat" and not bool(perms.get("hat", false)):
 		p["hat"] = ""
+	# (the owner's own headsets: Pickles' jar, spiritB's bananas, FIN's fin)
+	var mine: bool = bool(p["owner"]) and Roles.is_main_owner_id(pid)
+	# (build 82) FIN (his checked ID, or his game says so, like Pickles'):
+	# the SHARK FIN is his (and the owner's); and he wears only his own things
+	var fin_me: bool = Roles.is_fin_id(pid) or bool(ev.get("fn", p.get("fin_me", false)))
+	p["fin_me"] = fin_me
+	if p["hat"] == Vents.SHARK_FIN and not (fin_me or mine):
+		p["hat"] = ""
+	if fin_me and p["hat"] != "" and not p["hat"] in Roles.FIN_ITEMS:
+		p["hat"] = ""
+	if fin_me:
+		p["black"] = false
 	var badge := str(ev.get("badge", p.get("badge", "")))
-	if (badge == "owner_badge" and not p["owner"]) or (badge == "role_badge" and not bool(perms.get("badge", false))):
+	if (badge == "owner_badge" and not p["owner"]) or (badge == "role_badge" and not bool(perms.get("badge", false))) or fin_me:
 		badge = ""
 	p["badge"] = badge
 	var may := _may_vent(p)
@@ -789,7 +809,6 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["pickles"] = bool(ev.get("pk", p.get("pickles", false))) or (pid != "" and pid == Roles.pickles_id())
 	p["spirit"] = bool(ev.get("sb", p.get("spirit", false))) or (main.vents != null and main.vents.is_spirit_pid(pid))
 	# (the owner's own headsets get both; DEVELOPERs neither)
-	var mine: bool = bool(p["owner"]) and Roles.is_main_owner_id(pid)
 	var jar: bool = it == Vents.PICKLES and (mine or bool(p["pickles"]))
 	var banana: bool = Vents.BANANAS.has(it) and (mine or bool(p["spirit"]))
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""
@@ -809,7 +828,7 @@ static func same_version(v) -> bool:
 ## only while their head is really in that room.
 static func _pickles_in_hall(p: Dictionary) -> bool:
 	var pose: Dictionary = p.get("pose", {})
-	if not ((bool(p.get("pickles", false)) or bool(p.get("spirit", false))) and pose.has("h")):
+	if not ((bool(p.get("pickles", false)) or bool(p.get("spirit", false)) or bool(p.get("fin_me", false))) and pose.has("h")):
 		return false
 	var h: Vector3 = pose["h"]
 	return h.distance_to(Vents.HALL) < Vents.HALL_LEN or TestPlace.holds(h)
@@ -988,7 +1007,7 @@ func roster_list(reveal: bool) -> Array:
 			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
 			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", []),
 			"death": bool(p.get("death", false)), "item": str(p.get("item", "")), "kickable": bool(p.get("kickable", false)),
-			"monk": bool(p.get("monk", false))})
+			"monk": bool(p.get("monk", false)), "fin": bool(p.get("fin", false))})
 	return list
 
 
@@ -1081,7 +1100,8 @@ func _profile_fields() -> Dictionary:
 		"black": player.badge_on, "tag": player.nametag_on, "owned": Array(player.owned),
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
 		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
-		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on}
+		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on,
+		"fn": main.vents != null and main.vents.is_fin()}
 
 
 ## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the
@@ -1379,6 +1399,9 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					p["item"] = str(e.get("item", ""))
 					p["kickable"] = bool(e.get("kickable", false))
 					p["monk"] = bool(e.get("monk", false))
+					# (build 82) FIN (the host checked his ID; the host itself: by
+					# the ID it joined with)
+					p["fin"] = bool(e.get("fin", false)) and p["owner"] and (s != 0 or Roles.is_fin_id(host_pid))
 					var owned = e.get("owned", [])
 					p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 					keep[s] = p
@@ -1603,7 +1626,8 @@ func _sync_avatars() -> void:
 			a.setup(main.level.meshes, main.fonts, main.level.phys, main.fx)
 			avatars[s] = a
 		a.slot = s
-		a.set_role(str(p.get("pid", "")), bool(p.get("owner", false)), str(p.get("role", "")), Color(str(p.get("rc", "ffffff"))), bool(p.get("tag", false)))
+		a.set_role(str(p.get("pid", "")), bool(p.get("owner", false)), str(p.get("role", "")), Color(str(p.get("rc", "ffffff"))), bool(p.get("tag", false)),
+			bool(p.get("fin", false)))
 		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
 		a.set_vent_look(bool(p.get("death", false)), str(p.get("item", "")))
 		a.set_monk(bool(p.get("monk", false)))

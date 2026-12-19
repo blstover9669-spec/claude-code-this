@@ -46,14 +46,23 @@ const ITEMS := {"scythe_s": "SCYTHE (SMALL)", "scythe_m": "SCYTHE (MEDIUM)", "sc
 ## the FLING HAMMER: its head has to be swung at least this fast (m/s), hits
 ## anything this close to its middle, and the same one only again after a bit;
 ## nobody flies faster than FLING_MAX
-## Pickles' JAR OF PICKLES, on its own PICKLES BOARD in the vents: only for
-## the owner and Pickles (their PlayFab ID, kept as a hash), mod rank or not
+## Pickles' JAR OF PICKLES, on the SPECIAL BOARD in the vents (build 82: it
+## was his own PICKLES BOARD): only for the owner and Pickles (their PlayFab
+## ID, kept as a hash), mod rank or not
 const PICKLES := "pickles"
-## spiritB's two bananas (made in Prisma3D), on their own SPIRITB BOARD in the
-## vents: only for the owner and spiritB (their PlayFab ID, kept as a hash),
-## mod rank or not
+## spiritB's two bananas (made in Prisma3D), on the SPECIAL BOARD in the
+## vents (build 82: it was their own SPIRITB BOARD): only for the owner and
+## spiritB (their PlayFab ID, kept as a hash), mod rank or not
 const BANANAS := {"banana": "THE BANANA", "banana_smile": "SMILING BANANA"}
 const BANANA_YELLOW := Color("#ffd23f")
+## (build 82) FIN's SHARK FIN (from his model): a hat, worn from the SPECIAL
+## BOARD or the HATS tab; only for the owner and FIN (his in-game ID, or his
+## PlayFab ID kept as a hash)
+const SHARK_FIN := "sharkfin"
+const FIN_BLUE := Color("#8fb3c4")
+## (build 82) everyone's special things on one SPECIAL BOARD: [id, name, color]
+const SPECIALS := [["pickles", "JAR OF PICKLES", Color("#7ed957")], ["banana", "THE BANANA", BANANA_YELLOW],
+	["banana_smile", "SMILING BANANA", BANANA_YELLOW], ["sharkfin", "SHARK FIN", FIN_BLUE]]
 ## the owner's SIGNED IN board: rows a page, and its size
 const SI_ROWS := 8
 const SI_SIZE := Vector2(2.5, 1.55)
@@ -145,6 +154,8 @@ var pickles_pf := "a5a979faea3a9d27469c2489fabdf4fcf1ab7e2ace208d585324363407b97
 ## spiritB's PlayFab ID and in-game ID, hashed (vars: the self-test swaps them)
 var spirit_pf := "78f59adeaa6923b9c0d47ffff94383d60a2cb46e9e8628a49c760b6866cee96a"
 var spirit_id := "7e9af11dd885543d8b6787264d4d8ca6cfc78eccffcd138297a8ebcf74fd39af"
+## (build 82) FIN's PlayFab ID, hashed (his in-game ID: Roles.is_fin_id)
+var fin_pf := "be9b69c217f923ff1dfd426741e638734067b825c3cd3a4a06cb5cf4693862fd"
 ## GHOSTFUZZ: on from the Modmenu (ghost_on), or (V2.8.0) the Developer
 ## menu, then A hides you (ghost)
 var ghost_on := false
@@ -389,19 +400,20 @@ func _load_hall() -> void:
 		strip.material_override = glow
 		strip.position = Vector3(0, HALL_H - 0.06, side * (hw - 0.05))
 		hall.add_child(strip)
-	# the PICKLES BOARD (the owner and Pickles): left of the MOD BOARD (between
-	# the two wall vents), or in its place for Pickles without a mod rank
-	if pickles_ok():
-		var pb := _board(Vector3(-3.5 if mod else 0.0, 1.4, -hw + 0.02), "PICKLES BOARD", Vector2(1.0, 0.62))
-		_btn(pb, "pickles", "JAR OF PICKLES", Vector2(0, -0.04), Vector2(0.72, 0.16), Color("#7ed957"))
-	# the SPIRITB BOARD (the owner and spiritB): right of the MOD BOARD (before
-	# the TV), or in its place for spiritB without a mod rank
-	if spirit_ok():
-		var sb := _board(Vector3(1.62 if mod else 0.0, 1.4, -hw + 0.02), "SPIRITB BOARD", Vector2(1.0, 0.8))
-		var by := 0.06
-		for id in BANANAS:
-			_btn(sb, id, BANANAS[id], Vector2(0, by), Vector2(0.78, 0.16), BANANA_YELLOW)
-			by -= 0.22
+	# (build 82) the SPECIAL BOARD: everyone's special things on one board (it
+	# was the PICKLES BOARD and the SPIRITB BOARD), each only for whoever it's
+	# for: Pickles' jar, spiritB's bananas, FIN's SHARK FIN; the owner (their
+	# own headsets) gets them all. Left of the MOD BOARD (between the two wall
+	# vents), or in its place without a mod rank.
+	var mine := special_ids()
+	if not mine.is_empty():
+		var n := mine.size()
+		var sb := _board(Vector3(-3.5 if mod else 0.0, 1.4, -hw + 0.02), "SPECIAL BOARD", Vector2(1.0, 0.3 + n * 0.2))
+		var by := (n - 1) * 0.1 - 0.05
+		for s in SPECIALS:
+			if mine.has(s[0]):
+				_btn(sb, s[0], s[1], Vector2(0, by), Vector2(0.78, 0.15), s[2])
+				by -= 0.2
 	_build_tv(hw)
 	# (everything else in here is the mods')
 	if not mod:
@@ -539,6 +551,10 @@ func _paint_buttons() -> void:
 	if buttons.has("pickles"):
 		(buttons["pickles"]["label"] as Label3D).text = "JAR OF PICKLES" + (" (ON)" if item == PICKLES else "")
 		(buttons["pickles"]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#ffd166") if item == PICKLES else Color("#7ed957"))
+	if buttons.has(SHARK_FIN):
+		var on: bool = player.hat == SHARK_FIN
+		(buttons[SHARK_FIN]["label"] as Label3D).text = "SHARK FIN" + (" (ON)" if on else "")
+		(buttons[SHARK_FIN]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if on else FIN_BLUE)
 	if buttons.has("kickable"):
 		var kb: Dictionary = buttons["kickable"]
 		(kb["mesh"] as Node3D).visible = owner_rank()
@@ -1002,6 +1018,12 @@ func press(id: String) -> void:
 		"banana", "banana_smile":
 			if spirit_ok():
 				set_item("" if item == id else id)
+		SHARK_FIN:
+			# (build 82) FIN's SHARK FIN: on your head (your hat), or off again
+			if fin_ok() and player.owned.has(SHARK_FIN):
+				player.set_hat("" if player.hat == SHARK_FIN else SHARK_FIN)
+				main.save_shop()
+				_paint_buttons()
 		_:
 			if id.begins_with("si_"):
 				_press_signed_in(id)
@@ -1444,22 +1466,50 @@ func is_spirit_pid(pid: String) -> bool:
 	return pid != "" and pid.sha256_text() == spirit_id
 
 
-## The SPIRITB BOARD and its bananas: the owner (your own headsets, not
+## spiritB's bananas (the SPECIAL BOARD): the owner (your own headsets, not
 ## other owners) and spiritB only (and the NonSaver, which gets everything in
 ## the vents). Not DEVELOPERs or CO-DEVELOPERs.
 func spirit_ok() -> bool:
 	return roles.main_owner() or is_spirit() or free_pass()
 
 
-## The PICKLES BOARD and its jar: the owner (your own headsets) and Pickles
+## Pickles' jar (the SPECIAL BOARD): the owner (your own headsets) and Pickles
 ## only (his in-game ID or PlayFab ID). Not DEVELOPERs or CO-DEVELOPERs.
 func pickles_ok() -> bool:
 	return roles.main_owner() or is_pickles() or free_pass()
 
 
-## Into the vents: mod ranks, Pickles (for the PICKLES BOARD) and spiritB (the SPIRITB BOARD).
+## (build 82) FIN's own game: its in-game ID is his, or its PlayFab ID (known
+## once it's signed in) is.
+func is_fin() -> bool:
+	if main.identity != null and Roles.is_fin_id(str(main.identity.id)):
+		return true
+	var pf: String = main.playfab.playfab_id if main.playfab else ""
+	return pf != "" and pf.sha256_text() == fin_pf
+
+
+## (build 82) The SHARK FIN: the owner (your own headsets) and FIN only (and
+## the NonSaver, which gets everything in the vents).
+func fin_ok() -> bool:
+	return roles.main_owner() or is_fin() or free_pass()
+
+
+## (build 82) What's yours on the SPECIAL BOARD (its button IDs, in order).
+func special_ids() -> Array:
+	var out := []
+	if pickles_ok():
+		out.append(PICKLES)
+	if spirit_ok():
+		out.append_array(BANANAS.keys())
+	if fin_ok():
+		out.append(SHARK_FIN)
+	return out
+
+
+## Into the vents: mod ranks, and Pickles, spiritB and (build 82) FIN for
+## their things on the SPECIAL BOARD.
 func may_enter() -> bool:
-	return mod_ok() or pickles_ok() or spirit_ok()
+	return mod_ok() or pickles_ok() or spirit_ok() or fin_ok()
 
 
 ## The NonSaver copy: the mod vents and everything on their boards (the JAR

@@ -92,6 +92,8 @@ var pid := ""
 var is_owner := false
 var role := ""
 var role_color := Color.WHITE
+## (build 82) they're FIN (the host checked): their cap is the DEVELOPER cap
+var fin := false
 var tag_on := false
 var role_tag: Label3D
 var id_tag: Label3D
@@ -252,14 +254,18 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 	hat_mesh.visible = hat != "" and meshes.has("hatonly_" + hat)
 	if hat_mesh.visible:
 		hat_mesh.mesh = meshes["hatonly_" + hat]
-	var cap_key := ("%s|%s" % [role, role_color.to_html(false)]) if hat == "role_hat" and role != "" else ""
+	# (their role's cap: build 82, FIN's is the DEVELOPER cap, though his
+	# nametag says OWNER)
+	var cap_words := "DEVELOPER" if fin else Roles.badge_of(role)
+	var cap_col := Roles.DEV_COLOR if fin else role_color
+	var cap_key := ("%s|%s" % [cap_words, cap_col.to_html(false)]) if hat == "role_hat" and role != "" else ""
 	if cap_key != cap_id:
 		cap_id = cap_key
 		if cap_node:
 			cap_node.queue_free()
 			cap_node = null
 		if cap_key != "":
-			cap_node = Badges.role_cap(Roles.badge_of(role), role_color, badge_font, false)
+			cap_node = Badges.role_cap(cap_words, cap_col, badge_font, false)
 			body_mesh.add_child(cap_node)
 	var badge_key := badge + ("|" + role if badge == "role_badge" else "")
 	if badge_key != badge_id:
@@ -333,9 +339,11 @@ func set_monk(on: bool) -> void:
 
 ## Their ID (hidden for the owner) and their role (from the host, who checked
 ## their pass): the nametag shows above their name while they wear it.
-func set_role(p_pid: String, p_owner: bool, p_role: String, p_color: Color, p_tag: bool) -> void:
+## (build 82) p_fin: they're FIN (the host checked his ID): the DEVELOPER cap.
+func set_role(p_pid: String, p_owner: bool, p_role: String, p_color: Color, p_tag: bool, p_fin := false) -> void:
 	pid = "" if p_owner else p_pid
 	is_owner = p_owner
+	fin = p_fin
 	role = p_role
 	role_color = p_color
 	tag_on = p_tag

@@ -29,6 +29,10 @@ extends RefCounted
 ## offline. The owner and the DEVELOPERs and CO-DEVELOPERs can lift a ban
 ## (the SIGNED IN board's UNBAN reaches the player's game through the
 ## Worker), and the DEVELOPERs and CO-DEVELOPERs can lift their own.
+##
+## (Build 82) FIN is an owner too, by his ID (here in the game, not the
+## Worker): with the Developer menu and the DEVELOPER cap, but the OWNER
+## nametag, and only his own things to wear (see FIN_ID_SHA).
 
 ## The owner's ID as puzzle pieces: a letter and its place, mixed up. The
 ## game puts each letter in its place to get the ID back.
@@ -98,9 +102,19 @@ const R19 := "P11"
 const R20 := "J9"
 ## the owner's names as fingerprints (the names themselves aren't in here):
 ## the first one, the next one, and the one they use now; and PICKLES (build
-## 77 took his out with his owner rank, build 80 put both back)
+## 77 took his out with his owner rank, build 80 put both back); and (build
+## 82) FIN
 const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018",
-	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df", "3614e3639c0a98b1006a50ffe5744f054cf4499592fe8ef1b339601208e80066"]
+	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df", "3614e3639c0a98b1006a50ffe5744f054cf4499592fe8ef1b339601208e80066",
+	"a383bcb77c832a8ff52caace0f4efa8f1639b56b3ad5e32df3c35e8e2ca88f92"]
+## (build 82) FIN is an owner like PICKLES: his in-game ID, as a fingerprint
+## (the ID itself isn't in here). Here in the game only (no pass to give him,
+## nothing on the Worker). He has the Developer menu (its Objects tab too) and
+## the DEVELOPER cap, but the OWNER nametag; and he wears only his own things:
+## the SHARK FIN, that cap and that nametag (no other hats, no badges).
+const FIN_ID_SHA := "eb7c39c744bb8aad11df38d3bd89994fd405b52b7914d6618abe26351ad03ea2"
+## what FIN may wear: the SHARK FIN, the cap, the nametag
+const FIN_ITEMS := ["sharkfin", "role_hat", "nametag"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -173,6 +187,8 @@ static var _first_cache := ""
 static var _pickles_cache := ""
 ## (self-test) someone else plays PICKLES
 static var test_pickles_id := ""
+## (self-test, build 82) someone else plays FIN
+static var test_fin_id := ""
 ## (self-test) more hashed IDs this update bans
 static var test_update_bans: Array = []
 
@@ -184,6 +200,8 @@ var role := {}
 var is_owner := false
 ## (V2.8.0) the developer: the owner, on the owner's own headset now
 var is_developer := false
+## (build 82) FIN, as an owner (his ID, the name FIN and the OWNER badge)
+var is_fin := false
 ## your ban: {"until": internet time, "at": when it was made, "left": seconds
 ## left the last time the internet's clock said (build 77)} ({} = none)
 var ban := {}
@@ -194,6 +212,8 @@ var left_ticks := 0
 var left_saved_at := 0
 ## (build 81) the IDs last checked against this update's bans
 var update_checked := ""
+## (build 82) what keep_fin_things() last saw: FIN's game? may wear the fin?
+var fin_seen := ""
 ## the owner's saved custom roles: [{"name", "perms"}]
 var customs: Array = []
 ## closes the game when you get banned (the self-test swaps it out)
@@ -242,10 +262,19 @@ static func pickles_id() -> String:
 	return _pickles_cache
 
 
-## Is this one of the owners' IDs? (the owner's two headsets, and PICKLES:
-## out in build 77, back in build 80)
+## Is this one of the owners' IDs? (the owner's two headsets, PICKLES: out
+## in build 77, back in build 80; and build 82, FIN)
 static func is_owner_id(id: String) -> bool:
-	return id != "" and (id == owner_id() or id == first_owner_id() or id == pickles_id())
+	return id != "" and (id == owner_id() or id == first_owner_id() or id == pickles_id() or is_fin_id(id))
+
+
+## (build 82) Is this FIN's in-game ID?
+static func is_fin_id(id: String) -> bool:
+	if id == "":
+		return false
+	if test_fin_id != "":
+		return id == test_fin_id
+	return id.sha256_text() == FIN_ID_SHA
 
 
 ## (V2.8.0, build 73) Is this one of the owner's own headsets (not PICKLES)?
@@ -294,6 +323,8 @@ func poll() -> void:
 	# (build 81) banned by this update? (checked again once PlayFab says who
 	# this is)
 	check_update_ban()
+	# (build 82) the SHARK FIN, and FIN's own things only
+	keep_fin_things()
 	# banned: the time left saved now and then (for starting offline)
 	if not ban.is_empty() and identity.net_now() > 0.0 and Time.get_ticks_msec() - left_saved_at > BAN_SAVE_EVERY:
 		left_saved_at = Time.get_ticks_msec()
@@ -307,6 +338,7 @@ func refresh() -> void:
 	is_owner = identity.ready and identity.key != null and is_owner_id(identity.id) \
 		and owner_name(player.pname) and player.owned.has("owner_badge")
 	is_developer = is_owner and is_developer_id(identity.id)
+	is_fin = is_owner and is_fin_id(identity.id)
 
 
 # =============================================================== your role
@@ -365,7 +397,8 @@ func load_saved() -> void:
 		player.nametag_on = false
 	if player.hat == "role_hat" and not player.owned.has("role_hat"):
 		player.set_hat("")
-	Badges.role_badge = {"text": badge_text(), "name": role_name(), "color": role_color()} if role_name() != "" else {}
+	Badges.role_badge = {"text": badge_text(), "name": role_name(), "color": role_color(), "cap": cap_text(), "cap_color": cap_color()} \
+		if role_name() != "" else {}
 	if player.hat == "role_hat":
 		# (remade, now its role is known)
 		player.set_hat("role_hat")
@@ -387,7 +420,8 @@ static func _json(s: String):
 func perms() -> Dictionary:
 	var p: Dictionary = perms_of(role)
 	if is_owner:
-		p = DEV_OWNER_PERMS if is_developer or dev_pass() == "DEVELOPER" else ROLE_INFO["OWNER"]["perms"]
+		# (build 82: FIN gets the developer's too: the Developer menu and the cap)
+		p = DEV_OWNER_PERMS if is_developer or is_fin or dev_pass() == "DEVELOPER" else ROLE_INFO["OWNER"]["perms"]
 	# (build 77) bans (how long someone can't play): the owners only (build
 	# 81: PICKLES too), whatever a pass says
 	if bool(p.get("ban", false)) != is_owner:
@@ -512,17 +546,28 @@ func role_color() -> Color:
 
 ## (V2.8.0) The Developer menu (DEV SETTINGS): the developer, and (V2.9.0)
 ## DEVELOPERs and CO-DEVELOPERs; its Objects tab: the developer and DEVELOPERs.
+## (Build 82: and FIN, both.)
 func can_dev() -> bool:
-	return is_developer or is_dev_role(str(role.get("role", "")))
+	return is_developer or is_fin or is_dev_role(str(role.get("role", "")))
 
 
 func can_dev_objects() -> bool:
-	return is_developer or str(role.get("role", "")) == "DEVELOPER"
+	return is_developer or is_fin or str(role.get("role", "")) == "DEVELOPER"
 
 
 ## What your role's badge (and cap) says: CC for a Content Creator, else its name.
 func badge_text() -> String:
 	return badge_of(role_name())
+
+
+## (build 82) What your cap says, and its color: your badge's words in your
+## role's color, but FIN's is the DEVELOPER cap (his nametag says OWNER).
+func cap_text() -> String:
+	return "DEVELOPER" if is_fin else badge_text()
+
+
+func cap_color() -> Color:
+	return DEV_COLOR if is_fin else role_color()
 
 
 static func display(body: Dictionary) -> String:
@@ -787,6 +832,42 @@ func check_update_ban() -> void:
 		if main.net != null and main.net.in_room():
 			main.net.leave("")
 	main.profile.save(main.profile_path)
+
+
+## (build 82) The SHARK FIN is FIN's (his in-game ID or PlayFab ID) and the
+## owner's (their own headsets): once this game knows it's one of theirs, it's
+## theirs to wear (from the HATS tab or the SPECIAL BOARD). And FIN wears only
+## his own things (FIN_ITEMS): any other hat, a badge, or the Hollow One's
+## black comes off, whatever put it on (what he owns stays saved; the
+## wardrobe just doesn't show it to him).
+func keep_fin_things() -> void:
+	var v = main.vents
+	if v == null or player == null:
+		return
+	var fin: bool = v.is_fin()
+	var may: bool = v.fin_ok()
+	var key := "%d%d" % [int(fin), int(may)]
+	var changed := false
+	if key != fin_seen:
+		fin_seen = key
+		if may and not player.owned.has(Vents.SHARK_FIN):
+			player.owned.append(Vents.SHARK_FIN)
+			changed = true
+		if main.wardrobe != null:
+			main.wardrobe.only = PackedStringArray(FIN_ITEMS) if fin else PackedStringArray()
+			main.wardrobe.fin_hat_ok = may
+	if fin:
+		if player.hat != "" and not player.hat in FIN_ITEMS:
+			player.set_hat("")
+			changed = true
+		if player.face_badge != "":
+			player.set_face_badge("")
+			changed = true
+		if player.badge_on:
+			player.set_badge_on(false)
+			changed = true
+	if changed:
+		main.save_shop()
 
 
 ## The owner banned this PlayFab account (the SIGNED IN board): BANNED, and

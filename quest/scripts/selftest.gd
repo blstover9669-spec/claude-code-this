@@ -1448,7 +1448,8 @@ func _roles_check() -> Dictionary:
 	res["new_owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "0481f7c022e4af5f20832db8505e9866473a3112c7a77dccb4511c1e252eee74" \
 		and Roles.is_owner_id(Roles.owner_id()) and Roles.is_owner_id(Roles.first_owner_id()) and not Roles.is_owner_id("") \
 		and not Roles.is_owner_id("ABCDEFGHJKLMNPQRSTUV")
-	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 4 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
+	# (build 82: five with FIN's)
+	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 5 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
 		and not Roles.owner_name("FUZZY")
 	Roles.test_owner_name_sha = "fuzzy".sha256_text()
 	res["owner_name_checks"] = Roles.owner_name("FUZZY") and Roles.owner_name(" fuzzy ") and not Roles.owner_name("FUZZYS")
@@ -5169,7 +5170,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.16.0" and Net.same_version("1.16.0") and not Net.same_version("1.15.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.17.0" and Net.same_version("1.17.0") and not Net.same_version("1.16.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5380,7 +5381,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.16.0"
+	res["multiplayer_version"] = Net.PROTO == "1.17.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -5399,6 +5400,229 @@ func _spirit_check() -> Dictionary:
 	pf.playfab_id = was_pf
 	v.spirit_pf = was_hash
 	v.spirit_id = was_sid
+	return res
+
+
+## (build 82) FIN: an owner like PICKLES by his ID (here in the game: no pass,
+## nothing on the Worker), with the developer's things (the Developer menu,
+## its Objects tab, the DEVELOPER cap) but the OWNER nametag; his SHARK FIN
+## (from his model) on the one SPECIAL BOARD with Pickles' jar and spiritB's
+## bananas, each only for whoever it's for; and he wears only his own things.
+func _fin_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var r: Roles = m.roles
+	var pf: PlayFab = m.playfab
+	var net: Net = m.net
+	var w: Wardrobe = m.wardrobe
+	var pl: VRPlayer = m.player
+	var keep := {"owner": r.is_owner, "dev": r.is_developer, "fin": r.is_fin, "role": r.role, "pf": pf.playfab_id, "fin_pf": v.fin_pf,
+		"name": pl.pname, "owned": pl.owned.duplicate(), "hat": pl.hat, "face": pl.face_badge, "badge": pl.badge, "badge_on": pl.badge_on,
+		"tag": pl.nametag_on, "rb": Badges.role_badge.duplicate(), "only": w.only, "fin_hat_ok": w.fin_hat_ok, "item": v.item}
+	var keep_fin := Roles.test_fin_id
+	var keep_oid := Roles.test_owner_id
+	var keep_osha := Roles.test_owner_name_sha
+	var keep_pid := Roles.test_pickles_id
+	# 1. the model: his fin, gray-blue, on top of the head (the body's space)
+	var mesh: ArrayMesh = load(Level.SHARK_FIN_MESH)
+	var ab := mesh.get_aabb() if mesh else AABB()
+	var cols: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] if mesh else PackedColorArray()
+	res["fin_model"] = mesh != null and mesh.get_surface_count() == 1 and mesh.surface_get_array_len(0) == 504 * 3 \
+		and ab.size.x < 0.07 and ab.position.y > 0.2 and ab.end.y > 0.5 and ab.end.y < 0.55 and absf(ab.get_center().x) < 0.01 \
+		and not cols.is_empty() and cols[0].is_equal_approx(Color("#62747e"))
+	res["fin_is_a_hat"] = m.level.meshes.get("hatonly_" + Vents.SHARK_FIN) == mesh and Wardrobe.TABS["HATS"].has(Vents.SHARK_FIN) \
+		and Wardrobe.ITEMS.has(Vents.SHARK_FIN) and not Wardrobe.PRICES.has(Vents.SHARK_FIN)
+	# 2. his ID and name (fingerprints only: neither is in the game as it is)
+	res["fin_id_hidden"] = Roles.FIN_ID_SHA.length() == 64 and Roles.owner_name("FIN") and Roles.owner_name(" fin ") \
+		and not Roles.owner_name("FINN") and not Roles.is_fin_id("") and not Roles.is_fin_id("Q5HW2N8YD3RJ6KP4TZ9C")
+	Roles.test_fin_id = "FN7K2Q9X4RT8ZB3WP6HD"
+	res["fin_is_an_owner_id"] = Roles.is_owner_id("FN7K2Q9X4RT8ZB3WP6HD") and Roles.is_fin_id("FN7K2Q9X4RT8ZB3WP6HD") \
+		and not Roles.is_main_owner_id("FN7K2Q9X4RT8ZB3WP6HD") and not Roles.is_developer_id("FN7K2Q9X4RT8ZB3WP6HD")
+	# 3. this game is FIN's: an owner (his ID, the name FIN, the OWNER badge),
+	# the developer's things, the OWNER nametag, the DEVELOPER cap
+	Roles.test_fin_id = m.identity.id
+	pl.pname = "FIN"
+	pl.owned = PackedStringArray(["horns", "og_badge"])
+	pl.set_hat("horns")
+	pl.set_face_badge("og_badge")
+	r.load_saved()
+	res["fin_owner"] = r.is_owner and r.is_fin and not r.is_developer and not r.main_owner() and pl.owned.has("owner_badge")
+	res["fin_shown_as_owner"] = r.role_name() == "OWNER" and r.role_color() == Roles.ROLE_INFO["OWNER"]["color"]
+	res["fin_developer_cap"] = r.cap_text() == "DEVELOPER" and r.cap_color() == Roles.DEV_COLOR \
+		and str(Badges.role_badge.get("cap", "")) == "DEVELOPER" and str(Badges.role_badge.get("text", "")) == "OWNER" \
+		and w._item_name("role_hat") == "DEVELOPER CAP"
+	res["fin_developer_things"] = r.perms() == Roles.DEV_OWNER_PERMS and r.can_dev() and r.can_dev_objects() and r.can("hat") \
+		and r.can("ban") and r.can_give() and r.can_unban() and r.owner_things() and r.can_vent()
+	res["fin_cap_and_nametag_no_badge"] = pl.owned.has("role_hat") and pl.owned.has("nametag") and not pl.owned.has("role_badge")
+	# (his stamps count like an owner's: bans, roles he gives; not DEVELOPER)
+	var bk := r.make_ban("K7M2X9QP4RT8ZB3WN6HD", 120, {}, "Toxicity")
+	var mod_pass := r.make_pass("K7M2X9QP4RT8ZB3WN6HD", "MODERATOR")
+	var dev_pass := r.make_pass("K7M2X9QP4RT8ZB3WN6HD", "DEVELOPER")
+	res["fin_stamps_count"] = not Roles.check_ban(bk, "K7M2X9QP4RT8ZB3WN6HD").is_empty() \
+		and str(Roles.check_pass(mod_pass, "K7M2X9QP4RT8ZB3WN6HD").get("role", "")) == "MODERATOR" \
+		and Roles.check_pass(dev_pass, "K7M2X9QP4RT8ZB3WN6HD").is_empty()
+	# 4. only his own things: the shop hat and the badge come off, the SHARK
+	# FIN is his, the wardrobe shows him only the fin, his cap and his nametag
+	pl.badge = true
+	pl.set_badge_on(true)
+	r.fin_seen = ""
+	r.keep_fin_things()
+	res["fin_gets_the_fin"] = pl.owned.has(Vents.SHARK_FIN) and v.is_fin() and v.fin_ok()
+	res["fin_other_things_off"] = pl.hat == "" and pl.face_badge == "" and not pl.badge_on and pl.owned.has("horns")
+	res["fin_wardrobe_only_his"] = w._available(Vents.SHARK_FIN) and w._available("role_hat") and w._available("nametag") \
+		and not w._available("horns") and not w._available("badge") and not w._available("og_badge") and not w._available("cap") \
+		and not w._available("role_badge")
+	w._tap_item("horns")
+	w._start_hold("cap", null)
+	var tried_hat := pl.hat
+	w._tap_item(Vents.SHARK_FIN)
+	res["fin_wears_only_his"] = tried_hat == "" and pl.hat == Vents.SHARK_FIN and w.hold_id == ""
+	pl.set_hat("horns")
+	pl.set_face_badge("og_badge")
+	r.keep_fin_things()
+	res["fin_cant_put_them_back_on"] = pl.hat == "" and pl.face_badge == ""
+	pl.set_hat("role_hat")
+	r.keep_fin_things()
+	res["fin_keeps_his_cap"] = pl.hat == "role_hat"
+	# 5. the SPECIAL BOARD: FIN sees only his SHARK FIN; it goes on his head
+	v._load_hall()
+	res["fin_special_board"] = v.buttons.has(Vents.SHARK_FIN) and not v.buttons.has("pickles") and not v.buttons.has("banana") \
+		and not v.buttons.has("banana_smile") and v.buttons.has("death")
+	v.press(Vents.SHARK_FIN)
+	var on_head := pl.hat == Vents.SHARK_FIN and (v.buttons[Vents.SHARK_FIN]["label"] as Label3D).text == "SHARK FIN (ON)"
+	v.press(Vents.SHARK_FIN)
+	res["fin_board_wears_it"] = on_head and pl.hat == "" and (v.buttons[Vents.SHARK_FIN]["label"] as Label3D).text == "SHARK FIN"
+	v.press("pickles")
+	v.press("banana")
+	res["fin_no_jar_no_bananas"] = v.item == ""
+	var titles := []
+	for n in v.hall.find_children("*", "Label3D", true, false):
+		titles.append((n as Label3D).text)
+	res["one_special_board"] = titles.has("SPECIAL BOARD") and not titles.has("PICKLES BOARD") and not titles.has("SPIRITB BOARD")
+	v._unload_hall()
+	res["profile_says_fin"] = bool(net._profile_fields().get("fn", false)) and bool(net._me_entry().get("fin", false))
+	# 6. not FIN (and not by his PlayFab ID either): none of it
+	Roles.test_fin_id = "FN7K2Q9X4RT8ZB3WP6HD"
+	pf.playfab_id = "SOMEONEELSE"
+	v.fin_pf = "TESTFIN".sha256_text()
+	pl.pname = "SHRMONK"
+	r.load_saved()
+	r.fin_seen = ""
+	r.keep_fin_things()
+	pl.owned = PackedStringArray(["horns"])
+	pl.set_hat("horns")
+	r.keep_fin_things()
+	res["not_fin"] = not r.is_owner and not r.is_fin and not v.is_fin() and not v.fin_ok() and not w._available(Vents.SHARK_FIN) \
+		and w.only.is_empty() and w._available("horns") and pl.hat == "horns"
+	v.press(Vents.SHARK_FIN)
+	res["others_cant_wear_it"] = pl.hat == "horns"
+	# (his PlayFab ID is his too: the fin, and his own things only; no owner)
+	pf.playfab_id = "TESTFIN"
+	r.keep_fin_things()
+	res["fin_by_playfab_id"] = v.is_fin() and v.fin_ok() and pl.owned.has(Vents.SHARK_FIN) and pl.hat == "" and not r.is_owner \
+		and v.may_enter() and v.special_ids() == [Vents.SHARK_FIN]
+	pf.playfab_id = "SOMEONEELSE"
+	# 7. the owner (their own headset): everything on the SPECIAL BOARD
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "ownertest".sha256_text()
+	pl.pname = "OWNERTEST"
+	pl.owned = PackedStringArray(["owner_badge"])
+	r.load_saved()
+	r.fin_seen = ""
+	r.keep_fin_things()
+	v._load_hall()
+	res["owner_everything"] = r.main_owner() and v.special_ids() == ["pickles", "banana", "banana_smile", Vents.SHARK_FIN] \
+		and v.buttons.has("pickles") and v.buttons.has("banana") and v.buttons.has("banana_smile") and v.buttons.has(Vents.SHARK_FIN) \
+		and pl.owned.has(Vents.SHARK_FIN) and w._available(Vents.SHARK_FIN) and w._available("horns")
+	v._unload_hall()
+	Roles.test_owner_id = keep_oid
+	Roles.test_owner_name_sha = keep_osha
+	# Pickles: only his jar; spiritB: only the bananas
+	r.is_owner = false
+	r.role = {}
+	Roles.test_pickles_id = m.identity.id
+	res["pickles_only_jar"] = v.special_ids() == ["pickles"]
+	Roles.test_pickles_id = keep_pid
+	var keep_sid := v.spirit_id
+	v.spirit_id = m.identity.id.sha256_text()
+	res["spirit_only_bananas"] = v.special_ids() == ["banana", "banana_smile"]
+	v.spirit_id = keep_sid
+	# 8. hosting: FIN is an owner (shown OWNER, the developer's perms, may
+	# change objects), keeps his cap and fin, nothing else of his shows;
+	# nobody else (but the owner) keeps a fin
+	Roles.test_fin_id = "FN7K2Q9X4RT8ZB3WP6HD"
+	var fp := {"name": "FIN", "color": 0, "pid": "FN7K2Q9X4RT8ZB3WP6HD", "owned": ["owner_badge"]}
+	net._apply_profile(fp, {"name": "FIN", "hat": "role_hat", "badge": "og_badge", "black": true, "owned": ["owner_badge", "og_badge"]})
+	res["host_fin_owner"] = bool(fp["owner"]) and bool(fp["fin"]) and str(fp["role"]) == "OWNER" \
+		and str(fp["rc"]) == (Roles.ROLE_INFO["OWNER"]["color"] as Color).to_html(false) and bool(fp["devobj"]) \
+		and fp["perms"] == Roles.DEV_OWNER_PERMS
+	res["host_fin_cap_kept_rest_off"] = fp["hat"] == "role_hat" and fp["badge"] == "" and not bool(fp["black"])
+	net._apply_profile(fp, {"name": "FIN", "hat": "horns"})
+	var no_horns: bool = fp["hat"] == ""
+	net._apply_profile(fp, {"name": "FIN", "hat": Vents.SHARK_FIN})
+	res["host_fin_his_fin_only"] = no_horns and fp["hat"] == Vents.SHARK_FIN
+	var rp := {"name": "RANDO", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
+	net._apply_profile(rp, {"name": "RANDO", "hat": Vents.SHARK_FIN})
+	var rando_no_fin: bool = rp["hat"] == "" and not bool(rp["fin"])
+	net._apply_profile(rp, {"name": "RANDO", "hat": "horns", "badge": "og_badge"})
+	res["host_others_no_fin"] = rando_no_fin and rp["hat"] == "horns" and rp["badge"] == "og_badge"
+	# (his game says it's his, by his PlayFab ID: his fin, his things only)
+	var pp := {"name": "FINALT", "color": 2, "pid": "Z9QP4RT8ZB3WN6HDK7M2", "owned": []}
+	net._apply_profile(pp, {"name": "FINALT", "hat": Vents.SHARK_FIN, "badge": "og_badge", "fn": true})
+	var pf_fin: bool = pp["hat"] == Vents.SHARK_FIN and pp["badge"] == "" and not bool(pp["owner"])
+	net._apply_profile(pp, {"name": "FINALT", "hat": "horns"})
+	res["host_fin_by_playfab"] = pf_fin and pp["hat"] == ""
+	res["host_hides_fin_in_vents"] = Net._pickles_in_hall({"fin_me": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}) \
+		and not Net._pickles_in_hall({"fin_me": true, "pose": {"h": Vector3(0, 1.5, 15)}})
+	# the room's list says he's FIN (his cap: the DEVELOPER cap)
+	var keep_players := net.players
+	net.players = {0: net._me_entry(), 3: fp}
+	var listed := {}
+	for e in net.roster_list(false):
+		listed[int(e["slot"])] = e
+	net.players = keep_players
+	res["roster_says_fin"] = bool(listed.get(3, {}).get("fin", false)) and str(listed.get(3, {}).get("pid", "x")) == "" \
+		and not bool(listed.get(0, {}).get("fin", true))
+	# 9. everyone sees him: the DEVELOPER cap (though OWNER on his nametag), his fin
+	var av := RemoteAvatar.new()
+	net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_role("", true, "OWNER", Roles.ROLE_INFO["OWNER"]["color"], true, true)
+	av.set_profile("FIN", 0, "role_hat", "", false)
+	var cap_ok: bool = av.cap_node != null and av.cap_id.begins_with("DEVELOPER|") and av.role_tag.text == "OWNER"
+	av.set_profile("FIN", 0, Vents.SHARK_FIN, "", false)
+	res["others_see_fin"] = cap_ok and av.cap_node == null and av.hat_mesh.visible and av.hat_mesh.mesh == mesh
+	av.set_role("", true, "OWNER", Roles.ROLE_INFO["OWNER"]["color"], true, false)
+	av.set_profile("PICKLES", 1, "role_hat", "", false)
+	res["other_owners_owner_cap"] = av.cap_id.begins_with("OWNER|")
+	av.queue_free()
+	# multiplayer version 1.17.0 (build 82): FIN and the SHARK FIN
+	res["multiplayer_version"] = Net.PROTO == "1.17.0" and Net.same_version("1.17.0") and not Net.same_version("1.16.0")
+	# (tidy up)
+	Roles.test_fin_id = keep_fin
+	Roles.test_owner_id = keep_oid
+	Roles.test_owner_name_sha = keep_osha
+	Roles.test_pickles_id = keep_pid
+	pf.playfab_id = keep["pf"]
+	v.fin_pf = keep["fin_pf"]
+	pl.pname = keep["name"]
+	pl.owned = keep["owned"]
+	pl.badge = keep["badge"]
+	pl.set_badge_on(keep["badge_on"])
+	pl.set_hat(keep["hat"])
+	pl.set_face_badge(keep["face"])
+	pl.nametag_on = keep["tag"]
+	r.load_saved()
+	r.is_owner = keep["owner"]
+	r.is_developer = keep["dev"]
+	r.is_fin = keep["fin"]
+	r.role = keep["role"]
+	Badges.role_badge = keep["rb"]
+	r.fin_seen = ""
+	r.keep_fin_things()
+	w.only = keep["only"]
+	w.fin_hat_ok = keep["fin_hat_ok"]
+	v.set_item(keep["item"])
 	return res
 
 
@@ -7823,7 +8047,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -7833,7 +8057,8 @@ func run(main) -> void:
 					"devmenu": _devmenu_check, "mp10host": _mp10_host, "mp10dev": _mp10_dev, "mp10late": _mp10_late,
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
-					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev}
+					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
+					"mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -7960,6 +8185,7 @@ func run(main) -> void:
 	print("SELFTEST_HAMMER ", JSON.stringify(_hammer_check()))
 	print("SELFTEST_PICKLES ", JSON.stringify(_pickles_check()))
 	print("SELFTEST_SPIRIT ", JSON.stringify(_spirit_check()))
+	print("SELFTEST_FIN ", JSON.stringify(_fin_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
@@ -8882,6 +9108,130 @@ func _mp11_other() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.0)
 	Roles.test_pickles_id = ""
+	return res
+
+
+## (build 82, live: three games) FIN joins a room wearing his SHARK FIN, then
+## his DEVELOPER cap: the host checks him (an owner shown as OWNER, the
+## developer's perms, may change objects, his fin and cap kept) and everyone
+## else sees him that way (his ID hidden like an owner's).
+func _mp13_fin_id() -> String:
+	var fk := CryptoKey.new()
+	return Identity.id_of(fk.save_to_string(true)) if fk.load("user://mp13_fin.pem") == OK else "?"
+
+
+func _mp13_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	Roles.test_fin_id = _mp13_fin_id()
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	var box := {"s": -1}
+	res["fin_joined"] = _mp2_run(60.0, func() -> bool:
+		for s in net.players:
+			if s != 0 and str(net.players[s].get("pid", "")) == Roles.test_fin_id:
+				box["s"] = s
+				return true
+		return false)
+	if not res["fin_joined"]:
+		return res
+	var fp: Dictionary = net.players[box["s"]]
+	res["host_sees_fin_wearing_his_fin"] = _mp2_run(10.0, func() -> bool: return str(fp.get("hat", "")) == Vents.SHARK_FIN)
+	res["fin_an_owner_here"] = bool(fp.get("owner", false)) and bool(fp.get("fin", false)) and str(fp.get("role", "")) == "OWNER" \
+		and bool(fp.get("devobj", false)) and fp.get("perms", {}) == Roles.DEV_OWNER_PERMS and str(fp.get("badge", "x")) == ""
+	res["his_fin_on_his_head_here"] = _mp2_run(5.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(box["s"])
+		return av != null and av.hat_mesh.visible and av.hat_mesh.mesh == m.level.meshes["hatonly_" + Vents.SHARK_FIN])
+	res["then_his_developer_cap"] = _mp2_run(30.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(box["s"])
+		return str(fp.get("hat", "")) == "role_hat" and av != null and av.cap_node != null and av.cap_id.begins_with("DEVELOPER|") \
+			and av.role_tag.text == "OWNER")
+	_mp2_run(30.0, func() -> bool: return net.players.size() == 1)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_fin_id = ""
+	return res
+
+
+func _mp13_fin() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	Roles.test_fin_id = m.identity.id
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://mp13_fin_profile.cfg"
+	m.profile.set_value("roles", "pass", "")
+	_mp2_setup("FIN", Vector3(3.0, 1.5, 12.0))
+	P.owned = PackedStringArray(["horns"])
+	m.roles.load_saved()
+	_mp2_run(0.5)
+	res["fin_here"] = m.roles.is_owner and m.roles.is_fin and m.roles.role_name() == "OWNER" and m.roles.can_dev_objects() \
+		and P.owned.has(Vents.SHARK_FIN) and P.owned.has("role_hat")
+	P.set_hat(Vents.SHARK_FIN)
+	m.save_shop()
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(10.0)
+	# now the DEVELOPER cap
+	P.set_hat("role_hat")
+	m.save_shop()
+	res["wearing_his_cap"] = P.hat == "role_hat"
+	_mp2_run(14.0)
+	net.leave("")
+	_mp2_run(1.0)
+	m.profile.set_value("roles", "pass", "")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	Roles.test_fin_id = ""
+	return res
+
+
+func _mp13_other() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var fin_id := _mp13_fin_id()
+	Roles.test_fin_id = fin_id
+	_mp2_setup("JOINY", Vector3(-2.0, 1.5, 12.0))
+	var box := {"id": "", "s": -1}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	res["sees_fin"] = _mp2_run(20.0, func() -> bool:
+		for s in net.players:
+			if str(net.players[s].get("name", "")) == "FIN" and bool(net.players[s].get("fin", false)):
+				box["s"] = s
+				return true
+		return false)
+	if not res["sees_fin"]:
+		return res
+	var fp: Dictionary = net.players[box["s"]]
+	res["fin_owner_id_hidden"] = bool(fp.get("owner", false)) and str(fp.get("pid", "x")) == "" and str(fp.get("role", "")) == "OWNER"
+	res["sees_his_fin"] = _mp2_run(10.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(box["s"])
+		return av != null and av.hat_mesh.visible and av.hat_mesh.mesh == m.level.meshes["hatonly_" + Vents.SHARK_FIN])
+	res["sees_his_developer_cap"] = _mp2_run(30.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(box["s"])
+		return av != null and av.cap_node != null and av.cap_id.begins_with("DEVELOPER|"))
+	_mp2_run(4.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_fin_id = ""
 	return res
 
 

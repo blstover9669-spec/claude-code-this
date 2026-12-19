@@ -387,7 +387,9 @@ func show_hat(id: String) -> void:
 		hat_mesh.visible = false
 		var rb: Dictionary = Badges.role_badge
 		if not rb.is_empty() and badge_font:
-			role_cap_node = Badges.role_cap(str(rb.get("text", "")), rb.get("color", Color.WHITE), badge_font, true, BODY_LAYER)
+			# (build 82: FIN's cap says DEVELOPER, though his nametag says OWNER)
+			role_cap_node = Badges.role_cap(str(rb.get("cap", rb.get("text", ""))), rb.get("cap_color", rb.get("color", Color.WHITE)),
+				badge_font, true, BODY_LAYER)
 			body_mesh.add_child(role_cap_node)
 		return
 	hat_mesh.visible = id != "" and hat_models.has("hatonly_" + id)
