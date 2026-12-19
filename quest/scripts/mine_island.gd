@@ -339,8 +339,13 @@ func _terrain_mat() -> Material:
 	var sh := Shader.new()
 	sh.code = (Level.SNOW_WORLD_SHADER % [Level.SNOW_FN, Level.DETAIL_FN]).replace(
 		"vec3 c = snowy(base, n, wpos);", "vec3 c = mix(base, snowy(base, n, wpos), COLOR.a);")
+	# (SteamVR copy) the map's textures here too
+	if lv.textured:
+		sh.code = Level.with_textures(sh.code, Level.SNOW_BASE, Level.SNOW_BASE_TEX)
 	sm.shader = sh
 	sm.set_shader_parameter("detail", lv.detail_tex)
+	if lv.textured:
+		lv.add_tex_mat(sm)
 	return sm
 
 

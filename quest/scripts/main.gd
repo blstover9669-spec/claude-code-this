@@ -775,6 +775,9 @@ func _build() -> void:
 	add_child(level)
 	level.xmas = xmas
 	level.low_end = headset.contains("Quest 2")
+	# (the SteamVR copy) every part of the map gets its own texture (the
+	# STEAMVR tab turns them off)
+	level.textured = steamvr
 	level.build()
 	await get_tree().process_frame
 	sfx = Sfx.new()
@@ -792,6 +795,9 @@ func _build() -> void:
 	player = VRPlayer.new()
 	add_child(player)
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)
+	# (the SteamVR copy, in VR) the SteamVR logo above your name
+	if steamvr and xr_on:
+		player.set_steamvr_logo(true)
 	player.spawn_point = level.spawn
 	player.on_respawn = _on_player_respawn
 	player.set_name_font(fonts["semibold"])
@@ -984,6 +990,14 @@ func _build() -> void:
 	settings = Settings.new()
 	add_child(settings)
 	settings.setup(self)
+	# (test renders) the sun's shadows on, or the textures off
+	for a in args:
+		if a.begins_with("--sunk="):
+			level.shadow_sun_k = float(a.substr(7))
+	if "--shadows" in args:
+		level.set_shadows(true)
+	if "--no-textures" in args:
+		level.set_textures(false)
 	if modmenu.full:
 		devmenu = DevMenu.new()
 		devmenu.name = "DevMenu"
@@ -1254,7 +1268,9 @@ func _vr_probe() -> void:
 	print("VRPROBE ", JSON.stringify({"xr_on": xr_on, "mode": mode, "steamvr": steamvr, "states": xr_states,
 		"head_y": snappedf(player.head_local.y, 0.01), "spawned": not player.needs_spawn, "in_world": player.rig_pos.y > -50.0,
 		"room_mode": player.room_mode, "hands": hands, "frames": Engine.get_frames_drawn(), "fps": Engine.get_frames_per_second(),
-		"refresh": xr_interface.get("display_refresh_rate") if xr_interface else 0.0, "use_xr": get_viewport().use_xr}))
+		"refresh": xr_interface.get("display_refresh_rate") if xr_interface else 0.0, "use_xr": get_viewport().use_xr,
+		"textured": level.textured and level.textures_on, "logo": player.svr_logo != null and player.svr_logo.visible,
+		"tabs": settings.tabs()}))
 	get_tree().quit()
 
 
@@ -1307,7 +1323,7 @@ func step(dt: float, now: float) -> void:
 		if player.room_mode:
 			player.update_room(dt, now)
 		else:
-			player.handle_input()
+			player.handle_input(dt)
 			player.update_vr(dt, now)
 		if not hollow.active:
 			glowshrooms.update(dt, now)
@@ -1908,6 +1924,9 @@ func _setup_shot() -> void:
 				# the OWNER nametag
 				_shot_fin()
 				player.set_hat("role_hat" if "--cap" in args else Vents.SHARK_FIN)
+			if "--svrlogo" in args:
+				# (build 83) in VR through SteamVR: its logo over your name
+				player.set_steamvr_logo(true)
 			for a in args:
 				if a.begins_with("--role="):
 					# (V2.9.0) a role's cap, badge and nametag: DEVELOPER, CO-OWNER...
@@ -2289,9 +2308,9 @@ func _setup_shot() -> void:
 					# (they tap the ground: circles where they do)
 					var at: Vector3 = hspots[randi() % 3]
 					sfx.tap("grass", 0.6, Vector3(at.x + randf_range(-0.7, 0.7), 0.05, at.z + randf_range(-0.7, 0.7)))
-		"settings", "settings_log":
+		"settings", "settings_log", "settings_svr":
 			# SETTINGS open in front of you (the left menu button), or its
-			# UPDATE LOG tab (V2.6.0)
+			# UPDATE LOG tab (V2.6.0), or the SteamVR copy's STEAMVR tab
 			mode = "vrsim"
 			player.visible = true
 			player.spawn_point = Vector3(2.0, 1.5, 9.0)
@@ -2316,6 +2335,8 @@ func _setup_shot() -> void:
 							update_log.state = "ok"
 							update_log.fetched_at = clock
 					settings.select_tab(1)
+				if shot_view == "settings_svr" and frames[0] == 12:
+					settings.select_tab(settings.built_tabs.find(Settings.SVR_TAB))
 		"big_object", "big_object_near":
 			# (V2.9.2) a little mushroom made 100 times bigger (the menu closed),
 			# seen from far enough to see it all (or from the spawn, looking up
@@ -2643,6 +2664,27 @@ func _setup_shot() -> void:
 				vents._paint_buttons()
 			var sbz := -Vents.HALL_W * 0.5
 			_look(Vents.HALL + Vector3(-3.5, 1.45, sbz + 1.45), Vents.HALL + Vector3(-3.5, 1.4, sbz))
+		"svr_avatars":
+			# (build 83) two players in VR through SteamVR: the SteamVR logo over
+			# their names (over the OWNER nametag on the one wearing it)
+			mode = "freecam"
+			var fq2 := Quaternion(Vector3.UP, PI)
+			var fb2 := Basis(fq2)
+			var base2 := Vector3(-0.5, ground_y(0.0, 15.2) + 0.95, 15.2)
+			for k in range(2):
+				var sav := RemoteAvatar.new()
+				add_child(sav)
+				sav.setup(level.meshes, fonts, level.phys, fx)
+				sav.set_role("", k == 0, "OWNER" if k == 0 else "", Roles.ROLE_INFO["OWNER"]["color"], k == 0)
+				sav.set_profile(["BOBBY", "MOSS"][k], [0, 2][k], ["cap", "leaf"][k], "", false)
+				sav.set_steamvr(true)
+				var sh2 := base2 + Vector3(k * 1.1, 0.0, 0.0)
+				for t in range(6):
+					sav.push_pose(100.0 + t * 0.066, {"h": sh2, "hq": fq2, "l": sh2 + fb2 * Vector3(-0.42, -0.4, -0.1), "lq": fq2,
+						"r": sh2 + fb2 * Vector3(0.42, -0.4, -0.1), "rq": fq2})
+				sav.blink_at = 1e9
+				sav.update(0.016, 100.6)
+			_look(base2 + Vector3(0.55, 0.45, 2.6), base2 + Vector3(0.55, 0.25, 0.0))
 		"fin_avatar", "fin_avatar_cap":
 			# (build 82) FIN as everyone else sees him: the SHARK FIN (or his
 			# DEVELOPER cap) and the OWNER nametag

@@ -94,6 +94,9 @@ var role := ""
 var role_color := Color.WHITE
 ## (build 82) they're FIN (the host checked): their cap is the DEVELOPER cap
 var fin := false
+## (SteamVR copy) they play in VR through SteamVR: its logo above their name
+var svr_logo: Sprite3D
+var svr_on := false
 var tag_on := false
 var role_tag: Label3D
 var id_tag: Label3D
@@ -491,6 +494,20 @@ func _place_tags(at: Vector3) -> void:
 	name_tag.global_position = at
 	role_tag.global_position = at + Vector3(0, 0.15, 0)
 	id_tag.global_position = at - Vector3(0, 0.12, 0)
+	if svr_logo:
+		svr_logo.global_position = at + Vector3(0, VRPlayer.logo_y(role_tag.visible), 0)
+
+
+## (SteamVR copy) They play in VR through SteamVR (the host passes it on):
+## the SteamVR logo above their name.
+func set_steamvr(on: bool) -> void:
+	svr_on = on
+	if on and svr_logo == null:
+		svr_logo = VRPlayer.make_steamvr_logo(true)
+		svr_logo.top_level = true
+		add_child(svr_logo)
+	if svr_logo:
+		svr_logo.visible = on and dissolving < 0.0
 
 
 func _track(head: Vector3, l: Vector3, r: Vector3, now: float) -> void:
@@ -718,8 +735,8 @@ func _dissolve_all(n: Node) -> void:
 	for c in n.get_children():
 		if c is MeshInstance3D:
 			(c as MeshInstance3D).material_override = dissolve_mat
-		elif c is Label3D and c != name_tag:
-			(c as Label3D).visible = false
+		elif (c is Label3D and c != name_tag) or c is Sprite3D:
+			(c as Node3D).visible = false
 		_dissolve_all(c)
 
 

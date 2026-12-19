@@ -99,6 +99,10 @@ var handoff_ease := HANDOFF_EASE
 ## the momentum you let go with leaves it out)
 var hist_off := Vector3.ZERO
 var snap_turn := true
+## (SteamVR copy, the STEAMVR tab) turning smoothly with the right
+## thumbstick instead of in steps (snap_turn still has to be on)
+var smooth_turn := false
+const SMOOTH_TURN_SPEED := 2.4
 var stick_ready := true
 var needs_spawn := true
 var spawn_point := Vector3(0, 1.5, 17.5)
@@ -207,6 +211,11 @@ var role_tag: Label3D
 var id_tag: Label3D
 ## wearing your role's nametag (from the NAMETAGS tab)
 var nametag_on := false
+## (SteamVR copy) the SteamVR logo above your name while you play in VR
+## through SteamVR (everyone else sees it on you too)
+const STEAMVR_LOGO := "res://data/steamvr_logo.png"
+var svr_logo: Sprite3D
+var svr_on := false
 ## the tag faces out of whichever mirror is showing you, so it reads correctly there
 var tag_basis := Basis.IDENTITY
 var blink_at := 2.0
@@ -347,6 +356,37 @@ func set_tags(role_text: String, role_color: Color, id_text: String) -> void:
 	role_tag.modulate = role_color
 	role_tag.visible = role_text != "" and nametag_on
 	id_tag.text = ("Id: " + id_text) if id_text != "" else ""
+	set_steamvr_logo(svr_on)
+
+
+## (SteamVR copy) The SteamVR logo above your name (above your role's
+## nametag when you wear it), in the mirror.
+func set_steamvr_logo(on: bool) -> void:
+	svr_on = on
+	if on and svr_logo == null:
+		svr_logo = make_steamvr_logo(false)
+		svr_logo.layers = BODY_LAYER
+		name_tag.add_child(svr_logo)
+	if svr_logo:
+		svr_logo.visible = on
+		svr_logo.position = Vector3(0, logo_y(role_tag.visible), 0)
+
+
+## How far above the name the SteamVR logo sits (higher over a nametag).
+static func logo_y(role_shown: bool) -> float:
+	return 0.34 if role_shown else 0.2
+
+
+## The SteamVR logo (white with a dark edge, about 56 cm wide, like a name).
+static func make_steamvr_logo(billboard: bool) -> Sprite3D:
+	var s := Sprite3D.new()
+	s.name = "SteamVRLogo"
+	s.texture = load(STEAMVR_LOGO)
+	s.pixel_size = 0.00085
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED if billboard else BaseMaterial3D.BILLBOARD_DISABLED
+	s.double_sided = true
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return s
 
 
 func set_color(i: int) -> void:
@@ -649,13 +689,23 @@ func snap_turn_by(angle: float) -> void:
 	hist_n = 0
 
 
-func handle_input() -> void:
+func handle_input(dt := 0.0) -> void:
 	if not snap_turn:
 		return
 	var c := hands[1].controller
 	if c == null:
 		return
 	var x := c.get_vector2("primary").x
+	if smooth_turn:
+		# (around your head, a bit faster the further the stick goes)
+		if absf(x) > 0.2:
+			var amt := -signf(x) * (absf(x) - 0.2) / 0.8 * SMOOTH_TURN_SPEED * dt
+			_update_head()
+			var keep := head
+			yaw += amt
+			rig_basis = Basis(Vector3.UP, yaw)
+			rig_pos = keep - rig_basis * head_local
+		return
 	if absf(x) < 0.35:
 		stick_ready = true
 	elif stick_ready and absf(x) > 0.75:

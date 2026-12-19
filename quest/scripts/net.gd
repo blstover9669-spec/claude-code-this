@@ -27,8 +27,9 @@ signal changed
 ## which still believe the old roles and bans, can't either; 1.15.0, build 80:
 ## PICKLES is an owner again, which older games don't know; 1.16.0, build 81:
 ## his bans count, and bans say why; 1.17.0, build 82: FIN is an owner, and
-## the SHARK FIN, which older games don't know)
-const PROTO := "1.17.0"
+## the SHARK FIN, which older games don't know; 1.18.0, build 83: who plays
+## through SteamVR, with its logo over their name)
+const PROTO := "1.18.0"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -747,7 +748,8 @@ func _me_entry() -> Dictionary:
 		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
 		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on,
 		"vents": main.vents != null and main.vents.hidden(), "ghost": main.vents != null and main.vents.ghost,
-		"fin": roles.is_fin, "fn": main.vents != null and main.vents.is_fin(), "fin_me": main.vents != null and main.vents.is_fin()}
+		"fin": roles.is_fin, "fn": main.vents != null and main.vents.is_fin(), "fin_me": main.vents != null and main.vents.is_fin(),
+		"svr": main.steamvr and main.xr_on}
 
 
 ## Hosting: what someone's hello or profile says, checked. Their role comes
@@ -816,6 +818,8 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
 	# (V2.1) they're the Monk
 	p["monk"] = bool(ev.get("mk", p.get("monk", false)))
+	# (build 83) they play in VR through SteamVR (its logo over their name)
+	p["svr"] = bool(ev.get("svr", p.get("svr", false)))
 
 
 ## Is that the same multiplayer version as ours? (older games sent a number)
@@ -1007,7 +1011,7 @@ func roster_list(reveal: bool) -> Array:
 			"pid": "" if hide else str(p.get("pid", "")), "owner": owner, "role": str(p.get("role", "")),
 			"rc": str(p.get("rc", "ffffff")), "tag": bool(p.get("tag", false)), "owned": p.get("owned", []),
 			"death": bool(p.get("death", false)), "item": str(p.get("item", "")), "kickable": bool(p.get("kickable", false)),
-			"monk": bool(p.get("monk", false)), "fin": bool(p.get("fin", false))})
+			"monk": bool(p.get("monk", false)), "fin": bool(p.get("fin", false)), "svr": bool(p.get("svr", false))})
 	return list
 
 
@@ -1101,7 +1105,7 @@ func _profile_fields() -> Dictionary:
 		"death": main.vents != null and main.vents.death, "item": main.vents.item if main.vents else "",
 		"kickable": main.vents != null and main.vents.kickable, "pk": main.vents != null and main.vents.is_pickles(),
 		"sb": main.vents != null and main.vents.is_spirit(), "mk": player.monk_on,
-		"fn": main.vents != null and main.vents.is_fin()}
+		"fn": main.vents != null and main.vents.is_fin(), "svr": main.steamvr and main.xr_on}
 
 
 ## "FUZZY · color: blue · Id: K7M2..." for the log; just the color for the
@@ -1402,6 +1406,8 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 					# (build 82) FIN (the host checked his ID; the host itself: by
 					# the ID it joined with)
 					p["fin"] = bool(e.get("fin", false)) and p["owner"] and (s != 0 or Roles.is_fin_id(host_pid))
+					# (build 83) they play through SteamVR
+					p["svr"] = bool(e.get("svr", false))
 					var owned = e.get("owned", [])
 					p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 					keep[s] = p
@@ -1631,6 +1637,7 @@ func _sync_avatars() -> void:
 		a.set_profile(str(p["name"]), int(p["color"]), str(p["hat"]), str(p["badge"]), bool(p["black"]))
 		a.set_vent_look(bool(p.get("death", false)), str(p.get("item", "")))
 		a.set_monk(bool(p.get("monk", false)))
+		a.set_steamvr(bool(p.get("svr", false)))
 	for s in avatars.keys():
 		if not players.has(s):
 			_drop_avatar(s, "poof")

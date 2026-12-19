@@ -5170,7 +5170,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.17.0" and Net.same_version("1.17.0") and not Net.same_version("1.16.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.18.0" and Net.same_version("1.18.0") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -5381,7 +5381,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.17.0"
+	res["multiplayer_version"] = Net.PROTO == "1.18.0"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -5469,6 +5469,110 @@ func _steamvr_check() -> Dictionary:
 	m.args = keep_args
 	res["steamvr_runtime_found_once"] = found and not_found and only_once
 	res["card_says_why"] = m.vr_why() is String
+	# (build 83) the map's textures: a class for every triangle of the map,
+	# the ten textures, the class surviving the color's 8 bits, and the
+	# shaders with the textures in
+	var lv: Level = m.level
+	var cls := FileAccess.get_file_as_bytes(Level.WORLD_CLASSES)
+	var nones := 0
+	for c in cls:
+		if c > 9:
+			nones += 1
+	res["every_triangle_a_texture"] = cls.size() * 3 == lv.solid_verts.size() and nones < cls.size() / 10
+	var arr = load(Level.WORLD_TEX)
+	res["ten_textures"] = arr is TextureLayered and (arr as TextureLayered).get_layers() == 10 and (arr as TextureLayered).get_width() == 512 \
+		and (arr as TextureLayered).has_mipmaps()
+	var survives := true
+	for c in range(10):
+		var q := roundf((0.5 + (float(c) + 0.5) / 64.0) * 255.0) / 255.0
+		survives = survives and q > 0.5 and q < 0.74 and int((q - 0.5) * 64.0) == c
+	var none_q := roundf((0.5 + 15.5 / 64.0) * 255.0) / 255.0
+	res["class_survives_8_bits"] = survives and none_q >= 0.74 and none_q < 0.99
+	var world := Level.with_textures(Level.WORLD_SHADER % Level.DETAIL_FN, "ALBEDO = detailed(COLOR.rgb, normalize(wnorm), wpos, true);",
+		"ALBEDO = detailed(textured(COLOR.rgb, COLOR.a, normalize(wnorm), wpos), normalize(wnorm), wpos, true);")
+	var snow := Level.with_textures(Level.SNOW_WORLD_SHADER % [Level.SNOW_FN, Level.DETAIL_FN], Level.SNOW_BASE, Level.SNOW_BASE_TEX)
+	res["shaders_have_textures"] = world.contains("sampler2DArray world_tex") and world.contains("ALBEDO = detailed(textured(") \
+		and snow.contains("vec3 base = detailed(textured(") and not lv.textured and lv.tex_mats.is_empty()
+	# (build 83) the STEAMVR tab: in the SteamVR copy only; its buttons change
+	# things and are saved
+	var st: Settings = m.settings
+	var keep_svr: bool = m.steamvr
+	var keep_vals := {}
+	for k in Settings.SVR_DEFAULTS:
+		keep_vals[k] = m.profile.get_value("steamvr", k, null)
+	var keep_snap: bool = P.snap_turn
+	var keep_msaa := st.get_viewport().msaa_3d
+	res["no_steamvr_tab_on_quest"] = not st.tabs().has(Settings.SVR_TAB)
+	m.steamvr = true
+	var four: bool = st.tabs().has(Settings.SVR_TAB)
+	for k in Settings.SVR_DEFAULTS:
+		m.profile.set_value("steamvr", k, Settings.SVR_DEFAULTS[k])
+	st.apply_steamvr()
+	var defaults_ok: bool = P.snap_turn and not P.smooth_turn and st.get_viewport().msaa_3d == Viewport.MSAA_4X and st.svr_text("textures") == "ON" \
+		and st.svr_text("shadows") == "OFF" and st.svr_text("fps") == "OFF"
+	st.press_svr("turn")
+	var smooth: bool = P.snap_turn and P.smooth_turn and st.svr_text("turn") == "SMOOTH"
+	st.press_svr("turn")
+	var off: bool = not P.snap_turn and st.svr_text("turn") == "OFF"
+	st.press_svr("turn")
+	var snap: bool = P.snap_turn and not P.smooth_turn
+	st.press_svr("msaa")
+	var aa8: bool = st.get_viewport().msaa_3d == Viewport.MSAA_8X and st.svr_text("msaa") == "8X"
+	st.press_svr("msaa")
+	var aa0: bool = st.get_viewport().msaa_3d == Viewport.MSAA_DISABLED
+	st.press_svr("fps")
+	st._fps_update()
+	var fps_on: bool = st.fps_label != null and st.fps_label.visible
+	st.press_svr("fps")
+	st.press_svr("textures")
+	var tex_off: bool = not lv.textures_on and int(m.profile.get_value("steamvr", "textures", 1)) == 0
+	st.press_svr("textures")
+	st.press_svr("shadows")
+	var shadows_on: bool = lv.sun.shadow_enabled
+	st.press_svr("shadows")
+	var shadows_off: bool = not lv.sun.shadow_enabled and is_equal_approx(lv.sun.light_energy, Level.SUN_ENERGY)
+	res["steamvr_tab_settings"] = four and defaults_ok and smooth and off and snap and aa8 and aa0 and fps_on and not st.fps_label.visible \
+		and tex_off and lv.textures_on and shadows_on and shadows_off
+	for k in keep_vals:
+		if keep_vals[k] == null:
+			if m.profile.has_section_key("steamvr", k):
+				m.profile.erase_section_key("steamvr", k)
+		else:
+			m.profile.set_value("steamvr", k, keep_vals[k])
+	m.steamvr = keep_svr
+	P.snap_turn = keep_snap
+	P.smooth_turn = false
+	st.get_viewport().msaa_3d = keep_msaa
+	lv.set_textures(true)
+	# (build 83) the SteamVR logo over the name: yours in the mirror (higher
+	# over a nametag), and on everyone else who plays through SteamVR
+	P.set_steamvr_logo(true)
+	var mine_ok: bool = P.svr_logo != null and P.svr_logo.visible and P.svr_logo.texture != null \
+		and is_equal_approx(P.svr_logo.position.y, VRPlayer.logo_y(P.role_tag.visible))
+	P.set_steamvr_logo(false)
+	res["my_steamvr_logo"] = mine_ok and not P.svr_logo.visible
+	var av := RemoteAvatar.new()
+	m.net.avatars_root.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
+	av.set_role("", true, "OWNER", Roles.ROLE_INFO["OWNER"]["color"], true)
+	av.set_steamvr(true)
+	av._place_tags(Vector3(0, 2, 0))
+	var theirs: bool = av.svr_logo != null and av.svr_logo.visible and av.svr_logo.billboard == BaseMaterial3D.BILLBOARD_ENABLED \
+		and is_equal_approx(av.svr_logo.global_position.y, 2.0 + VRPlayer.logo_y(true))
+	av.dissolve(1.0)
+	res["their_steamvr_logo"] = theirs and not av.svr_logo.visible
+	av.queue_free()
+	# (build 83) the room knows who plays through SteamVR
+	var sp := {"name": "VRKID", "color": 1, "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "owned": []}
+	m.net._apply_profile(sp, {"name": "VRKID", "svr": true})
+	var keep_players: Dictionary = m.net.players
+	m.net.players = {0: m.net._me_entry(), 2: sp}
+	var listed := {}
+	for e in m.net.roster_list(false):
+		listed[int(e["slot"])] = e
+	m.net.players = keep_players
+	res["room_knows_steamvr"] = bool(sp["svr"]) and bool(listed.get(2, {}).get("svr", false)) and not bool(listed.get(0, {}).get("svr", true)) \
+		and m.net._profile_fields().has("svr") and Net.PROTO == "1.18.0"
 	return res
 
 
@@ -5666,7 +5770,7 @@ func _fin_check() -> Dictionary:
 	res["other_owners_owner_cap"] = av.cap_id.begins_with("OWNER|")
 	av.queue_free()
 	# multiplayer version 1.17.0 (build 82): FIN and the SHARK FIN
-	res["multiplayer_version"] = Net.PROTO == "1.17.0" and Net.same_version("1.17.0") and not Net.same_version("1.16.0")
+	res["multiplayer_version"] = Net.PROTO == "1.18.0" and Net.same_version("1.18.0") and not Net.same_version("1.17.0")
 	# (tidy up)
 	Roles.test_fin_id = keep_fin
 	Roles.test_owner_id = keep_oid

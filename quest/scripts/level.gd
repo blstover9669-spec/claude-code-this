@@ -121,6 +121,51 @@ const DETAIL_PIC := "res://data/detail.png"
 ## (build 82) FIN's SHARK FIN hat: his model's fin, gray-blue, in the fuzz
 ## body's space like the other hats
 const SHARK_FIN_MESH := "res://data/shark_fin.res"
+## (SteamVR copy) every part of the map gets its own texture (made by
+## tools/make_textures.py): ten tileable tint pictures in one texture array
+## (grass, leaves, bark, dirt, planks, stone, path stones, sand, mushroom
+## cap, mushroom stem), and which one each triangle of the map gets (from
+## what it's part of and its color). The class rides in the vertex color's
+## alpha: 0.5 + (class + 0.5) / 64 (class 15: no texture). Off with the
+## STEAMVR tab's TEXTURES.
+const WORLD_TEX := "res://data/tex/world_tex.png"
+const WORLD_CLASSES := "res://data/tex/world_classes.bin"
+const TEX_FN := """// (SteamVR copy) the map's textures: a tint on each part's own color
+uniform sampler2DArray world_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_on = 1.0;
+const float TEX_SCALE[10] = {0.9, 0.8, 0.7, 0.45, 0.42, 0.4, 0.55, 0.5, 0.8, 0.9};
+vec3 textured(vec3 c, float a, vec3 wn, vec3 wp) {
+	vec2 uv = detail_uv(wp, wn);
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
+	if (tex_on < 0.5) {
+		return c;
+	}
+	int cls = -1;
+	if (a > 0.5 && a < 0.74) {
+		cls = int((a - 0.5) * 64.0);
+	} else if (a > 0.99 || a < 0.01) {
+		// (anything else on the map's material, like the mine island: by color)
+		bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
+		float mx = max(c.r, max(c.g, c.b));
+		float mn = min(c.r, min(c.g, c.b));
+		float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
+		if (green && wn.y > 0.5) {
+			cls = 0;
+		} else if (c.r > c.b * 1.3 && c.r >= c.g && mx < 0.45) {
+			cls = 3;
+		} else if (sat < 0.3 && mx < 0.9) {
+			cls = 5;
+		}
+	}
+	if (cls < 0 || cls > 9) {
+		return c;
+	}
+	float k = TEX_SCALE[cls];
+	vec3 t = textureGrad(world_tex, vec3(uv * k, float(cls)), dx * k, dy * k).rgb;
+	return c * t * 2.0;
+}
+"""
 const DETAIL_FN := """// V2.0: patches, grain and meadow flowers, in world space
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform float detail_k = 1.0;
@@ -161,6 +206,11 @@ void fragment() {
 """
 var detail_tex: Texture2D
 var world_mat: ShaderMaterial
+## (SteamVR copy) the map has its textures (set before build()), they're on,
+## and every material that draws them
+var textured := false
+var textures_on := true
+var tex_mats: Array = []
 ## Christmas season: the whole map under snow
 ## V2.0: the Meadow's pond. Ripples glint with the sky; at Christmas it's ice.
 const WATER_SHADER := """
@@ -307,11 +357,28 @@ func _load_meshes() -> void:
 		verts.resize(cnt)
 		norms.resize(cnt)
 		cols.resize(cnt)
-		for i in range(cnt):
-			var j := i * 3
-			verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
-			norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
-			cols[i] = Color(ca[j], ca[j + 1], ca[j + 2])
+		# (SteamVR copy) which texture each triangle of the map gets
+		var cls := PackedByteArray()
+		if textured and String(h["name"]) == "world_solid":
+			cls = FileAccess.get_file_as_bytes(WORLD_CLASSES)
+			if cls.size() * 3 != cnt:
+				cls = PackedByteArray()
+		if cls.is_empty():
+			for i in range(cnt):
+				var j := i * 3
+				verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
+				norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
+				cols[i] = Color(ca[j], ca[j + 1], ca[j + 2])
+		else:
+			var alphas := PackedFloat32Array()
+			alphas.resize(256)
+			for c in range(256):
+				alphas[c] = 0.5 + (float(mini(c, 15)) + 0.5) / 64.0
+			for i in range(cnt):
+				var j := i * 3
+				verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
+				norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
+				cols[i] = Color(ca[j], ca[j + 1], ca[j + 2], alphas[cls[i / 3]])
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
@@ -474,13 +541,70 @@ static func unshaded(color: Color) -> StandardMaterial3D:
 	return m
 
 
+## (SteamVR copy) the snow shader's line that colors the map, and with the
+## textures in
+const SNOW_BASE := "vec3 base = detailed(COLOR.rgb, n, wpos, false);"
+const SNOW_BASE_TEX := "vec3 base = detailed(textured(COLOR.rgb, COLOR.a, n, wpos), n, wpos, false);"
+
+
+## (SteamVR copy) A map shader with the textures in: TEX_FN after the
+## detail, and the line that colors the map swapped for one that uses it.
+static func with_textures(code: String, line: String, textured_line: String) -> String:
+	return code.replace(DETAIL_FN, DETAIL_FN + TEX_FN).replace(line, textured_line)
+
+
+## (SteamVR copy) A material that draws the map's textures: the texture
+## array, and on or off like the rest.
+func add_tex_mat(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("world_tex", load(WORLD_TEX))
+	m.set_shader_parameter("tex_on", 1.0 if textures_on else 0.0)
+	if not tex_mats.has(m):
+		tex_mats.append(m)
+
+
+## (SteamVR copy) The textures on or off (the STEAMVR tab).
+func set_textures(on: bool) -> void:
+	textures_on = on
+	for m in tex_mats:
+		(m as ShaderMaterial).set_shader_parameter("tex_on", 1.0 if on else 0.0)
+
+
+const SUN_ENERGY := 1.15
+## (test renders: --sunk=) how far the sun is turned down with shadows on
+var shadow_sun_k := 0.62
+
+
+## (SteamVR copy) Shadows from the sun (the STEAMVR tab): the map, the
+## fuzzes and everything else cast them (off: nothing does, like on Quest).
+func set_shadows(on: bool) -> void:
+	if sun == null:
+		return
+	sun.shadow_enabled = on
+	# (with shadows the sunny parts come out brighter: the sun turned down so
+	# they look like they do without)
+	sun.light_energy = SUN_ENERGY * (shadow_sun_k if on else 1.0)
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 60.0
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 1.6
+	for n in ["world_solid"]:
+		var mi := get_node_or_null(n) as MeshInstance3D
+		if mi:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _build_static() -> void:
 	detail_tex = load(DETAIL_PIC)
 	world_mat = ShaderMaterial.new()
 	var wsh := Shader.new()
 	wsh.code = WORLD_SHADER % DETAIL_FN
+	if textured:
+		wsh.code = with_textures(wsh.code, "ALBEDO = detailed(COLOR.rgb, normalize(wnorm), wpos, true);",
+			"ALBEDO = detailed(textured(COLOR.rgb, COLOR.a, normalize(wnorm), wpos), normalize(wnorm), wpos, true);")
 	world_mat.shader = wsh
 	world_mat.set_shader_parameter("detail", detail_tex)
+	if textured:
+		add_tex_mat(world_mat)
 	var solid: Material = world_mat
 	glow_mat = ShaderMaterial.new()
 	var gsh := Shader.new()
@@ -566,7 +690,7 @@ func _build_environment() -> void:
 
 	sun = DirectionalLight3D.new()
 	sun.light_color = Color8(0xff, 0xe2, 0xbf)
-	sun.light_energy = 1.15
+	sun.light_energy = SUN_ENERGY
 	sun.basis = Basis.looking_at(-sun_dir, Vector3.UP)
 	add_child(sun)
 	sky_fill = DirectionalLight3D.new()
@@ -658,8 +782,13 @@ func _make_christmas() -> void:
 	var sm := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = SNOW_WORLD_SHADER % [SNOW_FN, DETAIL_FN]
+	if textured:
+		sh.code = with_textures(sh.code, SNOW_BASE, SNOW_BASE_TEX)
 	sm.shader = sh
 	sm.set_shader_parameter("detail", detail_tex)
+	if textured:
+		tex_mats.erase(world_mat)
+		add_tex_mat(sm)
 	world_mat = sm
 	(get_node("world_solid") as MeshInstance3D).material_override = sm
 	snowfall = MultiMeshInstance3D.new()

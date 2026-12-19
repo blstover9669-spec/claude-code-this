@@ -16,6 +16,13 @@ extends Node3D
 ##   CO-DEVELOPERs)
 ##     DEVELOPER MENU  ON: tap B on the right controller (B on a computer)
 ##                     and the Developer menu opens (see DevMenu). Saved.
+##   STEAMVR (only in the SteamVR copy for computers)
+##     TEXTURES       ON: every part of the map has its own texture
+##     ANTI-ALIASING  OFF, 2X, 4X, 8X: smoother edges (more is slower)
+##     SHADOWS        ON: the sun casts shadows (the map, the fuzzes...)
+##     TURNING        SNAP (in steps), SMOOTH, or OFF (the right thumbstick)
+##     SHOW FPS       ON: how many frames a second, under what you look at
+##   (touch one to change it; all saved)
 ## Touch a bar and slide along it to set it (saved). Press the menu button
 ## again to close it. It works anywhere, even in the tutorial.
 
@@ -35,6 +42,18 @@ const BARS := [["MUSIC", 0.11, "music", "Music"], ["SOUNDS", 0.04, "sfx", "Sfx"]
 ## the tabs along the top (V2.8.0: DEV SETTINGS too, for developers)
 const TABS := ["SETTINGS", "UPDATE LOG"]
 const DEV_TAB := "DEV SETTINGS"
+## (SteamVR copy) the STEAMVR tab: its settings [name, profile key, y on the
+## panel], where their buttons are, and what each one can be
+const SVR_TAB := "STEAMVR"
+const SVR_ROWS := [["TEXTURES", "textures", 0.12], ["ANTI-ALIASING", "msaa", 0.065], ["SHADOWS", "shadows", 0.01],
+	["TURNING", "turn", -0.045], ["SHOW FPS", "fps", -0.1]]
+const SVR_BTN_X := 0.13
+const SVR_BTN_W := 0.17
+const SVR_BTN_H := 0.044
+const SVR_DEFAULTS := {"textures": 1, "msaa": 2, "shadows": 0, "turn": 0, "fps": 0}
+const SVR_COUNTS := {"textures": 2, "msaa": 4, "shadows": 2, "turn": 3, "fps": 2}
+const MSAA_NAMES := ["OFF", "2X", "4X", "8X"]
+const TURN_NAMES := ["SNAP", "SMOOTH", "OFF"]
 const TAB_W := 0.27
 ## three tabs: narrower, smaller words
 const TAB_W3 := 0.185
@@ -85,6 +104,12 @@ var dev_switch: Dictionary = {}
 var dev_note: Label3D
 var dev_touch := [false, false]
 var dev_cool := 0.0
+## (SteamVR copy) the STEAMVR tab's buttons {key: {"box", "label"}}, what
+## each hand is on, and the FPS counter
+var svr_buttons := {}
+var svr_touch := ["", ""]
+var svr_cool := 0.0
+var fps_label: Label3D
 ## per tab: its button {"box", "label"}, and what's on it
 var tab_buttons: Array = []
 var pages: Array = []
@@ -110,6 +135,105 @@ func setup(p_main) -> void:
 		var v := clampf(float(main.profile.get_value("settings", b[2], 1.0)), 0.0, 1.0)
 		bars.append({"value": v, "bus": b[3], "key": b[2]})
 		_apply(bars.size() - 1)
+	if main.steamvr:
+		apply_steamvr()
+
+
+# ================================================= STEAMVR (SteamVR copy)
+
+## A STEAMVR setting (saved): TEXTURES 1/0, ANTI-ALIASING 0..3, SHADOWS 1/0,
+## TURNING 0 snap 1 smooth 2 off, SHOW FPS 1/0.
+func svr_value(key: String) -> int:
+	return clampi(int(main.profile.get_value("steamvr", key, SVR_DEFAULTS[key])), 0, SVR_COUNTS[key] - 1)
+
+
+func svr_text(key: String) -> String:
+	var v := svr_value(key)
+	match key:
+		"msaa":
+			return MSAA_NAMES[v]
+		"turn":
+			return TURN_NAMES[v]
+	return "ON" if v == 1 else "OFF"
+
+
+## Changes one (saved) and puts it to work.
+func set_svr(key: String, v: int) -> void:
+	main.profile.set_value("steamvr", key, clampi(v, 0, SVR_COUNTS[key] - 1))
+	main.profile.save(main.profile_path)
+	apply_steamvr()
+	_show_svr()
+
+
+## Every STEAMVR setting, put to work (at the start, and when one changes).
+func apply_steamvr() -> void:
+	if main.level != null:
+		main.level.set_textures(svr_value("textures") == 1)
+		main.level.set_shadows(svr_value("shadows") == 1)
+	var vp := get_viewport()
+	if vp:
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][svr_value("msaa")]
+	var t := svr_value("turn")
+	player.snap_turn = t != 2
+	player.smooth_turn = t == 1
+	if svr_value("fps") == 1 and fps_label == null:
+		fps_label = Label3D.new()
+		fps_label.font = main.fonts["bold"]
+		fps_label.font_size = 48
+		fps_label.pixel_size = 0.0005
+		fps_label.modulate = Color("#7bed9f")
+		fps_label.outline_size = 10
+		fps_label.outline_modulate = Color(0.1, 0.06, 0.18, 0.9)
+		fps_label.no_depth_test = true
+		fps_label.render_priority = 3
+		fps_label.layers = _layers()
+		fps_label.top_level = true
+		add_child(fps_label)
+	if fps_label:
+		fps_label.visible = svr_value("fps") == 1
+
+
+## The FPS counter, a little under what you look at.
+func _fps_update() -> void:
+	if fps_label == null or not fps_label.visible:
+		return
+	var cam := get_viewport().get_camera_3d() if get_viewport() else null
+	if cam == null:
+		return
+	fps_label.global_transform = cam.global_transform * Transform3D(Basis(), Vector3(0, -0.17, -0.6))
+	fps_label.text = "%d FPS" % roundi(Engine.get_frames_per_second())
+
+
+## A hand on a STEAMVR button changes it.
+func _svr_touch(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
+	var on := ""
+	if near_it and absf(lp.x - SVR_BTN_X) < SVR_BTN_W * 0.5 + 0.01:
+		for row in SVR_ROWS:
+			if absf(lp.y - float(row[2])) < SVR_BTN_H * 0.5 + 0.008:
+				on = row[1]
+	if on != "" and on != svr_touch[hi] and now >= svr_cool:
+		svr_cool = now + 0.35
+		press_svr(on)
+		player.haptic(player.hands[hi], 0.4, 0.03)
+	svr_touch[hi] = on
+
+
+## The next choice of a STEAMVR setting (what touching its button does).
+func press_svr(key: String) -> void:
+	set_svr(key, (svr_value(key) + 1) % int(SVR_COUNTS[key]))
+	if panel:
+		main.sfx.click(panel.global_position)
+	var names := {"textures": "TEXTURES", "msaa": "ANTI-ALIASING", "shadows": "SHADOWS", "turn": "TURNING", "fps": "SHOW FPS"}
+	main.ui.toast("%s: %s" % [names[key], svr_text(key)], Color("#7bdff2"))
+
+
+func _show_svr() -> void:
+	for key in svr_buttons:
+		var b: Dictionary = svr_buttons[key]
+		var v := svr_value(key)
+		var on := v != 0 if key != "turn" else v != 2
+		((b["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = Color("#2ecc40") if on else Color("#ff4136")
+		(b["label"] as Label3D).text = svr_text(key)
 
 
 ## How loud a bar's sounds are (its bus).
@@ -158,6 +282,7 @@ func _stick_y() -> float:
 
 func update(dt: float, now: float) -> void:
 	clock = now
+	_fps_update()
 	var down := _pressed()
 	if down and not was_down:
 		toggle()
@@ -186,14 +311,22 @@ func update(dt: float, now: float) -> void:
 			select_tab(on_tab)
 			player.haptic(player.hands[hi], 0.35, 0.03)
 		tab_touch[hi] = on_tab
-		if tab == 0:
-			_bars_touch(hi, lp, near_it, now)
-		elif tab == 1:
-			_scroll_touch(hi, lp, near_it)
-		else:
-			_dev_touch(hi, lp, near_it, now)
-	if tab == 1:
+		match tab_name():
+			"SETTINGS":
+				_bars_touch(hi, lp, near_it, now)
+			"UPDATE LOG":
+				_scroll_touch(hi, lp, near_it)
+			SVR_TAB:
+				_svr_touch(hi, lp, near_it, now)
+			DEV_TAB:
+				_dev_touch(hi, lp, near_it, now)
+	if tab_name() == "UPDATE LOG":
 		_log_update(dt)
+
+
+## The tab that's open (its name).
+func tab_name() -> String:
+	return str(built_tabs[tab]) if tab >= 0 and tab < built_tabs.size() else "SETTINGS"
 
 
 ## A hand on a bar slides it.
@@ -255,7 +388,7 @@ func _log_update(dt: float) -> void:
 
 ## A mouse wheel scrolls the log too.
 func _unhandled_input(event: InputEvent) -> void:
-	if not open or tab != 1 or not (event is InputEventMouseButton) or not (event as InputEventMouseButton).pressed:
+	if not open or tab_name() != "UPDATE LOG" or not (event is InputEventMouseButton) or not (event as InputEventMouseButton).pressed:
 		return
 	var bi := (event as InputEventMouseButton).button_index
 	if bi == MOUSE_BUTTON_WHEEL_UP or bi == MOUSE_BUTTON_WHEEL_DOWN:
@@ -283,7 +416,7 @@ func select_tab(i: int) -> void:
 	if panel:
 		_show_tab()
 		main.sfx.click(panel.global_position)
-	if tab == 1:
+	if tab_name() == "UPDATE LOG":
 		main.update_log.refresh(clock)
 
 
@@ -305,8 +438,9 @@ func toggle() -> void:
 			_show_bar(i)
 		_ids()
 		_show_dev()
+		_show_svr()
 		_show_tab()
-		if tab == 1:
+		if tab_name() == "UPDATE LOG":
 			main.update_log.refresh(clock)
 		main.sfx.click(at)
 	panel.visible = open
@@ -345,7 +479,7 @@ func _show_tab() -> void:
 		var tb: Dictionary = tab_buttons[i]
 		((tb["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = FILL if on else TRACK
 		(tb["label"] as Label3D).modulate = PANEL if on else DIM
-	if tab == 1:
+	if tab_name() == "UPDATE LOG":
 		log_key = ""
 		_log_update(0.0)
 
@@ -372,18 +506,27 @@ func _show_log() -> void:
 
 
 func _tab_x(i: int) -> float:
-	if built_tabs.size() > 2:
+	var n := built_tabs.size()
+	if n > 3:
+		return (float(i) - (n - 1) * 0.5) * (_tab_w() + 0.012)
+	if n > 2:
 		return (float(i) - 1.0) * (TAB_W3 + 0.015)
 	return (float(i) - 0.5) * (TAB_W + 0.02)
 
 
 func _tab_w() -> float:
-	return TAB_W3 if built_tabs.size() > 2 else TAB_W
+	var n := built_tabs.size()
+	if n > 3:
+		return (W - 0.03 - 0.012 * (n - 1)) / n
+	return TAB_W3 if n > 2 else TAB_W
 
 
-## The tabs you get: DEV SETTINGS only for the developer, DEVELOPERs and CO-DEVELOPERs.
+## The tabs you get: STEAMVR only in the SteamVR copy; DEV SETTINGS only for
+## the developer, DEVELOPERs and CO-DEVELOPERs.
 func tabs() -> Array:
 	var t: Array = TABS.duplicate()
+	if main.steamvr:
+		t.append(SVR_TAB)
 	if main.roles != null and main.roles.can_dev():
 		t.append(DEV_TAB)
 	return t
@@ -478,14 +621,19 @@ func _build() -> void:
 	for i in range(built_tabs.size()):
 		var x := _tab_x(i)
 		var box := _box(panel, Vector3(_tab_w(), TAB_H, 0.01), Vector3(x, TAB_Y, 0.0), TRACK)
-		var tl := _label(panel, built_tabs[i], 0.00036 if built_tabs.size() > 2 else 0.00062, Vector3(x, TAB_Y, 0.007), DIM)
+		var tpx := 0.00036 if built_tabs.size() > 2 else 0.00062
+		if built_tabs.size() > 3:
+			# (four tabs: the words shrink to fit)
+			var tw := (main.fonts["bold"] as Font).get_string_size(str(built_tabs[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+			tpx = minf(0.00036, _tab_w() * 0.86 / maxf(tw, 1.0))
+		var tl := _label(panel, built_tabs[i], tpx, Vector3(x, TAB_Y, 0.007), DIM)
 		tab_buttons.append({"box": box, "label": tl})
 		var page := Node3D.new()
 		page.name = str(built_tabs[i]).replace(" ", "_")
 		panel.add_child(page)
 		pages.append(page)
 	# SETTINGS
-	var sp: Node3D = pages[0]
+	var sp: Node3D = pages[built_tabs.find("SETTINGS")]
 	for i in range(BARS.size()):
 		var y: float = BARS[i][1]
 		_label(sp, BARS[i][0], 0.00062, Vector3(-0.205, y, 0.002), TEXT)
@@ -508,7 +656,7 @@ func _build() -> void:
 	id_label = id_values[0]
 	pf_label = id_values[1]
 	# UPDATE LOG: the lines, and the scroll bar on the right
-	var lg: Node3D = pages[1]
+	var lg: Node3D = pages[built_tabs.find("UPDATE LOG")]
 	var step := (LOG_TOP - LOG_BOTTOM) / float(LOG_LINES - 1)
 	for i in range(LOG_LINES):
 		var l := _label(lg, "", LOG_PX, Vector3(LOG_X, LOG_TOP - step * i, 0.002), TEXT, _log_font())
@@ -517,10 +665,23 @@ func _build() -> void:
 	_box(lg, Vector3(SCROLL_W, SCROLL_TOP - SCROLL_BOTTOM, 0.006), Vector3(SCROLL_X, (SCROLL_TOP + SCROLL_BOTTOM) * 0.5, 0.0), TRACK)
 	scroll_thumb = _box(lg, Vector3(SCROLL_W + 0.008, 1.0, 0.012), Vector3(SCROLL_X, SCROLL_TOP, 0.004), FILL)
 	# DEV SETTINGS: the DEVELOPER MENU switch, and what it does
+	# STEAMVR (the SteamVR copy): a button for each setting
+	svr_buttons = {}
+	if built_tabs.has(SVR_TAB):
+		var vp: Node3D = pages[built_tabs.find(SVR_TAB)]
+		for row in SVR_ROWS:
+			var y: float = row[2]
+			var rl := _label(vp, row[0], 0.00048, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, y, 0.002), TEXT)
+			rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			var bb := _box(vp, Vector3(SVR_BTN_W, SVR_BTN_H, 0.01), Vector3(SVR_BTN_X, y, 0.0), Color("#ff4136"))
+			var bl := _label(vp, "", 0.00048, Vector3(SVR_BTN_X, y, 0.007), Color.WHITE)
+			svr_buttons[row[1]] = {"box": bb, "label": bl}
+		_label(vp, "Touch a button to change it (saved)", 0.0004, Vector3(0, -0.165, 0.002), DIM)
+		_show_svr()
 	dev_switch = {}
 	dev_note = null
-	if built_tabs.size() > 2:
-		var dp: Node3D = pages[2]
+	if built_tabs.has(DEV_TAB):
+		var dp: Node3D = pages[built_tabs.find(DEV_TAB)]
 		var nl := _label(dp, "DEVELOPER MENU", 0.00056, Vector3(DEV_SW_X - DEV_SW_W * 0.5 - 0.03, DEV_SW_Y, 0.002), TEXT)
 		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var sb := _box(dp, Vector3(DEV_SW_W, DEV_SW_H, 0.01), Vector3(DEV_SW_X, DEV_SW_Y, 0.0), Color("#ff4136"))

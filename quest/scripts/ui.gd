@@ -495,7 +495,7 @@ func _label(id: String) -> String:
 		"color":
 			return "WARDROBE"
 		"turn":
-			return "SNAP TURN" if player.snap_turn else "NO TURN"
+			return ("SMOOTH TURN" if player.smooth_turn else "SNAP TURN") if player.snap_turn else "NO TURN"
 		"board":
 			return "CLOSE" if board_view == "candy" else "LEADERBOARDS"
 	return id
