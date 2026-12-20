@@ -27,7 +27,8 @@ Vive wands: trackpad = move, trackpad click = walk (mode 2), left menu = switch 
 - **Startup:** a black void. You float on your white ball and the "marPhysics 1" title glows in front of you.
 - **After 2 seconds** the title breaks apart into voxels, swirls, and reassembles on top of the menu panel.
 - **Menu:** white laser pointers come from both controllers. Point at **PLAY** and pull the trigger.
-- **World:** white ground, cyan sky, crates, and **Mar**, an original physics NPC, standing right in front of you. No voice lines.
+- **World:** white ground, cyan sky, crates, the **marSpawner** on a stand to your right, and **Mar**, an original physics
+  NPC, standing right in front of you. No voice lines.
 
 ## Mar: a real active ragdoll
 
@@ -53,8 +54,8 @@ nothing moves it into place.
   side it's falling toward, then walk on. A big one knocks it over, its muscles go limp, and it falls as a true ragdoll.
 - **Getting up, with muscles only:** after a fall it rests a moment, then rolls onto its front if needed, pushes up,
   gets onto hands and knees, brings a foot forward, rises and finds its balance again. If an attempt fails it rests
-  and tries again, rolling the other way. In testing it got back up after **32 of 42** random knock-downs
-  within 30 s (average **8.8 s** from hitting the floor to standing). You can also grab it and stand it up yourself.
+  and tries again, rolling the other way. In testing it got back up after **142 of 159** random knock-downs
+  within 30 s (89%, average **8.3 s** from hitting the floor to standing). You can also grab it and stand it up yourself.
 
 ## Your body and hands
 
@@ -65,6 +66,24 @@ nothing moves it into place.
 - **Grip** locks your hand to whatever it touches with a real joint, so heavy things lag and feel heavy, and pulling
   on Mar pulls you too.
 
+## The marSpawner (spawn gun)
+
+![Aiming the marSpawner with a crate preview, and a close-up of the tool](docs/marspawner.png)
+
+An original spawn tool: a chunky white body, a glowing cyan emitter and a little screen on the back that shows the
+selected item. It's a real 1 kg physics object that rests on a stand to your right. If you drop it out of the world
+it goes back on its stand.
+
+- **Grip** it and it settles into your hand, barrel pointing where your controller points.
+- A **cyan guide line** and a **see-through preview** show where the item will appear. The preview turns red when
+  it can't go there (Mar needs a floor).
+- **Trigger** spawns the item there, with a flash of light.
+- **B / Y** on the hand holding it switches the item: **CRATE**, **BALL** (rolls and bounces), **PLANK** (for
+  building), **MAR** (another full active-ragdoll Mar that balances, walks, falls and gets up on its own) and
+  **REMOVE** (point at a crate, ball, plank or Mar to delete it).
+- Everything it makes is a normal physics object: you can grab it, throw it, stack it or knock it over. Spawned Mars
+  bump into each other and into you. Limits: 60 props and 6 Mars at once.
+
 ## Controls
 
 | Input | Action |
@@ -74,8 +93,9 @@ nothing moves it into place.
 | **≡ menu button** (3 lines, left controller) | Switch between mode 1 and mode 2 (left stick click also works) |
 | Right thumbstick left/right | Snap turn 30° |
 | **B** / **Y** | Jump |
-| Grip | Grab crates, or grab Mar and drag it around |
-| Trigger | Press PLAY in the menu |
+| Grip | Grab crates, balls, planks, the marSpawner, or grab Mar and drag it around |
+| Trigger | Press PLAY in the menu; spawn / remove while holding the marSpawner |
+| **B** / **Y** on the hand holding the marSpawner | Next item (the other hand's B / Y still jumps) |
 
 ## marPhysics 1 engine
 
@@ -85,6 +105,7 @@ All in `app/src/main/cpp/main.cpp`:
 - Ball-socket joints with one-sided anatomical limits and torque-limited angular motors (muscles)
 - Warm-started joints and torsional ground friction, so planted feet don't creep or spin
 - Physics hands driven by strength-limited muscles; grabbing creates a weld joint
+- Any number of Mars (each its own ragdoll), bouncing balls, static bodies, ray casting for the marSpawner
 
 ## How Mar was tuned and tested
 
@@ -93,10 +114,10 @@ engine**: the game code compiled for the desktop with no headset, run hundreds o
 candidate was scored on walking, turning, stopping, standing still and shoves, at 72, 90, 120 and 144 Hz. The result
 was then checked on tests the search never saw:
 
-- Random shoves while standing (20–45 N·s, random direction): 5 falls in 30 trials
-- Random shoves while walking (15–35 N·s): 1 fall in 30 trials
+- Random shoves while standing (20–45 N·s, random direction): 1 fall in 30 trials
+- Random shoves while walking (15–35 N·s): 3 falls in 30 trials
 - Following a player walking in circles for 60 s at each frame rate: no falls
-- Getting up after random knock-downs, crates in the world, within 30 s: 32 of 42
+- Getting up after random knock-downs, crates in the world, within 30 s: 142 of 159 (89%)
 - Standing still when you're close and nothing disturbs it: 100% of the time
 
 ## Build from source

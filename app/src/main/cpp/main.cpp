@@ -408,12 +408,17 @@ static void drawText(const std::vector<V3>& px, V3 pos, Q q, float size, Col c, 
 }
 
 // ============================================================ marPhysics 1
-enum Kind { K_PLAYER, K_HAND, K_NPC, K_CRATE };
+enum Kind { K_PLAYER, K_HAND, K_NPC, K_CRATE, K_BALL, K_TOOL, K_STATIC };
+enum { IT_NONE, IT_CRATE, IT_BALL, IT_PLANK, IT_GUN, IT_PEDESTAL };  // what a body is, for drawing/reuse
 struct Box { V3 c, h; };
 struct Sph { V3 o; float r; };
 struct Body {
     Kind kind; V3 x, v, w; Q q; float im = 0; V3 iI; float radius = 0; float mu = 0.6f;
     std::vector<Box> boxes; std::vector<Sph> sph; float mass = 1;
+    bool alive = true;   // removed objects are switched off (and reused by the spawner)
+    int owner = -1;      // which Mar a body part belongs to (-1: none)
+    int item = IT_NONE;  // crate / ball / plank / spawner / pedestal
+    float rest = 0;      // bounciness
     V3 invIw(V3 t) const { V3 l = qrot(conj(q), t); return qrot(q, mulc(l, iI)); }
     V3 velAt(V3 p) const { return v + cross(w, p - x); }
     void impulse(V3 J, V3 p) { v += J * im; w += invIw(cross(p - x, J)); }
@@ -423,22 +428,28 @@ struct Ct {
     V3 ra, rb, t1, t2; float kn, kt1, kt2, mu, bias, jn = 0, jt1 = 0, jt2 = 0;
 };
 
+// one Mar: an active ragdoll (13 rigid bodies, 12 joints, muscle motors only)
+struct Npc {
+    int rd[13] = {}; int j0 = 0; bool alive = true;  // body indices, first of its 12 joints
+    bool limp = false, walking = false, recover = false; float limpT = 0, upT = 0, calmT = 0;
+    int gu = 0, guSide = 1, guTries = 0; float guT = 0, restT = 0; V3 guFrom[12];  // physical get-up state
+    float settleT = 0;   // after getting up: steady yourself before walking anywhere
+    float recT = 0;      // time spent in catch steps
+    float orbitSide = 1; // which way Mar paces around you
+    float heading = 0; int gait = 0; float gaitT = 0; bool footDown[2] = {false, false};
+};
 struct World {
     std::vector<Body> B;
     std::vector<Ct> cts;
     int player = 0, hand[2] = {1, 2};
     bool gravity = false, grounded = false;
-    // NPC "Mar": an active ragdoll (13 rigid bodies, 12 joints, muscle motors only)
-    int rd[13]; bool hasNpc = false;
-    bool limp = false, walking = false, recover = false; float limpT = 0, upT = 0, calmT = 0;
-    int gu = 0, guSide = 1, guTries = 0; float guT = 0, restT = 0; V3 guFrom[12];  // physical get-up state
-    float settleT = 0;  // after getting up: steady yourself before walking anywhere
-    float recT = 0;     // time spent in catch steps
-    float orbitSide = 1; // which way Mar paces around you
-    float heading = 0; int gait = 0; float gaitT = 0; bool footDown[2] = {false, false};
+    std::vector<Npc> npcs;        // every Mar in the world (the first one plus any you spawn)
+    int gun = -1, pedestal = -1;  // the marSpawner and the stand it rests on
+    int spawnSel = 0; float spawnCool = 0;
     // per-step inputs
     V3 moveVel; bool jumpReq = false;
     int grab[2] = {-1, -1}; Q handQ[2];
+    int ignoreBody[2] = {-1, -1}; float ignoreT[2] = {0, 0};  // just let go of this: don't snag on it while it falls clear
     // physics hands: muscle targets from the controllers, solver scratch
     V3 hTgt[2], hTgtV[2], hAccL[2], hAccA[2], hTv[2], hTw[2]; Q hTgtQ[2]; bool hActive[2] = {false, false}; float hMlin[2] = {0, 0};
     V3 handOffPrev[2], handOffCur[2]; bool handOn[2] = {false, false};
@@ -490,6 +501,123 @@ static Body makeBoxBody(Kind k, float mass, V3 inertiaDims) {
     return b;
 }
 static void clearWarm();
+// ---------------- building things: Mar, props, the marSpawner
+struct NpcPart { V3 c, h; float m, mu; };
+static const NpcPart NPC_PARTS[R_COUNT] = {
+    {{0, 0.95f, 0}, {0.15f, 0.08f, 0.10f}, 10, 0.5f},          // pelvis
+    {{0, 1.25f, 0}, {0.17f, 0.20f, 0.11f}, 25, 0.5f},          // torso
+    {{0, 1.62f, 0}, {0.10f, 0.12f, 0.11f}, 5, 0.5f},           // head
+    {{-0.1f, 0.665f, 0}, {0.065f, 0.21f, 0.07f}, 8, 0.5f},     // thigh L
+    {{-0.1f, 0.255f, 0}, {0.055f, 0.19f, 0.06f}, 4, 0.5f},     // shin L
+    {{-0.1f, 0.03f, 0.05f}, {0.05f, 0.03f, 0.12f}, 1.5f, 1.0f}, // foot L
+    {{0.1f, 0.665f, 0}, {0.065f, 0.21f, 0.07f}, 8, 0.5f},      // thigh R
+    {{0.1f, 0.255f, 0}, {0.055f, 0.19f, 0.06f}, 4, 0.5f},      // shin R
+    {{0.1f, 0.03f, 0.05f}, {0.05f, 0.03f, 0.12f}, 1.5f, 1.0f},  // foot R
+    {{-0.235f, 1.28f, 0}, {0.045f, 0.13f, 0.05f}, 2.5f, 0.5f}, // upper arm L
+    {{-0.235f, 1.01f, 0}, {0.04f, 0.13f, 0.045f}, 1.5f, 0.5f}, // forearm L
+    {{0.235f, 1.28f, 0}, {0.045f, 0.13f, 0.05f}, 2.5f, 0.5f},  // upper arm R
+    {{0.235f, 1.01f, 0}, {0.04f, 0.13f, 0.045f}, 1.5f, 0.5f},  // forearm R
+};
+struct NpcJoint { int a, b; V3 anchor; float maxT, k; V3 lo, hi; };
+// limits: x = bend forward/back, y = twist, z = side.  Knees/elbows only bend one way.
+static const NpcJoint NPC_JOINTS[12] = {
+    {R_PELVIS, R_TORSO, {0, 1.04f, 0}, 300, 20, {-0.5f, -0.6f, -0.5f}, {1.1f, 0.6f, 0.5f}},
+    {R_TORSO, R_HEAD, {0, 1.48f, 0}, 60, 15, {-0.6f, -1.1f, -0.5f}, {0.8f, 1.1f, 0.5f}},
+    {R_PELVIS, R_THIGH_L, {-0.1f, 0.875f, 0}, 300, 20, {-2.3f, -0.6f, -0.9f}, {0.5f, 0.6f, 0.35f}},
+    {R_THIGH_L, R_SHIN_L, {-0.1f, 0.455f, 0}, 250, 20, {0.f, -0.15f, -0.1f}, {2.6f, 0.15f, 0.1f}},
+    {R_SHIN_L, R_FOOT_L, {-0.1f, 0.065f, 0}, 150, 20, {-0.6f, -0.3f, -0.35f}, {0.9f, 0.3f, 0.35f}},
+    {R_PELVIS, R_THIGH_R, {0.1f, 0.875f, 0}, 300, 20, {-2.3f, -0.6f, -0.35f}, {0.5f, 0.6f, 0.9f}},
+    {R_THIGH_R, R_SHIN_R, {0.1f, 0.455f, 0}, 250, 20, {0.f, -0.15f, -0.1f}, {2.6f, 0.15f, 0.1f}},
+    {R_SHIN_R, R_FOOT_R, {0.1f, 0.065f, 0}, 150, 20, {-0.6f, -0.3f, -0.35f}, {0.9f, 0.3f, 0.35f}},
+    {R_TORSO, R_UARM_L, {-0.235f, 1.41f, 0}, 60, 12, {-3.1f, -1.3f, -2.9f}, {0.9f, 1.3f, 0.6f}},
+    {R_UARM_L, R_FARM_L, {-0.235f, 1.145f, 0}, 40, 12, {-2.6f, -1.3f, -0.1f}, {0.f, 1.3f, 0.1f}},
+    {R_TORSO, R_UARM_R, {0.235f, 1.41f, 0}, 60, 12, {-3.1f, -1.3f, -0.6f}, {0.9f, 1.3f, 2.9f}},
+    {R_UARM_R, R_FARM_R, {0.235f, 1.145f, 0}, 40, 12, {-2.6f, -1.3f, -0.1f}, {0.f, 1.3f, 0.1f}},
+};
+// a Mar standing with its feet at O, facing `heading`; reuses a removed Mar's bodies and joints if there is one
+static int spawnNpc(V3 O, float heading) {
+    int ni = -1;
+    for (size_t i = 0; i < W.npcs.size(); i++) if (!W.npcs[i].alive) { ni = (int)i; break; }
+    bool fresh = ni < 0;
+    if (fresh) { ni = (int)W.npcs.size(); W.npcs.push_back(Npc()); }
+    Npc& n = W.npcs[ni];
+    int keep[R_COUNT]; memcpy(keep, n.rd, sizeof(keep));
+    int j0 = fresh ? (int)g_joints.size() : n.j0;
+    n = Npc(); n.j0 = j0; n.heading = heading;
+    Q hq = qaxis(V3(0, 1, 0), heading);
+    for (int i = 0; i < R_COUNT; i++) {
+        if (fresh) {
+            Body b = makeBoxBody(K_NPC, NPC_PARTS[i].m, NPC_PARTS[i].h * 2.f);
+            b.boxes.push_back({V3(), NPC_PARTS[i].h});
+            b.mu = NPC_PARTS[i].mu;
+            n.rd[i] = (int)W.B.size();
+            W.B.push_back(b);
+        } else n.rd[i] = keep[i];
+        Body& b = W.B[n.rd[i]];
+        b.x = O + rotY(heading, NPC_PARTS[i].c); b.q = hq; b.v = V3(); b.w = V3();
+        b.alive = true; b.owner = ni;
+    }
+    for (int k = 0; k < 12; k++) {
+        const NpcJoint& d = NPC_JOINTS[k];
+        Joint j; j.a = n.rd[d.a]; j.b = n.rd[d.b];
+        j.la = d.anchor - NPC_PARTS[d.a].c; j.lb = d.anchor - NPC_PARTS[d.b].c;  // body-local anchors (same for any heading)
+        j.maxT = d.maxT; j.k = d.k; j.lo = d.lo; j.hi = d.hi;
+        if (fresh) g_joints.push_back(j); else g_joints[j0 + k] = j;
+    }
+    return ni;
+}
+static void releaseGrabsOn(int body) { for (int k = 0; k < 2; k++) if (W.grab[k] == body) W.grab[k] = -1; }
+static void despawnNpc(int ni) {
+    Npc& n = W.npcs[ni];
+    n.alive = false;
+    for (int i = 0; i < R_COUNT; i++) { W.B[n.rd[i]].alive = false; releaseGrabsOn(n.rd[i]); }
+}
+static void despawnBody(int bi) { W.B[bi].alive = false; releaseGrabsOn(bi); }
+static int reuseOrNew(int item) {  // a removed body of the same kind, or a new slot
+    for (size_t i = 0; i < W.B.size(); i++) if (!W.B[i].alive && W.B[i].item == item) return (int)i;
+    W.B.push_back(Body());
+    return (int)W.B.size() - 1;
+}
+static int spawnCrate(V3 pos, float yaw) {
+    int i = reuseOrNew(IT_CRATE);
+    Body b = makeBoxBody(K_CRATE, 10.f, V3(0.44f, 0.44f, 0.44f));
+    b.boxes.push_back({V3(), V3(0.22f, 0.22f, 0.22f)});
+    b.mu = 0.6f; b.item = IT_CRATE; b.x = pos; b.q = qaxis(V3(0, 1, 0), yaw);
+    W.B[i] = b; return i;
+}
+static int spawnPlank(V3 pos, float yaw) {
+    int i = reuseOrNew(IT_PLANK);
+    Body b = makeBoxBody(K_CRATE, 5.f, V3(1.2f, 0.06f, 0.24f));
+    b.boxes.push_back({V3(), V3(0.6f, 0.03f, 0.12f)});
+    b.mu = 0.7f; b.item = IT_PLANK; b.x = pos; b.q = qaxis(V3(0, 1, 0), yaw);
+    W.B[i] = b; return i;
+}
+static const float BALL_R = 0.14f;
+static int spawnBall(V3 pos) {
+    int i = reuseOrNew(IT_BALL);
+    Body b; b.kind = K_BALL; b.mass = 1.5f; b.im = 1.f / b.mass;
+    float ii = 1.f / (0.4f * b.mass * BALL_R * BALL_R);  // solid sphere
+    b.iI = V3(ii, ii, ii); b.radius = BALL_R; b.sph = {{V3(), BALL_R}};
+    b.mu = 0.7f; b.rest = 0.55f; b.item = IT_BALL; b.x = pos;
+    W.B[i] = b; return i;
+}
+// the marSpawner: a 1 kg tool; barrel along local -Z, grip below
+static const V3 GUN_GRIP(0, -0.07f, 0.05f), GUN_MUZZLE(0, 0.005f, -0.19f);
+static Body makeGunBody() {
+    Body g = makeBoxBody(K_TOOL, 1.0f, V3(0.06f, 0.16f, 0.24f));
+    g.boxes.push_back({V3(0, 0, -0.02f), V3(0.028f, 0.04f, 0.11f)});  // body
+    g.boxes.push_back({GUN_GRIP, V3(0.021f, 0.045f, 0.024f)});        // grip
+    g.mu = 0.8f; g.item = IT_GUN;
+    return g;
+}
+static void placeGunOnPedestal() {
+    if (W.gun < 0 || W.pedestal < 0) return;
+    Body& g = W.B[W.gun]; const Body& p = W.B[W.pedestal];
+    releaseGrabsOn(W.gun);
+    g.q = qaxis(V3(0, 0, 1), PI / 2);  // lying on its side, barrel pointing away from you
+    g.x = p.x + V3(0, p.boxes[0].h.y + 0.03f, 0);
+    g.v = V3(); g.w = V3(); g.alive = true;
+}
 static void resetWorld(bool full) {
     W = World();  // every field back to its default, so nothing leaks from a previous world
     W.B.clear();
@@ -503,65 +631,27 @@ static void resetWorld(bool full) {
         h.mu = 1.0f;
         W.B.push_back(h);
     }
-    W.player = 0; W.hand[0] = 1; W.hand[1] = 2; W.hasNpc = false; g_joints.clear(); clearWarm();
+    W.player = 0; W.hand[0] = 1; W.hand[1] = 2; g_joints.clear(); clearWarm();
     W.grab[0] = W.grab[1] = -1; W.hActive[0] = W.hActive[1] = false;
     if (!full) return;
-    // NPC "Mar": active ragdoll, built standing at (0,0,-3) facing +z (toward you)
-    {
-        V3 O(0, 0, -3.0f);
-        struct PB { V3 c, h; float m, mu; };
-        const PB parts[R_COUNT] = {
-            {{0, 0.95f, 0}, {0.15f, 0.08f, 0.10f}, 10, 0.5f},          // pelvis
-            {{0, 1.25f, 0}, {0.17f, 0.20f, 0.11f}, 25, 0.5f},          // torso
-            {{0, 1.62f, 0}, {0.10f, 0.12f, 0.11f}, 5, 0.5f},           // head
-            {{-0.1f, 0.665f, 0}, {0.065f, 0.21f, 0.07f}, 8, 0.5f},     // thigh L
-            {{-0.1f, 0.255f, 0}, {0.055f, 0.19f, 0.06f}, 4, 0.5f},     // shin L
-            {{-0.1f, 0.03f, 0.05f}, {0.05f, 0.03f, 0.12f}, 1.5f, 1.0f}, // foot L
-            {{0.1f, 0.665f, 0}, {0.065f, 0.21f, 0.07f}, 8, 0.5f},      // thigh R
-            {{0.1f, 0.255f, 0}, {0.055f, 0.19f, 0.06f}, 4, 0.5f},      // shin R
-            {{0.1f, 0.03f, 0.05f}, {0.05f, 0.03f, 0.12f}, 1.5f, 1.0f},  // foot R
-            {{-0.235f, 1.28f, 0}, {0.045f, 0.13f, 0.05f}, 2.5f, 0.5f}, // upper arm L
-            {{-0.235f, 1.01f, 0}, {0.04f, 0.13f, 0.045f}, 1.5f, 0.5f}, // forearm L
-            {{0.235f, 1.28f, 0}, {0.045f, 0.13f, 0.05f}, 2.5f, 0.5f},  // upper arm R
-            {{0.235f, 1.01f, 0}, {0.04f, 0.13f, 0.045f}, 1.5f, 0.5f},  // forearm R
-        };
-        for (int i = 0; i < R_COUNT; i++) {
-            Body b = makeBoxBody(K_NPC, parts[i].m, parts[i].h * 2.f);
-            b.boxes.push_back({V3(), parts[i].h});
-            b.x = O + parts[i].c; b.mu = parts[i].mu;
-            W.rd[i] = (int)W.B.size();
-            W.B.push_back(b);
-        }
-        g_joints.clear();
-        auto J = [&](int a, int b, V3 anchor, float maxT, float k, V3 lo, V3 hi) {
-            Joint j; j.a = W.rd[a]; j.b = W.rd[b];
-            j.la = O + anchor - W.B[j.a].x; j.lb = O + anchor - W.B[j.b].x;
-            j.maxT = maxT; j.k = k; j.lo = lo; j.hi = hi;
-            g_joints.push_back(j);
-        };
-        // limits: x = bend forward/back, y = twist, z = side.  Knees/elbows only bend one way.
-        J(R_PELVIS, R_TORSO, {0, 1.04f, 0}, 300, 20, {-0.5f, -0.6f, -0.5f}, {1.1f, 0.6f, 0.5f});
-        J(R_TORSO, R_HEAD, {0, 1.48f, 0}, 60, 15, {-0.6f, -1.1f, -0.5f}, {0.8f, 1.1f, 0.5f});
-        J(R_PELVIS, R_THIGH_L, {-0.1f, 0.875f, 0}, 300, 20, {-2.3f, -0.6f, -0.9f}, {0.5f, 0.6f, 0.35f});
-        J(R_THIGH_L, R_SHIN_L, {-0.1f, 0.455f, 0}, 250, 20, {0.f, -0.15f, -0.1f}, {2.6f, 0.15f, 0.1f});
-        J(R_SHIN_L, R_FOOT_L, {-0.1f, 0.065f, 0}, 150, 20, {-0.6f, -0.3f, -0.35f}, {0.9f, 0.3f, 0.35f});
-        J(R_PELVIS, R_THIGH_R, {0.1f, 0.875f, 0}, 300, 20, {-2.3f, -0.6f, -0.35f}, {0.5f, 0.6f, 0.9f});
-        J(R_THIGH_R, R_SHIN_R, {0.1f, 0.455f, 0}, 250, 20, {0.f, -0.15f, -0.1f}, {2.6f, 0.15f, 0.1f});
-        J(R_SHIN_R, R_FOOT_R, {0.1f, 0.065f, 0}, 150, 20, {-0.6f, -0.3f, -0.35f}, {0.9f, 0.3f, 0.35f});
-        J(R_TORSO, R_UARM_L, {-0.235f, 1.41f, 0}, 60, 12, {-3.1f, -1.3f, -2.9f}, {0.9f, 1.3f, 0.6f});
-        J(R_UARM_L, R_FARM_L, {-0.235f, 1.145f, 0}, 40, 12, {-2.6f, -1.3f, -0.1f}, {0.f, 1.3f, 0.1f});
-        J(R_TORSO, R_UARM_R, {0.235f, 1.41f, 0}, 60, 12, {-3.1f, -1.3f, -0.6f}, {0.9f, 1.3f, 2.9f});
-        J(R_UARM_R, R_FARM_R, {0.235f, 1.145f, 0}, 40, 12, {-2.6f, -1.3f, -0.1f}, {0.f, 1.3f, 0.1f});
-        W.hasNpc = true; W.limp = false; W.walking = false; W.heading = 0; W.gait = 0; W.gaitT = 0; W.limpT = 0;
-    }
+    spawnNpc(V3(0, 0, -3.0f), 0.f);  // Mar stands 3 m in front of you, facing you
     // Crates
     V3 cp[5] = {{2.4f, 0.22f, -2.6f}, {2.9f, 0.22f, -2.9f}, {2.65f, 0.67f, -2.75f}, {-2.3f, 0.22f, -3.4f}, {-2.0f, 0.22f, -2.6f}};
     for (auto& c : cp) {
         Body b = makeBoxBody(K_CRATE, 10.f, V3(0.44f, 0.44f, 0.44f));
         b.boxes.push_back({V3(0, 0, 0), V3(0.22f, 0.22f, 0.22f)});
-        b.x = c; b.mu = 0.6f;
+        b.x = c; b.mu = 0.6f; b.item = IT_CRATE;
         W.B.push_back(b);
     }
+#ifndef MARPHYS_NO_GUN_WORLD
+    // a stand to your right with the marSpawner lying on top
+    Body ped; ped.kind = K_STATIC; ped.im = 0; ped.mass = 0; ped.mu = 0.9f; ped.item = IT_PEDESTAL;
+    ped.boxes.push_back({V3(), V3(0.14f, 0.45f, 0.14f)});
+    ped.x = V3(0.75f, 0.45f, -0.45f);
+    W.pedestal = (int)W.B.size(); W.B.push_back(ped);
+    W.gun = (int)W.B.size(); W.B.push_back(makeGunBody());
+    placeGunOnPedestal();
+#endif
 }
 
 static bool pointInBox(V3 c, const Body& b, const Box& bx, V3& n, float& d) {
@@ -605,7 +695,7 @@ static float boxDistance(V3 c, const Body& b, const Box& bx, V3& closestLocalBod
 
 // contact identity: bodies, which shapes, which corner/sample point
 static uint64_t ckey(int a, int b, int sa, int sb, int feat, int type) {
-    return ((uint64_t)(a & 0xFF) << 40) | ((uint64_t)((b + 1) & 0xFF) << 32) | ((uint64_t)(sa & 0x3F) << 20) | ((uint64_t)(sb & 0x3F) << 12) |
+    return ((uint64_t)(a & 0xFFF) << 44) | ((uint64_t)((b + 1) & 0xFFF) << 32) | ((uint64_t)(sa & 0x3F) << 20) | ((uint64_t)(sb & 0x3F) << 12) |
            ((uint64_t)(feat & 0xFF) << 2) | (uint64_t)(type & 3);
 }
 static void addCt(int a, int b, V3 p, V3 n, float d, uint64_t key) {
@@ -641,6 +731,7 @@ static void genContacts() {
     // ground plane y = 0
     for (int i = 0; i < n; i++) {
         Body& b = W.B[i];
+        if (!b.alive || b.im == 0) continue;  // removed, or static (the pedestal stands on the floor)
         if (b.kind == K_HAND && !W.hActive[i - W.hand[0]]) continue;
         if (b.radius > 0) {
             if (b.x.y < b.radius) addCt(i, -1, V3(b.x.x, 0, b.x.z), V3(0, 1, 0), b.radius - b.x.y, ckey(i, -1, 0, 0, 255, 0));
@@ -655,13 +746,23 @@ static void genContacts() {
     for (int i = 0; i < n; i++)
         for (int j = i + 1; j < n; j++) {
             Body &A = W.B[i], &Bb = W.B[j];
+            if (!A.alive || !Bb.alive) continue;
+            if (A.im == 0 && Bb.im == 0) continue;
             bool ha = A.kind == K_HAND, hb = Bb.kind == K_HAND;
             if ((ha || A.kind == K_PLAYER) && (hb || Bb.kind == K_PLAYER)) continue;
-            if (A.kind == K_NPC && Bb.kind == K_NPC) continue;  // ragdoll parts are held by joints
-            if (ha && (W.grab[i - W.hand[0]] == j || !W.hActive[i - W.hand[0]])) continue;
-            if (hb && (W.grab[j - W.hand[0]] == i || !W.hActive[j - W.hand[0]])) continue;
+            if (A.owner >= 0 && A.owner == Bb.owner) continue;  // parts of the same Mar are held by joints
+            if ((A.kind == K_TOOL && Bb.kind == K_PLAYER) || (Bb.kind == K_TOOL && A.kind == K_PLAYER)) continue;
+            if (ha) { int k = i - W.hand[0]; if (W.grab[k] == j || !W.hActive[k] || (W.ignoreT[k] > 0 && W.ignoreBody[k] == j)) continue; }
+            if (hb) { int k = j - W.hand[0]; if (W.grab[k] == i || !W.hActive[k] || (W.ignoreT[k] > 0 && W.ignoreBody[k] == i)) continue; }
             if (len(A.x - Bb.x) > boundR(A) + boundR(Bb)) continue;
-            if (A.radius > 0 && Bb.radius <= 0) {
+            if (A.radius > 0 && Bb.radius > 0) {  // sphere vs sphere (balls, your body)
+                for (size_t si = 0; si < A.sph.size(); si++) for (size_t sj = 0; sj < Bb.sph.size(); sj++) {
+                    V3 ca = A.x + A.sph[si].o, cb = Bb.x + Bb.sph[sj].o; V3 d = ca - cb; float dist = len(d), rr = A.sph[si].r + Bb.sph[sj].r;
+                    if (dist >= rr || dist < 1e-6f) continue;
+                    V3 nn = d / dist;
+                    addCt(i, j, cb + nn * Bb.sph[sj].r, nn, rr - dist, ckey(i, j, (int)si, (int)sj, 0, 1));
+                }
+            } else if (A.radius > 0 && Bb.radius <= 0) {
                 for (size_t si = 0; si < A.sph.size(); si++) for (size_t bi = 0; bi < Bb.boxes.size(); bi++) { V3 p, nn; float d; if (sphereBox(A.x + A.sph[si].o, A.sph[si].r, Bb, Bb.boxes[bi], p, nn, d)) addCt(i, j, p, nn, d, ckey(i, j, (int)si, (int)bi, 0, 1)); }
             } else if (Bb.radius > 0 && A.radius <= 0) {
                 for (size_t si = 0; si < Bb.sph.size(); si++) for (size_t bi = 0; bi < A.boxes.size(); bi++) { V3 p, nn; float d; if (sphereBox(Bb.x + Bb.sph[si].o, Bb.sph[si].r, A, A.boxes[bi], p, nn, d)) addCt(j, i, p, nn, d, ckey(j, i, (int)si, (int)bi, 0, 1)); }
@@ -764,6 +865,12 @@ static void solve(float h) {
         c.kn = K(c.n); c.kt1 = K(c.t1); c.kt2 = K(c.t2);
         c.mu = sqrtf(A.mu * (Bp ? Bp->mu : GROUND_MU));
         c.bias = std::min(0.25f / h * std::max(c.d - 0.003f, 0.f), 2.0f);
+        float e = std::max(A.rest, Bp ? Bp->rest : 0.f);
+        if (e > 0) {  // bounce: aim for a separating speed proportional to the impact speed
+            V3 vr0 = A.velAt(c.p); if (Bp) vr0 -= Bp->velAt(c.p);
+            float vn0 = dot(vr0, c.n);
+            if (vn0 < -0.4f) c.bias = std::max(c.bias, -e * vn0);
+        }
         c.jn = c.jt1 = c.jt2 = 0;
         auto wi = g_wsContacts ? g_warm.find(c.key) : g_warm.end();
         if (wi != g_warm.end()) {
@@ -788,8 +895,9 @@ static void solve(float h) {
         for (size_t cj = ci; cj < W.cts.size(); cj++) if (W.cts[cj].a == c.a && W.cts[cj].b == -1) spinCt.push_back((int)cj);
     }
     spinStart.push_back((int)spinCt.size());
-    for (auto& j : g_joints) prepJoint(j, h);
-    for (int k = 0; k < 2; k++) if (W.grab[k] >= 0) prepJoint(g_grabJ[k], h);
+    auto jointOn = [](const Joint& j) { return W.B[j.a].alive && W.B[j.b].alive; };
+    for (auto& j : g_joints) if (jointOn(j)) prepJoint(j, h);
+    for (int k = 0; k < 2; k++) if (W.grab[k] >= 0 && jointOn(g_grabJ[k])) prepJoint(g_grabJ[k], h);
     Body& P = W.B[W.player];
     for (int k = 0; k < 2; k++) {
         if (!W.hActive[k]) continue;
@@ -800,8 +908,8 @@ static void solve(float h) {
         W.hAccL[k] = W.hAccA[k] = V3();
     }
     for (int it = 0; it < 16; it++) {
-        for (auto& j : g_joints) iterJoint(j);
-        for (int k = 0; k < 2; k++) if (W.grab[k] >= 0) iterJoint(g_grabJ[k]);
+        for (auto& j : g_joints) if (jointOn(j)) iterJoint(j);
+        for (int k = 0; k < 2; k++) if (W.grab[k] >= 0 && jointOn(g_grabJ[k])) iterJoint(g_grabJ[k]);
         // hand muscles: pull each hand toward its controller; the reaction pushes/pulls your body
         for (int k = 0; k < 2; k++) {
             if (!W.hActive[k]) continue;
@@ -860,9 +968,9 @@ static void solve(float h) {
 }
 
 // ---------------- Mar's brain: sets muscle targets only (no external forces)
-static V3 npcCOM(V3* vel) {
+static V3 npcCOM(const Npc& n, V3* vel) {
     V3 c, v; float m = 0;
-    for (int i = 0; i < R_COUNT; i++) { const Body& b = W.B[W.rd[i]]; c += b.x * b.mass; v += b.v * b.mass; m += b.mass; }
+    for (int i = 0; i < R_COUNT; i++) { const Body& b = W.B[n.rd[i]]; c += b.x * b.mass; v += b.v * b.mass; m += b.mass; }
     if (vel) *vel = v / m;
     return c / m;
 }
@@ -883,7 +991,7 @@ struct Gait {
     float catchT = 0.8f;                 // catch steps last this long, then Mar walks on (follows you)
 };
 static Gait g_gait;
-static void setJ(int j, int mode, Q t, float maxT) { g_joints[j].mode = mode; g_joints[j].target = t; g_joints[j].maxT = maxT; }
+static void setJ(Npc& n, int j, int mode, Q t, float maxT) { Joint& jt = g_joints[n.j0 + j]; jt.mode = mode; jt.target = t; jt.maxT = maxT; }
 
 // ---------------- physical get-up: muscle pose targets only (like a humanoid robot's get-up)
 // joint order: SPINE, NECK, HIP_L, KNEE_L, ANKLE_L, HIP_R, KNEE_R, ANKLE_R, SH_L, EL_L, SH_R, EL_R
@@ -914,67 +1022,66 @@ static GPhase g_phase[G_COUNT] = {
     // stand up
     {0.200f, 0.077f, {{-0.209f, -0.328f, -0.024f}, {0.354f, 1.100f, 0.098f}, {-0.362f, 0.044f, 0.000f}, {0.133f, 0.012f, -0.038f}, {-0.269f, 0.000f, 0.000f}, {0.100f, 0.000f, -0.081f}, {0.555f, 0.016f, 0.000f}, {0.658f, 0.150f, 0.072f}, {-0.291f, 0.000f, -0.022f}, {-0.542f, 0.310f, 0.000f}, {-0.574f, 0.303f, 0.062f}, {-0.457f, 0.000f, -0.071f}}, {}},
 };
-static V3 jointRV(int j) { const Joint& jt = g_joints[j]; return qToRotVec(qmul(conj(W.B[jt.a].q), W.B[jt.b].q)); }
-static void guStart(int phase) {
-    W.gu = phase; W.guT = 0;
-    for (int j = 0; j < 12; j++) W.guFrom[j] = jointRV(j);
+static V3 jointRV(const Npc& n, int j) { const Joint& jt = g_joints[n.j0 + j]; return qToRotVec(qmul(conj(W.B[jt.a].q), W.B[jt.b].q)); }
+static void guStart(Npc& n, int phase) {
+    n.gu = phase; n.guT = 0;
+    for (int j = 0; j < 12; j++) n.guFrom[j] = jointRV(n, j);
 }
-static V3 guTarget(int phase, int j) {
+static V3 guTarget(const Npc& n, int phase, int j) {
     // mirror a right roll into a left roll: swap sides and reflect (x, -y, -z)
     static const int mirror[12] = {0, 1, 5, 6, 7, 2, 3, 4, 10, 11, 8, 9};
-    if (phase >= G_ROLLA && phase <= G_ROLLC && W.guSide < 0) { V3 r = g_phase[phase].rv[mirror[j]]; return V3(r.x, -r.y, -r.z); }
+    if (phase >= G_ROLLA && phase <= G_ROLLC && n.guSide < 0) { V3 r = g_phase[phase].rv[mirror[j]]; return V3(r.x, -r.y, -r.z); }
     return g_phase[phase].rv[j];
 }
-static void guFail() { W.gu = G_REST; W.guT = 0; W.restT = 0; W.guTries++; }
-static void npcBrain(float h) {
-    if (!W.hasNpc) return;
+static void guFail(Npc& n) { n.gu = G_REST; n.guT = 0; n.restT = 0; n.guTries++; }
+static void npcBrain(Npc& N, float h) {
     const Gait& g = g_gait;
-    Body& pel = W.B[W.rd[R_PELVIS]];
-    Body& tor = W.B[W.rd[R_TORSO]];
-    V3 vc; V3 com = npcCOM(&vc);
+    Body& pel = W.B[N.rd[R_PELVIS]];
+    Body& tor = W.B[N.rd[R_TORSO]];
+    V3 vc; V3 com = npcCOM(N, &vc);
     float torsoUp = qrot(tor.q, V3(0, 1, 0)).y;
     // ---- knocked down -> limp ragdoll; recovers once stood back up (e.g. by you)
-    if (!W.limp && (pel.x.y < 0.62f || torsoUp < 0.55f)) { W.limp = true; W.limpT = 0; W.upT = 0; W.gu = G_REST; W.guT = 0; W.restT = 0; W.guTries = 0; }
-    if (W.limp) {
-        W.limpT += h;
+    if (!N.limp && (pel.x.y < 0.62f || torsoUp < 0.55f)) { N.limp = true; N.limpT = 0; N.upT = 0; N.gu = G_REST; N.guT = 0; N.restT = 0; N.guTries = 0; }
+    if (N.limp) {
+        N.limpT += h;
         auto standUp = [&]() {
-            W.limp = false; W.walking = false; W.recover = false; W.gu = G_REST; W.settleT = 2.5f;
+            N.limp = false; N.walking = false; N.recover = false; N.gu = G_REST; N.settleT = 2.5f;
             V3 f = qrot(pel.q, V3(0, 0, 1));
-            W.heading = atan2f(f.x, f.z);
+            N.heading = atan2f(f.x, f.z);
         };
         // stood back up by someone (e.g. you) -> balance again
-        if (W.limpT > 1.f && pel.x.y > 0.85f && torsoUp > 0.9f && W.footDown[0] && W.footDown[1]) W.upT += h; else W.upT = 0;
-        if (W.upT > 0.4f) { standUp(); return; }
-        for (int j = 0; j < 12; j++) g_joints[j].k = 9.f;
+        if (N.limpT > 1.f && pel.x.y > 0.85f && torsoUp > 0.9f && N.footDown[0] && N.footDown[1]) N.upT += h; else N.upT = 0;
+        if (N.upT > 0.4f) { standUp(); return; }
+        for (int j = 0; j < 12; j++) g_joints[N.j0 + j].k = 9.f;
         V3 chest = qrot(tor.q, V3(0, 0, 1)), rgt = qrot(tor.q, V3(1, 0, 0));
-        if (W.gu == G_REST) {
-            for (int j = 0; j < 12; j++) setJ(j, J_REL, Q(), 6.f);  // floppy
-            W.restT = (len(vc) < 0.25f) ? W.restT + h : 0.f;
-            float wait = W.guTries == 0 ? 1.2f : 0.8f;
-            if (W.limpT > 1.0f && W.restT > wait) {
-                if (chest.y < -0.3f) guStart(G_HANDS);  // mostly face down: push up straight away
+        if (N.gu == G_REST) {
+            for (int j = 0; j < 12; j++) setJ(N, j, J_REL, Q(), 6.f);  // floppy
+            N.restT = (len(vc) < 0.25f) ? N.restT + h : 0.f;
+            float wait = N.guTries == 0 ? 1.2f : 0.8f;
+            if (N.limpT > 1.0f && N.restT > wait) {
+                if (chest.y < -0.3f) guStart(N, G_HANDS);  // mostly face down: push up straight away
                 else {
                     // keep rolling the way the body already leans: right side lower -> roll right (+1)
-                    W.guSide = chest.y > 0.5f ? (W.guTries % 2 ? -1 : 1) : (rgt.y < 0 ? 1 : -1);
-                    guStart(G_ROLLA);
+                    N.guSide = chest.y > 0.5f ? (N.guTries % 2 ? -1 : 1) : (rgt.y < 0 ? 1 : -1);
+                    guStart(N, G_ROLLA);
                 }
             }
             return;
         }
         // run the current get-up phase: blend from the measured pose into the phase's muscle targets
-        W.guT += h;
-        const GPhase& ph = g_phase[W.gu];
-        float u = smooth(W.guT / std::max(0.05f, ph.blend));
-        for (int j = 0; j < 12; j++) setJ(j, J_REL, qFromRotVec(lerp(W.guFrom[j], guTarget(W.gu, j), u)), GT_STRONG[j]);
+        N.guT += h;
+        const GPhase& ph = g_phase[N.gu];
+        float u = smooth(N.guT / std::max(0.05f, ph.blend));
+        for (int j = 0; j < 12; j++) setJ(N, j, J_REL, qFromRotVec(lerp(N.guFrom[j], guTarget(N, N.gu, j), u)), GT_STRONG[j]);
         // standing up and steady? hand over to the balance controller now, before the rise overshoots
-        if (W.gu == G_STAND && pel.x.y > 0.84f && torsoUp > 0.85f && len(vc) < 0.6f) { standUp(); return; }
-        if (W.gu >= G_ROLLA && W.gu <= G_ROLLC) {
-            if (W.gu > G_ROLLA && chest.y < -0.4f) guStart(G_HANDS);
-            else if (W.guT > ph.dur) { if (W.gu == G_ROLLC) guFail(); else guStart(W.gu + 1); }
-        } else if (W.guT > ph.dur) {
-            if (W.gu <= G_KNEES && chest.y > 0.3f) guFail();          // flipped back over
-            else if (W.gu == G_STAND) { if (pel.x.y > 0.8f && torsoUp > 0.8f) standUp(); else guFail(); }
-            else guStart(W.gu + 1);
+        if (N.gu == G_STAND && pel.x.y > 0.84f && torsoUp > 0.85f && len(vc) < 0.6f) { standUp(); return; }
+        if (N.gu >= G_ROLLA && N.gu <= G_ROLLC) {
+            if (N.gu > G_ROLLA && chest.y < -0.4f) guStart(N, G_HANDS);
+            else if (N.guT > ph.dur) { if (N.gu == G_ROLLC) guFail(N); else guStart(N, N.gu + 1); }
+        } else if (N.guT > ph.dur) {
+            if (N.gu <= G_KNEES && chest.y > 0.3f) guFail(N);          // flipped back over
+            else if (N.gu == G_STAND) { if (pel.x.y > 0.8f && torsoUp > 0.8f) standUp(); else guFail(N); }
+            else guStart(N, N.gu + 1);
         }
         return;
     }
@@ -984,100 +1091,103 @@ static void npcBrain(float h) {
     float dist = len(toP);
     V3 vh(vc.x, 0, vc.z);
     float speed = len(vh);
-    V3 fc = (W.B[W.rd[R_FOOT_L]].x + W.B[W.rd[R_FOOT_R]].x) * 0.5f;
+    V3 fc = (W.B[N.rd[R_FOOT_L]].x + W.B[N.rd[R_FOOT_R]].x) * 0.5f;
     V3 off = com - fc; off.y = 0;
     float desired = atan2f(toP.x, toP.z);
     // close to you while walking: pace around you at ~2.3 m instead of walking into you
-    if (W.walking && !W.recover && dist < 2.7f) desired += W.orbitSide * (PI / 2 - clampf((dist - 2.3f) * 1.5f, -0.6f, 0.6f));
-    float dh = remainderf(desired - W.heading, 2 * PI);
-    bool late = (W.gait % 2) == 1;
-    W.settleT = std::max(0.f, W.settleT - h);
-    bool mayWalk = W.settleT <= 0;
-    if (!W.walking) {
-        if (dist > 3.2f && mayWalk) { W.walking = true; W.recover = false; W.gait = 0; W.gaitT = 0; }
+    if (N.walking && !N.recover && dist < 2.7f) desired += N.orbitSide * (PI / 2 - clampf((dist - 2.3f) * 1.5f, -0.6f, 0.6f));
+    float dh = remainderf(desired - N.heading, 2 * PI);
+    bool late = (N.gait % 2) == 1;
+    N.settleT = std::max(0.f, N.settleT - h);
+    bool mayWalk = N.settleT <= 0;
+    if (!N.walking) {
+        if (dist > 3.2f && mayWalk) { N.walking = true; N.recover = false; N.gait = 0; N.gaitT = 0; }
         else {
-            float twist = std::max(fabsf(remainderf(yawOf(W.B[W.rd[R_FOOT_L]].q) - W.heading, 2 * PI)), fabsf(remainderf(yawOf(W.B[W.rd[R_FOOT_R]].q) - W.heading, 2 * PI)));
+            float twist = std::max(fabsf(remainderf(yawOf(W.B[N.rd[R_FOOT_L]].q) - N.heading, 2 * PI)), fabsf(remainderf(yawOf(W.B[N.rd[R_FOOT_R]].q) - N.heading, 2 * PI)));
             // hysteresis: starting to step needs more disturbance than the calm level at which stepping stops
             float trigV = std::max(g.recV, g.stopV * 1.3f), trigOff = std::max(g.recOff, g.stopOff * 1.3f);
             if (speed > trigV || len(off) > trigOff || fabsf(dh) > 0.8f || twist > 0.45f) {
                 // catch yourself: first step with the leg on the side the body is moving toward (0 = left, 2 = right)
-                V3 rgtH(cosf(W.heading), 0, -sinf(W.heading));
+                V3 rgtH(cosf(N.heading), 0, -sinf(N.heading));
                 float lat = dot(vc, rgtH) + 2.f * dot(off, rgtH);
-                W.walking = true; W.recover = true; W.gait = lat > 0 ? 2 : 0; W.gaitT = 0; W.calmT = 0; W.recT = 0;
+                N.walking = true; N.recover = true; N.gait = lat > 0 ? 2 : 0; N.gaitT = 0; N.calmT = 0; N.recT = 0;
             }
         }
-    } else if (W.recover) {
-        if (dist > 3.2f && mayWalk) W.recover = false;
+    } else if (N.recover) {
+        if (dist > 3.2f && mayWalk) N.recover = false;
         // (stopping is decided the moment a step lands; see the stepping code below)
     }
     // catch steps done: walk on (follow / pace around you) - braking to a dead stop topples this gait
-    if (W.walking && W.recover && W.recT > g.catchT && mayWalk) W.recover = false;
-    float rate = W.walking ? g.turnRate * (W.recover ? 0.6f : 1.f) : 0.f;
-    W.heading += clampf(dh, -rate * h, rate * h);
-    Q Hq = qaxis(V3(0, 1, 0), W.heading);
-    V3 fwd(sinf(W.heading), 0, cosf(W.heading)), right(cosf(W.heading), 0, -sinf(W.heading));
+    if (N.walking && N.recover && N.recT > g.catchT && mayWalk) N.recover = false;
+    float rate = N.walking ? g.turnRate * (N.recover ? 0.6f : 1.f) : 0.f;
+    N.heading += clampf(dh, -rate * h, rate * h);
+    Q Hq = qaxis(V3(0, 1, 0), N.heading);
+    V3 fwd(sinf(N.heading), 0, cosf(N.heading)), right(cosf(N.heading), 0, -sinf(N.heading));
     // upper body: arms hang with a slight bend and swing while walking
     float armSw = 0;
-    if (W.walking) armSw = sinf((W.gait < 2 ? 0.f : PI) + W.gaitT * 3.f) * 0.3f;
-    setJ(J_SH_L, J_REL, qmul(qaxis(V3(0, 0, 1), -0.08f), qaxis(V3(1, 0, 0), -armSw)), 60);
-    setJ(J_SH_R, J_REL, qmul(qaxis(V3(0, 0, 1), 0.08f), qaxis(V3(1, 0, 0), armSw)), 60);
-    setJ(J_EL_L, J_REL, qaxis(V3(1, 0, 0), -0.3f), 40);
-    setJ(J_EL_R, J_REL, qaxis(V3(1, 0, 0), -0.3f), 40);
-    setJ(J_SPINE, J_REL, Q(), 300);
-    setJ(J_NECK, J_REL, Q(), 60);
-    for (int k : {J_HIP_L, J_HIP_R, J_KNEE_L, J_KNEE_R, J_ANKLE_L, J_ANKLE_R}) g_joints[k].k = W.walking ? g.kLeg : g.kStand;
-    bool goal = W.walking && !W.recover;
-    if (W.recover) W.recT += h;
-    Q pelvisDes = qmul(Hq, qaxis(V3(1, 0, 0), W.walking ? (goal ? g.lean : g.recLean) : 0.02f));
-    if (!W.walking) {
+    if (N.walking) armSw = sinf((N.gait < 2 ? 0.f : PI) + N.gaitT * 3.f) * 0.3f;
+    setJ(N, J_SH_L, J_REL, qmul(qaxis(V3(0, 0, 1), -0.08f), qaxis(V3(1, 0, 0), -armSw)), 60);
+    setJ(N, J_SH_R, J_REL, qmul(qaxis(V3(0, 0, 1), 0.08f), qaxis(V3(1, 0, 0), armSw)), 60);
+    setJ(N, J_EL_L, J_REL, qaxis(V3(1, 0, 0), -0.3f), 40);
+    setJ(N, J_EL_R, J_REL, qaxis(V3(1, 0, 0), -0.3f), 40);
+    setJ(N, J_SPINE, J_REL, Q(), 300);
+    setJ(N, J_NECK, J_REL, Q(), 60);
+    for (int k : {J_HIP_L, J_HIP_R, J_KNEE_L, J_KNEE_R, J_ANKLE_L, J_ANKLE_R}) g_joints[N.j0 + k].k = N.walking ? g.kLeg : g.kStand;
+    bool goal = N.walking && !N.recover;
+    if (N.recover) N.recT += h;
+    Q pelvisDes = qmul(Hq, qaxis(V3(1, 0, 0), N.walking ? (goal ? g.lean : g.recLean) : 0.02f));
+    if (!N.walking) {
         // ---- standing balance: hips hold the pelvis upright, ankles tilt the shins to keep the COM over the feet
         float dz = dot(off, fwd), dx = dot(off, right), vz = dot(vc, fwd), vx = dot(vc, right);
         float lean = clampf(-(g.sk1 * dz + g.sk2 * vz), -0.35f, 0.35f);
         float side = clampf(g.sl1 * dx + g.sl2 * vx, -0.3f, 0.3f);
         Q shinDes = qmul(Hq, qmul(qaxis(V3(0, 0, 1), side), qaxis(V3(1, 0, 0), lean)));
-        setJ(J_HIP_L, J_DRIVE_PARENT, pelvisDes, 300);
-        setJ(J_HIP_R, J_DRIVE_PARENT, pelvisDes, 300);
-        setJ(J_KNEE_L, J_REL, qaxis(V3(1, 0, 0), 0.08f), 250);
-        setJ(J_KNEE_R, J_REL, qaxis(V3(1, 0, 0), 0.08f), 250);
-        setJ(J_ANKLE_L, J_DRIVE_PARENT, shinDes, 150);
-        setJ(J_ANKLE_R, J_DRIVE_PARENT, shinDes, 150);
+        setJ(N, J_HIP_L, J_DRIVE_PARENT, pelvisDes, 300);
+        setJ(N, J_HIP_R, J_DRIVE_PARENT, pelvisDes, 300);
+        setJ(N, J_KNEE_L, J_REL, qaxis(V3(1, 0, 0), 0.08f), 250);
+        setJ(N, J_KNEE_R, J_REL, qaxis(V3(1, 0, 0), 0.08f), 250);
+        setJ(N, J_ANKLE_L, J_DRIVE_PARENT, shinDes, 150);
+        setJ(N, J_ANKLE_R, J_DRIVE_PARENT, shinDes, 150);
         return;
     }
     // ---- stepping (SIMBICON-style): swing leg placement with balance feedback, stance hip holds the torso
-    W.gaitT += h;
-    int sw = W.gait < 2 ? 0 : 1;   // 0 = left leg swinging
+    N.gaitT += h;
+    int sw = N.gait < 2 ? 0 : 1;   // 0 = left leg swinging
     int st = 1 - sw;
-    bool early = (W.gait % 2) == 0;
-    if (early && W.gaitT > (goal ? g.stepT : g.recStepT)) { W.gait++; W.gaitT = 0; early = false; }
-    else if (!early && ((W.footDown[sw] && W.gaitT > 0.05f) || W.gaitT > 0.5f)) {
+    bool early = (N.gait % 2) == 0;
+    if (early && N.gaitT > (goal ? g.stepT : g.recStepT)) { N.gait++; N.gaitT = 0; early = false; }
+    else if (!early && ((N.footDown[sw] && N.gaitT > 0.05f) || N.gaitT > 0.5f)) {
         // a step just landed: if the body is slow and centred over the feet, stand still again
-        if (W.recover && W.footDown[sw] && speed < g.stopV && len(off) < g.stopOff && fabsf(dh) < 0.35f) { W.walking = false; W.recover = false; return; }
-        W.gait = (W.gait + 1) % 4; W.gaitT = 0; sw = 1 - sw; st = 1 - st; early = true;
+        if (N.recover && N.footDown[sw] && speed < g.stopV && len(off) < g.stopOff && fabsf(dh) < 0.35f) { N.walking = false; N.recover = false; return; }
+        N.gait = (N.gait + 1) % 4; N.gaitT = 0; sw = 1 - sw; st = 1 - st; early = true;
     }
     int hipS = sw ? J_HIP_R : J_HIP_L, kneeS = sw ? J_KNEE_R : J_KNEE_L, ankS = sw ? J_ANKLE_R : J_ANKLE_L;
     int hipT = st ? J_HIP_R : J_HIP_L, kneeT = st ? J_KNEE_R : J_KNEE_L, ankT = st ? J_ANKLE_R : J_ANKLE_L;
-    const Body& stFoot = W.B[W.rd[st ? R_FOOT_R : R_FOOT_L]];
+    const Body& stFoot = W.B[N.rd[st ? R_FOOT_R : R_FOOT_L]];
     V3 d = com - stFoot.x;
     float dz = dot(d, fwd), dx = dot(d, right), vz = dot(vc, fwd), vx = dot(vc, right);
     float swHip = (early ? (goal ? g.hip0 : g.recHip0) : g.hip1) + (goal ? g.cd * dz + g.cv * vz : g.recCd * dz + g.recCv * vz);
     float swLat = clampf(goal ? g.cdl * dx + g.cvl * vx : g.recCdl * dx + g.recCvl * vx, -0.4f, 0.4f) + (sw ? g.width : -g.width);
     Q thighDes = qmul(Hq, qmul(qaxis(V3(0, 0, 1), swLat), qaxis(V3(1, 0, 0), -clampf(swHip, -0.6f, 1.0f))));
-    setJ(hipS, J_WORLD_CHILD, thighDes, 300);
-    setJ(hipT, J_DRIVE_PARENT, pelvisDes, 300);
-    setJ(kneeS, J_REL, qaxis(V3(1, 0, 0), early ? g.knee : 0.05f), 250);
-    setJ(kneeT, J_REL, qaxis(V3(1, 0, 0), g.stKnee), 250);
-    setJ(ankS, J_REL, qaxis(V3(1, 0, 0), early ? g.swAnk0 : g.swAnk1), 150);
-    if (g.ankFlat > 0.5f) setJ(ankT, J_WORLD_CHILD, qaxis(V3(0, 1, 0), yawOf(stFoot.q)), g.ankMax);  // keep stance foot flat
-    else setJ(ankT, J_REL, qaxis(V3(1, 0, 0), g.stAnk), g.ankMax);
+    setJ(N, hipS, J_WORLD_CHILD, thighDes, 300);
+    setJ(N, hipT, J_DRIVE_PARENT, pelvisDes, 300);
+    setJ(N, kneeS, J_REL, qaxis(V3(1, 0, 0), early ? g.knee : 0.05f), 250);
+    setJ(N, kneeT, J_REL, qaxis(V3(1, 0, 0), g.stKnee), 250);
+    setJ(N, ankS, J_REL, qaxis(V3(1, 0, 0), early ? g.swAnk0 : g.swAnk1), 150);
+    if (g.ankFlat > 0.5f) setJ(N, ankT, J_WORLD_CHILD, qaxis(V3(0, 1, 0), yawOf(stFoot.q)), g.ankMax);  // keep stance foot flat
+    else setJ(N, ankT, J_REL, qaxis(V3(1, 0, 0), g.stAnk), g.ankMax);
 }
 
 static void stepWorld(float h, float frac0, float frac1, float frameDt) {
     Body& P = W.B[W.player];
     // gravity
     if (W.gravity)
-        for (size_t i = 0; i < W.B.size(); i++)
-            if (W.B[i].kind != K_HAND || W.hActive[i - W.hand[0]]) W.B[i].v.y -= 9.81f * h;
-    npcBrain(h);
+        for (size_t i = 0; i < W.B.size(); i++) {
+            Body& b = W.B[i];
+            if (!b.alive || b.im == 0) continue;
+            if (b.kind != K_HAND || W.hActive[i - W.hand[0]]) b.v.y -= 9.81f * h;
+        }
+    for (auto& n : W.npcs) if (n.alive) npcBrain(n, h);
     // physics walking: the ball is accelerated by force toward the desired velocity
     {
         V3 vh(P.v.x, 0, P.v.z);
@@ -1105,17 +1215,23 @@ static void stepWorld(float h, float frac0, float frac1, float frameDt) {
     genContacts();
     solve(h);
     // grounded?
-    W.grounded = false; W.footDown[0] = W.footDown[1] = false;
+    W.grounded = false;
+    for (auto& n : W.npcs) n.footDown[0] = n.footDown[1] = false;
     for (auto& c : W.cts) {
         if (c.jn <= 0) continue;
-        if (W.hasNpc && c.b == -1 && c.a == W.rd[R_FOOT_L]) W.footDown[0] = true;
-        if (W.hasNpc && c.b == -1 && c.a == W.rd[R_FOOT_R]) W.footDown[1] = true;
+        int ow = W.B[c.a].owner;
+        if (c.b == -1 && ow >= 0) {
+            Npc& n = W.npcs[ow];
+            if (c.a == n.rd[R_FOOT_L]) n.footDown[0] = true;
+            if (c.a == n.rd[R_FOOT_R]) n.footDown[1] = true;
+        }
         if (c.a == W.player && c.n.y > 0.55f) W.grounded = true;
         if (c.b == W.player && -c.n.y > 0.55f) W.grounded = true;
     }
     // integrate
     for (size_t i = 0; i < W.B.size(); i++) {
         Body& b = W.B[i];
+        if (!b.alive || b.im == 0) continue;
         if (b.kind == K_HAND && !W.hActive[i - W.hand[0]]) continue;
         b.v = b.v * (1.f / (1.f + 0.05f * h));
         b.w = b.w * (1.f / (1.f + 0.4f * h));
@@ -1132,10 +1248,9 @@ static void stepWorld(float h, float frac0, float frac1, float frameDt) {
 static void npcPart(const Body& n, V3 local, V3 half, Col c, float emit = 0, float spec = 0.2f) {
     addBox(n.x + qrot(n.q, local), n.q, half, c, emit, spec);
 }
-static void drawNpc() {
-    if (!W.hasNpc) return;
+static void drawNpc(const Npc& nn) {
     Col suit{0.20f, 0.21f, 0.24f}, suit2{0.27f, 0.28f, 0.31f}, shell{0.90f, 0.91f, 0.93f}, cyan{0.1f, 0.9f, 1.0f}, dark{0.08f, 0.08f, 0.09f};
-    auto B = [&](int i) -> const Body& { return W.B[W.rd[i]]; };
+    auto B = [&](int i) -> const Body& { return W.B[nn.rd[i]]; };
     const Body &pel = B(R_PELVIS), &tor = B(R_TORSO), &head = B(R_HEAD);
     npcPart(pel, V3(), V3(0.15f, 0.08f, 0.10f), suit);
     npcPart(pel, V3(0, 0.07f, 0), V3(0.155f, 0.018f, 0.105f), dark);           // belt
@@ -1210,11 +1325,113 @@ struct Game {
     V3 handWorld[2]; Q handWorldQ[2];
     V3 aimWorld[2]; Q aimWorldQ[2];
     float beamLen[2] = {4, 4};
+    // marSpawner: which hand holds it, where it points, the preview, spawn flashes
+    int gunHand = -1; bool pGunTrig = false, pGunSec = false;
+    bool aimOk = false; V3 aimO, aimP, aimN; int aimBody = -2;
+    bool pvValid = false; V3 pvPos; Q pvQ;
+    std::vector<V3> spawnTxt[5];
+    struct Flash { V3 p, n; float t; bool ok; };
+    std::vector<Flash> flashes;
 } G;
 
 static const float TITLE_Z = -2.4f;
 
+// ---------------- the marSpawner: point, pull the trigger, and a physics object appears there
+static const char* SPAWN_NAMES[] = {"CRATE", "BALL", "PLANK", "MAR", "REMOVE"};
+enum { SP_CRATE, SP_BALL, SP_PLANK, SP_MAR, SP_REMOVE, SP_COUNT };
+struct RayHit { float t; V3 p, n; int body; };
+static bool rayCast(V3 o, V3 d, float maxT, RayHit& hit, int ignore) {
+    hit.t = maxT; hit.body = -2; bool any = false;
+    if (d.y < -1e-4f) { float t = -o.y / d.y; if (t > 0 && t < hit.t) { hit.t = t; hit.p = o + d * t; hit.n = V3(0, 1, 0); hit.body = -1; any = true; } }
+    for (int i = 0; i < (int)W.B.size(); i++) {
+        const Body& b = W.B[i];
+        if (!b.alive || i == ignore || b.kind == K_PLAYER || b.kind == K_HAND) continue;
+        for (auto& sp : b.sph) {
+            V3 c = b.x + sp.o, oc = o - c;
+            float bq = dot(oc, d), cq = dot(oc, oc) - sp.r * sp.r, disc = bq * bq - cq;
+            if (disc < 0) continue;
+            float t = -bq - sqrtf(disc);
+            if (t > 0 && t < hit.t) { hit.t = t; hit.p = o + d * t; hit.n = norm(hit.p - c); hit.body = i; any = true; }
+        }
+        for (auto& bx : b.boxes) {
+            V3 bc = b.x + qrot(b.q, bx.c); Q ci = conj(b.q);
+            V3 lo = qrot(ci, o - bc), ld = qrot(ci, d);
+            float oo[3] = {lo.x, lo.y, lo.z}, dd[3] = {ld.x, ld.y, ld.z}, hh[3] = {bx.h.x, bx.h.y, bx.h.z};
+            float tmin = -1e9f, tmax = 1e9f, sgn = 0; int axis = -1; bool miss = false;
+            for (int a = 0; a < 3; a++) {
+                if (fabsf(dd[a]) < 1e-8f) { if (fabsf(oo[a]) > hh[a]) { miss = true; break; } continue; }
+                float t1 = (-hh[a] - oo[a]) / dd[a], t2 = (hh[a] - oo[a]) / dd[a], s1 = -1;
+                if (t1 > t2) { std::swap(t1, t2); s1 = 1; }
+                if (t1 > tmin) { tmin = t1; axis = a; sgn = s1; }
+                tmax = std::min(tmax, t2);
+                if (tmin > tmax) { miss = true; break; }
+            }
+            if (miss || axis < 0 || tmin <= 0 || tmin >= hit.t) continue;
+            V3 nl(axis == 0 ? sgn : 0, axis == 1 ? sgn : 0, axis == 2 ? sgn : 0);
+            hit.t = tmin; hit.p = o + d * tmin; hit.n = qrot(b.q, nl); hit.body = i; any = true;
+        }
+    }
+    return any;
+}
+static void gunUpdate(HandIn in[2], float dt) {
+    for (auto& f : G.flashes) f.t += dt;
+    while (!G.flashes.empty() && G.flashes.front().t > 0.45f) G.flashes.erase(G.flashes.begin());
+    G.aimOk = false; G.pvValid = false; G.aimBody = -2;
+    if (W.gun < 0) { G.gunHand = -1; return; }
+    W.spawnCool = std::max(0.f, W.spawnCool - dt);
+    int hk = W.grab[0] == W.gun ? 0 : W.grab[1] == W.gun ? 1 : -1;
+    G.gunHand = hk;
+    if (hk < 0) {
+        const Body& gun = W.B[W.gun];
+        if (gun.x.y < -3 || len(gun.x - W.B[W.player].x) > 30) placeGunOnPedestal();  // lost it? back on its stand
+        G.pGunTrig = false; G.pGunSec = false;
+        return;
+    }
+    bool sec = in[hk].secondary;  // B / Y on the hand holding it: next item
+    if (sec && !G.pGunSec) W.spawnSel = (W.spawnSel + 1) % SP_COUNT;
+    G.pGunSec = sec;
+    const Body& gun = W.B[W.gun];
+    V3 o = gun.x + qrot(gun.q, GUN_MUZZLE), d = norm(qrot(gun.q, V3(0, 0, -1)));
+    G.aimO = o;
+    RayHit hit;
+    if (!rayCast(o, d, 18.f, hit, W.gun)) { G.aimP = o + d * 18.f; G.pGunTrig = in[hk].trigger > 0.6f; return; }
+    G.aimOk = true; G.aimP = hit.p; G.aimN = hit.n; G.aimBody = hit.body;
+    float yaw = atan2f(d.x, d.z);                       // props face where you point
+    V3 toP = W.B[W.player].x - hit.p; float face = atan2f(toP.x, toP.z);  // a new Mar faces you
+    switch (W.spawnSel) {
+    case SP_CRATE: G.pvPos = hit.p + hit.n * 0.235f; G.pvQ = qaxis(V3(0, 1, 0), yaw); G.pvValid = true; break;
+    case SP_BALL: G.pvPos = hit.p + hit.n * (BALL_R + 0.01f); G.pvQ = Q(); G.pvValid = true; break;
+    case SP_PLANK: G.pvPos = hit.p + hit.n * (hit.n.y > 0.7f ? 0.04f : 0.62f); G.pvQ = qaxis(V3(0, 1, 0), yaw); G.pvValid = true; break;
+    case SP_MAR: G.pvPos = hit.p + V3(0, 0.01f, 0); G.pvQ = qaxis(V3(0, 1, 0), face); G.pvValid = hit.n.y > 0.7f; break;  // needs a floor
+    case SP_REMOVE: {
+        int b = hit.body;
+        G.pvValid = b >= 0 && (W.B[b].kind == K_CRATE || W.B[b].kind == K_BALL || W.B[b].kind == K_NPC);
+    } break;
+    }
+    bool trig = in[hk].trigger > 0.6f;
+    if (trig && !G.pGunTrig && W.spawnCool <= 0) {
+        bool ok = G.pvValid;
+        V3 at = G.pvPos, n = G.aimN; int target = G.aimBody, sel = W.spawnSel;
+        if (ok) {
+            int props = 0, mars = 0;
+            for (auto& b : W.B) if (b.alive && (b.item == IT_CRATE || b.item == IT_BALL || b.item == IT_PLANK)) props++;
+            for (auto& m : W.npcs) if (m.alive) mars++;
+            switch (sel) {  // (these may grow W.B: no Body references are used after this point)
+            case SP_CRATE: ok = props < 60; if (ok) spawnCrate(at, yaw); break;
+            case SP_BALL: ok = props < 60; if (ok) spawnBall(at); break;
+            case SP_PLANK: ok = props < 60; if (ok) spawnPlank(at, yaw); break;
+            case SP_MAR: ok = mars < 6; if (ok) spawnNpc(at, face); break;
+            case SP_REMOVE: at = G.aimP; if (W.B[target].kind == K_NPC) despawnNpc(W.B[target].owner); else despawnBody(target); break;
+            }
+        }
+        G.flashes.push_back({ok ? at : G.aimP, n, 0.f, ok});
+        W.spawnCool = 0.25f;
+    }
+    G.pGunTrig = trig;
+}
+
 static void gameInit() {
+    for (int i = 0; i < SP_COUNT; i++) G.spawnTxt[i] = buildText(SPAWN_NAMES[i]);
     G.titlePx = buildText("marPhysics 1");
     G.playPx = buildText("PLAY");
     G.modeA = buildText("MOVE: THUMBSTICKS");
@@ -1295,7 +1512,7 @@ static void gameUpdate(float dt, HandIn in[2]) {
         } else {
             if (in[0].primary || in[1].primary) W.moveVel = fwd * 3.0f;
         }
-        bool jumpNow = (in[0].secondary && !G.pSec[0]) || (in[1].secondary && !G.pSec[1]);
+        bool jumpNow = (in[0].secondary && !G.pSec[0] && G.gunHand != 0) || (in[1].secondary && !G.pSec[1] && G.gunHand != 1);
         if (jumpNow) W.jumpReq = true;
     }
     G.pSec[0] = in[0].secondary; G.pSec[1] = in[1].secondary;
@@ -1322,11 +1539,18 @@ static void gameUpdate(float dt, HandIn in[2]) {
                 float best = 0.07f; int bi = -1;
                 for (int i = 0; i < (int)W.B.size(); i++) {
                     Body& b = W.B[i];
-                    if (b.kind != K_NPC && b.kind != K_CRATE) continue;
+                    if (!b.alive || (b.kind != K_NPC && b.kind != K_CRATE && b.kind != K_BALL && b.kind != K_TOOL)) continue;
                     for (auto& bx : b.boxes) { V3 cl; float d = boxDistance(H.x, b, bx, cl); if (d < best) { best = d; bi = i; } }
+                    for (auto& sp : b.sph) { float d = std::max(0.f, len(H.x - (b.x + sp.o)) - sp.r); if (d < best) { best = d; bi = i; } }
                 }
                 if (bi >= 0) {  // weld: ball joint at the hand + orientation lock, holds the object where it is
                     Body& Bb = W.B[bi];
+                    if (bi == W.gun) {  // the spawner settles into your grip, barrel along your controller's pointing direction
+                        Q rel = in[k].aimValid ? qmul(conj(in[k].gripQ), in[k].aimQ) : Q();
+                        Bb.q = qmul(H.q, rel);
+                        Bb.x = H.x - qrot(Bb.q, GUN_GRIP);
+                        Bb.v = H.v; Bb.w = H.w;
+                    }
                     Joint& j = g_grabJ[k];
                     j = Joint();
                     j.a = W.hand[k]; j.b = bi;
@@ -1337,7 +1561,8 @@ static void gameUpdate(float dt, HandIn in[2]) {
                     W.grab[k] = bi;
                 }
             }
-            if (s < 0.4f) W.grab[k] = -1;
+            if (s < 0.4f && W.grab[k] >= 0) { W.ignoreBody[k] = W.grab[k]; W.ignoreT[k] = 0.5f; W.grab[k] = -1; }
+            W.ignoreT[k] = std::max(0.f, W.ignoreT[k] - dt);
             G.pSqz[k] = s;
         }
     }
@@ -1375,6 +1600,7 @@ static void gameUpdate(float dt, HandIn in[2]) {
     } else {
         P.x = V3(0, PLAYER_R + 0.02f * sinf((float)G.t * 1.3f), 0);  // floating in the void
     }
+    if (G.phase == PLAY && G.worldSpawned) gunUpdate(in, dt);
     // rolling ball visual
     {
         V3 vh(P.v.x, 0, P.v.z);
@@ -1394,6 +1620,89 @@ static void gameUpdate(float dt, HandIn in[2]) {
     }
 }
 
+// ---------------- drawing the marSpawner and what it makes
+static Q qFromTo(V3 a, V3 b) {  // rotation taking direction a onto direction b
+    V3 ax = cross(a, b); float s = len(ax), c = dot(a, b);
+    if (s < 1e-6f) return c > 0 ? Q() : qaxis(fabsf(a.x) < 0.9f ? cross(a, V3(1, 0, 0)) : cross(a, V3(0, 1, 0)), PI);
+    return qaxis(ax / s, atan2f(s, c));
+}
+static void shadowAt(V3 x, float r, float lift) {
+    float a = std::max(0.03f, 0.28f - lift * 0.15f);
+    add(&R.disc, V3(x.x, 0.003f, x.z), Q(), V3(r + lift * 0.3f, 1, r + lift * 0.3f), {0, 0, 0}, a, 1, 0, F_TRANS);
+}
+static void gunPart(const Body& g, V3 c, V3 h, Col col, float emit = 0, float spec = 0.3f, Q lq = Q()) {
+    addBox(g.x + qrot(g.q, c), qmul(g.q, lq), h, col, emit, spec);
+}
+static void drawGun(const Body& g, int sel, bool held) {
+    Col white{0.93f, 0.94f, 0.96f}, dark{0.13f, 0.13f, 0.15f}, cyan{0.1f, 0.9f, 1.0f};
+    gunPart(g, V3(0, 0, -0.02f), V3(0.028f, 0.04f, 0.11f), white, 0, 0.5f);                          // body
+    gunPart(g, V3(0, 0.043f, -0.03f), V3(0.018f, 0.005f, 0.085f), dark);                              // top rail
+    gunPart(g, GUN_GRIP, V3(0.021f, 0.045f, 0.024f), dark, 0, 0.2f, qaxis(V3(1, 0, 0), 0.22f));       // grip
+    gunPart(g, V3(0, -0.032f, 0.005f), V3(0.006f, 0.012f, 0.008f), cyan, 0.8f);                       // trigger
+    gunPart(g, V3(0.0285f, 0.005f, -0.03f), V3(0.0012f, 0.007f, 0.08f), cyan, 0.9f);                  // light strips
+    gunPart(g, V3(-0.0285f, 0.005f, -0.03f), V3(0.0012f, 0.007f, 0.08f), cyan, 0.9f);
+    Q bq = qmul(g.q, qaxis(V3(1, 0, 0), PI / 2));  // cylinders along the barrel
+    add(&R.cyl, g.x + qrot(g.q, V3(0, 0.005f, -0.155f)), bq, V3(0.04f, 0.05f, 0.04f), dark, 1, 0, 0.4f);                  // barrel
+    add(&R.cyl, g.x + qrot(g.q, V3(0, 0.005f, -0.182f)), bq, V3(0.052f, 0.012f, 0.052f), cyan, 1, held ? 1.f : 0.6f, 0.3f); // emitter ring
+    add(&R.cyl, g.x + qrot(g.q, V3(0, 0.005f, -0.188f)), bq, V3(0.026f, 0.006f, 0.026f), {1, 1, 1}, 1, 1.f);              // emitter core
+    gunPart(g, V3(0, 0.008f, 0.091f), V3(0.027f, 0.022f, 0.002f), dark, 0, 0.6f);                     // screen
+    drawText(G.spawnTxt[sel], g.x + qrot(g.q, V3(0, 0.008f, 0.0935f)), g.q, 0.0014f, cyan, 1);        // selected item
+}
+static void drawPedestal(const Body& p) {
+    V3 h = p.boxes[0].h;
+    addBox(p.x, p.q, h * 0.99f, {0.80f, 0.82f, 0.86f}, 0, 0.3f);
+    addBox(p.x + V3(0, h.y - 0.01f, 0), p.q, V3(h.x + 0.02f, 0.012f, h.z + 0.02f), {0.95f, 0.96f, 0.97f}, 0, 0.4f);
+    addBox(p.x + V3(0, h.y - 0.027f, 0), p.q, V3(h.x + 0.021f, 0.004f, h.z + 0.021f), {0.1f, 0.9f, 1.0f}, 0.9f);
+    addBox(p.x + V3(0, -h.y + 0.01f, 0), p.q, V3(h.x + 0.04f, 0.01f, h.z + 0.04f), {0.18f, 0.18f, 0.2f});
+    shadowAt(p.x, 0.5f, 0);
+}
+static void drawBall(const Body& b) {
+    add(&R.sphere, b.x, b.q, V3(1, 1, 1) * (BALL_R * 2), {0.98f, 0.36f, 0.22f}, 1, 0, 0.5f);
+    add(&R.cyl, b.x, b.q, V3(BALL_R * 2.02f, 0.03f, BALL_R * 2.02f), {0.97f, 0.97f, 0.97f}, 1, 0, 0.4f);  // stripe shows it rolling
+    shadowAt(b.x, 0.3f, std::max(0.f, b.x.y - BALL_R));
+}
+static void drawPlank(const Body& b) {
+    V3 h = b.boxes[0].h; Col wood{0.86f, 0.68f, 0.45f}, grain{0.66f, 0.49f, 0.30f};
+    addBox(b.x, b.q, h, wood, 0, 0.15f);
+    addBox(b.x + qrot(b.q, V3(h.x - 0.006f, 0, 0)), b.q, V3(0.007f, h.y * 1.02f, h.z * 1.02f), grain);
+    addBox(b.x + qrot(b.q, V3(-h.x + 0.006f, 0, 0)), b.q, V3(0.007f, h.y * 1.02f, h.z * 1.02f), grain);
+    addBox(b.x + qrot(b.q, V3(0, h.y, 0.045f)), b.q, V3(h.x * 0.97f, 0.002f, 0.004f), grain);
+    addBox(b.x + qrot(b.q, V3(0, h.y, -0.045f)), b.q, V3(h.x * 0.97f, 0.002f, 0.004f), grain);
+    shadowAt(b.x, 0.9f, std::max(0.f, b.x.y - 0.03f));
+}
+static void drawSpawnerFx() {
+    for (auto& f : G.flashes) {  // a ring of light where something appeared (red: nothing happened)
+        float u = f.t / 0.45f, r = 0.2f + u * 0.9f;
+        Col c = f.ok ? Col{0.2f, 0.95f, 1.f} : Col{1.f, 0.3f, 0.25f};
+        add(&R.disc, f.p + f.n * 0.01f, qFromTo(V3(0, 1, 0), f.n), V3(r, 1, r), c, (1 - u) * 0.6f, 1, 0, F_TRANS);
+    }
+    if (G.gunHand < 0) return;
+    Col cyan{0.2f, 0.95f, 1.f}, red{1.f, 0.3f, 0.25f}, pc = G.pvValid ? cyan : red;
+    V3 d = G.aimP - G.aimO; float L = len(d);
+    if (L > 1e-3f) addBox(G.aimO + d * 0.5f, qFromTo(V3(0, 0, 1), d / L), V3(0.0018f, 0.0018f, L * 0.5f), pc, 1, 0, F_TRANS, 0.55f);  // guide line
+    if (!G.aimOk) return;
+    add(&R.sphere, G.aimP, Q(), V3(0.03f, 0.03f, 0.03f), pc, 1, 1);
+    const float al = 0.28f;
+    switch (W.spawnSel) {  // see-through preview of what you'll get
+    case SP_CRATE: addBox(G.pvPos, G.pvQ, V3(0.22f, 0.22f, 0.22f), pc, 0.7f, 0, F_TRANS, al); break;
+    case SP_BALL: add(&R.sphere, G.pvPos, Q(), V3(1, 1, 1) * (BALL_R * 2), pc, al, 0.7f, 0, F_TRANS); break;
+    case SP_PLANK: addBox(G.pvPos, G.pvQ, V3(0.6f, 0.03f, 0.12f), pc, 0.7f, 0, F_TRANS, al); break;
+    case SP_MAR:
+        for (int i = 0; i < R_COUNT; i++) addBox(G.pvPos + qrot(G.pvQ, NPC_PARTS[i].c), G.pvQ, NPC_PARTS[i].h, pc, 0.7f, 0, F_TRANS, al);
+        break;
+    case SP_REMOVE:
+        if (G.pvValid) {
+            auto hl = [&](const Body& b) {
+                for (auto& bx : b.boxes) addBox(b.x + qrot(b.q, bx.c), b.q, bx.h * 1.06f, red, 0.7f, 0, F_TRANS, 0.35f);
+                for (auto& sp : b.sph) add(&R.sphere, b.x + sp.o, Q(), V3(1, 1, 1) * (sp.r * 2.1f), red, 0.35f, 0.7f, 0, F_TRANS);
+            };
+            const Body& tb = W.B[G.aimBody];
+            if (tb.kind == K_NPC) { const Npc& n = W.npcs[tb.owner]; for (int i = 0; i < R_COUNT; i++) hl(W.B[n.rd[i]]); }
+            else hl(tb);
+        }
+        break;
+    }
+}
 static void buildScene(HandIn in[2]) {
     R.draws.clear();
     bool world = G.worldSpawned;
@@ -1421,8 +1730,16 @@ static void buildScene(HandIn in[2]) {
         add(&R.cube, V3(P.x.x, -0.05f, P.x.z), Q(), V3(600, 0.1f, 600), {0.97f, 0.97f, 0.97f}, 1, 0, 0.02f, F_GRID);
         float hb = std::max(0.f, P.x.y - PLAYER_R);
         add(&R.disc, V3(P.x.x, 0.003f, P.x.z), Q(), V3(0.5f + hb * 0.3f, 1, 0.5f + hb * 0.3f), {0, 0, 0}, std::max(0.04f, 0.3f - hb * 0.15f), 1, 0, F_TRANS);
-        drawNpc();
-        for (auto& b : W.B) if (b.kind == K_CRATE) drawCrate(b);
+        for (auto& n : W.npcs) if (n.alive) drawNpc(n);
+        for (auto& b : W.B) {
+            if (!b.alive) continue;
+            if (b.item == IT_CRATE) drawCrate(b);
+            else if (b.item == IT_PLANK) drawPlank(b);
+            else if (b.item == IT_BALL) drawBall(b);
+            else if (b.item == IT_PEDESTAL) drawPedestal(b);
+            else if (b.item == IT_GUN) drawGun(b, W.spawnSel, G.gunHand >= 0);
+        }
+        drawSpawnerFx();
     } else {
         // marPhysics 1 title + its animation
         float tt = (float)G.t;
