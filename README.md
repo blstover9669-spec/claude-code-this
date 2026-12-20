@@ -27,10 +27,43 @@ Vive wands: trackpad = move, trackpad click = walk (mode 2), left menu = switch 
 - **Startup:** a black void. You float on your white ball and the "marPhysics 1" title glows in front of you.
 - **After 2 seconds** the title breaks apart into voxels, swirls, and reassembles on top of the menu panel.
 - **Menu:** white laser pointers come from both controllers. Point at **PLAY** and pull the trigger.
-- **World:** white ground, cyan sky, and **Mar**, an original physics NPC, standing right in front of you.
-  Mar stays upright with a physics balance controller and walks with physics forces. It keeps a comfortable
-  distance from you and turns to face you. Shove it, slam into it, or throw a crate at it and it falls over limp,
-  then gets back up after a few seconds. You can grab it and drag it around. There are crates to throw too. No voice lines.
+- **World:** white ground, cyan sky, crates, and **Mar**, an original physics NPC, standing right in front of you. No voice lines.
+
+## Mar: a real active ragdoll
+
+![Mar walking, getting knocked over and getting back up, all from physics](docs/mar_demo.gif)
+
+*Rendered from the shipped build's own physics: Mar walks over, takes a hard shove, falls, and gets back up using only
+its muscles. ([MP4](docs/mar_demo.mp4))*
+
+Mar is not animated. It's **13 rigid bodies** (pelvis, torso, head, upper and lower legs, feet, upper arms, forearms)
+held together by **12 joints with human-like limits**. Knees and elbows only bend one way. The **only** forces Mar
+can use are its own **joint muscles**: torque-limited motors at each joint. Nothing pushes it from outside, and
+nothing moves it into place.
+
+- **Standing:** ankle and hip muscles keep its centre of mass over its feet. While you stay close and nothing disturbs
+  it, it stands still for as long as you like.
+- **Walking:** a physics stepping controller (in the style of SIMBICON) swings real legs and places each foot using
+  balance feedback, so friction on its feet is what moves it. When you walk more than about 3 m away it follows you,
+  and once it reaches you it **paces around you** at about 2.3 m.
+- **Known limitation:** Mar can't yet come to a dead stop from walking. Every way of braking I tried (fading the
+  steps, slowing the approach, braking steps, catching the stop with the standing balance) made it topple, so it
+  paces instead.
+- **Shoves:** push it, slam into it or throw a crate at it. A shove makes it take catching steps with the leg on the
+  side it's falling toward, then walk on. A big one knocks it over, its muscles go limp, and it falls as a true ragdoll.
+- **Getting up, with muscles only:** after a fall it rests a moment, then rolls onto its front if needed, pushes up,
+  gets onto hands and knees, brings a foot forward, rises and finds its balance again. If an attempt fails it rests
+  and tries again, rolling the other way. In testing it got back up after **32 of 42** random knock-downs
+  within 30 s (average **8.8 s** from hitting the floor to standing). You can also grab it and stand it up yourself.
+
+## Your body and hands
+
+- Your avatar is a white ball. Walking pushes the ball with a force, so it rolls.
+- Your **hands are real physics bodies** too: flat hand-sized rectangles (0.6 kg each), pulled toward your controllers
+  by strength-limited muscles. The reaction pushes back on your body. They stop at the floor, crates and Mar instead of
+  passing through.
+- **Grip** locks your hand to whatever it touches with a real joint, so heavy things lag and feel heavy, and pulling
+  on Mar pulls you too.
 
 ## Controls
 
@@ -44,17 +77,27 @@ Vive wands: trackpad = move, trackpad click = walk (mode 2), left menu = switch 
 | Grip | Grab crates, or grab Mar and drag it around |
 | Trigger | Press PLAY in the menu |
 
-Your avatar is a white ball. Walking applies force to the ball, so it rolls and is physics-driven.
-Your hands are flat hand-shaped rectangles that push objects.
-
 ## marPhysics 1 engine
 
 All in `app/src/main/cpp/main.cpp`:
-- Sequential-impulse solver with friction at a fixed 240 Hz substep
-- Box bodies (point-in-OBB contacts), sphere bodies, ground plane
-- Balancing NPC: upright/heading controller, friction-limited walk drive, knock-down and get-up states
-- Box contacts sample corners, edge midpoints and face centres, so fast props can't pass through
-- Spring-joint grabbing; the reaction force on your body lets you climb
+- Sequential-impulse solver with friction, 240 Hz+ substeps
+- Box and sphere bodies; box contacts sample corners, edge midpoints and face centres so fast props can't tunnel
+- Ball-socket joints with one-sided anatomical limits and torque-limited angular motors (muscles)
+- Warm-started joints and torsional ground friction, so planted feet don't creep or spin
+- Physics hands driven by strength-limited muscles; grabbing creates a weld joint
+
+## How Mar was tuned and tested
+
+Mar's walking, balance and get-up settings were found by automatic search in a **headless simulation of this exact
+engine**: the game code compiled for the desktop with no headset, run hundreds of times faster than real time. Every
+candidate was scored on walking, turning, stopping, standing still and shoves, at 72, 90, 120 and 144 Hz. The result
+was then checked on tests the search never saw:
+
+- Random shoves while standing (20–45 N·s, random direction): 5 falls in 30 trials
+- Random shoves while walking (15–35 N·s): 1 fall in 30 trials
+- Following a player walking in circles for 60 s at each frame rate: no falls
+- Getting up after random knock-downs, crates in the world, within 30 s: 32 of 42
+- Standing still when you're close and nothing disturbs it: 100% of the time
 
 ## Build from source
 

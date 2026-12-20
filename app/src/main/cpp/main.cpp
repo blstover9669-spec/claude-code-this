@@ -432,6 +432,9 @@ struct World {
     int rd[13]; bool hasNpc = false;
     bool limp = false, walking = false, recover = false; float limpT = 0, upT = 0, calmT = 0;
     int gu = 0, guSide = 1, guTries = 0; float guT = 0, restT = 0; V3 guFrom[12];  // physical get-up state
+    float settleT = 0;  // after getting up: steady yourself before walking anywhere
+    float recT = 0;     // time spent in catch steps
+    float orbitSide = 1; // which way Mar paces around you
     float heading = 0; int gait = 0; float gaitT = 0; bool footDown[2] = {false, false};
     // per-step inputs
     V3 moveVel; bool jumpReq = false;
@@ -866,15 +869,18 @@ static V3 npcCOM(V3* vel) {
 // Gait/balance tuning, found by searching in a headless simulation of this exact engine
 struct Gait {
     // walking (SIMBICON-style foot placement)
-    float kLeg = 6.16f, hip0 = 0.105f, hip1 = -0.062f, cd = 1.714f, cv = 0.300f, cdl = 0.015f, cvl = 0.410f, width = 0.001f;
-    float stepT = 0.275f, knee = 1.060f, lean = 0.062f;
-    float swAnk0 = -0.5f, swAnk1 = -0.15f, stAnk = -0.1f, stKnee = 0.08f, ankFlat = 0.f, ankMax = 150.f;
+    float kLeg = 9.88764477f, hip0 = 0.452962995f, hip1 = -0.0851234719f, cd = 0.f, cv = 0.239942998f, cdl = 0.f, cvl = 0.313633084f, width = 0.f;
+    float stepT = 0.150000006f, knee = 1.54377317f, lean = 0.200000003f;
+    float swAnk0 = -0.800000012f, swAnk1 = -0.306394249f, stAnk = 0.300000012f, stKnee = 0.241198748f, ankFlat = 0.f, ankMax = 85.2470932f;
     // standing balance (ankle strategy)
-    float sk1 = 1.6f, sk2 = 0.5f, sl1 = 1.2f, sl2 = 0.4f;
+    float sk1 = 2.37796402f, sk2 = 2.f, sl1 = 2.15578032f, sl2 = 0.823866308f;
     // stumble / stopping / turning steps
-    float recV = 0.35f, recOff = 0.16f, recHip0 = 0.0f, recLean = 0.0f, turnRate = 1.2f;
-    float stopV = 0.3f, stopOff = 0.1f;  // when a planted step is this calm, stand still again
-    float kStand = 20.f;                 // leg muscle stiffness while standing still
+    float recV = 0.17795606f, recOff = 0.122411758f, recHip0 = 0.391987711f, recLean = 0.0603190325f, turnRate = 1.87660003f;
+    float stopV = 0.100000001f, stopOff = 0.121127002f;  // when a planted step is this calm, stand still again
+    float kStand = 21.5102959f;                 // leg muscle stiffness while standing still
+    float recCd = 0.715253353f, recCv = 0.278315425f;      // foot-placement feedback for catch steps (separate from walking)
+    float recCdl = 0.f, recCvl = 0.232798994f, recStepT = 0.196803316f;  // catch steps: sideways placement and step timing
+    float catchT = 0.8f;                 // catch steps last this long, then Mar walks on (follows you)
 };
 static Gait g_gait;
 static void setJ(int j, int mode, Q t, float maxT) { g_joints[j].mode = mode; g_joints[j].target = t; g_joints[j].maxT = maxT; }
@@ -890,23 +896,23 @@ static GPhase g_phase[G_COUNT] = {
     {0, 0, {}, {}},
     // roll: guSide +1 rolls onto the right side and over (right side goes down); mirrored for -1
     // A: plant the left foot (knee up), right arm overhead out of the way
-    {0.5f, 0.35f, {{}, {0, 0.6f, 0}, {-0.9f, 0, 0}, {1.5f, 0, 0}, {}, {}, {0.1f, 0, 0}, {}, {0.1f, 0, -0.35f}, {}, {-2.6f, 0, 0.4f}, {-0.2f, 0, 0}}, {}},
+    {1.362f, 0.419f, {{-0.137f, -0.379f, 0.158f}, {0.800f, 0.319f, 0.031f}, {-0.652f, 0.406f, -0.191f}, {0.421f, -0.140f, 0.015f}, {-0.401f, -0.033f, 0.000f}, {-0.269f, -0.015f, 0.180f}, {0.000f, 0.150f, 0.017f}, {0.900f, -0.250f, -0.048f}, {-0.556f, 0.000f, -1.042f}, {-0.846f, 0.000f, -0.057f}, {-3.100f, -0.249f, 0.836f}, {-0.116f, -0.877f, 0.000f}}, {}},
     // B: push off the left foot and press the left hand into the ground, spine twists right
-    {0.7f, 0.2f, {{0, 0.5f, 0}, {0, 0.9f, 0}, {0.2f, 0, 0.3f}, {1.2f, 0, 0}, {0.2f, 0, 0}, {}, {0.2f, 0, 0}, {}, {0.85f, 0, -0.2f}, {}, {-2.6f, 0, 0.4f}, {-0.2f, 0, 0}}, {}},
+    {1.274f, 0.050f, {{-0.005f, 0.553f, 0.203f}, {0.676f, -0.015f, -0.265f}, {0.402f, -0.094f, -0.190f}, {2.458f, -0.068f, -0.009f}, {0.143f, 0.073f, -0.131f}, {0.500f, -0.362f, -0.128f}, {0.000f, 0.023f, -0.050f}, {-0.392f, 0.135f, 0.250f}, {0.900f, -0.527f, 0.088f}, {-1.462f, 0.247f, 0.010f}, {-3.100f, -0.375f, -0.502f}, {-0.514f, 0.000f, 0.065f}}, {}},
     // C: reach the left arm and leg across to fall onto the front
-    {1.0f, 0.3f, {{0, 0.4f, 0}, {0, 0.6f, 0}, {-0.9f, 0, 0.35f}, {1.0f, 0, 0}, {}, {}, {0.2f, 0, 0}, {}, {-1.6f, 0, 0.6f}, {-0.3f, 0, 0}, {-2.4f, 0, 0.3f}, {-0.2f, 0, 0}}, {}},
+    {2.500f, 0.755f, {{-0.127f, 0.187f, 0.221f}, {-0.529f, 1.100f, -0.368f}, {-1.335f, 0.449f, 0.213f}, {2.600f, -0.037f, -0.041f}, {-0.239f, 0.012f, 0.051f}, {-0.206f, -0.048f, -0.350f}, {1.477f, -0.150f, -0.019f}, {-0.600f, 0.263f, -0.191f}, {0.750f, 0.066f, 0.576f}, {-1.413f, 0.766f, 0.022f}, {-1.550f, 0.916f, 1.818f}, {-0.967f, -1.300f, 0.100f}}, {}},
     // hands under shoulders
-    {0.8f, 0.5f, {{}, {-0.4f, 0, 0}, {0, 0, -0.1f}, {0.1f, 0, 0}, {0.3f, 0, 0}, {0, 0, 0.1f}, {0.1f, 0, 0}, {0.3f, 0, 0}, {-1.3f, 0, -0.35f}, {-1.3f, 0, 0}, {-1.3f, 0, 0.35f}, {-1.3f, 0, 0}}, {}},
+    {1.256f, 0.651f, {{-0.233f, 0.147f, 0.180f}, {0.123f, -1.100f, 0.117f}, {0.500f, -0.192f, -0.479f}, {2.030f, -0.039f, -0.009f}, {0.064f, -0.070f, -0.109f}, {0.500f, -0.115f, 0.065f}, {1.562f, 0.012f, 0.000f}, {0.185f, 0.000f, 0.350f}, {-2.421f, 0.171f, 0.600f}, {-2.263f, 0.043f, 0.100f}, {-0.087f, -0.131f, 1.788f}, {0.000f, -0.296f, 0.057f}}, {}},
     // push up
-    {0.8f, 0.6f, {{}, {-0.3f, 0, 0}, {-0.4f, 0, -0.1f}, {0.6f, 0, 0}, {0.5f, 0, 0}, {-0.4f, 0, 0.1f}, {0.6f, 0, 0}, {0.5f, 0, 0}, {-1.45f, 0, -0.3f}, {-0.1f, 0, 0}, {-1.45f, 0, 0.3f}, {-0.1f, 0, 0}}, {}},
+    {0.200f, 0.805f, {{-0.500f, -0.445f, -0.341f}, {-0.024f, 0.736f, -0.047f}, {0.500f, -0.600f, -0.239f}, {1.266f, -0.017f, -0.039f}, {0.316f, -0.238f, -0.099f}, {0.500f, -0.259f, -0.258f}, {0.710f, 0.102f, -0.014f}, {0.207f, -0.048f, 0.000f}, {-3.100f, -0.462f, 0.238f}, {-0.739f, 0.297f, -0.041f}, {0.067f, -0.650f, 0.316f}, {-0.162f, 0.364f, 0.000f}}, {}},
     // knees under: hands and knees
-    {1.0f, 0.7f, {{0.5f, 0, 0}, {-0.2f, 0, 0}, {-1.7f, 0, -0.12f}, {1.8f, 0, 0}, {0.6f, 0, 0}, {-1.7f, 0, 0.12f}, {1.8f, 0, 0}, {0.6f, 0, 0}, {-1.5f, 0, -0.25f}, {-0.05f, 0, 0}, {-1.5f, 0, 0.25f}, {-0.05f, 0, 0}}, {}},
+    {0.688f, 0.539f, {{0.500f, 0.000f, 0.000f}, {-0.185f, 0.000f, 0.000f}, {-2.193f, 0.000f, -0.120f}, {1.854f, 0.000f, 0.000f}, {0.726f, 0.000f, 0.251f}, {-1.700f, 0.000f, 0.111f}, {1.958f, 0.009f, -0.052f}, {0.643f, 0.000f, 0.000f}, {-1.749f, -0.111f, -0.250f}, {-0.097f, 0.242f, 0.000f}, {-1.500f, 0.000f, 0.250f}, {-0.455f, -0.056f, -0.017f}}, {}},
     // left foot forward between the hands (shin points down to the floor: knee ~ hip - pi/2)
-    {0.9f, 0.7f, {{0.5f, 0, 0}, {-0.2f, 0, 0}, {-2.25f, 0, -0.15f}, {0.8f, 0, 0}, {-0.4f, 0, 0}, {-1.6f, 0, 0.12f}, {1.8f, 0, 0}, {0.6f, 0, 0}, {-1.5f, 0, -0.25f}, {-0.05f, 0, 0}, {-1.5f, 0, 0.25f}, {-0.05f, 0, 0}}, {}},
+    {0.987f, 0.050f, {{0.443f, -0.004f, 0.211f}, {-0.565f, -0.051f, -0.207f}, {-2.300f, 0.093f, -0.150f}, {0.603f, 0.031f, 0.001f}, {-0.075f, -0.014f, 0.000f}, {-1.600f, -0.190f, 0.200f}, {2.004f, 0.000f, 0.091f}, {-0.600f, -0.095f, -0.247f}, {-1.839f, 0.362f, -0.979f}, {-0.095f, -0.677f, -0.082f}, {-2.418f, 0.474f, 0.431f}, {0.000f, 0.327f, -0.059f}}, {}},
     // rise to a half-kneel
-    {1.1f, 0.8f, {{0.1f, 0, 0}, {}, {-1.5f, 0, -0.1f}, {1.5f, 0, 0}, {-0.1f, 0, 0}, {0, 0, 0.1f}, {1.6f, 0, 0}, {0.6f, 0, 0}, {-0.5f, 0, -0.2f}, {-0.4f, 0, 0}, {-0.5f, 0, 0.2f}, {-0.4f, 0, 0}}, {}},
+    {0.394f, 0.063f, {{0.030f, -0.464f, 0.211f}, {-0.271f, 0.287f, 0.256f}, {-2.062f, 0.357f, 0.042f}, {2.192f, -0.018f, 0.057f}, {-0.281f, -0.052f, -0.007f}, {-0.950f, -0.103f, 0.221f}, {1.965f, 0.094f, 0.059f}, {0.900f, -0.062f, 0.000f}, {-1.544f, 0.639f, -0.640f}, {-0.500f, 0.133f, 0.015f}, {-0.974f, 0.832f, 0.823f}, {0.000f, 0.000f, 0.005f}}, {}},
     // stand up
-    {1.2f, 0.9f, {{0.15f, 0, 0}, {}, {-0.2f, 0, 0}, {0.15f, 0, 0}, {}, {0.1f, 0, 0}, {0.3f, 0, 0}, {0.2f, 0, 0}, {-0.2f, 0, -0.1f}, {-0.3f, 0, 0}, {-0.2f, 0, 0.1f}, {-0.3f, 0, 0}}, {}},
+    {0.200f, 0.077f, {{-0.209f, -0.328f, -0.024f}, {0.354f, 1.100f, 0.098f}, {-0.362f, 0.044f, 0.000f}, {0.133f, 0.012f, -0.038f}, {-0.269f, 0.000f, 0.000f}, {0.100f, 0.000f, -0.081f}, {0.555f, 0.016f, 0.000f}, {0.658f, 0.150f, 0.072f}, {-0.291f, 0.000f, -0.022f}, {-0.542f, 0.310f, 0.000f}, {-0.574f, 0.303f, 0.062f}, {-0.457f, 0.000f, -0.071f}}, {}},
 };
 static V3 jointRV(int j) { const Joint& jt = g_joints[j]; return qToRotVec(qmul(conj(W.B[jt.a].q), W.B[jt.b].q)); }
 static void guStart(int phase) {
@@ -932,7 +938,7 @@ static void npcBrain(float h) {
     if (W.limp) {
         W.limpT += h;
         auto standUp = [&]() {
-            W.limp = false; W.walking = false; W.recover = false; W.gu = G_REST;
+            W.limp = false; W.walking = false; W.recover = false; W.gu = G_REST; W.settleT = 2.5f;
             V3 f = qrot(pel.q, V3(0, 0, 1));
             W.heading = atan2f(f.x, f.z);
         };
@@ -960,6 +966,8 @@ static void npcBrain(float h) {
         const GPhase& ph = g_phase[W.gu];
         float u = smooth(W.guT / std::max(0.05f, ph.blend));
         for (int j = 0; j < 12; j++) setJ(j, J_REL, qFromRotVec(lerp(W.guFrom[j], guTarget(W.gu, j), u)), GT_STRONG[j]);
+        // standing up and steady? hand over to the balance controller now, before the rise overshoots
+        if (W.gu == G_STAND && pel.x.y > 0.84f && torsoUp > 0.85f && len(vc) < 0.6f) { standUp(); return; }
         if (W.gu >= G_ROLLA && W.gu <= G_ROLLC) {
             if (W.gu > G_ROLLA && chest.y < -0.4f) guStart(G_HANDS);
             else if (W.guT > ph.dur) { if (W.gu == G_ROLLC) guFail(); else guStart(W.gu + 1); }
@@ -979,22 +987,31 @@ static void npcBrain(float h) {
     V3 fc = (W.B[W.rd[R_FOOT_L]].x + W.B[W.rd[R_FOOT_R]].x) * 0.5f;
     V3 off = com - fc; off.y = 0;
     float desired = atan2f(toP.x, toP.z);
+    // close to you while walking: pace around you at ~2.3 m instead of walking into you
+    if (W.walking && !W.recover && dist < 2.7f) desired += W.orbitSide * (PI / 2 - clampf((dist - 2.3f) * 1.5f, -0.6f, 0.6f));
     float dh = remainderf(desired - W.heading, 2 * PI);
     bool late = (W.gait % 2) == 1;
+    W.settleT = std::max(0.f, W.settleT - h);
+    bool mayWalk = W.settleT <= 0;
     if (!W.walking) {
-        if (dist > 3.2f) { W.walking = true; W.recover = false; W.gait = 0; W.gaitT = 0; }
+        if (dist > 3.2f && mayWalk) { W.walking = true; W.recover = false; W.gait = 0; W.gaitT = 0; }
         else {
             float twist = std::max(fabsf(remainderf(yawOf(W.B[W.rd[R_FOOT_L]].q) - W.heading, 2 * PI)), fabsf(remainderf(yawOf(W.B[W.rd[R_FOOT_R]].q) - W.heading, 2 * PI)));
-            if (speed > g.recV || len(off) > g.recOff || fabsf(dh) > 0.8f || twist > 0.45f) { W.walking = true; W.recover = true; W.gait = 0; W.gaitT = 0; W.calmT = 0; }
+            // hysteresis: starting to step needs more disturbance than the calm level at which stepping stops
+            float trigV = std::max(g.recV, g.stopV * 1.3f), trigOff = std::max(g.recOff, g.stopOff * 1.3f);
+            if (speed > trigV || len(off) > trigOff || fabsf(dh) > 0.8f || twist > 0.45f) {
+                // catch yourself: first step with the leg on the side the body is moving toward (0 = left, 2 = right)
+                V3 rgtH(cosf(W.heading), 0, -sinf(W.heading));
+                float lat = dot(vc, rgtH) + 2.f * dot(off, rgtH);
+                W.walking = true; W.recover = true; W.gait = lat > 0 ? 2 : 0; W.gaitT = 0; W.calmT = 0; W.recT = 0;
+            }
         }
     } else if (W.recover) {
-        if (dist > 3.2f) W.recover = false;
-        bool calm = speed < g.stopV && len(off) < g.stopOff && fabsf(dh) < 0.35f && W.footDown[0] && W.footDown[1];
-        W.calmT = calm ? W.calmT + h : 0.f;
-        if (W.calmT > 0.05f && W.gaitT > 0.05f) { W.walking = false; W.recover = false; }
-    } else if (dist < 2.0f && late && W.gaitT > 0.15f) {
-        W.recover = true; W.calmT = 0;  // stop by stepping to a halt
+        if (dist > 3.2f && mayWalk) W.recover = false;
+        // (stopping is decided the moment a step lands; see the stepping code below)
     }
+    // catch steps done: walk on (follow / pace around you) - braking to a dead stop topples this gait
+    if (W.walking && W.recover && W.recT > g.catchT && mayWalk) W.recover = false;
     float rate = W.walking ? g.turnRate * (W.recover ? 0.6f : 1.f) : 0.f;
     W.heading += clampf(dh, -rate * h, rate * h);
     Q Hq = qaxis(V3(0, 1, 0), W.heading);
@@ -1010,6 +1027,7 @@ static void npcBrain(float h) {
     setJ(J_NECK, J_REL, Q(), 60);
     for (int k : {J_HIP_L, J_HIP_R, J_KNEE_L, J_KNEE_R, J_ANKLE_L, J_ANKLE_R}) g_joints[k].k = W.walking ? g.kLeg : g.kStand;
     bool goal = W.walking && !W.recover;
+    if (W.recover) W.recT += h;
     Q pelvisDes = qmul(Hq, qaxis(V3(1, 0, 0), W.walking ? (goal ? g.lean : g.recLean) : 0.02f));
     if (!W.walking) {
         // ---- standing balance: hips hold the pelvis upright, ankles tilt the shins to keep the COM over the feet
@@ -1030,15 +1048,19 @@ static void npcBrain(float h) {
     int sw = W.gait < 2 ? 0 : 1;   // 0 = left leg swinging
     int st = 1 - sw;
     bool early = (W.gait % 2) == 0;
-    if (early && W.gaitT > g.stepT) { W.gait++; W.gaitT = 0; early = false; }
-    else if (!early && ((W.footDown[sw] && W.gaitT > 0.05f) || W.gaitT > 0.5f)) { W.gait = (W.gait + 1) % 4; W.gaitT = 0; sw = 1 - sw; st = 1 - st; early = true; }
+    if (early && W.gaitT > (goal ? g.stepT : g.recStepT)) { W.gait++; W.gaitT = 0; early = false; }
+    else if (!early && ((W.footDown[sw] && W.gaitT > 0.05f) || W.gaitT > 0.5f)) {
+        // a step just landed: if the body is slow and centred over the feet, stand still again
+        if (W.recover && W.footDown[sw] && speed < g.stopV && len(off) < g.stopOff && fabsf(dh) < 0.35f) { W.walking = false; W.recover = false; return; }
+        W.gait = (W.gait + 1) % 4; W.gaitT = 0; sw = 1 - sw; st = 1 - st; early = true;
+    }
     int hipS = sw ? J_HIP_R : J_HIP_L, kneeS = sw ? J_KNEE_R : J_KNEE_L, ankS = sw ? J_ANKLE_R : J_ANKLE_L;
     int hipT = st ? J_HIP_R : J_HIP_L, kneeT = st ? J_KNEE_R : J_KNEE_L, ankT = st ? J_ANKLE_R : J_ANKLE_L;
     const Body& stFoot = W.B[W.rd[st ? R_FOOT_R : R_FOOT_L]];
     V3 d = com - stFoot.x;
     float dz = dot(d, fwd), dx = dot(d, right), vz = dot(vc, fwd), vx = dot(vc, right);
-    float swHip = (early ? (goal ? g.hip0 : g.recHip0) : g.hip1) + g.cd * dz + g.cv * vz;
-    float swLat = clampf(g.cdl * dx + g.cvl * vx, -0.4f, 0.4f) + (sw ? g.width : -g.width);
+    float swHip = (early ? (goal ? g.hip0 : g.recHip0) : g.hip1) + (goal ? g.cd * dz + g.cv * vz : g.recCd * dz + g.recCv * vz);
+    float swLat = clampf(goal ? g.cdl * dx + g.cvl * vx : g.recCdl * dx + g.recCvl * vx, -0.4f, 0.4f) + (sw ? g.width : -g.width);
     Q thighDes = qmul(Hq, qmul(qaxis(V3(0, 0, 1), swLat), qaxis(V3(1, 0, 0), -clampf(swHip, -0.6f, 1.0f))));
     setJ(hipS, J_WORLD_CHILD, thighDes, 300);
     setJ(hipT, J_DRIVE_PARENT, pelvisDes, 300);
