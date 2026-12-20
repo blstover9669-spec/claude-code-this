@@ -1,0 +1,1449 @@
+// marPhysics 1 — an original VR physics sandbox for Meta Quest (OpenXR + GLES3).
+// Everything here is custom: renderer, voxel font, and the "marPhysics 1" rigid-body engine.
+
+#ifndef MARPHYS_HOST_TEST
+#include <android/log.h>
+#include <android_native_app_glue.h>
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <jni.h>
+#define XR_USE_PLATFORM_ANDROID
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+#else
+#include "host_stubs.h"
+#endif
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "marPhysics", __VA_ARGS__)
+#define XRC(x) do { XrResult r_ = (x); if (XR_FAILED(r_)) LOG("XR fail %d at %s:%d", (int)r_, __FILE__, __LINE__); } while (0)
+
+static const float PI = 3.14159265f;
+
+// ============================================================ math
+struct V3 {
+    float x = 0, y = 0, z = 0;
+    V3() {}
+    V3(float a, float b, float c) : x(a), y(b), z(c) {}
+    V3 operator+(V3 o) const { return {x + o.x, y + o.y, z + o.z}; }
+    V3 operator-(V3 o) const { return {x - o.x, y - o.y, z - o.z}; }
+    V3 operator*(float s) const { return {x * s, y * s, z * s}; }
+    V3 operator/(float s) const { return {x / s, y / s, z / s}; }
+    V3 operator-() const { return {-x, -y, -z}; }
+    V3& operator+=(V3 o) { x += o.x; y += o.y; z += o.z; return *this; }
+    V3& operator-=(V3 o) { x -= o.x; y -= o.y; z -= o.z; return *this; }
+};
+static inline float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+static inline float len(V3 a) { return sqrtf(dot(a, a)); }
+static inline V3 norm(V3 a) { float l = len(a); return l > 1e-8f ? a / l : V3(0, 0, 0); }
+static inline V3 mulc(V3 a, V3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
+static inline V3 lerp(V3 a, V3 b, float t) { return a + (b - a) * t; }
+static inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+static inline float smooth(float t) { t = clampf(t, 0, 1); return t * t * (3 - 2 * t); }
+
+struct Q { float x = 0, y = 0, z = 0, w = 1; };
+static inline Q qmul(Q a, Q b) {
+    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+static inline Q conj(Q q) { return {-q.x, -q.y, -q.z, q.w}; }
+static inline V3 qrot(Q q, V3 v) {
+    V3 u(q.x, q.y, q.z);
+    V3 t = cross(u, v) * 2.f;
+    return v + t * q.w + cross(u, t);
+}
+static inline Q qaxis(V3 axis, float ang) {
+    V3 a = norm(axis); float s = sinf(ang * 0.5f);
+    return {a.x * s, a.y * s, a.z * s, cosf(ang * 0.5f)};
+}
+static inline Q qnorm(Q q) {
+    float l = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    if (l < 1e-8f) return Q();
+    return {q.x / l, q.y / l, q.z / l, q.w / l};
+}
+static inline V3 qToRotVec(Q q) {
+    if (q.w < 0) q = {-q.x, -q.y, -q.z, -q.w};
+    float s = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z);
+    if (s < 1e-6f) return V3(q.x, q.y, q.z) * 2.f;
+    float ang = 2.f * atan2f(s, q.w);
+    return V3(q.x, q.y, q.z) * (ang / s);
+}
+static inline float yawOf(Q q) { V3 f = qrot(q, V3(0, 0, -1)); return atan2f(-f.x, -f.z); }
+static inline V3 rotY(float yaw, V3 v) { float c = cosf(yaw), s = sinf(yaw); return {v.x * c + v.z * s, v.y, -v.x * s + v.z * c}; }
+
+struct M4 { float m[16]; };
+static M4 mmul(const M4& a, const M4& b) {
+    M4 c;
+    for (int col = 0; col < 4; col++)
+        for (int row = 0; row < 4; row++) {
+            float s = 0;
+            for (int k = 0; k < 4; k++) s += a.m[k * 4 + row] * b.m[col * 4 + k];
+            c.m[col * 4 + row] = s;
+        }
+    return c;
+}
+static void rotCols(Q q, float r[9]) {  // r[col*3+row]
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    r[0] = 1 - 2 * (y * y + z * z); r[1] = 2 * (x * y + z * w); r[2] = 2 * (x * z - y * w);
+    r[3] = 2 * (x * y - z * w); r[4] = 1 - 2 * (x * x + z * z); r[5] = 2 * (y * z + x * w);
+    r[6] = 2 * (x * z + y * w); r[7] = 2 * (y * z - x * w); r[8] = 1 - 2 * (x * x + y * y);
+}
+static M4 trs(V3 p, Q q, V3 s) {
+    float r[9]; rotCols(q, r);
+    M4 M;
+    M.m[0] = r[0] * s.x; M.m[1] = r[1] * s.x; M.m[2] = r[2] * s.x; M.m[3] = 0;
+    M.m[4] = r[3] * s.y; M.m[5] = r[4] * s.y; M.m[6] = r[5] * s.y; M.m[7] = 0;
+    M.m[8] = r[6] * s.z; M.m[9] = r[7] * s.z; M.m[10] = r[8] * s.z; M.m[11] = 0;
+    M.m[12] = p.x; M.m[13] = p.y; M.m[14] = p.z; M.m[15] = 1;
+    return M;
+}
+static M4 viewFrom(V3 p, Q q) { Q c = conj(q); return trs(qrot(c, -p), c, V3(1, 1, 1)); }
+static M4 projFov(const XrFovf& f, float n, float fa) {
+    float l = tanf(f.angleLeft), r = tanf(f.angleRight), u = tanf(f.angleUp), d = tanf(f.angleDown);
+    float w = r - l, h = u - d;
+    M4 M; memset(M.m, 0, sizeof(M.m));
+    M.m[0] = 2 / w; M.m[8] = (r + l) / w;
+    M.m[5] = 2 / h; M.m[9] = (u + d) / h;
+    M.m[10] = -(fa + n) / (fa - n); M.m[14] = -2 * fa * n / (fa - n);
+    M.m[11] = -1;
+    return M;
+}
+
+// ============================================================ meshes & renderer
+struct Mesh { GLuint vao = 0, vbo = 0; int count = 0; };
+static Mesh makeMesh(const std::vector<float>& d) {
+    Mesh m; m.count = (int)d.size() / 6;
+    glGenVertexArrays(1, &m.vao); glBindVertexArray(m.vao);
+    glGenBuffers(1, &m.vbo); glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+    glBufferData(GL_ARRAY_BUFFER, d.size() * 4, d.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 24, (void*)0);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 24, (void*)12);
+    glBindVertexArray(0);
+    return m;
+}
+static void pushV(std::vector<float>& d, V3 p, V3 n) { d.insert(d.end(), {p.x, p.y, p.z, n.x, n.y, n.z}); }
+static Mesh buildCube() {
+    std::vector<float> d;
+    V3 N[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (auto n : N) {
+        V3 u = fabsf(n.y) > 0.5f ? V3(1, 0, 0) : V3(0, 1, 0);
+        V3 v = cross(n, u);
+        V3 c = n * 0.5f, a = c - u * 0.5f - v * 0.5f, b = c + u * 0.5f - v * 0.5f, e = c + u * 0.5f + v * 0.5f, f = c - u * 0.5f + v * 0.5f;
+        pushV(d, a, n); pushV(d, b, n); pushV(d, e, n);
+        pushV(d, a, n); pushV(d, e, n); pushV(d, f, n);
+    }
+    return makeMesh(d);
+}
+static Mesh buildCylinder(int seg) {  // axis Y, radius 0.5, height 1
+    std::vector<float> d;
+    for (int i = 0; i < seg; i++) {
+        float a0 = 2 * PI * i / seg, a1 = 2 * PI * (i + 1) / seg;
+        V3 p0(cosf(a0) * 0.5f, 0, sinf(a0) * 0.5f), p1(cosf(a1) * 0.5f, 0, sinf(a1) * 0.5f);
+        V3 n0 = norm(p0), n1 = norm(p1);
+        V3 t(0, 0.5f, 0);
+        pushV(d, p0 - t, n0); pushV(d, p1 - t, n1); pushV(d, p1 + t, n1);
+        pushV(d, p0 - t, n0); pushV(d, p1 + t, n1); pushV(d, p0 + t, n0);
+        pushV(d, t, V3(0, 1, 0)); pushV(d, p0 + t, V3(0, 1, 0)); pushV(d, p1 + t, V3(0, 1, 0));
+        pushV(d, -t, V3(0, -1, 0)); pushV(d, p1 - t, V3(0, -1, 0)); pushV(d, p0 - t, V3(0, -1, 0));
+    }
+    return makeMesh(d);
+}
+static Mesh buildSphere(int sl, int st) {
+    std::vector<float> d;
+    auto P = [&](int i, int j) {
+        float th = PI * j / st, ph = 2 * PI * i / sl;
+        return V3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
+    };
+    for (int j = 0; j < st; j++)
+        for (int i = 0; i < sl; i++) {
+            V3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), e = P(i, j + 1);
+            pushV(d, a * 0.5f, a); pushV(d, b * 0.5f, b); pushV(d, c * 0.5f, c);
+            pushV(d, a * 0.5f, a); pushV(d, c * 0.5f, c); pushV(d, e * 0.5f, e);
+        }
+    return makeMesh(d);
+}
+static Mesh buildDisc(int seg) {
+    std::vector<float> d;
+    for (int i = 0; i < seg; i++) {
+        float a0 = 2 * PI * i / seg, a1 = 2 * PI * (i + 1) / seg;
+        pushV(d, V3(0, 0, 0), V3(0, 1, 0));
+        pushV(d, V3(cosf(a0) * 0.5f, 0, sinf(a0) * 0.5f), V3(0, 1, 0));
+        pushV(d, V3(cosf(a1) * 0.5f, 0, sinf(a1) * 0.5f), V3(0, 1, 0));
+    }
+    return makeMesh(d);
+}
+
+static const char* VS = R"(#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm;
+uniform mat4 uVP; uniform mat4 uM; uniform mat3 uN;
+out vec3 vN; out vec3 vW;
+void main(){ vec4 w=uM*vec4(aPos,1.0); vW=w.xyz; vN=uN*aNrm; gl_Position=uVP*w; })";
+static const char* FS = R"(#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vW;
+uniform vec4 uColor; uniform float uEmit; uniform float uSpec; uniform float uGrid;
+uniform vec3 uSky; uniform vec3 uGnd; uniform vec3 uLight; uniform vec3 uCam;
+uniform vec3 uFog; uniform float uFogOn; uniform float uLin;
+out vec4 o;
+void main(){
+  vec3 n=normalize(vN);
+  vec3 c=uColor.rgb;
+  if(uGrid>0.5){
+    vec2 g=abs(fract(vW.xz*0.5)-0.5);
+    float l=0.5-max(g.x,g.y);
+    float w=fwidth(vW.x*0.5)+fwidth(vW.z*0.5);
+    c*=mix(0.86,1.0,smoothstep(0.0,w*1.2+0.004,l));
+  }
+  vec3 lit=c*(mix(uGnd,uSky,n.y*0.5+0.5)*0.62+max(dot(n,uLight),0.0)*0.5);
+  vec3 v=normalize(uCam-vW); vec3 h=normalize(uLight+v);
+  lit+=vec3(pow(max(dot(n,h),0.0),48.0)*uSpec);
+  vec3 col=mix(lit,c,uEmit);
+  if(uFogOn>0.5){ float d=length(uCam-vW); col=mix(col,uFog,clamp((d-30.0)/140.0,0.0,1.0)); }
+  if(uLin>0.5) col=pow(max(col,vec3(0.0)),vec3(2.2));
+  o=vec4(col,uColor.a);
+})";
+
+struct Draw {
+    Mesh* mesh; V3 p; Q q; V3 s; float r, g, b, a; float emit, spec; int flags;
+};
+enum { F_GRID = 1, F_TRANS = 2, F_OVER = 4 };
+
+struct Renderer {
+    GLuint prog = 0;
+    GLint uVP, uM, uN, uColor, uEmit, uSpec, uGrid, uSky, uGnd, uLight, uCam, uFog, uFogOn, uLin;
+    Mesh cube, cyl, sphere, disc;
+    std::vector<Draw> draws;
+    V3 sky, gnd, fog; bool fogOn = false; float clear[3] = {0, 0, 0};
+    bool srgb = true;
+} R;
+
+static GLuint compile(GLenum t, const char* s) {
+    GLuint sh = glCreateShader(t); glShaderSource(sh, 1, &s, nullptr); glCompileShader(sh);
+    GLint ok; glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char b[1024]; glGetShaderInfoLog(sh, 1024, nullptr, b); LOG("shader: %s", b); }
+    return sh;
+}
+static void initRenderer() {
+    R.prog = glCreateProgram();
+    glAttachShader(R.prog, compile(GL_VERTEX_SHADER, VS));
+    glAttachShader(R.prog, compile(GL_FRAGMENT_SHADER, FS));
+    glLinkProgram(R.prog);
+    auto U = [](const char* n) { return glGetUniformLocation(R.prog, n); };
+    R.uVP = U("uVP"); R.uM = U("uM"); R.uN = U("uN"); R.uColor = U("uColor"); R.uEmit = U("uEmit");
+    R.uSpec = U("uSpec"); R.uGrid = U("uGrid"); R.uSky = U("uSky"); R.uGnd = U("uGnd"); R.uLight = U("uLight");
+    R.uCam = U("uCam"); R.uFog = U("uFog"); R.uFogOn = U("uFogOn"); R.uLin = U("uLin");
+    R.cube = buildCube(); R.cyl = buildCylinder(28); R.sphere = buildSphere(28, 18); R.disc = buildDisc(32);
+}
+struct Col { float r, g, b; };
+static void add(Mesh* m, V3 p, Q q, V3 s, Col c, float a = 1, float emit = 0, float spec = 0.15f, int flags = 0) {
+    R.draws.push_back({m, p, q, s, c.r, c.g, c.b, a, emit, spec, flags});
+}
+static void addBox(V3 p, Q q, V3 half, Col c, float emit = 0, float spec = 0.15f, int flags = 0, float a = 1) {
+    add(&R.cube, p, q, half * 2.f, c, a, emit, spec, flags);
+}
+
+static void renderEye(const M4& VP, V3 cam) {
+    glUseProgram(R.prog);
+    glUniformMatrix4fv(R.uVP, 1, GL_FALSE, VP.m);
+    glUniform3f(R.uSky, R.sky.x, R.sky.y, R.sky.z);
+    glUniform3f(R.uGnd, R.gnd.x, R.gnd.y, R.gnd.z);
+    V3 L = norm(V3(0.4f, 0.9f, 0.3f));
+    glUniform3f(R.uLight, L.x, L.y, L.z);
+    glUniform3f(R.uCam, cam.x, cam.y, cam.z);
+    glUniform3f(R.uFog, R.fog.x, R.fog.y, R.fog.z);
+    glUniform1f(R.uFogOn, R.fogOn ? 1.f : 0.f);
+    glUniform1f(R.uLin, R.srgb ? 1.f : 0.f);
+    for (int pass = 0; pass < 3; pass++) {
+        if (pass == 0) { glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_BLEND); }
+        if (pass == 1) { glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+        if (pass == 2) { glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glEnable(GL_BLEND); }
+        for (auto& d : R.draws) {
+            int p = (d.flags & F_OVER) ? 2 : (d.flags & F_TRANS) ? 1 : 0;
+            if (p != pass) continue;
+            M4 M = trs(d.p, d.q, d.s);
+            float r[9]; rotCols(d.q, r);
+            float n[9];
+            for (int i = 0; i < 3; i++) { n[i] = r[i] / d.s.x; n[3 + i] = r[3 + i] / d.s.y; n[6 + i] = r[6 + i] / d.s.z; }
+            glUniformMatrix4fv(R.uM, 1, GL_FALSE, M.m);
+            glUniformMatrix3fv(R.uN, 1, GL_FALSE, n);
+            glUniform4f(R.uColor, d.r, d.g, d.b, d.a);
+            glUniform1f(R.uEmit, d.emit);
+            glUniform1f(R.uSpec, d.spec);
+            glUniform1f(R.uGrid, (d.flags & F_GRID) ? 1.f : 0.f);
+            glBindVertexArray(d.mesh->vao);
+            glDrawArrays(GL_TRIANGLES, 0, d.mesh->count);
+        }
+    }
+    glBindVertexArray(0);
+    glDepthMask(GL_TRUE);
+}
+
+// ============================================================ voxel font (5x7)
+struct Glyph { char c; const char* b; };
+static const Glyph FONT[] = {
+    {'A', ".###.#...##...#######...##...##...#"}, {'B', "####.#...##...#####.#...##...#####."},
+    {'C', ".###.#...##....#....#....#...#.###."}, {'D', "####.#...##...##...##...##...#####."},
+    {'E', "######....#....####.#....#....#####"}, {'F', "######....#....####.#....#....#...."},
+    {'G', ".###.#...##....#.####...##...#.####"}, {'H', "#...##...##...#######...##...##...#"},
+    {'I', ".###...#....#....#....#....#...###."}, {'J', "..###...#....#....#....#.#..#..##.."},
+    {'K', "#...##..#.#.#..##...#.#..#..#.#...#"}, {'L', "#....#....#....#....#....#....#####"},
+    {'M', "#...###.###.#.##.#.##...##...##...#"}, {'N', "#...##...###..##.#.##..###...##...#"},
+    {'O', ".###.#...##...##...##...##...#.###."}, {'P', "####.#...##...#####.#....#....#...."},
+    {'Q', ".###.#...##...##...##.#.##..#..##.#"}, {'R', "####.#...##...#####.#.#..#..#.#...#"},
+    {'S', ".#####....#.....###.....#....#####."}, {'T', "#####..#....#....#....#....#....#.."},
+    {'U', "#...##...##...##...##...##...#.###."}, {'V', "#...##...##...##...##...#.#.#...#.."},
+    {'W', "#...##...##...##.#.##.#.##.#.#.#.#."}, {'X', "#...##...#.#.#...#...#.#.#...##...#"},
+    {'Y', "#...##...#.#.#...#....#....#....#.."}, {'Z', "#####....#...#...#...#...#....#####"},
+    {'0', ".###.#...##..###.#.###..##...#.###."}, {'1', "..#...##....#....#....#....#...###."},
+    {'2', ".###.#...#....#...#...#...#...#####"}, {'3', "####.....#....#.###.....#....#####."},
+    {'4', "...#...##..#.#.#..#.#####...#....#."}, {'5', "######....####.....#....##...#.###."},
+    {'6', ".###.#....#....####.#...##...#.###."}, {'7', "#####....#...#...#...#....#....#..."},
+    {'8', ".###.#...##...#.###.#...##...#.###."}, {'9', ".###.#...##...#.####....#....#.###."},
+    {':', "......#....#.........#....#........"}, {'/', "....#....#...#...#...#...#....#...."},
+    {'-', "...............#####..............."},
+    {'m', "..........##.#.#.#.##.#.##.#.##.#.#"}, {'a', "...........###.....#.#####...#.####"},
+    {'r', "..........#.##.##..##....#....#...."}, {'h', "#....#....#.##.##..##...##...##...#"},
+    {'y', ".....#...##...#.####....##...#.###."}, {'s', "...........#####.....###.....#####."},
+    {'i', "..#........##....#....#....#...###."}, {'c', "...........###.#....#....#...#.###."},
+};
+static const char* glyphFor(char c) {
+    for (auto& g : FONT) if (g.c == c) return g.b;
+    char u = (char)toupper(c);
+    for (auto& g : FONT) if (g.c == u) return g.b;
+    return nullptr;
+}
+static std::vector<V3> buildText(const char* s) {
+    std::vector<V3> px;
+    int n = (int)strlen(s);
+    float w = n * 6 - 1;
+    for (int i = 0; i < n; i++) {
+        const char* b = glyphFor(s[i]);
+        if (!b) continue;
+        for (int r = 0; r < 7; r++)
+            for (int c = 0; c < 5; c++)
+                if (b[r * 5 + c] == '#') px.push_back(V3(i * 6 + c - w * 0.5f + 0.5f, 3.f - r, 0));
+    }
+    return px;
+}
+static void drawText(const std::vector<V3>& px, V3 pos, Q q, float size, Col c, float emit = 1, int flags = 0, float a = 1) {
+    for (auto& p : px) addBox(pos + qrot(q, p * size), q, V3(size, size, size) * 0.46f, c, emit, 0.1f, flags, a);
+}
+
+// ============================================================ marPhysics 1
+enum Kind { K_PLAYER, K_HAND, K_TRUCK, K_CRATE };
+struct Box { V3 c, h; };
+struct Sph { V3 o; float r; };
+struct Body {
+    Kind kind; V3 x, v, w; Q q; float im = 0; V3 iI; float radius = 0; float mu = 0.6f;
+    std::vector<Box> boxes; std::vector<Sph> sph; float mass = 1;
+    V3 invIw(V3 t) const { V3 l = qrot(conj(q), t); return qrot(q, mulc(l, iI)); }
+    V3 velAt(V3 p) const { return v + cross(w, p - x); }
+    void impulse(V3 J, V3 p) { v += J * im; w += invIw(cross(p - x, J)); }
+};
+struct Ct {
+    int a, b; V3 p, n; float d;
+    V3 ra, rb, t1, t2; float kn, kt1, kt2, mu, bias, jn = 0, jt1 = 0, jt2 = 0;
+};
+
+struct World {
+    std::vector<Body> B;
+    std::vector<Ct> cts;
+    int player = 0, hand[2] = {1, 2}, truck = -1;
+    bool gravity = false, grounded = false;
+    float wheelT[4] = {0.33f, 0.33f, 0.33f, 0.33f}, wheelSpin[4] = {0, 0, 0, 0};
+    // per-step inputs
+    V3 moveVel; bool jumpReq = false;
+    int grab[2] = {-1, -1}; V3 grabLocal[2]; Q grabRel[2]; Q handQ[2];
+    V3 handOffPrev[2], handOffCur[2]; bool handOn[2] = {false, false};
+} W;
+
+static const float PLAYER_R = 0.25f, HAND_R = 0.055f;
+static const float TRUCK_COM = 0.95f;
+static const V3 WHEEL_ATTACH[4] = {{-0.88f, -0.2f, 1.85f}, {0.88f, -0.2f, 1.85f}, {-0.88f, -0.2f, -1.7f}, {0.88f, -0.2f, -1.7f}};
+static const float SUSP_L0 = 0.5f, WHEEL_R = 0.42f, SUSP_K = 26000.f, SUSP_C = 3200.f;
+
+static Body makeBoxBody(Kind k, float mass, V3 inertiaDims) {
+    Body b; b.kind = k; b.mass = mass; b.im = 1.f / mass;
+    float w = inertiaDims.x, h = inertiaDims.y, l = inertiaDims.z;
+    b.iI = V3(12.f / (mass * (h * h + l * l)), 12.f / (mass * (w * w + l * l)), 12.f / (mass * (w * w + h * h)));
+    return b;
+}
+static void resetWorld(bool full) {
+    W.B.clear();
+    Body p; p.kind = K_PLAYER; p.mass = 70; p.im = 1.f / 70; p.radius = PLAYER_R; p.mu = 0; p.x = V3(0, PLAYER_R, 0);
+    // body collider: the white ball plus invisible waist and chest spheres so you can't fit under things
+    p.sph = {{V3(0, 0, 0), PLAYER_R}, {V3(0, 0.55f, 0), 0.2f}, {V3(0, 0.95f, 0), 0.2f}};
+    W.B.push_back(p);
+    for (int i = 0; i < 2; i++) {
+        Body h; h.kind = K_HAND; h.mass = 4; h.im = 0.25f; h.radius = HAND_R; h.mu = 0.9f; h.sph = {{V3(), HAND_R}};
+        W.B.push_back(h);
+    }
+    W.player = 0; W.hand[0] = 1; W.hand[1] = 2; W.truck = -1;
+    W.grab[0] = W.grab[1] = -1;
+    if (!full) return;
+    // Pickup truck (generic, no branding). Local frame origin = centre of mass (model y 0.95).
+    Body t = makeBoxBody(K_TRUCK, 1800.f, V3(2.0f, 1.4f, 5.6f));
+    t.mu = 0.7f;
+    auto mb = [&](V3 c, V3 h) { t.boxes.push_back({c - V3(0, TRUCK_COM, 0), h}); };
+    mb(V3(0, 0.75f, 0), V3(1.0f, 0.2f, 2.8f));            // lower body / bed floor
+    mb(V3(0, 1.10f, 1.85f), V3(0.98f, 0.15f, 0.95f));     // hood block
+    mb(V3(0, 1.45f, 0.2f), V3(0.95f, 0.5f, 0.75f));       // cab
+    mb(V3(-0.95f, 1.15f, -1.7f), V3(0.05f, 0.2f, 1.08f)); // bed walls
+    mb(V3(0.95f, 1.15f, -1.7f), V3(0.05f, 0.2f, 1.08f));
+    mb(V3(0, 1.15f, -2.74f), V3(0.95f, 0.2f, 0.05f));     // tailgate
+    for (int i = 0; i < 4; i++) {                          // wheels (solid to the player and props)
+        V3 a = WHEEL_ATTACH[i];
+        t.boxes.push_back({V3(a.x, WHEEL_R + 0.02f - TRUCK_COM, a.z), V3(0.15f, 0.38f, 0.38f)});
+    }
+    t.x = V3(0.3f, TRUCK_COM, -5.6f);
+    t.q = qaxis(V3(0, 1, 0), 0.6f);
+    W.truck = (int)W.B.size();
+    W.B.push_back(t);
+    for (int i = 0; i < 4; i++) { W.wheelT[i] = 0.33f; W.wheelSpin[i] = 0; }
+    // Crates
+    V3 cp[5] = {{2.4f, 0.22f, -2.6f}, {2.9f, 0.22f, -2.9f}, {2.65f, 0.67f, -2.75f}, {-2.3f, 0.22f, -3.0f}, {-2.0f, 0.22f, -2.4f}};
+    for (auto& c : cp) {
+        Body b = makeBoxBody(K_CRATE, 10.f, V3(0.44f, 0.44f, 0.44f));
+        b.boxes.push_back({V3(0, 0, 0), V3(0.22f, 0.22f, 0.22f)});
+        b.x = c; b.mu = 0.6f;
+        W.B.push_back(b);
+    }
+}
+
+static bool pointInBox(V3 c, const Body& b, const Box& bx, V3& n, float& d) {
+    V3 bc = b.x + qrot(b.q, bx.c);
+    V3 l = qrot(conj(b.q), c - bc);
+    V3 h = bx.h;
+    float px = h.x - fabsf(l.x), py = h.y - fabsf(l.y), pz = h.z - fabsf(l.z);
+    if (px <= 0 || py <= 0 || pz <= 0) return false;
+    V3 nl;
+    if (px < py && px < pz) { nl = V3(l.x > 0 ? 1.f : -1.f, 0, 0); d = px; }
+    else if (py < pz) { nl = V3(0, l.y > 0 ? 1.f : -1.f, 0); d = py; }
+    else { nl = V3(0, 0, l.z > 0 ? 1.f : -1.f); d = pz; }
+    n = qrot(b.q, nl);
+    return true;
+}
+static bool sphereBox(V3 c, float r, const Body& b, const Box& bx, V3& p, V3& n, float& d) {
+    V3 bc = b.x + qrot(b.q, bx.c);
+    V3 l = qrot(conj(b.q), c - bc);
+    V3 h = bx.h;
+    if (fabsf(l.x) > h.x + r || fabsf(l.y) > h.y + r || fabsf(l.z) > h.z + r) return false;
+    V3 cl(clampf(l.x, -h.x, h.x), clampf(l.y, -h.y, h.y), clampf(l.z, -h.z, h.z));
+    V3 dl = l - cl;
+    float dist = len(dl);
+    if (dist > 1e-5f) {
+        if (dist >= r) return false;
+        n = qrot(b.q, dl / dist); d = r - dist; p = bc + qrot(b.q, cl);
+        return true;
+    }
+    float pd; V3 nn;
+    if (!pointInBox(c, b, bx, nn, pd)) return false;
+    n = nn; d = pd + r; p = c;
+    return true;
+}
+static float boxDistance(V3 c, const Body& b, const Box& bx, V3& closestLocalBody) {
+    V3 bc = b.x + qrot(b.q, bx.c);
+    V3 l = qrot(conj(b.q), c - bc);
+    V3 cl(clampf(l.x, -bx.h.x, bx.h.x), clampf(l.y, -bx.h.y, bx.h.y), clampf(l.z, -bx.h.z, bx.h.z));
+    closestLocalBody = cl + bx.c;
+    return len(l - cl);
+}
+
+static void addCt(int a, int b, V3 p, V3 n, float d) {
+    Ct c; c.a = a; c.b = b; c.p = p; c.n = n; c.d = d;
+    W.cts.push_back(c);
+}
+static void corners(const Body& b, const Box& bx, V3 out[8]) {
+    int k = 0;
+    for (int i = -1; i <= 1; i += 2)
+        for (int j = -1; j <= 1; j += 2)
+            for (int m = -1; m <= 1; m += 2)
+                out[k++] = b.x + qrot(b.q, bx.c + V3(bx.h.x * i, bx.h.y * j, bx.h.z * m));
+}
+static float boundR(const Body& b) {
+    if (b.radius > 0) { float r = 0; for (auto& sp : b.sph) r = std::max(r, len(sp.o) + sp.r); return r; }
+    float r = 0;
+    for (auto& bx : b.boxes) r = std::max(r, len(bx.c) + len(bx.h));
+    return r;
+}
+
+static void genContacts() {
+    W.cts.clear();
+    int n = (int)W.B.size();
+    // ground plane y = 0
+    for (int i = 0; i < n; i++) {
+        Body& b = W.B[i];
+        if (b.kind == K_HAND) continue;
+        if (b.radius > 0) {
+            if (b.x.y < b.radius) addCt(i, -1, V3(b.x.x, 0, b.x.z), V3(0, 1, 0), b.radius - b.x.y);
+        } else {
+            for (auto& bx : b.boxes) {
+                V3 c[8]; corners(b, bx, c);
+                for (auto& p : c) if (p.y < 0) addCt(i, -1, p, V3(0, 1, 0), -p.y);
+            }
+        }
+    }
+    // body pairs
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) {
+            Body &A = W.B[i], &Bb = W.B[j];
+            bool ha = A.kind == K_HAND, hb = Bb.kind == K_HAND;
+            if ((ha || A.kind == K_PLAYER) && (hb || Bb.kind == K_PLAYER)) continue;
+            if (ha && (W.grab[i - W.hand[0]] == j || !W.handOn[i - W.hand[0]])) continue;
+            if (hb && (W.grab[j - W.hand[0]] == i || !W.handOn[j - W.hand[0]])) continue;
+            if (len(A.x - Bb.x) > boundR(A) + boundR(Bb)) continue;
+            if (A.radius > 0 && Bb.radius <= 0) {
+                for (auto& sp : A.sph) for (auto& bx : Bb.boxes) { V3 p, nn; float d; if (sphereBox(A.x + sp.o, sp.r, Bb, bx, p, nn, d)) addCt(i, j, p, nn, d); }
+            } else if (Bb.radius > 0 && A.radius <= 0) {
+                for (auto& sp : Bb.sph) for (auto& bx : A.boxes) { V3 p, nn; float d; if (sphereBox(Bb.x + sp.o, sp.r, A, bx, p, nn, d)) addCt(j, i, p, nn, d); }
+            } else if (A.radius <= 0 && Bb.radius <= 0) {
+                for (auto& ba : A.boxes) {
+                    V3 c[8]; corners(A, ba, c);
+                    for (auto& p : c) for (auto& bb : Bb.boxes) { V3 nn; float d; if (pointInBox(p, Bb, bb, nn, d)) addCt(i, j, p, nn, d); }
+                }
+                for (auto& bb : Bb.boxes) {
+                    V3 c[8]; corners(Bb, bb, c);
+                    for (auto& p : c) for (auto& ba : A.boxes) { V3 nn; float d; if (pointInBox(p, A, ba, nn, d)) addCt(j, i, p, nn, d); }
+                }
+            }
+        }
+}
+
+static const float GROUND_MU = 0.8f;
+static void solve(float h) {
+    for (auto& c : W.cts) {
+        Body& A = W.B[c.a];
+        Body* Bp = c.b >= 0 ? &W.B[c.b] : nullptr;
+        c.ra = c.p - A.x;
+        c.rb = Bp ? c.p - Bp->x : V3();
+        c.t1 = norm(cross(c.n, fabsf(c.n.y) < 0.9f ? V3(0, 1, 0) : V3(1, 0, 0)));
+        c.t2 = cross(c.n, c.t1);
+        auto K = [&](V3 dir) {
+            float k = A.im + dot(dir, cross(A.invIw(cross(c.ra, dir)), c.ra));
+            if (Bp) k += Bp->im + dot(dir, cross(Bp->invIw(cross(c.rb, dir)), c.rb));
+            return k;
+        };
+        c.kn = K(c.n); c.kt1 = K(c.t1); c.kt2 = K(c.t2);
+        c.mu = sqrtf(A.mu * (Bp ? Bp->mu : GROUND_MU));
+        c.bias = std::min(0.25f / h * std::max(c.d - 0.003f, 0.f), 2.0f);
+    }
+    for (int it = 0; it < 10; it++)
+        for (auto& c : W.cts) {
+            Body& A = W.B[c.a];
+            Body* Bp = c.b >= 0 ? &W.B[c.b] : nullptr;
+            auto relv = [&]() { V3 v = A.velAt(c.p); if (Bp) v -= Bp->velAt(c.p); return v; };
+            auto apply = [&](V3 J) { A.impulse(J, c.p); if (Bp) Bp->impulse(-J, c.p); };
+            V3 vr = relv();
+            float vn = dot(vr, c.n);
+            float lam = (-vn + c.bias) / c.kn;
+            float nj = std::max(c.jn + lam, 0.f);
+            apply(c.n * (nj - c.jn)); c.jn = nj;
+            if (c.mu > 0) {
+                float lim = c.mu * c.jn;
+                vr = relv();
+                float l1 = -dot(vr, c.t1) / c.kt1;
+                float n1 = clampf(c.jt1 + l1, -lim, lim);
+                apply(c.t1 * (n1 - c.jt1)); c.jt1 = n1;
+                vr = relv();
+                float l2 = -dot(vr, c.t2) / c.kt2;
+                float n2 = clampf(c.jt2 + l2, -lim, lim);
+                apply(c.t2 * (n2 - c.jt2)); c.jt2 = n2;
+            }
+        }
+}
+
+static void truckSuspension(float h) {
+    if (W.truck < 0) return;
+    Body& t = W.B[W.truck];
+    V3 down = qrot(t.q, V3(0, -1, 0));
+    V3 right = qrot(t.q, V3(1, 0, 0)); right.y = 0; right = norm(right);
+    V3 fwd = qrot(t.q, V3(0, 0, 1)); fwd.y = 0; fwd = norm(fwd);
+    for (int i = 0; i < 4; i++) {
+        V3 A = t.x + qrot(t.q, WHEEL_ATTACH[i]);
+        if (down.y > -0.25f) { W.wheelT[i] = SUSP_L0; continue; }
+        float dist = (A.y - WHEEL_R) / (-down.y);
+        if (dist >= SUSP_L0) { W.wheelT[i] = SUSP_L0; continue; }
+        float tt = std::max(dist, 0.f);
+        W.wheelT[i] = tt;
+        float comp = std::min(SUSP_L0 - dist, SUSP_L0 + 0.1f);
+        V3 P = A + down * tt;
+        V3 vp = t.velAt(P);
+        float F = std::max(SUSP_K * comp - SUSP_C * vp.y, 0.f);
+        t.impulse(V3(0, F * h, 0), P);
+        float maxJ = F * h;
+        float mEff = t.mass * 0.25f * 0.5f;
+        vp = t.velAt(P);
+        float J = clampf(-dot(vp, right) * mEff, -maxJ, maxJ);
+        t.impulse(right * J, P);
+        bool brake = i >= 2;  // parking brake on rear axle
+        vp = t.velAt(P);
+        float vf = dot(vp, fwd);
+        float Jf = brake ? clampf(-vf * mEff, -0.8f * maxJ, 0.8f * maxJ) : clampf(-vf * mEff * 0.02f, -0.03f * maxJ, 0.03f * maxJ);
+        t.impulse(fwd * Jf, P);
+        if (!brake) W.wheelSpin[i] += vf * h / WHEEL_R;
+    }
+}
+
+static void stepWorld(float h, float frac0, float frac1, float frameDt) {
+    Body& P = W.B[W.player];
+    // gravity
+    if (W.gravity)
+        for (auto& b : W.B) if (b.kind != K_HAND) b.v.y -= 9.81f * h;
+    truckSuspension(h);
+    // physics walking: the ball is accelerated by force toward the desired velocity
+    {
+        V3 vh(P.v.x, 0, P.v.z);
+        V3 dv = W.moveVel - vh;
+        float a = W.grounded ? 18.f : 4.f;
+        float md = a * h;
+        if (len(dv) > md) dv = norm(dv) * md;
+        P.v += dv;
+        if (W.jumpReq && W.grounded) { P.v.y = 4.6f; W.jumpReq = false; W.grounded = false; }
+    }
+    // hands: kinematic, attached to the body ball
+    for (int k = 0; k < 2; k++) {
+        Body& H = W.B[W.hand[k]];
+        V3 off = lerp(W.handOffPrev[k], W.handOffCur[k], frac1);
+        H.x = P.x + off;
+        H.v = P.v + (W.handOffCur[k] - W.handOffPrev[k]) / std::max(frameDt, 1e-3f);
+        H.w = V3();
+    }
+    // grab springs (hand <-> object). Reaction goes to the player = climbing.
+    for (int k = 0; k < 2; k++) {
+        int g = W.grab[k];
+        if (g < 0) continue;
+        Body& Bd = W.B[g];
+        Body& H = W.B[W.hand[k]];
+        V3 gp = Bd.x + qrot(Bd.q, W.grabLocal[k]);
+        V3 diff = H.x - gp;
+        if (len(diff) > 0.7f) { W.grab[k] = -1; continue; }
+        float mred = 1.f / (P.im + Bd.im);
+        float K = 3500.f, C = 2.f * sqrtf(K * mred) * 0.8f;
+        V3 F = diff * K + (H.v - Bd.velAt(gp)) * C;
+        float fl = len(F);
+        if (fl > 2600.f) F = F * (2600.f / fl);
+        Bd.impulse(F * h, gp);
+        P.v -= F * (h * P.im);
+        if (Bd.kind == K_CRATE) {
+            Q target = qmul(W.handQ[k], W.grabRel[k]);
+            V3 rv = qToRotVec(qmul(target, conj(Bd.q)));
+            Bd.w = lerp(Bd.w, rv * 22.f, 0.3f);
+        }
+    }
+    genContacts();
+    solve(h);
+    // grounded?
+    W.grounded = false;
+    for (auto& c : W.cts) {
+        if (c.jn <= 0) continue;
+        if (c.a == W.player && c.n.y > 0.55f) W.grounded = true;
+        if (c.b == W.player && -c.n.y > 0.55f) W.grounded = true;
+    }
+    // integrate
+    for (auto& b : W.B) {
+        if (b.kind == K_HAND) continue;
+        b.v = b.v * (1.f / (1.f + 0.05f * h));
+        b.w = b.w * (1.f / (1.f + 0.4f * h));
+        b.x += b.v * h;
+        if (b.iI.x > 0) {
+            Q dq{b.w.x * h * 0.5f, b.w.y * h * 0.5f, b.w.z * h * 0.5f, 0};
+            Q r = qmul(dq, b.q);
+            b.q = qnorm(Q{b.q.x + r.x, b.q.y + r.y, b.q.z + r.z, b.q.w + r.w});
+        }
+    }
+}
+
+// ============================================================ truck model (generic pickup, no logos)
+enum { C_PAINT, C_TRIM, C_CHROME, C_GLASS, C_HEAD, C_TAIL, C_AMBER, C_LINER, C_PLATE, C_DARK, C_RED, C_PAINT2 };
+static const Col PAL[] = {
+    {0.07f, 0.22f, 0.58f}, {0.06f, 0.06f, 0.07f}, {0.82f, 0.84f, 0.88f}, {0.10f, 0.14f, 0.20f},
+    {1.0f, 0.97f, 0.86f},  {0.85f, 0.05f, 0.05f}, {1.0f, 0.55f, 0.05f},  {0.16f, 0.16f, 0.17f},
+    {0.95f, 0.95f, 0.95f}, {0.02f, 0.02f, 0.025f}, {0.8f, 0.08f, 0.06f}, {0.06f, 0.19f, 0.50f},
+};
+static const float PAL_EMIT[] = {0, 0, 0, 0, 0.9f, 0.7f, 0.7f, 0, 0.1f, 0, 0, 0};
+static const float PAL_SPEC[] = {0.45f, 0.05f, 0.8f, 0.9f, 0.2f, 0.3f, 0.3f, 0.02f, 0.05f, 0, 0.2f, 0.45f};
+struct Part { float cx, cy, cz, hx, hy, hz; int col; float rx; bool mirror; };
+static const float WS = 0.917f;  // windshield rake
+static const Part PARTS[] = {
+    // frame + lower body
+    {0.55f, 0.48f, 0, 0.05f, 0.07f, 2.55f, C_TRIM, 0, true},
+    {0, 0.75f, 0, 0.74f, 0.2f, 2.75f, C_PAINT, 0, false},
+    {0.9f, 0.72f, 0.07f, 0.1f, 0.23f, 1.27f, C_PAINT, 0, true},
+    {0.9f, 0.75f, 2.56f, 0.1f, 0.2f, 0.24f, C_PAINT, 0, true},
+    {0.9f, 0.75f, -2.47f, 0.1f, 0.2f, 0.33f, C_PAINT, 0, true},
+    // fender flares + wheel wells
+    {0.9f, 0.99f, 1.85f, 0.12f, 0.045f, 0.6f, C_TRIM, 0, true},
+    {0.92f, 0.99f, -1.7f, 0.12f, 0.045f, 0.6f, C_TRIM, 0, true},
+    {0.95f, 0.84f, 2.40f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
+    {0.95f, 0.84f, 1.30f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
+    {0.97f, 0.84f, -1.16f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
+    {0.97f, 0.84f, -2.24f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
+    {0.72f, 0.83f, 1.85f, 0.1f, 0.14f, 0.47f, C_DARK, 0, true},
+    {0.72f, 0.83f, -1.7f, 0.1f, 0.14f, 0.47f, C_DARK, 0, true},
+    // hood + front end
+    {0, 1.1f, 1.88f, 0.96f, 0.15f, 0.9f, C_PAINT, 0, false},
+    {0, 1.27f, 1.78f, 0.42f, 0.025f, 0.72f, C_PAINT2, 0, false},
+    {0, 1.262f, 1.02f, 0.9f, 0.015f, 0.06f, C_TRIM, 0, false},
+    {0.25f, 1.282f, 1.05f, 0.24f, 0.006f, 0.01f, C_TRIM, 0, true},
+    {0, 1.02f, 2.79f, 0.66f, 0.19f, 0.02f, C_DARK, 0, false},
+    {0, 1.22f, 2.80f, 0.70f, 0.02f, 0.025f, C_CHROME, 0, false},
+    {0, 0.82f, 2.80f, 0.70f, 0.02f, 0.025f, C_CHROME, 0, false},
+    {0.69f, 1.02f, 2.80f, 0.02f, 0.2f, 0.025f, C_CHROME, 0, true},
+    {0, 0.90f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
+    {0, 0.98f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
+    {0, 1.06f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
+    {0, 1.14f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
+    {0.33f, 1.02f, 2.81f, 0.012f, 0.19f, 0.012f, C_CHROME, 0, true},
+    {0.83f, 1.10f, 2.783f, 0.135f, 0.085f, 0.015f, C_CHROME, 0, true},
+    {0.83f, 1.10f, 2.795f, 0.12f, 0.065f, 0.015f, C_HEAD, 0, true},
+    {0.83f, 0.98f, 2.795f, 0.12f, 0.022f, 0.015f, C_AMBER, 0, true},
+    {0, 0.66f, 2.87f, 1.0f, 0.12f, 0.08f, C_CHROME, 0, false},
+    {0, 0.52f, 2.82f, 0.85f, 0.04f, 0.06f, C_TRIM, 0, false},
+    {0.65f, 0.64f, 2.952f, 0.07f, 0.035f, 0.006f, C_HEAD, 0, true},
+    {0, 0.68f, 2.952f, 0.16f, 0.075f, 0.004f, C_PLATE, 0, false},
+    {0.45f, 0.52f, 2.92f, 0.025f, 0.035f, 0.05f, C_RED, 0, true},
+    // cab
+    {0, 1.2f, 0.2f, 0.98f, 0.25f, 0.78f, C_PAINT, 0, false},
+    {0, 1.455f, 0.2f, 0.985f, 0.008f, 0.78f, C_TRIM, 0, false},
+    {0, 1.69f, 0.08f, 0.9f, 0.23f, 0.6f, C_DARK, 0, false},
+    {0, 1.685f, 0.8f, 0.86f, 0.012f, 0.295f, C_GLASS, WS, false},
+    {0.89f, 1.685f, 0.8f, 0.035f, 0.03f, 0.3f, C_PAINT, WS, true},
+    {0, 1.935f, 0.04f, 0.93f, 0.025f, 0.6f, C_PAINT, 0, false},
+    {0.925f, 1.69f, 0.33f, 0.008f, 0.21f, 0.27f, C_GLASS, 0, true},
+    {0.925f, 1.69f, -0.27f, 0.008f, 0.21f, 0.23f, C_GLASS, 0, true},
+    {0.925f, 1.60f, 0.70f, 0.01f, 0.14f, 0.10f, C_PAINT, 0, true},
+    {0.925f, 1.69f, 0.03f, 0.025f, 0.24f, 0.035f, C_PAINT, 0, true},
+    {0.925f, 1.69f, -0.53f, 0.025f, 0.24f, 0.04f, C_PAINT, 0, true},
+    {0.925f, 1.915f, 0.04f, 0.025f, 0.02f, 0.6f, C_PAINT, 0, true},
+    {0, 1.69f, -0.56f, 0.93f, 0.25f, 0.02f, C_PAINT, 0, false},
+    {0, 1.71f, -0.585f, 0.55f, 0.14f, 0.008f, C_GLASS, 0, false},
+    {0.985f, 1.2f, 0.02f, 0.004f, 0.25f, 0.006f, C_TRIM, 0, true},
+    {0.985f, 1.2f, 0.975f, 0.004f, 0.25f, 0.006f, C_TRIM, 0, true},
+    {0.985f, 1.2f, -0.575f, 0.004f, 0.25f, 0.006f, C_TRIM, 0, true},
+    {0.99f, 1.36f, 0.22f, 0.01f, 0.016f, 0.07f, C_CHROME, 0, true},
+    {0.99f, 1.36f, -0.36f, 0.01f, 0.016f, 0.07f, C_CHROME, 0, true},
+    {1.02f, 1.5f, 0.85f, 0.06f, 0.02f, 0.03f, C_TRIM, 0, true},
+    {1.1f, 1.54f, 0.83f, 0.035f, 0.085f, 0.12f, C_TRIM, 0, true},
+    {1.1f, 1.54f, 0.706f, 0.03f, 0.07f, 0.004f, C_GLASS, 0, true},
+    {1.06f, 0.47f, 0.1f, 0.08f, 0.018f, 0.95f, C_TRIM, 0, true},
+    {0.98f, 0.5f, 0.6f, 0.04f, 0.04f, 0.03f, C_TRIM, 0, true},
+    {0.98f, 0.5f, -0.4f, 0.04f, 0.04f, 0.03f, C_TRIM, 0, true},
+    {-0.25f, 1.965f, 0.6f, 0.04f, 0.01f, 0.015f, C_AMBER, 0, false},
+    {0, 1.965f, 0.6f, 0.04f, 0.01f, 0.015f, C_AMBER, 0, false},
+    {0.25f, 1.965f, 0.6f, 0.04f, 0.01f, 0.015f, C_AMBER, 0, false},
+    {-0.92f, 1.55f, 1.1f, 0.004f, 0.3f, 0.004f, C_TRIM, 0, false},
+    // bed
+    {0, 0.955f, -1.7f, 0.88f, 0.006f, 1.05f, C_LINER, 0, false},
+    {0.95f, 1.15f, -1.7f, 0.05f, 0.2f, 1.08f, C_PAINT, 0, true},
+    {0.95f, 1.36f, -1.7f, 0.07f, 0.012f, 1.09f, C_TRIM, 0, true},
+    {0.895f, 1.15f, -1.7f, 0.006f, 0.19f, 1.04f, C_LINER, 0, true},
+    {0.74f, 1.05f, -1.7f, 0.14f, 0.09f, 0.43f, C_LINER, 0, true},
+    {0, 1.15f, -0.64f, 0.93f, 0.2f, 0.02f, C_PAINT, 0, false},
+    {0, 1.15f, -2.74f, 0.93f, 0.2f, 0.04f, C_PAINT, 0, false},
+    {0, 1.15f, -2.695f, 0.88f, 0.18f, 0.004f, C_LINER, 0, false},
+    {0, 1.29f, -2.783f, 0.12f, 0.025f, 0.006f, C_TRIM, 0, false},
+    {0.97f, 1.16f, -2.74f, 0.035f, 0.15f, 0.045f, C_TAIL, 0, true},
+    {0.97f, 1.06f, -2.788f, 0.033f, 0.03f, 0.006f, C_HEAD, 0, true},
+    {0, 0.66f, -2.86f, 1.0f, 0.1f, 0.08f, C_CHROME, 0, false},
+    {0, 0.765f, -2.86f, 0.3f, 0.006f, 0.06f, C_TRIM, 0, false},
+    {0, 0.66f, -2.942f, 0.16f, 0.075f, 0.004f, C_PLATE, 0, false},
+    {0, 0.55f, -2.95f, 0.04f, 0.04f, 0.12f, C_TRIM, 0, false},
+    {-1.002f, 1.15f, -1.2f, 0.004f, 0.07f, 0.07f, C_PAINT2, 0, false},
+    {0.9f, 0.55f, -2.15f, 0.08f, 0.13f, 0.008f, C_TRIM, 0, true},
+    {0.9f, 0.55f, 1.25f, 0.08f, 0.10f, 0.008f, C_TRIM, 0, true},
+};
+
+static void drawTruck() {
+    if (W.truck < 0) return;
+    const Body& t = W.B[W.truck];
+    auto toWorld = [&](V3 model) { return t.x + qrot(t.q, model - V3(0, TRUCK_COM, 0)); };
+    for (auto& p : PARTS) {
+        for (int m = 0; m < (p.mirror ? 2 : 1); m++) {
+            V3 c(m ? -p.cx : p.cx, p.cy, p.cz);
+            Q q = t.q;
+            if (p.rx != 0) q = qmul(t.q, qaxis(V3(1, 0, 0), p.rx));
+            addBox(toWorld(c), q, V3(p.hx, p.hy, p.hz), PAL[p.col], PAL_EMIT[p.col], PAL_SPEC[p.col]);
+        }
+    }
+    // exhaust
+    add(&R.cyl, toWorld(V3(0.6f, 0.45f, -2.78f)), qmul(t.q, qaxis(V3(1, 0, 0), PI / 2)), V3(0.08f, 0.3f, 0.08f), PAL[C_CHROME], 1, 0, 0.8f);
+    // wheels
+    for (int i = 0; i < 4; i++) {
+        V3 a = WHEEL_ATTACH[i];
+        V3 cLocal(a.x, a.y - W.wheelT[i], a.z);
+        V3 wc = t.x + qrot(t.q, cLocal);
+        Q wq = qmul(t.q, qaxis(V3(1, 0, 0), W.wheelSpin[i]));
+        Q cylQ = qmul(wq, qaxis(V3(0, 0, 1), PI / 2));
+        float side = a.x > 0 ? 1.f : -1.f;
+        add(&R.cyl, wc, cylQ, V3(0.84f, 0.30f, 0.84f), {0.06f, 0.06f, 0.065f}, 1, 0, 0.05f);
+        add(&R.cyl, wc, cylQ, V3(0.78f, 0.31f, 0.78f), {0.11f, 0.11f, 0.12f}, 1, 0, 0.05f);
+        add(&R.cyl, wc, cylQ, V3(0.54f, 0.315f, 0.54f), {0.70f, 0.72f, 0.75f}, 1, 0, 0.7f);
+        add(&R.cyl, wc, cylQ, V3(0.15f, 0.34f, 0.15f), PAL[C_CHROME], 1, 0, 0.9f);
+        for (int s = 0; s < 6; s++) {
+            float an = 2 * PI * s / 6;
+            V3 lp(side * 0.162f, cosf(an) * 0.15f, sinf(an) * 0.15f);
+            addBox(wc + qrot(wq, lp), qmul(wq, qaxis(V3(1, 0, 0), -an)), V3(0.008f, 0.1f, 0.022f), {0.85f, 0.86f, 0.9f}, 0, 0.8f);
+        }
+        for (int s = 0; s < 5; s++) {
+            float an = 2 * PI * s / 5 + 0.3f;
+            V3 lp(side * 0.172f, cosf(an) * 0.055f, sinf(an) * 0.055f);
+            addBox(wc + qrot(wq, lp), wq, V3(0.01f, 0.01f, 0.01f), {0.3f, 0.3f, 0.32f}, 0, 0.6f);
+        }
+        for (int s = 0; s < 18; s++) {
+            float an = 2 * PI * s / 18;
+            V3 lp(0, cosf(an) * 0.425f, sinf(an) * 0.425f);
+            addBox(wc + qrot(wq, lp), qmul(wq, qaxis(V3(1, 0, 0), -an)), V3(0.135f, 0.012f, 0.032f), {0.04f, 0.04f, 0.045f}, 0, 0.02f);
+        }
+    }
+    // contact shadow
+    Q yawQ = qaxis(V3(0, 1, 0), yawOf(qmul(t.q, qaxis(V3(0, 1, 0), PI))));
+    V3 sp = t.x; sp.y = 0.004f;
+    float hgt = std::max(0.f, t.x.y - TRUCK_COM);
+    addBox(sp, yawQ, V3(1.15f + hgt * 0.3f, 0.0005f, 2.95f + hgt * 0.3f), {0, 0, 0}, 1, 0, F_TRANS, std::max(0.05f, 0.3f - hgt * 0.2f));
+}
+
+static void drawCrate(const Body& b) {
+    float h = 0.22f;
+    addBox(b.x, b.q, V3(h, h, h) * 0.985f, {0.96f, 0.55f, 0.16f}, 0, 0.12f);
+    for (int ax = 0; ax < 3; ax++)
+        for (int s1 = -1; s1 <= 1; s1 += 2)
+            for (int s2 = -1; s2 <= 1; s2 += 2) {
+                V3 c, he;
+                if (ax == 0) { c = V3(0, s1 * h, s2 * h); he = V3(h, 0.025f, 0.025f); }
+                if (ax == 1) { c = V3(s1 * h, 0, s2 * h); he = V3(0.025f, h, 0.025f); }
+                if (ax == 2) { c = V3(s1 * h, s2 * h, 0); he = V3(0.025f, 0.025f, h); }
+                c = c * 0.94f;
+                addBox(b.x + qrot(b.q, c), b.q, he, {0.55f, 0.28f, 0.07f}, 0, 0.05f);
+            }
+    V3 sp = b.x; sp.y = 0.003f;
+    float hgt = std::max(0.f, b.x.y - h);
+    add(&R.disc, sp, Q(), V3(0.75f + hgt * 0.4f, 1, 0.75f + hgt * 0.4f), {0, 0, 0}, std::max(0.03f, 0.28f - hgt * 0.15f), 1, 0, F_TRANS);
+}
+
+// ============================================================ game
+enum Phase { BOOT, MENU, FADE, PLAY };
+struct HandIn {
+    bool gripValid = false, aimValid = false;
+    V3 gripP, aimP; Q gripQ, aimQ;
+    float trigger = 0, squeeze = 0, sx = 0, sy = 0;
+    bool primary = false, secondary = false, stickClick = false, menu = false;
+};
+struct Game {
+    Phase phase = BOOT; double t = 0; float phaseT = 0; bool worldSpawned = false;
+    float rigYaw = 0; V3 rigPos; bool yawInit = false;
+    V3 headLocal, prevHeadLocal; Q headLocalQ; bool headValid = false;
+    float headH = 1.55f;
+    int moveMode = 0; float toastT = -10;
+    bool pMenu = false, pStick = false, pTrig[2] = {false, false}, pSec[2] = {false, false};
+    bool turnLatch = false;
+    float pSqz[2] = {0, 0};
+    std::vector<V3> titlePx, playPx, modeA, modeB;
+    std::vector<V3> scatter;
+    bool hover = false;
+    Q ballVis;
+    V3 handWorld[2]; Q handWorldQ[2];
+    V3 aimWorld[2]; Q aimWorldQ[2];
+    float beamLen[2] = {4, 4};
+} G;
+
+static const float TITLE_Z = -2.4f;
+
+static void gameInit() {
+    G.titlePx = buildText("marPhysics 1");
+    G.playPx = buildText("PLAY");
+    G.modeA = buildText("MOVE: THUMBSTICKS");
+    G.modeB = buildText("MOVE: HOLD A / X");
+    unsigned s = 1234567;
+    auto rnd = [&]() { s = s * 1103515245u + 12345u; return ((s >> 8) & 0xFFFF) / 65535.f; };
+    for (size_t i = 0; i < G.titlePx.size(); i++) {
+        V3 d(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
+        G.scatter.push_back(norm(d) * (0.4f + rnd() * 0.6f));
+    }
+    resetWorld(false);
+}
+
+static V3 titleCenter(int which) { return which == 0 ? V3(0, G.headH + 0.05f, TITLE_Z) : V3(0, G.headH + 0.42f, TITLE_Z); }
+static V3 buttonCenter() { return V3(0, G.headH - 0.1f, TITLE_Z + 0.03f); }
+static const V3 BUTTON_HALF(0.30f, 0.10f, 0.025f);
+
+static bool rayBox(V3 o, V3 d, V3 c, V3 h, float& tHit) {
+    float tmin = 0, tmax = 1e9f;
+    float oc[3] = {o.x - c.x, o.y - c.y, o.z - c.z}, dd[3] = {d.x, d.y, d.z}, hh[3] = {h.x, h.y, h.z};
+    for (int i = 0; i < 3; i++) {
+        if (fabsf(dd[i]) < 1e-6f) { if (fabsf(oc[i]) > hh[i]) return false; continue; }
+        float t1 = (-hh[i] - oc[i]) / dd[i], t2 = (hh[i] - oc[i]) / dd[i];
+        if (t1 > t2) std::swap(t1, t2);
+        tmin = std::max(tmin, t1); tmax = std::min(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+    tHit = tmin;
+    return true;
+}
+
+static void spawnWorld() {
+    resetWorld(true);
+    W.gravity = true;
+    G.worldSpawned = true;
+}
+
+static void gameUpdate(float dt, HandIn in[2]) {
+    G.t += dt; G.phaseT += dt;
+    Body& P = W.B[W.player];
+
+    if (G.headValid && !G.yawInit) {
+        G.rigYaw = -yawOf(G.headLocalQ);
+        G.headH = clampf(G.headLocal.y, 1.0f, 2.0f);
+        G.prevHeadLocal = G.headLocal;
+        G.yawInit = true;
+    }
+    // room-scale: real head movement moves the body ball
+    if (G.headValid) {
+        V3 d = G.headLocal - G.prevHeadLocal; d.y = 0;
+        V3 wd = rotY(G.rigYaw, d);
+        if (G.phase == PLAY && len(wd) < 0.5f) P.x += wd;
+        G.prevHeadLocal = G.headLocal;
+    }
+    // snap turn (right stick)
+    {
+        float sx = in[1].sx;
+        if (!G.turnLatch && fabsf(sx) > 0.7f) { G.rigYaw += sx > 0 ? -PI / 6 : PI / 6; G.turnLatch = true; }
+        if (fabsf(sx) < 0.3f) G.turnLatch = false;
+    }
+    // ≡ menu button (3 lines) toggles movement mode. Left stick click does the same as a fallback.
+    {
+        bool m = in[0].menu, sc = in[0].stickClick;
+        if ((m && !G.pMenu) || (sc && !G.pStick)) { G.moveMode ^= 1; G.toastT = (float)G.t; }
+        G.pMenu = m; G.pStick = sc;
+    }
+    V3 headW = V3(P.x.x, P.x.y - PLAYER_R + G.headLocal.y, P.x.z);
+    float headYawW = yawOf(G.headLocalQ) + G.rigYaw;
+    V3 fwd(-sinf(headYawW), 0, -cosf(headYawW)), right(cosf(headYawW), 0, -sinf(headYawW));
+
+    // locomotion intent
+    W.moveVel = V3();
+    if (G.phase == PLAY) {
+        if (G.moveMode == 0) {
+            float sx = in[0].sx, sy = in[0].sy;
+            float m = sqrtf(sx * sx + sy * sy);
+            if (m > 0.12f) W.moveVel = (fwd * sy + right * sx) * (3.2f * std::min(1.f, m));
+        } else {
+            if (in[0].primary || in[1].primary) W.moveVel = fwd * 3.0f;
+        }
+        bool jumpNow = (in[0].secondary && !G.pSec[0]) || (in[1].secondary && !G.pSec[1]);
+        if (jumpNow) W.jumpReq = true;
+    }
+    G.pSec[0] = in[0].secondary; G.pSec[1] = in[1].secondary;
+
+    // hands: offsets from the body ball
+    V3 Rh = rotY(G.rigYaw, G.headLocal);
+    for (int k = 0; k < 2; k++) {
+        W.handOffPrev[k] = W.handOffCur[k];
+        W.handOn[k] = in[k].gripValid;
+        if (in[k].gripValid) {
+            V3 lc = in[k].gripP + qrot(in[k].gripQ, V3(0, -0.005f, 0.01f));
+            W.handOffCur[k] = rotY(G.rigYaw, lc) - V3(Rh.x, PLAYER_R, Rh.z);
+            W.handQ[k] = qmul(qaxis(V3(0, 1, 0), G.rigYaw), in[k].gripQ);
+        }
+        if (len(W.handOffCur[k] - W.handOffPrev[k]) > 0.5f) W.handOffPrev[k] = W.handOffCur[k];
+    }
+
+    // grabbing (grip buttons)
+    if (G.phase == PLAY && G.worldSpawned) {
+        for (int k = 0; k < 2; k++) {
+            float s = in[k].squeeze;
+            if (s > 0.55f && G.pSqz[k] <= 0.55f && W.grab[k] < 0 && in[k].gripValid) {
+                V3 hp = P.x + W.handOffCur[k];
+                float best = 0.09f; int bi = -1; V3 bl;
+                for (int i = 0; i < (int)W.B.size(); i++) {
+                    Body& b = W.B[i];
+                    if (b.kind != K_TRUCK && b.kind != K_CRATE) continue;
+                    for (auto& bx : b.boxes) {
+                        V3 cl; float d = boxDistance(hp, b, bx, cl);
+                        if (d < best) { best = d; bi = i; bl = cl; }
+                    }
+                }
+                if (bi >= 0) {
+                    W.grab[k] = bi;
+                    W.grabLocal[k] = bl;
+                    W.grabRel[k] = qmul(conj(W.handQ[k]), W.B[bi].q);
+                }
+            }
+            if (s < 0.4f) W.grab[k] = -1;
+            G.pSqz[k] = s;
+        }
+    }
+
+    // phases
+    if (G.phase == BOOT && G.t > 3.8) { G.phase = MENU; G.phaseT = 0; }
+    G.hover = false;
+    if (G.phase == BOOT || G.phase == MENU) {
+        for (int k = 0; k < 2; k++) {
+            G.beamLen[k] = 4.f;
+            if (!in[k].aimValid) continue;
+            V3 o = P.x + rotY(G.rigYaw, in[k].aimP) - V3(Rh.x, PLAYER_R, Rh.z);
+            Q q = qmul(qaxis(V3(0, 1, 0), G.rigYaw), in[k].aimQ);
+            G.aimWorld[k] = o; G.aimWorldQ[k] = q;
+            float th;
+            if (G.t > 3.5 && rayBox(o, qrot(q, V3(0, 0, -1)), buttonCenter(), BUTTON_HALF, th)) {
+                G.hover = true; G.beamLen[k] = th;
+                bool tr = in[k].trigger > 0.6f;
+                if (tr && !G.pTrig[k] && G.phase == MENU) { G.phase = FADE; G.phaseT = 0; }
+            }
+        }
+    }
+    for (int k = 0; k < 2; k++) G.pTrig[k] = in[k].trigger > 0.6f;
+    if (G.phase == FADE) {
+        if (G.phaseT > 0.45f && !G.worldSpawned) spawnWorld();
+        if (G.phaseT > 1.0f) { G.phase = PLAY; G.phaseT = 0; }
+    }
+
+    // physics
+    if (G.worldSpawned) {
+        const int N = std::max(1, std::min(8, (int)ceilf(dt / (1.f / 240.f))));
+        float h = dt / N;
+        for (int s = 0; s < N; s++) stepWorld(h, (float)s / N, (float)(s + 1) / N, dt);
+        if (P.x.y < -30) { P.x = V3(0, 2, 0); P.v = V3(); }
+    } else {
+        P.x = V3(0, PLAYER_R + 0.02f * sinf((float)G.t * 1.3f), 0);  // floating in the void
+    }
+    // rolling ball visual
+    {
+        V3 vh(P.v.x, 0, P.v.z);
+        float sp = len(vh);
+        if (sp > 1e-3f) G.ballVis = qnorm(qmul(qaxis(cross(V3(0, 1, 0), vh), sp * dt / PLAYER_R), G.ballVis));
+    }
+    // rig follows the ball
+    Rh = rotY(G.rigYaw, G.headLocal);
+    G.rigPos = V3(P.x.x - Rh.x, P.x.y - PLAYER_R, P.x.z - Rh.z);
+    for (int k = 0; k < 2; k++) {
+        G.handWorld[k] = P.x + W.handOffCur[k];
+        G.handWorldQ[k] = W.handQ[k];
+        if (in[k].aimValid) {
+            G.aimWorld[k] = G.rigPos + rotY(G.rigYaw, in[k].aimP);
+            G.aimWorldQ[k] = qmul(qaxis(V3(0, 1, 0), G.rigYaw), in[k].aimQ);
+        }
+    }
+}
+
+static void buildScene(HandIn in[2]) {
+    R.draws.clear();
+    bool world = G.worldSpawned;
+    if (world) {
+        R.clear[0] = 0.25f; R.clear[1] = 0.88f; R.clear[2] = 0.96f;  // cyan sky
+        R.sky = V3(0.85f, 0.97f, 1.0f); R.gnd = V3(0.95f, 0.95f, 0.95f);
+        R.fog = V3(0.25f, 0.88f, 0.96f); R.fogOn = true;
+    } else {
+        R.clear[0] = R.clear[1] = R.clear[2] = 0;  // black void
+        R.sky = V3(0.75f, 0.75f, 0.8f); R.gnd = V3(0.15f, 0.15f, 0.18f);
+        R.fogOn = false;
+    }
+    Body& P = W.B[W.player];
+    // body ball
+    add(&R.sphere, P.x, G.ballVis, V3(1, 1, 1) * (PLAYER_R * 2), {0.97f, 0.97f, 0.97f}, 1, 0.05f, 0.35f);
+    add(&R.sphere, P.x + qrot(G.ballVis, V3(0, 0, PLAYER_R * 0.98f)), G.ballVis, V3(0.03f, 0.03f, 0.03f), {0.75f, 0.75f, 0.78f}, 1, 0, 0.2f);
+    // hands: rectangles shaped like a flat hand
+    for (int k = 0; k < 2; k++) {
+        if (!in[k].gripValid) continue;
+        bool g = W.grab[k] >= 0;
+        Col c = g ? Col{0.75f, 0.95f, 1.0f} : Col{0.92f, 0.92f, 0.94f};
+        addBox(G.handWorld[k], G.handWorldQ[k], V3(0.018f, 0.045f, 0.09f), c, 0.05f, 0.3f);
+    }
+    if (world) {
+        add(&R.cube, V3(P.x.x, -0.05f, P.x.z), Q(), V3(600, 0.1f, 600), {0.97f, 0.97f, 0.97f}, 1, 0, 0.02f, F_GRID);
+        float hb = std::max(0.f, P.x.y - PLAYER_R);
+        add(&R.disc, V3(P.x.x, 0.003f, P.x.z), Q(), V3(0.5f + hb * 0.3f, 1, 0.5f + hb * 0.3f), {0, 0, 0}, std::max(0.04f, 0.3f - hb * 0.15f), 1, 0, F_TRANS);
+        drawTruck();
+        for (auto& b : W.B) if (b.kind == K_CRATE) drawCrate(b);
+    } else {
+        // marPhysics 1 title + its animation
+        float tt = (float)G.t;
+        V3 c0 = titleCenter(0), c1 = titleCenter(1);
+        float s0 = 0.026f, s1 = 0.017f;
+        float minx = -36, wid = 72;
+        for (size_t i = 0; i < G.titlePx.size(); i++) {
+            V3 px = G.titlePx[i];
+            float delay = 0.4f * (px.x - minx) / wid;
+            float u = smooth((tt - 2.0f - delay) / 1.0f);
+            float sz = s0 + (s1 - s0) * u;
+            float pulse = tt < 2.0f ? (1.f + 0.06f * sinf(tt * 4.f + px.x * 0.3f)) : 1.f;
+            V3 pos = lerp(c0 + px * s0, c1 + px * s1, u) + G.scatter[i] * (sinf(PI * u) * 0.7f);
+            Q q = qaxis(G.scatter[i], u * 2 * PI);
+            float glow = sinf(PI * u);
+            Col col{1.f - glow * 0.6f, 1.f, 1.f};
+            float fadeIn = smooth(tt / 0.8f);
+            addBox(pos, q, V3(sz, sz, sz) * (0.46f * pulse * fadeIn), col, 0.85f, 0.2f);
+        }
+        float ps = smooth((tt - 2.9f) / 0.6f);
+        if (ps > 0) {
+            V3 pc(0, G.headH - 0.05f, TITLE_Z - 0.02f);
+            addBox(pc, Q(), V3(0.62f * ps, 0.3f * ps, 0.015f), {0.10f, 0.10f, 0.12f}, 0, 0.3f);
+            float fw = 0.006f;
+            addBox(pc + V3(0, 0.3f * ps, 0.01f), Q(), V3(0.62f * ps, fw, 0.01f), {1, 1, 1}, 1);
+            addBox(pc + V3(0, -0.3f * ps, 0.01f), Q(), V3(0.62f * ps, fw, 0.01f), {1, 1, 1}, 1);
+            addBox(pc + V3(0.62f * ps, 0, 0.01f), Q(), V3(fw, 0.3f * ps, 0.01f), {1, 1, 1}, 1);
+            addBox(pc + V3(-0.62f * ps, 0, 0.01f), Q(), V3(fw, 0.3f * ps, 0.01f), {1, 1, 1}, 1);
+        }
+        float bs = smooth((tt - 3.2f) / 0.6f);
+        if (bs > 0) {
+            float hs = G.hover ? 1.06f : 1.f;
+            Col bc = G.hover ? Col{0.75f, 0.97f, 1.0f} : Col{0.97f, 0.97f, 0.97f};
+            V3 bcen = buttonCenter();
+            addBox(bcen, Q(), mulc(BUTTON_HALF, V3(bs, bs, 1)) * hs, bc, 0.6f, 0.3f);
+            drawText(G.playPx, bcen + V3(0, 0, BUTTON_HALF.z + 0.006f), Q(), 0.016f * bs * hs, {0.02f, 0.02f, 0.03f}, 1);
+        }
+        // white pointers
+        for (int k = 0; k < 2; k++) {
+            if (!in[k].aimValid || G.phase == FADE) continue;
+            float L = G.beamLen[k];
+            V3 dir = qrot(G.aimWorldQ[k], V3(0, 0, -1));
+            addBox(G.aimWorld[k] + dir * (L * 0.5f), G.aimWorldQ[k], V3(0.002f, 0.002f, L * 0.5f), {1, 1, 1}, 1, 0, F_TRANS, 0.85f);
+            add(&R.sphere, G.aimWorld[k] + dir * L, Q(), V3(0.018f, 0.018f, 0.018f), {1, 1, 1}, 1, 1);
+        }
+    }
+    // movement mode toast
+    float ta = (float)G.t - G.toastT;
+    if (ta >= 0 && ta < 2.2f) {
+        float a = std::min(1.f, std::min(ta / 0.15f, (2.2f - ta) / 0.4f));
+        float yw = yawOf(G.headLocalQ) + G.rigYaw;
+        V3 head = G.rigPos + rotY(G.rigYaw, G.headLocal);
+        V3 f(-sinf(yw), 0, -cosf(yw));
+        V3 pos = head + f * 1.1f - V3(0, 0.22f, 0);
+        Q q = qaxis(V3(0, 1, 0), yw);
+        auto& txt = G.moveMode == 0 ? G.modeA : G.modeB;
+        addBox(pos - f * 0.01f, q, V3(0.36f, 0.05f, 0.004f), {0.05f, 0.05f, 0.06f}, 1, 0, F_OVER, 0.75f * a);
+        drawText(txt, pos, q, 0.0068f, {1, 1, 1}, 1, F_OVER, a);
+    }
+    // white fade between menu and world
+    if (G.phase == FADE) {
+        float t = G.phaseT;
+        float a = t < 0.45f ? t / 0.45f : 1.f - (t - 0.45f) / 0.55f;
+        V3 head = G.rigPos + rotY(G.rigYaw, G.headLocal);
+        add(&R.sphere, head, Q(), V3(0.6f, 0.6f, 0.6f), {1, 1, 1}, clampf(a, 0, 1), 1, 0, F_OVER);
+    }
+}
+
+#ifndef MARPHYS_HOST_TEST
+// ============================================================ OpenXR + EGL plumbing
+struct XRState {
+    XrInstance inst = XR_NULL_HANDLE; XrSystemId sys = XR_NULL_SYSTEM_ID; XrSession sess = XR_NULL_HANDLE;
+    XrSpace stage = XR_NULL_HANDLE, viewSp = XR_NULL_HANDLE;
+    XrSwapchain sc[2]; int w[2], h[2];
+    std::vector<XrSwapchainImageOpenGLESKHR> imgs[2];
+    GLuint fbo[2], depth[2];
+    XrActionSet aset; XrAction aGrip, aAim, aTrig, aSqz, aStick, aPrim, aSec, aMenu, aStickClick;
+    XrPath hand[2]; XrSpace gripSp[2], aimSp[2];
+    bool running = false, focused = false, exitReq = false;
+    XrSessionState state = XR_SESSION_STATE_UNKNOWN;
+    EGLDisplay dpy; EGLConfig cfg; EGLContext ctx; EGLSurface surf;
+    XrTime lastTime = 0;
+} X;
+
+static XrPath P_(const char* s) { XrPath p; xrStringToPath(X.inst, s, &p); return p; }
+static XrAction mkAction(const char* name, XrActionType type) {
+    XrActionCreateInfo ai{XR_TYPE_ACTION_CREATE_INFO};
+    ai.actionType = type;
+    strcpy(ai.actionName, name); strcpy(ai.localizedActionName, name);
+    ai.countSubactionPaths = 2; ai.subactionPaths = X.hand;
+    XrAction a; XRC(xrCreateAction(X.aset, &ai, &a));
+    return a;
+}
+
+static bool initEGL() {
+    X.dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    eglInitialize(X.dpy, nullptr, nullptr);
+    EGLint attr[] = {EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+                     EGL_DEPTH_SIZE, 0, EGL_STENCIL_SIZE, 0, EGL_RENDERABLE_TYPE, 0x40 /*ES3*/,
+                     EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
+    EGLint n = 0;
+    if (!eglChooseConfig(X.dpy, attr, &X.cfg, 1, &n) || n == 0) { LOG("no egl config"); return false; }
+    EGLint ca[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    X.ctx = eglCreateContext(X.dpy, X.cfg, EGL_NO_CONTEXT, ca);
+    EGLint pb[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+    X.surf = eglCreatePbufferSurface(X.dpy, X.cfg, pb);
+    return eglMakeCurrent(X.dpy, X.surf, X.surf, X.ctx) == EGL_TRUE;
+}
+
+static bool initXR(android_app* app) {
+    PFN_xrInitializeLoaderKHR initLoader = nullptr;
+    xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction*)&initLoader);
+    if (initLoader) {
+        XrLoaderInitInfoAndroidKHR li{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+        li.applicationVM = app->activity->vm; li.applicationContext = app->activity->clazz;
+        initLoader((XrLoaderInitInfoBaseHeaderKHR*)&li);
+    }
+    const char* exts[] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    XrInstanceCreateInfoAndroidKHR ia{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
+    ia.applicationVM = app->activity->vm; ia.applicationActivity = app->activity->clazz;
+    XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+    ci.next = &ia;
+    strcpy(ci.applicationInfo.applicationName, "marPhysics 1");
+    strcpy(ci.applicationInfo.engineName, "marPhysics 1");
+    ci.applicationInfo.applicationVersion = 1;
+    ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
+    ci.enabledExtensionCount = 2; ci.enabledExtensionNames = exts;
+    if (XR_FAILED(xrCreateInstance(&ci, &X.inst))) { LOG("xrCreateInstance failed"); return false; }
+    XrSystemGetInfo sg{XR_TYPE_SYSTEM_GET_INFO}; sg.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
+    if (XR_FAILED(xrGetSystem(X.inst, &sg, &X.sys))) { LOG("xrGetSystem failed"); return false; }
+
+    PFN_xrGetOpenGLESGraphicsRequirementsKHR getReq = nullptr;
+    xrGetInstanceProcAddr(X.inst, "xrGetOpenGLESGraphicsRequirementsKHR", (PFN_xrVoidFunction*)&getReq);
+    XrGraphicsRequirementsOpenGLESKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+    if (getReq) getReq(X.inst, X.sys, &req);
+
+    if (!initEGL()) return false;
+
+    XrGraphicsBindingOpenGLESAndroidKHR gb{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
+    gb.display = X.dpy; gb.config = X.cfg; gb.context = X.ctx;
+    XrSessionCreateInfo si{XR_TYPE_SESSION_CREATE_INFO}; si.next = &gb; si.systemId = X.sys;
+    if (XR_FAILED(xrCreateSession(X.inst, &si, &X.sess))) { LOG("xrCreateSession failed"); return false; }
+
+    // spaces
+    uint32_t nsp = 0; xrEnumerateReferenceSpaces(X.sess, 0, &nsp, nullptr);
+    std::vector<XrReferenceSpaceType> sps(nsp); xrEnumerateReferenceSpaces(X.sess, nsp, &nsp, sps.data());
+    bool hasStage = std::find(sps.begin(), sps.end(), XR_REFERENCE_SPACE_TYPE_STAGE) != sps.end();
+    XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+    rs.poseInReferenceSpace.orientation.w = 1;
+    rs.referenceSpaceType = hasStage ? XR_REFERENCE_SPACE_TYPE_STAGE : XR_REFERENCE_SPACE_TYPE_LOCAL;
+    if (!hasStage) rs.poseInReferenceSpace.position.y = -1.6f;
+    XRC(xrCreateReferenceSpace(X.sess, &rs, &X.stage));
+    rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; rs.poseInReferenceSpace.position.y = 0;
+    XRC(xrCreateReferenceSpace(X.sess, &rs, &X.viewSp));
+
+    // swapchains
+    uint32_t nv = 0;
+    xrEnumerateViewConfigurationViews(X.inst, X.sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &nv, nullptr);
+    std::vector<XrViewConfigurationView> vcv(nv, {XR_TYPE_VIEW_CONFIGURATION_VIEW});
+    xrEnumerateViewConfigurationViews(X.inst, X.sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, nv, &nv, vcv.data());
+    uint32_t nf = 0; xrEnumerateSwapchainFormats(X.sess, 0, &nf, nullptr);
+    std::vector<int64_t> fmts(nf); xrEnumerateSwapchainFormats(X.sess, nf, &nf, fmts.data());
+    int64_t fmt = GL_RGBA8; R.srgb = false;
+    for (auto f : fmts) if (f == GL_SRGB8_ALPHA8) { fmt = f; R.srgb = true; }
+    for (int e = 0; e < 2; e++) {
+        X.w[e] = vcv[e].recommendedImageRectWidth; X.h[e] = vcv[e].recommendedImageRectHeight;
+        XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        sci.format = fmt; sci.sampleCount = 1; sci.width = X.w[e]; sci.height = X.h[e];
+        sci.faceCount = 1; sci.arraySize = 1; sci.mipCount = 1;
+        XRC(xrCreateSwapchain(X.sess, &sci, &X.sc[e]));
+        uint32_t ni = 0; xrEnumerateSwapchainImages(X.sc[e], 0, &ni, nullptr);
+        X.imgs[e].assign(ni, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+        xrEnumerateSwapchainImages(X.sc[e], ni, &ni, (XrSwapchainImageBaseHeader*)X.imgs[e].data());
+        glGenFramebuffers(1, &X.fbo[e]);
+        glGenRenderbuffers(1, &X.depth[e]);
+        glBindRenderbuffer(GL_RENDERBUFFER, X.depth[e]);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, X.w[e], X.h[e]);
+    }
+
+    // actions
+    XrActionSetCreateInfo as{XR_TYPE_ACTION_SET_CREATE_INFO};
+    strcpy(as.actionSetName, "gameplay"); strcpy(as.localizedActionSetName, "Gameplay");
+    XRC(xrCreateActionSet(X.inst, &as, &X.aset));
+    X.hand[0] = P_("/user/hand/left"); X.hand[1] = P_("/user/hand/right");
+    X.aGrip = mkAction("grip_pose", XR_ACTION_TYPE_POSE_INPUT);
+    X.aAim = mkAction("aim_pose", XR_ACTION_TYPE_POSE_INPUT);
+    X.aTrig = mkAction("trigger", XR_ACTION_TYPE_FLOAT_INPUT);
+    X.aSqz = mkAction("squeeze", XR_ACTION_TYPE_FLOAT_INPUT);
+    X.aStick = mkAction("thumbstick", XR_ACTION_TYPE_VECTOR2F_INPUT);
+    X.aPrim = mkAction("primary", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    X.aSec = mkAction("secondary", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    X.aMenu = mkAction("menu", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    X.aStickClick = mkAction("stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    std::vector<XrActionSuggestedBinding> b = {
+        {X.aGrip, P_("/user/hand/left/input/grip/pose")}, {X.aGrip, P_("/user/hand/right/input/grip/pose")},
+        {X.aAim, P_("/user/hand/left/input/aim/pose")}, {X.aAim, P_("/user/hand/right/input/aim/pose")},
+        {X.aTrig, P_("/user/hand/left/input/trigger/value")}, {X.aTrig, P_("/user/hand/right/input/trigger/value")},
+        {X.aSqz, P_("/user/hand/left/input/squeeze/value")}, {X.aSqz, P_("/user/hand/right/input/squeeze/value")},
+        {X.aStick, P_("/user/hand/left/input/thumbstick")}, {X.aStick, P_("/user/hand/right/input/thumbstick")},
+        {X.aPrim, P_("/user/hand/left/input/x/click")}, {X.aPrim, P_("/user/hand/right/input/a/click")},
+        {X.aSec, P_("/user/hand/left/input/y/click")}, {X.aSec, P_("/user/hand/right/input/b/click")},
+        {X.aMenu, P_("/user/hand/left/input/menu/click")},
+        {X.aStickClick, P_("/user/hand/left/input/thumbstick/click")}, {X.aStickClick, P_("/user/hand/right/input/thumbstick/click")},
+    };
+    XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    sb.interactionProfile = P_("/interaction_profiles/oculus/touch_controller");
+    sb.countSuggestedBindings = (uint32_t)b.size(); sb.suggestedBindings = b.data();
+    XRC(xrSuggestInteractionProfileBindings(X.inst, &sb));
+    for (int k = 0; k < 2; k++) {
+        XrActionSpaceCreateInfo ac{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+        ac.poseInActionSpace.orientation.w = 1; ac.subactionPath = X.hand[k];
+        ac.action = X.aGrip; XRC(xrCreateActionSpace(X.sess, &ac, &X.gripSp[k]));
+        ac.action = X.aAim; XRC(xrCreateActionSpace(X.sess, &ac, &X.aimSp[k]));
+    }
+    XrSessionActionSetsAttachInfo at{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+    at.countActionSets = 1; at.actionSets = &X.aset;
+    XRC(xrAttachSessionActionSets(X.sess, &at));
+    return true;
+}
+
+static void pollXREvents() {
+    XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
+    while (xrPollEvent(X.inst, &ev) == XR_SUCCESS) {
+        if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+            auto* s = (XrEventDataSessionStateChanged*)&ev;
+            X.state = s->state;
+            if (s->state == XR_SESSION_STATE_READY) {
+                XrSessionBeginInfo bi{XR_TYPE_SESSION_BEGIN_INFO};
+                bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+                XRC(xrBeginSession(X.sess, &bi));
+                X.running = true;
+            } else if (s->state == XR_SESSION_STATE_STOPPING) {
+                xrEndSession(X.sess); X.running = false;
+            } else if (s->state == XR_SESSION_STATE_EXITING || s->state == XR_SESSION_STATE_LOSS_PENDING) {
+                X.exitReq = true;
+            }
+            X.focused = s->state == XR_SESSION_STATE_FOCUSED;
+        } else if (ev.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
+            X.exitReq = true;
+        } else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            G.yawInit = false;
+        }
+        ev = {XR_TYPE_EVENT_DATA_BUFFER};
+    }
+}
+
+static bool locate(XrSpace sp, XrTime t, V3& p, Q& q) {
+    XrSpaceLocation l{XR_TYPE_SPACE_LOCATION};
+    if (XR_FAILED(xrLocateSpace(sp, X.stage, t, &l))) return false;
+    const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    if ((l.locationFlags & need) != need) return false;
+    p = V3(l.pose.position.x, l.pose.position.y, l.pose.position.z);
+    q = Q{l.pose.orientation.x, l.pose.orientation.y, l.pose.orientation.z, l.pose.orientation.w};
+    return true;
+}
+
+static void readInput(XrTime t, HandIn in[2]) {
+    XrActiveActionSet aas{X.aset, XR_NULL_PATH};
+    XrActionsSyncInfo sy{XR_TYPE_ACTIONS_SYNC_INFO}; sy.countActiveActionSets = 1; sy.activeActionSets = &aas;
+    xrSyncActions(X.sess, &sy);
+    for (int k = 0; k < 2; k++) {
+        HandIn& h = in[k]; h = HandIn();
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO}; gi.subactionPath = X.hand[k];
+        XrActionStateFloat f{XR_TYPE_ACTION_STATE_FLOAT};
+        gi.action = X.aTrig; xrGetActionStateFloat(X.sess, &gi, &f); h.trigger = f.isActive ? f.currentState : 0;
+        f = {XR_TYPE_ACTION_STATE_FLOAT};
+        gi.action = X.aSqz; xrGetActionStateFloat(X.sess, &gi, &f); h.squeeze = f.isActive ? f.currentState : 0;
+        XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};
+        gi.action = X.aStick; xrGetActionStateVector2f(X.sess, &gi, &v);
+        if (v.isActive) { h.sx = v.currentState.x; h.sy = v.currentState.y; }
+        auto B = [&](XrAction a) {
+            XrActionStateBoolean s{XR_TYPE_ACTION_STATE_BOOLEAN};
+            gi.action = a; xrGetActionStateBoolean(X.sess, &gi, &s);
+            return s.isActive && s.currentState;
+        };
+        h.primary = B(X.aPrim); h.secondary = B(X.aSec); h.stickClick = B(X.aStickClick);
+        h.menu = k == 0 ? B(X.aMenu) : false;
+        h.gripValid = locate(X.gripSp[k], t, h.gripP, h.gripQ);
+        h.aimValid = locate(X.aimSp[k], t, h.aimP, h.aimQ);
+    }
+}
+
+static void frame() {
+    XrFrameWaitInfo wi{XR_TYPE_FRAME_WAIT_INFO};
+    XrFrameState fs{XR_TYPE_FRAME_STATE};
+    if (XR_FAILED(xrWaitFrame(X.sess, &wi, &fs))) return;
+    XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO};
+    xrBeginFrame(X.sess, &bi);
+
+    float dt = X.lastTime ? (float)((fs.predictedDisplayTime - X.lastTime) * 1e-9) : 1.f / 72.f;
+    dt = clampf(dt, 1.f / 200.f, 1.f / 30.f);
+    X.lastTime = fs.predictedDisplayTime;
+
+    HandIn in[2];
+    readInput(fs.predictedDisplayTime, in);
+    G.headValid = locate(X.viewSp, fs.predictedDisplayTime, G.headLocal, G.headLocalQ);
+    gameUpdate(dt, in);
+
+    XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
+    XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    const XrCompositionLayerBaseHeader* layers[1] = {(XrCompositionLayerBaseHeader*)&layer};
+    uint32_t layerCount = 0;
+
+    if (fs.shouldRender) {
+        XrView views[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = fs.predictedDisplayTime; li.space = X.stage;
+        XrViewState vs{XR_TYPE_VIEW_STATE};
+        uint32_t vc = 0;
+        xrLocateViews(X.sess, &li, &vs, 2, &vc, views);
+        buildScene(in);
+        Q rigQ = qaxis(V3(0, 1, 0), G.rigYaw);
+        for (int e = 0; e < 2; e++) {
+            uint32_t idx;
+            XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+            xrAcquireSwapchainImage(X.sc[e], &ai, &idx);
+            XrSwapchainImageWaitInfo wsi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wsi.timeout = XR_INFINITE_DURATION;
+            xrWaitSwapchainImage(X.sc[e], &wsi);
+            glBindFramebuffer(GL_FRAMEBUFFER, X.fbo[e]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, X.imgs[e][idx].image, 0);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, X.depth[e]);
+            glViewport(0, 0, X.w[e], X.h[e]);
+            auto lin = [](float c) { return R.srgb ? powf(c, 2.2f) : c; };
+            glClearColor(lin(R.clear[0]), lin(R.clear[1]), lin(R.clear[2]), 1);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_CULL_FACE);
+            const XrPosef& ep = views[e].pose;
+            V3 lp(ep.position.x, ep.position.y, ep.position.z);
+            Q lq{ep.orientation.x, ep.orientation.y, ep.orientation.z, ep.orientation.w};
+            V3 wp = G.rigPos + qrot(rigQ, lp);
+            Q wq = qmul(rigQ, lq);
+            M4 VP = mmul(projFov(views[e].fov, 0.03f, 300.f), viewFrom(wp, wq));
+            renderEye(VP, wp);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+            xrReleaseSwapchainImage(X.sc[e], &ri);
+            pv[e].pose = views[e].pose; pv[e].fov = views[e].fov;
+            pv[e].subImage.swapchain = X.sc[e];
+            pv[e].subImage.imageRect = {{0, 0}, {X.w[e], X.h[e]}};
+        }
+        layer.space = X.stage; layer.viewCount = 2; layer.views = pv;
+        layerCount = 1;
+    }
+    XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};
+    ei.displayTime = fs.predictedDisplayTime;
+    ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    ei.layerCount = layerCount; ei.layers = layers;
+    xrEndFrame(X.sess, &ei);
+}
+
+static bool g_resumed = false;
+static void onCmd(android_app* app, int32_t cmd) {
+    if (cmd == APP_CMD_RESUME) g_resumed = true;
+    if (cmd == APP_CMD_PAUSE) g_resumed = false;
+    if (cmd == APP_CMD_DESTROY) X.exitReq = true;
+}
+
+void android_main(android_app* app) {
+    app->onAppCmd = onCmd;
+    if (!initXR(app)) { LOG("OpenXR init failed"); ANativeActivity_finish(app->activity); }
+    else {
+        initRenderer();
+        gameInit();
+    }
+    while (!app->destroyRequested) {
+        for (;;) {
+            int events; android_poll_source* src = nullptr;
+            int timeout = (!g_resumed && !X.running && !app->destroyRequested) ? 250 : 0;
+            if (ALooper_pollOnce(timeout, nullptr, &events, (void**)&src) < 0) break;
+            if (src) src->process(app, src);
+            if (app->destroyRequested) break;
+        }
+        if (X.inst == XR_NULL_HANDLE) continue;
+        pollXREvents();
+        if (X.exitReq) { ANativeActivity_finish(app->activity); X.exitReq = false; }
+        if (X.running) frame();
+    }
+    if (X.sess) xrDestroySession(X.sess);
+    if (X.inst) xrDestroyInstance(X.inst);
+}
+#endif  // MARPHYS_HOST_TEST
