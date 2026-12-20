@@ -15,8 +15,21 @@
 #include <cstdio>
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_OPENGL
+#define XR_NO_PROTOTYPES  // no openxr_loader.dll: we talk to the active runtime directly (see loadRuntime)
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+#include <openxr/openxr_loader_negotiation.h>
+#include <string>
+#define MP_XR_FUNCS(X) X(xrCreateInstance) X(xrDestroyInstance) X(xrGetSystem) X(xrCreateSession) X(xrDestroySession) \
+    X(xrEnumerateReferenceSpaces) X(xrCreateReferenceSpace) X(xrEnumerateViewConfigurationViews) X(xrEnumerateSwapchainFormats) \
+    X(xrCreateSwapchain) X(xrEnumerateSwapchainImages) X(xrCreateActionSet) X(xrStringToPath) X(xrCreateAction) \
+    X(xrSuggestInteractionProfileBindings) X(xrCreateActionSpace) X(xrAttachSessionActionSets) X(xrPollEvent) X(xrBeginSession) \
+    X(xrEndSession) X(xrRequestExitSession) X(xrLocateSpace) X(xrSyncActions) X(xrGetActionStateFloat) X(xrGetActionStateVector2f) \
+    X(xrGetActionStateBoolean) X(xrWaitFrame) X(xrBeginFrame) X(xrEndFrame) X(xrLocateViews) X(xrAcquireSwapchainImage) \
+    X(xrWaitSwapchainImage) X(xrReleaseSwapchainImage)
+#define MP_XR_DECL(n) static PFN_##n n = nullptr;
+static PFN_xrGetInstanceProcAddr xrGetInstanceProcAddr = nullptr;
+MP_XR_FUNCS(MP_XR_DECL)
 static FILE* g_log = nullptr;
 #define LOG(...) do { if (!g_log) g_log = fopen("marPhysics1.log", "w"); if (g_log) { fprintf(g_log, __VA_ARGS__); fputc('\n', g_log); fflush(g_log); } } while (0)
 // Desktop GL entry points beyond 1.1, loaded at startup with wglGetProcAddress.
@@ -385,7 +398,7 @@ static void drawText(const std::vector<V3>& px, V3 pos, Q q, float size, Col c, 
 }
 
 // ============================================================ marPhysics 1
-enum Kind { K_PLAYER, K_HAND, K_TRUCK, K_CRATE };
+enum Kind { K_PLAYER, K_HAND, K_NPC, K_CRATE };
 struct Box { V3 c, h; };
 struct Sph { V3 o; float r; };
 struct Body {
@@ -403,9 +416,11 @@ struct Ct {
 struct World {
     std::vector<Body> B;
     std::vector<Ct> cts;
-    int player = 0, hand[2] = {1, 2}, truck = -1;
+    int player = 0, hand[2] = {1, 2}, npc = -1;
     bool gravity = false, grounded = false;
-    float wheelT[4] = {0.33f, 0.33f, 0.33f, 0.33f}, wheelSpin[4] = {0, 0, 0, 0};
+    // NPC "Mar": 0 = standing (balancing), 1 = knocked down (limp), 2 = getting back up
+    int npcState = 0; float npcTimer = 0, npcHeading = 0, npcPhase = 0, npcAmp = 0; bool npcGrounded = false;
+    V3 npcFrom; Q npcFromQ; V3 npcLastV;
     // per-step inputs
     V3 moveVel; bool jumpReq = false;
     int grab[2] = {-1, -1}; V3 grabLocal[2]; Q grabRel[2]; Q handQ[2];
@@ -413,9 +428,11 @@ struct World {
 } W;
 
 static const float PLAYER_R = 0.25f, HAND_R = 0.055f;
-static const float TRUCK_COM = 0.95f;
-static const V3 WHEEL_ATTACH[4] = {{-0.88f, -0.2f, 1.85f}, {0.88f, -0.2f, 1.85f}, {-0.88f, -0.2f, -1.7f}, {0.88f, -0.2f, -1.7f}};
-static const float SUSP_L0 = 0.5f, WHEEL_R = 0.42f, SUSP_K = 26000.f, SUSP_C = 3200.f;
+static const float NPC_HIP = 1.0f;  // body origin height when the NPC stands (feet at local y = -1)
+static Q qnlerp(Q a, Q b, float u) {
+    if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0) b = {-b.x, -b.y, -b.z, -b.w};
+    return qnorm(Q{a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u, a.w + (b.w - a.w) * u});
+}
 
 static Body makeBoxBody(Kind k, float mass, V3 inertiaDims) {
     Body b; b.kind = k; b.mass = mass; b.im = 1.f / mass;
@@ -433,30 +450,22 @@ static void resetWorld(bool full) {
         Body h; h.kind = K_HAND; h.mass = 4; h.im = 0.25f; h.radius = HAND_R; h.mu = 0.9f; h.sph = {{V3(), HAND_R}};
         W.B.push_back(h);
     }
-    W.player = 0; W.hand[0] = 1; W.hand[1] = 2; W.truck = -1;
+    W.player = 0; W.hand[0] = 1; W.hand[1] = 2; W.npc = -1;
     W.grab[0] = W.grab[1] = -1;
     if (!full) return;
-    // Pickup truck (generic, no branding). Local frame origin = centre of mass (model y 0.95).
-    Body t = makeBoxBody(K_TRUCK, 1800.f, V3(2.0f, 1.4f, 5.6f));
-    t.mu = 0.7f;
-    auto mb = [&](V3 c, V3 h) { t.boxes.push_back({c - V3(0, TRUCK_COM, 0), h}); };
-    mb(V3(0, 0.75f, 0), V3(1.0f, 0.2f, 2.8f));            // lower body / bed floor
-    mb(V3(0, 1.10f, 1.85f), V3(0.98f, 0.15f, 0.95f));     // hood block
-    mb(V3(0, 1.45f, 0.2f), V3(0.95f, 0.5f, 0.75f));       // cab
-    mb(V3(-0.95f, 1.15f, -1.7f), V3(0.05f, 0.2f, 1.08f)); // bed walls
-    mb(V3(0.95f, 1.15f, -1.7f), V3(0.05f, 0.2f, 1.08f));
-    mb(V3(0, 1.15f, -2.74f), V3(0.95f, 0.2f, 0.05f));     // tailgate
-    for (int i = 0; i < 4; i++) {                          // wheels (solid to the player and props)
-        V3 a = WHEEL_ATTACH[i];
-        t.boxes.push_back({V3(a.x, WHEEL_R + 0.02f - TRUCK_COM, a.z), V3(0.15f, 0.38f, 0.38f)});
-    }
-    t.x = V3(0.3f, TRUCK_COM, -5.6f);
-    t.q = qaxis(V3(0, 1, 0), 0.6f);
-    W.truck = (int)W.B.size();
-    W.B.push_back(t);
-    for (int i = 0; i < 4; i++) { W.wheelT[i] = 0.33f; W.wheelSpin[i] = 0; }
+    // NPC "Mar": one rigid body (legs, torso, head colliders) kept upright by a balance controller
+    Body n = makeBoxBody(K_NPC, 70.f, V3(0.4f, 1.9f, 0.25f));
+    n.mu = 0.f;  // feet don't grip: the walk force moves and stops it (like the player's ball)
+    n.boxes.push_back({V3(0, -0.55f, 0), V3(0.17f, 0.45f, 0.10f)});  // legs (feet at -1.0)
+    n.boxes.push_back({V3(0, 0.25f, 0), V3(0.20f, 0.33f, 0.12f)});   // pelvis + torso
+    n.boxes.push_back({V3(0, 0.78f, 0), V3(0.11f, 0.13f, 0.12f)});   // head
+    n.x = V3(0, NPC_HIP, -3.0f);
+    n.q = Q();  // facing +z, toward you
+    W.npc = (int)W.B.size();
+    W.B.push_back(n);
+    W.npcState = 0; W.npcTimer = 0; W.npcHeading = 0; W.npcPhase = 0; W.npcAmp = 0;
     // Crates
-    V3 cp[5] = {{2.4f, 0.22f, -2.6f}, {2.9f, 0.22f, -2.9f}, {2.65f, 0.67f, -2.75f}, {-2.3f, 0.22f, -3.0f}, {-2.0f, 0.22f, -2.4f}};
+    V3 cp[5] = {{2.4f, 0.22f, -2.6f}, {2.9f, 0.22f, -2.9f}, {2.65f, 0.67f, -2.75f}, {-2.3f, 0.22f, -3.4f}, {-2.0f, 0.22f, -2.6f}};
     for (auto& c : cp) {
         Body b = makeBoxBody(K_CRATE, 10.f, V3(0.44f, 0.44f, 0.44f));
         b.boxes.push_back({V3(0, 0, 0), V3(0.22f, 0.22f, 0.22f)});
@@ -515,6 +524,15 @@ static void corners(const Body& b, const Box& bx, V3 out[8]) {
             for (int m = -1; m <= 1; m += 2)
                 out[k++] = b.x + qrot(b.q, bx.c + V3(bx.h.x * i, bx.h.y * j, bx.h.z * m));
 }
+// 26 sample points (corners, edge midpoints, face centres) so face-through-face hits are caught too
+static int samplePts(const Body& b, const Box& bx, V3 out[26]) {
+    int k = 0;
+    for (int i = -1; i <= 1; i++)
+        for (int j = -1; j <= 1; j++)
+            for (int m = -1; m <= 1; m++)
+                if (i || j || m) out[k++] = b.x + qrot(b.q, bx.c + V3(bx.h.x * i, bx.h.y * j, bx.h.z * m));
+    return k;
+}
 static float boundR(const Body& b) {
     if (b.radius > 0) { float r = 0; for (auto& sp : b.sph) r = std::max(r, len(sp.o) + sp.r); return r; }
     float r = 0;
@@ -553,12 +571,12 @@ static void genContacts() {
                 for (auto& sp : Bb.sph) for (auto& bx : A.boxes) { V3 p, nn; float d; if (sphereBox(Bb.x + sp.o, sp.r, A, bx, p, nn, d)) addCt(j, i, p, nn, d); }
             } else if (A.radius <= 0 && Bb.radius <= 0) {
                 for (auto& ba : A.boxes) {
-                    V3 c[8]; corners(A, ba, c);
-                    for (auto& p : c) for (auto& bb : Bb.boxes) { V3 nn; float d; if (pointInBox(p, Bb, bb, nn, d)) addCt(i, j, p, nn, d); }
+                    V3 c[26]; int nc = samplePts(A, ba, c);
+                    for (int q = 0; q < nc; q++) for (auto& bb : Bb.boxes) { V3 nn; float d; if (pointInBox(c[q], Bb, bb, nn, d)) addCt(i, j, c[q], nn, d); }
                 }
                 for (auto& bb : Bb.boxes) {
-                    V3 c[8]; corners(Bb, bb, c);
-                    for (auto& p : c) for (auto& ba : A.boxes) { V3 nn; float d; if (pointInBox(p, A, ba, nn, d)) addCt(j, i, p, nn, d); }
+                    V3 c[26]; int nc = samplePts(Bb, bb, c);
+                    for (int q = 0; q < nc; q++) for (auto& ba : A.boxes) { V3 nn; float d; if (pointInBox(c[q], A, ba, nn, d)) addCt(j, i, c[q], nn, d); }
                 }
             }
         }
@@ -607,36 +625,61 @@ static void solve(float h) {
         }
 }
 
-static void truckSuspension(float h) {
-    if (W.truck < 0) return;
-    Body& t = W.B[W.truck];
-    V3 down = qrot(t.q, V3(0, -1, 0));
-    V3 right = qrot(t.q, V3(1, 0, 0)); right.y = 0; right = norm(right);
-    V3 fwd = qrot(t.q, V3(0, 0, 1)); fwd.y = 0; fwd = norm(fwd);
-    for (int i = 0; i < 4; i++) {
-        V3 A = t.x + qrot(t.q, WHEEL_ATTACH[i]);
-        if (down.y > -0.25f) { W.wheelT[i] = SUSP_L0; continue; }
-        float dist = (A.y - WHEEL_R) / (-down.y);
-        if (dist >= SUSP_L0) { W.wheelT[i] = SUSP_L0; continue; }
-        float tt = std::max(dist, 0.f);
-        W.wheelT[i] = tt;
-        float comp = std::min(SUSP_L0 - dist, SUSP_L0 + 0.1f);
-        V3 P = A + down * tt;
-        V3 vp = t.velAt(P);
-        float F = std::max(SUSP_K * comp - SUSP_C * vp.y, 0.f);
-        t.impulse(V3(0, F * h, 0), P);
-        float maxJ = F * h;
-        float mEff = t.mass * 0.25f * 0.5f;
-        vp = t.velAt(P);
-        float J = clampf(-dot(vp, right) * mEff, -maxJ, maxJ);
-        t.impulse(right * J, P);
-        bool brake = i >= 2;  // parking brake on rear axle
-        vp = t.velAt(P);
-        float vf = dot(vp, fwd);
-        float Jf = brake ? clampf(-vf * mEff, -0.8f * maxJ, 0.8f * maxJ) : clampf(-vf * mEff * 0.02f, -0.03f * maxJ, 0.03f * maxJ);
-        t.impulse(fwd * Jf, P);
-        if (!brake) W.wheelSpin[i] += vf * h / WHEEL_R;
+static void npcBrain(float h) {
+    if (W.npc < 0) return;
+    Body& n = W.B[W.npc];
+    const Body& P = W.B[W.player];
+    V3 up = qrot(n.q, V3(0, 1, 0));
+    float tilt = acosf(clampf(up.y, -1, 1));
+    V3 vh(n.v.x, 0, n.v.z);
+    n.mu = W.npcState == 1 ? 0.8f : 0.f;  // limp body grips the ground; standing feet are driven instead
+    if (W.npcState == 0) {
+        // big sudden hit (thrown crate, body slam) or tipped too far -> falls over
+        V3 jolt = vh - W.npcLastV;
+        if (tilt > 0.7f || len(jolt) > 1.0f) { W.npcState = 1; W.npcTimer = 0; W.npcLastV = vh; return; }
+        // simple AI: keep a comfortable distance from you, face you
+        V3 toP = P.x - n.x; toP.y = 0;
+        float dist = len(toP);
+        V3 dir = dist > 1e-3f ? toP / dist : V3(0, 0, 1);
+        V3 want;
+        if (dist > 3.0f) want = dir * 1.3f;
+        else if (dist < 1.1f) want = dir * -0.9f;
+        float desired = atan2f(dir.x, dir.z);
+        float dh = remainderf(desired - W.npcHeading, 2 * PI);
+        W.npcHeading += clampf(dh, -2.2f * h, 2.2f * h);
+        // balance: angular velocity driven toward upright + heading (stands by physics; can be pushed)
+        Q target = qaxis(V3(0, 1, 0), W.npcHeading);
+        V3 wdes = qToRotVec(qmul(target, conj(n.q))) * 7.f;
+        n.w = n.w + (wdes - n.w) * std::min(1.f, 9.f * h);
+        // walking: friction-limited drive force at the feet
+        if (W.npcGrounded) {
+            V3 dv = want - vh;
+            float md = 6.f * h;
+            if (len(dv) > md) dv = norm(dv) * md;
+            n.v += dv;
+        }
+    } else if (W.npcState == 1) {
+        W.npcTimer += h;
+        if (W.npcTimer > 3.f && len(n.v) < 0.4f) {
+            W.npcState = 2; W.npcTimer = 0; W.npcFrom = n.x; W.npcFromQ = n.q;
+            V3 f = qrot(n.q, V3(0, 0, 1));
+            W.npcHeading = (f.x * f.x + f.z * f.z > 0.1f) ? atan2f(f.x, f.z) : atan2f(up.x, up.z);
+        }
+    } else {
+        W.npcTimer += h;
+        float u = smooth(W.npcTimer / 1.3f);
+        V3 tp(W.npcFrom.x, NPC_HIP + 0.01f, W.npcFrom.z);
+        n.x = lerp(W.npcFrom, tp, u);
+        n.q = qnlerp(W.npcFromQ, qaxis(V3(0, 1, 0), W.npcHeading), u);
+        n.v = V3(); n.w = V3();
+        if (u >= 1.f) W.npcState = 0;
     }
+    W.npcLastV = V3(n.v.x, 0, n.v.z);
+    // walk cycle for the legs and arms
+    float sp = len(V3(n.v.x, 0, n.v.z));
+    float ampT = W.npcState == 0 ? clampf(sp / 1.2f, 0, 1) : 0.f;
+    W.npcAmp += (ampT - W.npcAmp) * std::min(1.f, 6.f * h);
+    W.npcPhase += sp * h * 5.2f;
 }
 
 static void stepWorld(float h, float frac0, float frac1, float frameDt) {
@@ -644,7 +687,7 @@ static void stepWorld(float h, float frac0, float frac1, float frameDt) {
     // gravity
     if (W.gravity)
         for (auto& b : W.B) if (b.kind != K_HAND) b.v.y -= 9.81f * h;
-    truckSuspension(h);
+    npcBrain(h);
     // physics walking: the ball is accelerated by force toward the desired velocity
     {
         V3 vh(P.v.x, 0, P.v.z);
@@ -688,9 +731,10 @@ static void stepWorld(float h, float frac0, float frac1, float frameDt) {
     genContacts();
     solve(h);
     // grounded?
-    W.grounded = false;
+    W.grounded = false; W.npcGrounded = false;
     for (auto& c : W.cts) {
         if (c.jn <= 0) continue;
+        if (c.a == W.npc && c.b == -1) W.npcGrounded = true;
         if (c.a == W.player && c.n.y > 0.55f) W.grounded = true;
         if (c.b == W.player && -c.n.y > 0.55f) W.grounded = true;
     }
@@ -708,153 +752,59 @@ static void stepWorld(float h, float frac0, float frac1, float frameDt) {
     }
 }
 
-// ============================================================ truck model (generic pickup, no logos)
-enum { C_PAINT, C_TRIM, C_CHROME, C_GLASS, C_HEAD, C_TAIL, C_AMBER, C_LINER, C_PLATE, C_DARK, C_RED, C_PAINT2 };
-static const Col PAL[] = {
-    {0.07f, 0.22f, 0.58f}, {0.06f, 0.06f, 0.07f}, {0.82f, 0.84f, 0.88f}, {0.10f, 0.14f, 0.20f},
-    {1.0f, 0.97f, 0.86f},  {0.85f, 0.05f, 0.05f}, {1.0f, 0.55f, 0.05f},  {0.16f, 0.16f, 0.17f},
-    {0.95f, 0.95f, 0.95f}, {0.02f, 0.02f, 0.025f}, {0.8f, 0.08f, 0.06f}, {0.06f, 0.19f, 0.50f},
-};
-static const float PAL_EMIT[] = {0, 0, 0, 0, 0.9f, 0.7f, 0.7f, 0, 0.1f, 0, 0, 0};
-static const float PAL_SPEC[] = {0.45f, 0.05f, 0.8f, 0.9f, 0.2f, 0.3f, 0.3f, 0.02f, 0.05f, 0, 0.2f, 0.45f};
-struct Part { float cx, cy, cz, hx, hy, hz; int col; float rx; bool mirror; };
-static const float WS = 0.917f;  // windshield rake
-static const Part PARTS[] = {
-    // frame + lower body
-    {0.55f, 0.48f, 0, 0.05f, 0.07f, 2.55f, C_TRIM, 0, true},
-    {0, 0.75f, 0, 0.74f, 0.2f, 2.75f, C_PAINT, 0, false},
-    {0.9f, 0.72f, 0.07f, 0.1f, 0.23f, 1.27f, C_PAINT, 0, true},
-    {0.9f, 0.75f, 2.56f, 0.1f, 0.2f, 0.24f, C_PAINT, 0, true},
-    {0.9f, 0.75f, -2.47f, 0.1f, 0.2f, 0.33f, C_PAINT, 0, true},
-    // fender flares + wheel wells
-    {0.9f, 0.99f, 1.85f, 0.12f, 0.045f, 0.6f, C_TRIM, 0, true},
-    {0.92f, 0.99f, -1.7f, 0.12f, 0.045f, 0.6f, C_TRIM, 0, true},
-    {0.95f, 0.84f, 2.40f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
-    {0.95f, 0.84f, 1.30f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
-    {0.97f, 0.84f, -1.16f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
-    {0.97f, 0.84f, -2.24f, 0.07f, 0.15f, 0.05f, C_TRIM, 0, true},
-    {0.72f, 0.83f, 1.85f, 0.1f, 0.14f, 0.47f, C_DARK, 0, true},
-    {0.72f, 0.83f, -1.7f, 0.1f, 0.14f, 0.47f, C_DARK, 0, true},
-    // hood + front end
-    {0, 1.1f, 1.88f, 0.96f, 0.15f, 0.9f, C_PAINT, 0, false},
-    {0, 1.27f, 1.78f, 0.42f, 0.025f, 0.72f, C_PAINT2, 0, false},
-    {0, 1.262f, 1.02f, 0.9f, 0.015f, 0.06f, C_TRIM, 0, false},
-    {0.25f, 1.282f, 1.05f, 0.24f, 0.006f, 0.01f, C_TRIM, 0, true},
-    {0, 1.02f, 2.79f, 0.66f, 0.19f, 0.02f, C_DARK, 0, false},
-    {0, 1.22f, 2.80f, 0.70f, 0.02f, 0.025f, C_CHROME, 0, false},
-    {0, 0.82f, 2.80f, 0.70f, 0.02f, 0.025f, C_CHROME, 0, false},
-    {0.69f, 1.02f, 2.80f, 0.02f, 0.2f, 0.025f, C_CHROME, 0, true},
-    {0, 0.90f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
-    {0, 0.98f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
-    {0, 1.06f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
-    {0, 1.14f, 2.81f, 0.66f, 0.01f, 0.012f, C_CHROME, 0, false},
-    {0.33f, 1.02f, 2.81f, 0.012f, 0.19f, 0.012f, C_CHROME, 0, true},
-    {0.83f, 1.10f, 2.783f, 0.135f, 0.085f, 0.015f, C_CHROME, 0, true},
-    {0.83f, 1.10f, 2.795f, 0.12f, 0.065f, 0.015f, C_HEAD, 0, true},
-    {0.83f, 0.98f, 2.795f, 0.12f, 0.022f, 0.015f, C_AMBER, 0, true},
-    {0, 0.66f, 2.87f, 1.0f, 0.12f, 0.08f, C_CHROME, 0, false},
-    {0, 0.52f, 2.82f, 0.85f, 0.04f, 0.06f, C_TRIM, 0, false},
-    {0.65f, 0.64f, 2.952f, 0.07f, 0.035f, 0.006f, C_HEAD, 0, true},
-    {0, 0.68f, 2.952f, 0.16f, 0.075f, 0.004f, C_PLATE, 0, false},
-    {0.45f, 0.52f, 2.92f, 0.025f, 0.035f, 0.05f, C_RED, 0, true},
-    // cab
-    {0, 1.2f, 0.2f, 0.98f, 0.25f, 0.78f, C_PAINT, 0, false},
-    {0, 1.455f, 0.2f, 0.985f, 0.008f, 0.78f, C_TRIM, 0, false},
-    {0, 1.69f, 0.08f, 0.9f, 0.23f, 0.6f, C_DARK, 0, false},
-    {0, 1.685f, 0.8f, 0.86f, 0.012f, 0.295f, C_GLASS, WS, false},
-    {0.89f, 1.685f, 0.8f, 0.035f, 0.03f, 0.3f, C_PAINT, WS, true},
-    {0, 1.935f, 0.04f, 0.93f, 0.025f, 0.6f, C_PAINT, 0, false},
-    {0.925f, 1.69f, 0.33f, 0.008f, 0.21f, 0.27f, C_GLASS, 0, true},
-    {0.925f, 1.69f, -0.27f, 0.008f, 0.21f, 0.23f, C_GLASS, 0, true},
-    {0.925f, 1.60f, 0.70f, 0.01f, 0.14f, 0.10f, C_PAINT, 0, true},
-    {0.925f, 1.69f, 0.03f, 0.025f, 0.24f, 0.035f, C_PAINT, 0, true},
-    {0.925f, 1.69f, -0.53f, 0.025f, 0.24f, 0.04f, C_PAINT, 0, true},
-    {0.925f, 1.915f, 0.04f, 0.025f, 0.02f, 0.6f, C_PAINT, 0, true},
-    {0, 1.69f, -0.56f, 0.93f, 0.25f, 0.02f, C_PAINT, 0, false},
-    {0, 1.71f, -0.585f, 0.55f, 0.14f, 0.008f, C_GLASS, 0, false},
-    {0.985f, 1.2f, 0.02f, 0.004f, 0.25f, 0.006f, C_TRIM, 0, true},
-    {0.985f, 1.2f, 0.975f, 0.004f, 0.25f, 0.006f, C_TRIM, 0, true},
-    {0.985f, 1.2f, -0.575f, 0.004f, 0.25f, 0.006f, C_TRIM, 0, true},
-    {0.99f, 1.36f, 0.22f, 0.01f, 0.016f, 0.07f, C_CHROME, 0, true},
-    {0.99f, 1.36f, -0.36f, 0.01f, 0.016f, 0.07f, C_CHROME, 0, true},
-    {1.02f, 1.5f, 0.85f, 0.06f, 0.02f, 0.03f, C_TRIM, 0, true},
-    {1.1f, 1.54f, 0.83f, 0.035f, 0.085f, 0.12f, C_TRIM, 0, true},
-    {1.1f, 1.54f, 0.706f, 0.03f, 0.07f, 0.004f, C_GLASS, 0, true},
-    {1.06f, 0.47f, 0.1f, 0.08f, 0.018f, 0.95f, C_TRIM, 0, true},
-    {0.98f, 0.5f, 0.6f, 0.04f, 0.04f, 0.03f, C_TRIM, 0, true},
-    {0.98f, 0.5f, -0.4f, 0.04f, 0.04f, 0.03f, C_TRIM, 0, true},
-    {-0.25f, 1.965f, 0.6f, 0.04f, 0.01f, 0.015f, C_AMBER, 0, false},
-    {0, 1.965f, 0.6f, 0.04f, 0.01f, 0.015f, C_AMBER, 0, false},
-    {0.25f, 1.965f, 0.6f, 0.04f, 0.01f, 0.015f, C_AMBER, 0, false},
-    {-0.92f, 1.55f, 1.1f, 0.004f, 0.3f, 0.004f, C_TRIM, 0, false},
-    // bed
-    {0, 0.955f, -1.7f, 0.88f, 0.006f, 1.05f, C_LINER, 0, false},
-    {0.95f, 1.15f, -1.7f, 0.05f, 0.2f, 1.08f, C_PAINT, 0, true},
-    {0.95f, 1.36f, -1.7f, 0.07f, 0.012f, 1.09f, C_TRIM, 0, true},
-    {0.895f, 1.15f, -1.7f, 0.006f, 0.19f, 1.04f, C_LINER, 0, true},
-    {0.74f, 1.05f, -1.7f, 0.14f, 0.09f, 0.43f, C_LINER, 0, true},
-    {0, 1.15f, -0.64f, 0.93f, 0.2f, 0.02f, C_PAINT, 0, false},
-    {0, 1.15f, -2.74f, 0.93f, 0.2f, 0.04f, C_PAINT, 0, false},
-    {0, 1.15f, -2.695f, 0.88f, 0.18f, 0.004f, C_LINER, 0, false},
-    {0, 1.29f, -2.783f, 0.12f, 0.025f, 0.006f, C_TRIM, 0, false},
-    {0.97f, 1.16f, -2.74f, 0.035f, 0.15f, 0.045f, C_TAIL, 0, true},
-    {0.97f, 1.06f, -2.788f, 0.033f, 0.03f, 0.006f, C_HEAD, 0, true},
-    {0, 0.66f, -2.86f, 1.0f, 0.1f, 0.08f, C_CHROME, 0, false},
-    {0, 0.765f, -2.86f, 0.3f, 0.006f, 0.06f, C_TRIM, 0, false},
-    {0, 0.66f, -2.942f, 0.16f, 0.075f, 0.004f, C_PLATE, 0, false},
-    {0, 0.55f, -2.95f, 0.04f, 0.04f, 0.12f, C_TRIM, 0, false},
-    {-1.002f, 1.15f, -1.2f, 0.004f, 0.07f, 0.07f, C_PAINT2, 0, false},
-    {0.9f, 0.55f, -2.15f, 0.08f, 0.13f, 0.008f, C_TRIM, 0, true},
-    {0.9f, 0.55f, 1.25f, 0.08f, 0.10f, 0.008f, C_TRIM, 0, true},
-};
-
-static void drawTruck() {
-    if (W.truck < 0) return;
-    const Body& t = W.B[W.truck];
-    auto toWorld = [&](V3 model) { return t.x + qrot(t.q, model - V3(0, TRUCK_COM, 0)); };
-    for (auto& p : PARTS) {
-        for (int m = 0; m < (p.mirror ? 2 : 1); m++) {
-            V3 c(m ? -p.cx : p.cx, p.cy, p.cz);
-            Q q = t.q;
-            if (p.rx != 0) q = qmul(t.q, qaxis(V3(1, 0, 0), p.rx));
-            addBox(toWorld(c), q, V3(p.hx, p.hy, p.hz), PAL[p.col], PAL_EMIT[p.col], PAL_SPEC[p.col]);
-        }
+// ============================================================ NPC "Mar" model (original design)
+static void npcPart(const Body& n, V3 local, Q lq, V3 half, Col c, float emit = 0, float spec = 0.2f) {
+    addBox(n.x + qrot(n.q, local), qmul(n.q, lq), half, c, emit, spec);
+}
+static void drawLimb(const Body& n, V3 joint, Q base, float a1, float a2, float l1, float l2, V3 w1, V3 w2, Col c1, Col c2, bool leg) {
+    Q q1 = qmul(base, qaxis(V3(1, 0, 0), -a1));
+    V3 mid = joint + qrot(q1, V3(0, -l1, 0));
+    Q q2 = qmul(q1, qaxis(V3(1, 0, 0), a2));
+    npcPart(n, joint + qrot(q1, V3(0, -l1 * 0.5f, 0)), q1, w1, c1);
+    npcPart(n, mid + qrot(q2, V3(0, -l2 * 0.5f, 0)), q2, w2, c2);
+    npcPart(n, mid, q1, V3(w1.x * 1.05f, 0.035f, w1.z * 1.05f), {0.08f, 0.08f, 0.09f});  // knee / elbow pad
+    V3 end = mid + qrot(q2, V3(0, -l2, 0));
+    if (leg) npcPart(n, end + qrot(q2, V3(0, 0.02f, 0.05f)), q2, V3(0.06f, 0.035f, 0.12f), {0.08f, 0.08f, 0.09f});
+    else npcPart(n, end + qrot(q2, V3(0, -0.05f, 0)), q2, V3(0.03f, 0.05f, 0.04f), {0.85f, 0.86f, 0.88f});
+}
+static void drawNpc() {
+    if (W.npc < 0) return;
+    const Body& n = W.B[W.npc];
+    Col suit{0.20f, 0.21f, 0.24f}, suit2{0.26f, 0.27f, 0.30f}, shell{0.90f, 0.91f, 0.93f}, cyan{0.1f, 0.9f, 1.0f}, dark{0.08f, 0.08f, 0.09f};
+    float ph = W.npcPhase, A = W.npcAmp;
+    bool limp = W.npcState == 1;
+    // torso / pelvis / head
+    npcPart(n, V3(0, -0.02f, 0), Q(), V3(0.17f, 0.08f, 0.11f), suit);
+    npcPart(n, V3(0, 0.07f, 0), Q(), V3(0.175f, 0.02f, 0.115f), dark);                 // belt
+    npcPart(n, V3(0, 0.33f, 0), Q(), V3(0.19f, 0.24f, 0.115f), suit2);
+    npcPart(n, V3(0, 0.40f, 0.02f), Q(), V3(0.16f, 0.14f, 0.11f), shell, 0, 0.5f);     // chest plate
+    npcPart(n, V3(0, 0.40f, 0.131f), Q(), V3(0.12f, 0.012f, 0.003f), cyan, 0.9f);       // chest light strip
+    npcPart(n, V3(0, 0.30f, -0.12f), Q(), V3(0.13f, 0.16f, 0.03f), dark);              // back pack
+    npcPart(n, V3(0, 0.62f, 0), Q(), V3(0.045f, 0.04f, 0.045f), dark);                 // neck
+    npcPart(n, V3(0, 0.78f, 0), Q(), V3(0.105f, 0.13f, 0.115f), shell, 0, 0.6f);       // head
+    npcPart(n, V3(0, 0.80f, 0.112f), Q(), V3(0.088f, 0.038f, 0.008f), dark);          // visor frame
+    npcPart(n, V3(0, 0.80f, 0.118f), Q(), V3(0.075f, 0.026f, 0.004f), cyan, 0.95f);    // visor glow
+    npcPart(n, V3(0.108f, 0.78f, 0), Q(), V3(0.008f, 0.05f, 0.05f), dark);             // ear pods
+    npcPart(n, V3(-0.108f, 0.78f, 0), Q(), V3(0.008f, 0.05f, 0.05f), dark);
+    // legs
+    for (int s = 0; s < 2; s++) {
+        float sg = s ? 1.f : -1.f;
+        float sw = sinf(ph + s * PI) * 0.55f * A;
+        float knee = std::max(0.f, -cosf(ph + s * PI)) * 0.7f * A;
+        Q base = limp ? qaxis(V3(0, 0, 1), sg * 0.12f) : Q();
+        drawLimb(n, V3(sg * 0.1f, -0.06f, 0), base, sw, knee, 0.45f, 0.45f, V3(0.075f, 0.225f, 0.08f), V3(0.065f, 0.225f, 0.07f), suit, suit2, true);
     }
-    // exhaust
-    add(&R.cyl, toWorld(V3(0.6f, 0.45f, -2.78f)), qmul(t.q, qaxis(V3(1, 0, 0), PI / 2)), V3(0.08f, 0.3f, 0.08f), PAL[C_CHROME], 1, 0, 0.8f);
-    // wheels
-    for (int i = 0; i < 4; i++) {
-        V3 a = WHEEL_ATTACH[i];
-        V3 cLocal(a.x, a.y - W.wheelT[i], a.z);
-        V3 wc = t.x + qrot(t.q, cLocal);
-        Q wq = qmul(t.q, qaxis(V3(1, 0, 0), W.wheelSpin[i]));
-        Q cylQ = qmul(wq, qaxis(V3(0, 0, 1), PI / 2));
-        float side = a.x > 0 ? 1.f : -1.f;
-        add(&R.cyl, wc, cylQ, V3(0.84f, 0.30f, 0.84f), {0.06f, 0.06f, 0.065f}, 1, 0, 0.05f);
-        add(&R.cyl, wc, cylQ, V3(0.78f, 0.31f, 0.78f), {0.11f, 0.11f, 0.12f}, 1, 0, 0.05f);
-        add(&R.cyl, wc, cylQ, V3(0.54f, 0.315f, 0.54f), {0.70f, 0.72f, 0.75f}, 1, 0, 0.7f);
-        add(&R.cyl, wc, cylQ, V3(0.15f, 0.34f, 0.15f), PAL[C_CHROME], 1, 0, 0.9f);
-        for (int s = 0; s < 6; s++) {
-            float an = 2 * PI * s / 6;
-            V3 lp(side * 0.162f, cosf(an) * 0.15f, sinf(an) * 0.15f);
-            addBox(wc + qrot(wq, lp), qmul(wq, qaxis(V3(1, 0, 0), -an)), V3(0.008f, 0.1f, 0.022f), {0.85f, 0.86f, 0.9f}, 0, 0.8f);
-        }
-        for (int s = 0; s < 5; s++) {
-            float an = 2 * PI * s / 5 + 0.3f;
-            V3 lp(side * 0.172f, cosf(an) * 0.055f, sinf(an) * 0.055f);
-            addBox(wc + qrot(wq, lp), wq, V3(0.01f, 0.01f, 0.01f), {0.3f, 0.3f, 0.32f}, 0, 0.6f);
-        }
-        for (int s = 0; s < 18; s++) {
-            float an = 2 * PI * s / 18;
-            V3 lp(0, cosf(an) * 0.425f, sinf(an) * 0.425f);
-            addBox(wc + qrot(wq, lp), qmul(wq, qaxis(V3(1, 0, 0), -an)), V3(0.135f, 0.012f, 0.032f), {0.04f, 0.04f, 0.045f}, 0, 0.02f);
-        }
+    // arms
+    for (int s = 0; s < 2; s++) {
+        float sg = s ? 1.f : -1.f;
+        float sw = -sinf(ph + s * PI) * 0.45f * A;
+        Q base = qaxis(V3(0, 0, 1), sg * (limp ? 0.6f : 0.08f));
+        npcPart(n, V3(sg * 0.235f, 0.53f, 0), Q(), V3(0.06f, 0.05f, 0.07f), shell, 0, 0.5f);  // shoulder pad
+        drawLimb(n, V3(sg * 0.24f, 0.52f, 0), base, sw, 0.25f + 0.2f * A, 0.29f, 0.27f, V3(0.05f, 0.145f, 0.055f), V3(0.045f, 0.135f, 0.05f), suit2, suit, false);
     }
     // contact shadow
-    Q yawQ = qaxis(V3(0, 1, 0), yawOf(qmul(t.q, qaxis(V3(0, 1, 0), PI))));
-    V3 sp = t.x; sp.y = 0.004f;
-    float hgt = std::max(0.f, t.x.y - TRUCK_COM);
-    addBox(sp, yawQ, V3(1.15f + hgt * 0.3f, 0.0005f, 2.95f + hgt * 0.3f), {0, 0, 0}, 1, 0, F_TRANS, std::max(0.05f, 0.3f - hgt * 0.2f));
+    V3 sp = n.x; sp.y = 0.004f;
+    add(&R.disc, sp, Q(), V3(0.7f, 1, 0.7f), {0, 0, 0}, 0.25f, 1, 0, F_TRANS);
 }
 
 static void drawCrate(const Body& b) {
@@ -1011,7 +961,7 @@ static void gameUpdate(float dt, HandIn in[2]) {
                 float best = 0.09f; int bi = -1; V3 bl;
                 for (int i = 0; i < (int)W.B.size(); i++) {
                     Body& b = W.B[i];
-                    if (b.kind != K_TRUCK && b.kind != K_CRATE) continue;
+                    if (b.kind != K_NPC && b.kind != K_CRATE) continue;
                     for (auto& bx : b.boxes) {
                         V3 cl; float d = boxDistance(hp, b, bx, cl);
                         if (d < best) { best = d; bi = i; bl = cl; }
@@ -1107,7 +1057,7 @@ static void buildScene(HandIn in[2]) {
         add(&R.cube, V3(P.x.x, -0.05f, P.x.z), Q(), V3(600, 0.1f, 600), {0.97f, 0.97f, 0.97f}, 1, 0, 0.02f, F_GRID);
         float hb = std::max(0.f, P.x.y - PLAYER_R);
         add(&R.disc, V3(P.x.x, 0.003f, P.x.z), Q(), V3(0.5f + hb * 0.3f, 1, 0.5f + hb * 0.3f), {0, 0, 0}, std::max(0.04f, 0.3f - hb * 0.15f), 1, 0, F_TRANS);
-        drawTruck();
+        drawNpc();
         for (auto& b : W.B) if (b.kind == K_CRATE) drawCrate(b);
     } else {
         // marPhysics 1 title + its animation
@@ -1259,7 +1209,63 @@ static bool initContext() {
 #endif
 
 #if defined(_WIN32)
+// Minimal built-in OpenXR loader: read the active runtime manifest (SteamVR, Meta, WMR...) from the
+// registry, load its DLL and negotiate with it directly. This is why the game is a single .exe.
+static std::string g_runtimeName;
+static bool loadRuntime() {
+    std::string json;
+    if (const char* env = getenv("XR_RUNTIME_JSON")) json = env;
+    if (json.empty()) {
+        char buf[2048]; DWORD sz = sizeof(buf);
+        if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Khronos\\OpenXR\\1", "ActiveRuntime", RRF_RT_REG_SZ, nullptr, buf, &sz) == ERROR_SUCCESS)
+            json = buf;
+    }
+    if (json.empty()) { LOG("no active OpenXR runtime in registry"); return false; }
+    LOG("runtime manifest: %s", json.c_str());
+    FILE* f = fopen(json.c_str(), "rb");
+    if (!f) { LOG("cannot open manifest"); return false; }
+    std::string txt; char tmp[4096]; size_t r;
+    while ((r = fread(tmp, 1, sizeof(tmp), f)) > 0) txt.append(tmp, r);
+    fclose(f);
+    auto strField = [&](const char* key) {
+        std::string out;
+        size_t k = txt.find(std::string("\"") + key + "\"");
+        if (k == std::string::npos) return out;
+        k = txt.find(':', k); if (k == std::string::npos) return out;
+        k = txt.find('"', k); if (k == std::string::npos) return out;
+        for (size_t e = k + 1; e < txt.size() && txt[e] != '"'; e++) {
+            if (txt[e] == '\\' && e + 1 < txt.size()) e++;
+            out += txt[e];
+        }
+        return out;
+    };
+    std::string lib = strField("library_path");
+    g_runtimeName = strField("name");
+    if (lib.empty()) { LOG("manifest has no library_path"); return false; }
+    bool absPath = lib.size() > 1 && (lib[1] == ':' || lib[0] == '\\' || lib[0] == '/');
+    if (!absPath) { size_t sl = json.find_last_of("\\/"); lib = json.substr(0, sl + 1) + lib; }
+    LOG("runtime library: %s", lib.c_str());
+    HMODULE m = LoadLibraryExA(lib.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!m) { LOG("LoadLibrary failed (%lu)", GetLastError()); return false; }
+    auto neg = (PFN_xrNegotiateLoaderRuntimeInterface)(void*)GetProcAddress(m, "xrNegotiateLoaderRuntimeInterface");
+    if (!neg) { LOG("runtime has no xrNegotiateLoaderRuntimeInterface"); return false; }
+    XrNegotiateLoaderInfo li{};
+    li.structType = XR_LOADER_INTERFACE_STRUCT_LOADER_INFO; li.structVersion = XR_LOADER_INFO_STRUCT_VERSION; li.structSize = sizeof(li);
+    li.minInterfaceVersion = 1; li.maxInterfaceVersion = XR_CURRENT_LOADER_RUNTIME_VERSION;
+    li.minApiVersion = XR_MAKE_VERSION(1, 0, 0); li.maxApiVersion = XR_MAKE_VERSION(1, 0x3ff, 0xfff);
+    XrNegotiateRuntimeRequest rr{};
+    rr.structType = XR_LOADER_INTERFACE_STRUCT_RUNTIME_REQUEST; rr.structVersion = XR_RUNTIME_INFO_STRUCT_VERSION; rr.structSize = sizeof(rr);
+    if (XR_FAILED(neg(&li, &rr)) || !rr.getInstanceProcAddr) { LOG("runtime negotiation failed"); return false; }
+    xrGetInstanceProcAddr = rr.getInstanceProcAddr;
+    xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrCreateInstance", (PFN_xrVoidFunction*)&xrCreateInstance);
+    return xrCreateInstance != nullptr;
+}
+static void loadXrFunctions(XrInstance inst) {
+#define MP_XR_LOAD(n) if (XR_FAILED(xrGetInstanceProcAddr(inst, #n, (PFN_xrVoidFunction*)&n)) || !n) LOG("missing %s", #n);
+    MP_XR_FUNCS(MP_XR_LOAD)
+}
 static bool initXR() {
+    if (!loadRuntime()) return false;
     const char* exts[] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME};
     XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
     ci.enabledExtensionCount = 1; ci.enabledExtensionNames = exts;
@@ -1284,6 +1290,9 @@ static bool initXR(android_app* app) {
     ci.applicationInfo.applicationVersion = 1;
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
     if (XR_FAILED(xrCreateInstance(&ci, &X.inst))) { LOG("xrCreateInstance failed"); return false; }
+#if defined(_WIN32)
+    loadXrFunctions(X.inst);
+#endif
     XrSystemGetInfo sg{XR_TYPE_SYSTEM_GET_INFO}; sg.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
     if (XR_FAILED(xrGetSystem(X.inst, &sg, &X.sys))) { LOG("xrGetSystem failed"); return false; }
 
@@ -1576,8 +1585,8 @@ static void frame() {
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     if (!initXR()) {
         MessageBoxA(nullptr,
-                    "Could not start OpenXR.\n\nMake sure your headset is connected, SteamVR is running, and SteamVR is set as the "
-                    "OpenXR runtime (SteamVR > Settings > OpenXR > Set SteamVR as OpenXR Runtime).",
+                    "Could not start VR.\n\nMake sure your headset is connected, SteamVR is running, and SteamVR is set as the "
+                    "OpenXR runtime (SteamVR > Settings > OpenXR > Set SteamVR as OpenXR Runtime).\n\nDetails: marPhysics1.log",
                     "marPhysics 1", MB_ICONERROR);
         return 1;
     }
