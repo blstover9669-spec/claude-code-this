@@ -1,7 +1,48 @@
-// marPhysics 1 — an original VR physics sandbox for Meta Quest (OpenXR + GLES3).
+// marPhysics 1 — an original VR physics sandbox.
+//   Android / Meta Quest: OpenXR + GLES3 (built by Gradle)
+//   Windows / SteamVR:    OpenXR + desktop OpenGL (built by pc/build.sh or pc/CMakeLists.txt)
 // Everything here is custom: renderer, voxel font, and the "marPhysics 1" rigid-body engine.
 
-#ifndef MARPHYS_HOST_TEST
+#if defined(MARPHYS_HOST_TEST)
+#include "host_stubs.h"
+#elif defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <unknwn.h>
+#include <GL/gl.h>
+#include <GL/glext.h>
+#include <cstdio>
+#define XR_USE_PLATFORM_WIN32
+#define XR_USE_GRAPHICS_API_OPENGL
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+static FILE* g_log = nullptr;
+#define LOG(...) do { if (!g_log) g_log = fopen("marPhysics1.log", "w"); if (g_log) { fprintf(g_log, __VA_ARGS__); fputc('\n', g_log); fflush(g_log); } } while (0)
+// Desktop GL entry points beyond 1.1, loaded at startup with wglGetProcAddress.
+#define MP_GL_FUNCS(X) \
+    X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
+    X(PFNGLGENBUFFERSPROC, glGenBuffers) X(PFNGLBINDBUFFERPROC, glBindBuffer) X(PFNGLBUFFERDATAPROC, glBufferData) \
+    X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray) X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer) \
+    X(PFNGLCREATESHADERPROC, glCreateShader) X(PFNGLSHADERSOURCEPROC, glShaderSource) X(PFNGLCOMPILESHADERPROC, glCompileShader) \
+    X(PFNGLGETSHADERIVPROC, glGetShaderiv) X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog) \
+    X(PFNGLCREATEPROGRAMPROC, glCreateProgram) X(PFNGLATTACHSHADERPROC, glAttachShader) X(PFNGLLINKPROGRAMPROC, glLinkProgram) \
+    X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) X(PFNGLUSEPROGRAMPROC, glUseProgram) \
+    X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv) X(PFNGLUNIFORMMATRIX3FVPROC, glUniformMatrix3fv) \
+    X(PFNGLUNIFORM3FPROC, glUniform3f) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLUNIFORM4FPROC, glUniform4f) \
+    X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \
+    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer) \
+    X(PFNGLGENRENDERBUFFERSPROC, glGenRenderbuffers) X(PFNGLBINDRENDERBUFFERPROC, glBindRenderbuffer) \
+    X(PFNGLRENDERBUFFERSTORAGEPROC, glRenderbufferStorage) X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer)
+#define MP_DECL(T, n) static T n = nullptr;
+MP_GL_FUNCS(MP_DECL)
+static bool loadGL() {
+    bool ok = true;
+#define MP_LOAD(T, n) n = (T)wglGetProcAddress(#n); if (!n) { LOG("missing GL function %s", #n); ok = false; }
+    MP_GL_FUNCS(MP_LOAD)
+    return ok;
+}
+#else
 #include <android/log.h>
 #include <android_native_app_glue.h>
 #include <EGL/egl.h>
@@ -11,8 +52,6 @@
 #define XR_USE_GRAPHICS_API_OPENGL_ES
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
-#else
-#include "host_stubs.h"
 #endif
 
 #include <algorithm>
@@ -21,7 +60,9 @@
 #include <string>
 #include <vector>
 
+#ifndef LOG
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "marPhysics", __VA_ARGS__)
+#endif
 #define XRC(x) do { XrResult r_ = (x); if (XR_FAILED(r_)) LOG("XR fail %d at %s:%d", (int)r_, __FILE__, __LINE__); } while (0)
 
 static const float PI = 3.14159265f;
@@ -226,7 +267,12 @@ struct Renderer {
     bool srgb = true;
 } R;
 
-static GLuint compile(GLenum t, const char* s) {
+static GLuint compile(GLenum t, const char* src) {
+    std::string code = src;
+#if defined(_WIN32)
+    code.replace(code.find("#version 300 es"), 15, "#version 330 core");  // desktop GL
+#endif
+    const char* s = code.c_str();
     GLuint sh = glCreateShader(t); glShaderSource(sh, 1, &s, nullptr); glCompileShader(sh);
     GLint ok; glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
     if (!ok) { char b[1024]; glGetShaderInfoLog(sh, 1024, nullptr, b); LOG("shader: %s", b); }
@@ -1132,18 +1178,29 @@ static void buildScene(HandIn in[2]) {
 }
 
 #ifndef MARPHYS_HOST_TEST
-// ============================================================ OpenXR + EGL plumbing
+// ============================================================ OpenXR plumbing (Android: EGL, Windows: WGL)
+#if defined(_WIN32)
+typedef XrSwapchainImageOpenGLKHR SwapImg;
+#define SWAPIMG_TYPE XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR
+#else
+typedef XrSwapchainImageOpenGLESKHR SwapImg;
+#define SWAPIMG_TYPE XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR
+#endif
 struct XRState {
     XrInstance inst = XR_NULL_HANDLE; XrSystemId sys = XR_NULL_SYSTEM_ID; XrSession sess = XR_NULL_HANDLE;
     XrSpace stage = XR_NULL_HANDLE, viewSp = XR_NULL_HANDLE;
     XrSwapchain sc[2]; int w[2], h[2];
-    std::vector<XrSwapchainImageOpenGLESKHR> imgs[2];
+    std::vector<SwapImg> imgs[2];
     GLuint fbo[2], depth[2];
     XrActionSet aset; XrAction aGrip, aAim, aTrig, aSqz, aStick, aPrim, aSec, aMenu, aStickClick;
     XrPath hand[2]; XrSpace gripSp[2], aimSp[2];
     bool running = false, focused = false, exitReq = false;
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
+#if defined(_WIN32)
+    HWND hwnd = nullptr; HDC hdc = nullptr; HGLRC glrc = nullptr; int winW = 960, winH = 540;
+#else
     EGLDisplay dpy; EGLConfig cfg; EGLContext ctx; EGLSurface surf;
+#endif
     XrTime lastTime = 0;
 } X;
 
@@ -1157,7 +1214,35 @@ static XrAction mkAction(const char* name, XrActionType type) {
     return a;
 }
 
-static bool initEGL() {
+#if defined(_WIN32)
+static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CLOSE) { X.exitReq = true; return 0; }
+    if (m == WM_SIZE) { X.winW = LOWORD(l); X.winH = HIWORD(l); }
+    return DefWindowProcA(h, m, w, l);
+}
+static bool initContext() {
+    HINSTANCE hi = GetModuleHandleA(nullptr);
+    WNDCLASSA wc{}; wc.style = CS_OWNDC; wc.lpfnWndProc = wndProc; wc.hInstance = hi;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.lpszClassName = "marPhysics1";
+    RegisterClassA(&wc);
+    RECT r{0, 0, X.winW, X.winH};
+    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    X.hwnd = CreateWindowA("marPhysics1", "marPhysics 1 - SteamVR (mirror of left eye)", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, hi, nullptr);
+    X.hdc = GetDC(X.hwnd);
+    PIXELFORMATDESCRIPTOR pfd{}; pfd.nSize = sizeof(pfd); pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cDepthBits = 24;
+    SetPixelFormat(X.hdc, ChoosePixelFormat(X.hdc, &pfd), &pfd);
+    X.glrc = wglCreateContext(X.hdc);
+    if (!X.glrc || !wglMakeCurrent(X.hdc, X.glrc)) { LOG("no GL context"); return false; }
+    typedef BOOL(WINAPI * SwapFn)(int);
+    if (auto sw = (SwapFn)wglGetProcAddress("wglSwapIntervalEXT")) sw(0);  // never let the mirror window throttle VR
+    LOG("GL: %s / %s", (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
+    return loadGL();
+}
+#else
+static bool initContext() {
     X.dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     eglInitialize(X.dpy, nullptr, nullptr);
     EGLint attr[] = {EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
@@ -1171,7 +1256,14 @@ static bool initEGL() {
     X.surf = eglCreatePbufferSurface(X.dpy, X.cfg, pb);
     return eglMakeCurrent(X.dpy, X.surf, X.surf, X.ctx) == EGL_TRUE;
 }
+#endif
 
+#if defined(_WIN32)
+static bool initXR() {
+    const char* exts[] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME};
+    XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+    ci.enabledExtensionCount = 1; ci.enabledExtensionNames = exts;
+#else
 static bool initXR(android_app* app) {
     PFN_xrInitializeLoaderKHR initLoader = nullptr;
     xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction*)&initLoader);
@@ -1185,24 +1277,33 @@ static bool initXR(android_app* app) {
     ia.applicationVM = app->activity->vm; ia.applicationActivity = app->activity->clazz;
     XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
     ci.next = &ia;
+    ci.enabledExtensionCount = 2; ci.enabledExtensionNames = exts;
+#endif
     strcpy(ci.applicationInfo.applicationName, "marPhysics 1");
     strcpy(ci.applicationInfo.engineName, "marPhysics 1");
     ci.applicationInfo.applicationVersion = 1;
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ci.enabledExtensionCount = 2; ci.enabledExtensionNames = exts;
     if (XR_FAILED(xrCreateInstance(&ci, &X.inst))) { LOG("xrCreateInstance failed"); return false; }
     XrSystemGetInfo sg{XR_TYPE_SYSTEM_GET_INFO}; sg.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
     if (XR_FAILED(xrGetSystem(X.inst, &sg, &X.sys))) { LOG("xrGetSystem failed"); return false; }
 
+#if defined(_WIN32)
+    PFN_xrGetOpenGLGraphicsRequirementsKHR getReq = nullptr;
+    xrGetInstanceProcAddr(X.inst, "xrGetOpenGLGraphicsRequirementsKHR", (PFN_xrVoidFunction*)&getReq);
+    XrGraphicsRequirementsOpenGLKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR};
+    if (getReq) getReq(X.inst, X.sys, &req);
+    if (!initContext()) return false;
+    XrGraphicsBindingOpenGLWin32KHR gb{XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR};
+    gb.hDC = X.hdc; gb.hGLRC = X.glrc;
+#else
     PFN_xrGetOpenGLESGraphicsRequirementsKHR getReq = nullptr;
     xrGetInstanceProcAddr(X.inst, "xrGetOpenGLESGraphicsRequirementsKHR", (PFN_xrVoidFunction*)&getReq);
     XrGraphicsRequirementsOpenGLESKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
     if (getReq) getReq(X.inst, X.sys, &req);
-
-    if (!initEGL()) return false;
-
+    if (!initContext()) return false;
     XrGraphicsBindingOpenGLESAndroidKHR gb{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
     gb.display = X.dpy; gb.config = X.cfg; gb.context = X.ctx;
+#endif
     XrSessionCreateInfo si{XR_TYPE_SESSION_CREATE_INFO}; si.next = &gb; si.systemId = X.sys;
     if (XR_FAILED(xrCreateSession(X.inst, &si, &X.sess))) { LOG("xrCreateSession failed"); return false; }
 
@@ -1235,7 +1336,7 @@ static bool initXR(android_app* app) {
         sci.faceCount = 1; sci.arraySize = 1; sci.mipCount = 1;
         XRC(xrCreateSwapchain(X.sess, &sci, &X.sc[e]));
         uint32_t ni = 0; xrEnumerateSwapchainImages(X.sc[e], 0, &ni, nullptr);
-        X.imgs[e].assign(ni, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+        X.imgs[e].assign(ni, {SWAPIMG_TYPE});
         xrEnumerateSwapchainImages(X.sc[e], ni, &ni, (XrSwapchainImageBaseHeader*)X.imgs[e].data());
         glGenFramebuffers(1, &X.fbo[e]);
         glGenRenderbuffers(1, &X.depth[e]);
@@ -1257,7 +1358,15 @@ static bool initXR(android_app* app) {
     X.aSec = mkAction("secondary", XR_ACTION_TYPE_BOOLEAN_INPUT);
     X.aMenu = mkAction("menu", XR_ACTION_TYPE_BOOLEAN_INPUT);
     X.aStickClick = mkAction("stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT);
-    std::vector<XrActionSuggestedBinding> b = {
+    auto suggest = [&](const char* profile, std::vector<XrActionSuggestedBinding> bb) {
+        XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+        sb.interactionProfile = P_(profile);
+        sb.countSuggestedBindings = (uint32_t)bb.size(); sb.suggestedBindings = bb.data();
+        XrResult r = xrSuggestInteractionProfileBindings(X.inst, &sb);
+        if (XR_FAILED(r)) LOG("bindings for %s rejected (%d)", profile, (int)r);
+    };
+    // Meta Touch (Quest native, Quest Link / Air Link / Virtual Desktop through SteamVR, Rift)
+    suggest("/interaction_profiles/oculus/touch_controller", {
         {X.aGrip, P_("/user/hand/left/input/grip/pose")}, {X.aGrip, P_("/user/hand/right/input/grip/pose")},
         {X.aAim, P_("/user/hand/left/input/aim/pose")}, {X.aAim, P_("/user/hand/right/input/aim/pose")},
         {X.aTrig, P_("/user/hand/left/input/trigger/value")}, {X.aTrig, P_("/user/hand/right/input/trigger/value")},
@@ -1267,11 +1376,41 @@ static bool initXR(android_app* app) {
         {X.aSec, P_("/user/hand/left/input/y/click")}, {X.aSec, P_("/user/hand/right/input/b/click")},
         {X.aMenu, P_("/user/hand/left/input/menu/click")},
         {X.aStickClick, P_("/user/hand/left/input/thumbstick/click")}, {X.aStickClick, P_("/user/hand/right/input/thumbstick/click")},
-    };
-    XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-    sb.interactionProfile = P_("/interaction_profiles/oculus/touch_controller");
-    sb.countSuggestedBindings = (uint32_t)b.size(); sb.suggestedBindings = b.data();
-    XRC(xrSuggestInteractionProfileBindings(X.inst, &sb));
+    });
+#if defined(_WIN32)
+    // Valve Index knuckles: A = primary, B = jump, no menu button -> left stick click switches modes
+    suggest("/interaction_profiles/valve/index_controller", {
+        {X.aGrip, P_("/user/hand/left/input/grip/pose")}, {X.aGrip, P_("/user/hand/right/input/grip/pose")},
+        {X.aAim, P_("/user/hand/left/input/aim/pose")}, {X.aAim, P_("/user/hand/right/input/aim/pose")},
+        {X.aTrig, P_("/user/hand/left/input/trigger/value")}, {X.aTrig, P_("/user/hand/right/input/trigger/value")},
+        {X.aSqz, P_("/user/hand/left/input/squeeze/value")}, {X.aSqz, P_("/user/hand/right/input/squeeze/value")},
+        {X.aStick, P_("/user/hand/left/input/thumbstick")}, {X.aStick, P_("/user/hand/right/input/thumbstick")},
+        {X.aPrim, P_("/user/hand/left/input/a/click")}, {X.aPrim, P_("/user/hand/right/input/a/click")},
+        {X.aSec, P_("/user/hand/left/input/b/click")}, {X.aSec, P_("/user/hand/right/input/b/click")},
+        {X.aStickClick, P_("/user/hand/left/input/thumbstick/click")}, {X.aStickClick, P_("/user/hand/right/input/thumbstick/click")},
+    });
+    // HTC Vive wands: trackpad = stick, trackpad click = primary, left menu = mode switch, right menu = jump
+    suggest("/interaction_profiles/htc/vive_controller", {
+        {X.aGrip, P_("/user/hand/left/input/grip/pose")}, {X.aGrip, P_("/user/hand/right/input/grip/pose")},
+        {X.aAim, P_("/user/hand/left/input/aim/pose")}, {X.aAim, P_("/user/hand/right/input/aim/pose")},
+        {X.aTrig, P_("/user/hand/left/input/trigger/value")}, {X.aTrig, P_("/user/hand/right/input/trigger/value")},
+        {X.aSqz, P_("/user/hand/left/input/squeeze/click")}, {X.aSqz, P_("/user/hand/right/input/squeeze/click")},
+        {X.aStick, P_("/user/hand/left/input/trackpad")}, {X.aStick, P_("/user/hand/right/input/trackpad")},
+        {X.aPrim, P_("/user/hand/left/input/trackpad/click")}, {X.aPrim, P_("/user/hand/right/input/trackpad/click")},
+        {X.aMenu, P_("/user/hand/left/input/menu/click")}, {X.aSec, P_("/user/hand/right/input/menu/click")},
+    });
+    // Windows Mixed Reality controllers
+    suggest("/interaction_profiles/microsoft/motion_controller", {
+        {X.aGrip, P_("/user/hand/left/input/grip/pose")}, {X.aGrip, P_("/user/hand/right/input/grip/pose")},
+        {X.aAim, P_("/user/hand/left/input/aim/pose")}, {X.aAim, P_("/user/hand/right/input/aim/pose")},
+        {X.aTrig, P_("/user/hand/left/input/trigger/value")}, {X.aTrig, P_("/user/hand/right/input/trigger/value")},
+        {X.aSqz, P_("/user/hand/left/input/squeeze/click")}, {X.aSqz, P_("/user/hand/right/input/squeeze/click")},
+        {X.aStick, P_("/user/hand/left/input/thumbstick")}, {X.aStick, P_("/user/hand/right/input/thumbstick")},
+        {X.aPrim, P_("/user/hand/left/input/trackpad/click")}, {X.aPrim, P_("/user/hand/right/input/trackpad/click")},
+        {X.aSec, P_("/user/hand/right/input/menu/click")}, {X.aMenu, P_("/user/hand/left/input/menu/click")},
+        {X.aStickClick, P_("/user/hand/left/input/thumbstick/click")}, {X.aStickClick, P_("/user/hand/right/input/thumbstick/click")},
+    });
+#endif
     for (int k = 0; k < 2; k++) {
         XrActionSpaceCreateInfo ac{XR_TYPE_ACTION_SPACE_CREATE_INFO};
         ac.poseInActionSpace.orientation.w = 1; ac.subactionPath = X.hand[k];
@@ -1391,6 +1530,9 @@ static void frame() {
             glClearColor(lin(R.clear[0]), lin(R.clear[1]), lin(R.clear[2]), 1);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glDisable(GL_CULL_FACE);
+#if defined(_WIN32)
+            if (R.srgb) glEnable(GL_FRAMEBUFFER_SRGB);
+#endif
             const XrPosef& ep = views[e].pose;
             V3 lp(ep.position.x, ep.position.y, ep.position.z);
             Q lq{ep.orientation.x, ep.orientation.y, ep.orientation.z, ep.orientation.w};
@@ -1398,6 +1540,17 @@ static void frame() {
             Q wq = qmul(rigQ, lq);
             M4 VP = mmul(projFov(views[e].fov, 0.03f, 300.f), viewFrom(wp, wq));
             renderEye(VP, wp);
+#if defined(_WIN32)
+            if (e == 0 && X.winW > 0 && X.winH > 0) {  // mirror the left eye to the desktop window
+                float sa = (float)X.w[0] / X.h[0], wa = (float)X.winW / X.winH;
+                int sw = X.w[0], sh = X.h[0], sx = 0, sy = 0;
+                if (wa > sa) { sh = (int)(sw / wa); sy = (X.h[0] - sh) / 2; } else { sw = (int)(sh * wa); sx = (X.w[0] - sw) / 2; }
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, X.fbo[0]);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+                glBlitFramebuffer(sx, sy, sx + sw, sy + sh, 0, 0, X.winW, X.winH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                glBindFramebuffer(GL_FRAMEBUFFER, X.fbo[0]);
+            }
+#endif
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
@@ -1414,8 +1567,35 @@ static void frame() {
     ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
     ei.layerCount = layerCount; ei.layers = layers;
     xrEndFrame(X.sess, &ei);
+#if defined(_WIN32)
+    if (fs.shouldRender) SwapBuffers(X.hdc);
+#endif
 }
 
+#if defined(_WIN32)
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    if (!initXR()) {
+        MessageBoxA(nullptr,
+                    "Could not start OpenXR.\n\nMake sure your headset is connected, SteamVR is running, and SteamVR is set as the "
+                    "OpenXR runtime (SteamVR > Settings > OpenXR > Set SteamVR as OpenXR Runtime).",
+                    "marPhysics 1", MB_ICONERROR);
+        return 1;
+    }
+    initRenderer();
+    gameInit();
+    while (!X.exitReq) {
+        MSG msg;
+        while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
+        pollXREvents();
+        if (X.running) frame();
+        else Sleep(50);
+    }
+    if (X.running) { xrRequestExitSession(X.sess); }
+    if (X.sess) xrDestroySession(X.sess);
+    if (X.inst) xrDestroyInstance(X.inst);
+    return 0;
+}
+#else
 static bool g_resumed = false;
 static void onCmd(android_app* app, int32_t cmd) {
     if (cmd == APP_CMD_RESUME) g_resumed = true;
@@ -1446,4 +1626,5 @@ void android_main(android_app* app) {
     if (X.sess) xrDestroySession(X.sess);
     if (X.inst) xrDestroyInstance(X.inst);
 }
+#endif  // _WIN32
 #endif  // MARPHYS_HOST_TEST

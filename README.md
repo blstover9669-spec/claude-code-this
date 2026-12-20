@@ -1,10 +1,20 @@
 # marPhysics 1
 
-An original VR physics sandbox for Meta Quest (2 / Pro / 3 / 3S), built as a native
-Android APK with OpenXR. It's inspired by physics-sandbox VR games but uses its own name,
+An original VR physics sandbox for **Meta Quest** (native APK) and **SteamVR** (Windows PC),
+built on OpenXR. Both versions share one source file. It's inspired by physics-sandbox VR games but uses its own name,
 art and code. Physics runs on **marPhysics 1**, a custom rigid-body engine written for this game.
 
-## Install
+## Install: SteamVR (PC)
+
+1. Download `release/marPhysics1-SteamVR.zip` and unzip it.
+2. Start SteamVR with your headset connected (Index, Vive, Quest via Link/Air Link/Virtual Desktop, WMR, etc.).
+3. Once only: SteamVR → Settings → OpenXR → **Set SteamVR as OpenXR Runtime**.
+4. Run `marPhysics1.exe`. A desktop window mirrors your left eye. Problems are written to `marPhysics1.log`.
+
+Index: A = walk (mode 2), B = jump, left stick click = switch mode (Index has no menu button).
+Vive wands: trackpad = move, trackpad click = walk (mode 2), left menu = switch mode, right menu = jump.
+
+## Install: Quest APK
 
 1. Turn on Developer Mode for your headset (Meta Horizon phone app → Devices → Developer Mode).
 2. Plug the headset into a PC and install `release/marPhysics1.apk`:
@@ -44,6 +54,12 @@ All in `app/src/main/cpp/main.cpp`:
 - Spring-joint grabbing; the reaction force on your body lets you climb
 
 ## Build from source
+
+**SteamVR / Windows:** `pc/build.sh` cross-compiles from Linux with MinGW-w64, or on Windows with Visual Studio:
+`cmake -S pc -B build-pc -A x64 && cmake --build build-pc --config Release`.
+OpenXR headers and the Windows loader are in `third_party/openxr` (Khronos, Apache 2.0).
+
+**Quest APK:**
 
 Requires JDK 17+, Android SDK (platform 34, build-tools 34), NDK 27.2.12479018, CMake 3.22.1.
 
