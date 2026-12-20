@@ -488,6 +488,7 @@ static Body makeBoxBody(Kind k, float mass, V3 inertiaDims) {
 }
 static void clearWarm();
 static void resetWorld(bool full) {
+    W = World();  // every field back to its default, so nothing leaks from a previous world
     W.B.clear();
     Body p; p.kind = K_PLAYER; p.mass = 70; p.im = 1.f / 70; p.radius = PLAYER_R; p.mu = 0; p.x = V3(0, PLAYER_R, 0);
     // body collider: the white ball plus invisible waist and chest spheres so you can't fit under things
@@ -772,14 +773,18 @@ static void solve(float h) {
         }
     }
     // torsional friction: a flat contact patch resists spinning about the ground normal (point contacts can't)
-    static std::vector<int> spinBody; static std::vector<float> spinAcc, spinM;
-    spinBody.clear(); spinAcc.clear(); spinM.clear();
-    for (auto& c : W.cts) {
+    static std::vector<int> spinBody, spinCt, spinStart; static std::vector<float> spinAcc, spinM;
+    spinBody.clear(); spinAcc.clear(); spinM.clear(); spinCt.clear(); spinStart.clear();
+    for (size_t ci = 0; ci < W.cts.size(); ci++) {
+        const Ct& c = W.cts[ci];
         if (c.b != -1 || W.B[c.a].iI.y == 0) continue;
         if (std::find(spinBody.begin(), spinBody.end(), c.a) != spinBody.end()) continue;
         spinBody.push_back(c.a); spinAcc.push_back(0);
         spinM.push_back(1.f / std::max(1e-6f, W.B[c.a].invIw(V3(0, 1, 0)).y));
+        spinStart.push_back((int)spinCt.size());
+        for (size_t cj = ci; cj < W.cts.size(); cj++) if (W.cts[cj].a == c.a && W.cts[cj].b == -1) spinCt.push_back((int)cj);
     }
+    spinStart.push_back((int)spinCt.size());
     for (auto& j : g_joints) prepJoint(j, h);
     for (int k = 0; k < 2; k++) if (W.grab[k] >= 0) prepJoint(g_grabJ[k], h);
     Body& P = W.B[W.player];
@@ -838,7 +843,7 @@ static void solve(float h) {
         for (size_t si = 0; si < spinBody.size(); si++) {
             Body& B = W.B[spinBody[si]];
             float jnSum = 0;
-            for (auto& c : W.cts) if (c.a == spinBody[si] && c.b == -1) jnSum += c.jn;
+            for (int k = spinStart[si]; k < spinStart[si + 1]; k++) jnSum += W.cts[spinCt[k]].jn;
             float lim = sqrtf(B.mu * GROUND_MU) * jnSum * 0.05f;  // ~5 cm effective patch radius
             float old = spinAcc[si], nw = clampf(old - B.w.y * spinM[si], -lim, lim);
             spinAcc[si] = nw;
@@ -883,7 +888,7 @@ struct GPhase { float dur, blend; V3 rv[12]; float maxT[12]; };
 static const float GT_STRONG[12] = {300, 60, 320, 300, 150, 320, 300, 150, 150, 120, 150, 120};
 static GPhase g_phase[G_COUNT] = {
     {0, 0, {}, {}},
-    // roll (written for rolling onto the right side; mirrored for a left roll)
+    // roll: guSide +1 rolls onto the right side and over (right side goes down); mirrored for -1
     // A: plant the left foot (knee up), right arm overhead out of the way
     {0.5f, 0.35f, {{}, {0, 0.6f, 0}, {-0.9f, 0, 0}, {1.5f, 0, 0}, {}, {}, {0.1f, 0, 0}, {}, {0.1f, 0, -0.35f}, {}, {-2.6f, 0, 0.4f}, {-0.2f, 0, 0}}, {}},
     // B: push off the left foot and press the left hand into the ground, spine twists right
@@ -941,8 +946,9 @@ static void npcBrain(float h) {
             W.restT = (len(vc) < 0.25f) ? W.restT + h : 0.f;
             float wait = W.guTries == 0 ? 1.2f : 0.8f;
             if (W.limpT > 1.0f && W.restT > wait) {
-                if (chest.y < -0.5f) guStart(G_HANDS);
+                if (chest.y < -0.3f) guStart(G_HANDS);  // mostly face down: push up straight away
                 else {
+                    // keep rolling the way the body already leans: right side lower -> roll right (+1)
                     W.guSide = chest.y > 0.5f ? (W.guTries % 2 ? -1 : 1) : (rgt.y < 0 ? 1 : -1);
                     guStart(G_ROLLA);
                 }
