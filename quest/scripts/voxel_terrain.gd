@@ -37,6 +37,26 @@ var queue := PackedInt32Array()
 var queued := PackedByteArray()
 ## chunks changed by digging since the last reset
 var touched := PackedByteArray()
+## (REAL SCRAMBLE, the SteamVR copy) round, not faceted: each corner faces the
+## way the facets that meet there do, on average
+var smooth := false
+
+
+static func smoothed(v: PackedVector3Array, n: PackedVector3Array) -> PackedVector3Array:
+	var sum := {}
+	var keys: Array[Vector3i] = []
+	keys.resize(v.size())
+	for i in range(v.size()):
+		var k := Vector3i(v[i] * 400.0)
+		keys[i] = k
+		sum[k] = (sum[k] as Vector3) + n[i] if sum.has(k) else n[i]
+	var out := PackedVector3Array()
+	out.resize(v.size())
+	for i in range(v.size()):
+		out[i] = (sum[keys[i]] as Vector3).normalized()
+	return out
+
+
 ## the colour of a facet: colorer.call(centre, outward normal) -> Color
 var colorer: Callable
 ## called before each chunk with something to build: (lo, hi) in world space
@@ -332,7 +352,7 @@ func _mesh_chunk(c: int) -> void:
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = _verts
-		arrays[Mesh.ARRAY_NORMAL] = _norms
+		arrays[Mesh.ARRAY_NORMAL] = smoothed(_verts, _norms) if smooth else _norms
 		arrays[Mesh.ARRAY_COLOR] = _cols
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

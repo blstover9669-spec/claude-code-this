@@ -57,13 +57,13 @@ void sky() {
 			vec3 q = d * 190.0;
 			vec3 ce = floor(q);
 			float r = hash(ce);
-			if (r > 0.955) {
+			if (r > 0.968) {
 				vec3 at = ce + 0.3 + 0.4 * vec3(hash(ce + 1.3), hash(ce + 2.7), hash(ce + 4.1));
 				float di = length(q - normalize(at) * 190.0);
-				float mag = pow((r - 0.955) / 0.045, 9.0) * 1.5 + 0.035;
+				float mag = pow((r - 0.968) / 0.032, 8.0) * 1.3 + 0.030;
 				float tw = 0.78 + 0.22 * sin(TIME * (2.0 + 5.0 * hash(ce + 9.0)) + r * 900.0);
 				vec3 sc = mix(vec3(1.0, 0.80, 0.62), vec3(0.72, 0.83, 1.0), hash(ce + 6.6));
-				c += sc * mag * tw * smoothstep(0.75, 0.0, di) * night * smoothstep(0.0, 0.25, h);
+				c += sc * mag * tw * smoothstep(0.55, 0.0, di) * night * smoothstep(0.0, 0.25, h);
 			}
 			// the milky way
 			float mw = exp(-pow(dot(d, normalize(vec3(0.45, 0.30, 0.84))) * 3.4, 2.0));
@@ -161,6 +161,10 @@ func build(snow: bool) -> void:
 	env.ssao_intensity = 1.6
 	env.ssao_power = 1.4
 	env.ssao_light_affect = 0.10
+	# a little more contrast and color than the film curve leaves
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.16
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_strength = 0.95

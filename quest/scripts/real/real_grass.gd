@@ -26,6 +26,7 @@ varying vec3 vn;
 varying vec4 look;	// height up the blade, hue, how much sky, dry
 varying vec3 wp;
 varying float frost;
+uniform float open_sky = 0.0;
 vec3 pushed(vec4 c, vec3 root, float h) {
 	vec3 d = root - c.xyz;
 	d.y += h * 0.4;
@@ -37,7 +38,7 @@ void vertex() {
 	float t = UV.y;
 	vec3 p = VERTEX;
 	float keep = 1.0 - smoothstep(vis - 0.14, vis, INSTANCE_CUSTOM.x * 0.98);
-	float v = INSTANCE_CUSTOM.z;
+	float v = max(INSTANCE_CUSTOM.z, open_sky);
 	float s = snow_on(vec3(0.0, 1.0, 0.0), root, v);
 	frost = max(s, real_snow * 0.45);
 	keep *= mix(1.0, 0.50, s);

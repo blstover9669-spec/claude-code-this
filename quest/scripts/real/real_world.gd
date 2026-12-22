@@ -100,6 +100,7 @@ func build() -> void:
 	clouds = RealClouds.new()
 	add_child(clouds)
 	clouds.build(level)
+	_mine_look()
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
@@ -132,6 +133,35 @@ func _test_args() -> void:
 			sky.clock = float(a.substr(7))
 		elif a.begins_with("--tour="):
 			tour.call_deferred(a.substr(7))
+
+
+## The SHROOM MINE island: real rock, earth and grass in place of its painted
+## ones (its ground is dug and made anew all the time, so it wears a material).
+func _mine_look() -> void:
+	var mi = main.mine_island
+	if mi == null or mi.terrain == null:
+		return
+	var m: Material = mats["mine"]
+	mi.mat = m
+	mi.terrain.mat = m
+	mi.terrain.smooth = true
+	for c in mi.terrain.chunk_mi:
+		if c != null:
+			var am: ArrayMesh = (c as MeshInstance3D).mesh
+			var arr := am.surface_get_arrays(0)
+			arr[Mesh.ARRAY_NORMAL] = VoxelTerrain.smoothed(arr[Mesh.ARRAY_VERTEX], arr[Mesh.ARRAY_NORMAL])
+			var am2 := ArrayMesh.new()
+			am2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			(c as MeshInstance3D).mesh = am2
+			(c as MeshInstance3D).material_override = m
+			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for rt in mi.roots:
+		(rt["node"] as MeshInstance3D).material_override = m
+	if grass.tuft_hi:
+		var bm: ShaderMaterial = grass.blade_mat.duplicate()
+		bm.set_shader_parameter("open_sky", 0.95)
+		mi.blades.multimesh.mesh = grass.tuft_hi
+		mi.blades.material_override = bm
 
 
 ## The normal map goes away, this one's here instead (and back). (The normal
@@ -255,6 +285,8 @@ func _apply_steps() -> void:
 ## sunrise] to take one after the other; then it closes.
 func tour(path: String) -> void:
 	var list: Array = JSON.parse_string(FileAccess.get_file_as_string(path))
+	while not main.loaded:
+		await get_tree().process_frame
 	main.mode = "freecam"
 	if "--nobots" in OS.get_cmdline_user_args():
 		for b in main.bots:
@@ -269,7 +301,7 @@ func tour(path: String) -> void:
 		for i in range(int(v[4]) if v.size() > 4 else 2):
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(v[0])
-		print("TOUR %s (%.1f s) at %s, clouds think %s, mode %s" % [v[0], Time.get_ticks_msec() / 1000.0, main.camera.global_position, clouds.puff_mat.get_shader_parameter("eye"), main.mode])
+		print("TOUR %s (%.1f s)" % [v[0], Time.get_ticks_msec() / 1000.0])
 	get_tree().quit()
 
 

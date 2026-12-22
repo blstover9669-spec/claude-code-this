@@ -59,8 +59,8 @@ void fragment() {
 	vec3 k = l * l;
 	float lit = (l.x > 0.0 ? a.r : b.r) * k.x + (l.y > 0.0 ? a.g : b.g) * k.y + (l.z > 0.0 ? b.b : a.b) * k.z;
 	// looking towards the sun: the thin edges light up
-	lit *= 1.0 + 1.6 * pow(max(-l.z, 0.0), 3.0);
-	vec3 c = sun_col * lit * 1.05 + amb_up * (0.30 + 0.70 * a.g) + amb_down * b.g * 0.75;
+	lit *= 1.0 + 0.9 * pow(max(-l.z, 0.0), 3.0);
+	vec3 c = sun_col * lit * 0.62 + amb_up * (0.25 + 0.60 * a.g) + amb_down * b.g * 0.55;
 	// soft where it meets something
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth_tex, SCREEN_UV).x, 1.0);
 	float gap = VERTEX.z - v.z / v.w;
@@ -115,7 +115,7 @@ void fragment() {
 	float lit = clamp((dot(n, to_sun) + 0.45) / 1.45, 0.0, 1.0) * exp(-max(sh, 0.0) * 0.16);
 	float cs = max(dot(normalize(vw), to_sun), 0.0);
 	float deep = smoothstep(0.62, 1.02, h);
-	vec3 c = sun_col * lit * (0.62 + 0.30 * deep + 0.10 * fine) * (1.0 + 1.1 * pow(cs, 6.0) * deep) + amb_up * (0.50 + 0.62 * deep);
+	vec3 c = sun_col * lit * (0.40 + 0.24 * deep + 0.08 * fine) * (1.0 + 0.6 * pow(cs, 6.0) * deep) + amb_up * (0.42 + 0.55 * deep);
 	c = mix(haze, c, exp(-far * 0.0022));
 	ALBEDO = c;
 }

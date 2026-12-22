@@ -280,6 +280,76 @@ void fragment() {
 }
 """
 
+## the mine island: its painted ground says what each spot is (grass, earth or
+## rock), like the normal one's textures
+const MINE := """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform sampler2D rock_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D green_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D green_n : filter_linear_mipmap_anisotropic, repeat_enable;
+//LIB
+//SNOW
+//TRI
+//VARY
+void fragment() {
+	vec3 c0 = COLOR.rgb;
+	float mx = max(c0.r, max(c0.g, c0.b));
+	bool gr = c0.g > c0.r * 1.08 && c0.g > c0.b * 1.08;
+	bool ea = !gr && c0.r > c0.b * 1.3 && c0.r >= c0.g && mx < 0.45;
+	vec3 g = normalize(on);
+	vec3 w = tri_w(g);
+	float mid = n3(op * 0.37);
+	vec3 nn = g;
+	vec4 n;
+	vec3 c;
+	float r;
+	if (gr) {
+		n = tri_n(grass_n, op * 0.52, w, nn, 1.0);
+		c = tri(grass_a, op * 0.52, w).rgb * mix(vec3(0.62, 0.80, 0.50), vec3(1.05, 1.02, 0.78), smoothstep(0.3, 0.7, n3(vec3(op.x, 3.0, op.z) * 0.031)));
+		r = n.b * 0.9 + 0.08;
+	} else if (ea) {
+		n = tri_n(soil_n, op * 0.5, w, nn, 1.0);
+		c = tri(soil_a, op * 0.5, w).rgb * mix(0.55, 0.95, mid);
+		r = 0.95;
+	} else {
+		n = tri_n(rock_n, op * 0.40, w, nn, 1.0);
+		c = tri(rock_a, op * 0.40, w).rgb * mix(0.72, 1.10, smoothstep(0.3, 0.7, mid));
+		// ore close by shows in the rock
+		float sat = (mx - min(c0.r, min(c0.g, c0.b))) / max(mx, 0.001);
+		c = mix(c, c0 * (0.6 + n.a), smoothstep(0.45, 0.8, sat) * 0.6);
+		r = n.b * 0.75 + 0.28;
+	}
+	vec3 wnn = normalize(mat3(MODEL_MATRIX) * nn);
+	vec3 gw = normalize(wn);
+	float dug = 1.0 - step(0.5, COLOR.a);
+	float v = mix(0.30, 1.0, smoothstep(-0.7, 0.75, gw.y)) * mix(1.0, 0.55, dug);
+	if (!gr && dug < 0.5) {
+		float m = smoothstep(0.35, 0.8, gw.y + (mid - 0.5) * 1.8);
+		if (m > 0.01) {
+			vec4 gn = texture(green_n, op.xz * 0.9);
+			float k = over(n.a, gn.a, m, 0.25);
+			c = mix(c, texture(green_a, op.xz * 0.9).rgb, k);
+			r = mix(r, 0.92, k);
+		}
+	}
+	float s = snow_on(gw, wp, v) * (1.0 - dug);
+	snowed(c, wnn, r, wp, VERTEX, s);
+	ALBEDO = c;
+	NORMAL = normalize((VIEW_MATRIX * vec4(wnn, 0.0)).xyz);
+	ROUGHNESS = clamp(r, 0.0, 1.0);
+	SPECULAR = 0.35;
+	AO = v * mix(mix(0.5, 1.0, smoothstep(0.0, 0.5, n.a)), 1.0, s);
+	AO_LIGHT_AFFECT = 0.35;
+	EMISSION = bounced(c, wnn, v);
+}
+"""
+
 const BARK := """
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
@@ -996,6 +1066,7 @@ static func map_mats() -> Dictionary:
 		"ground": mat(GROUND, {"grass": "grass", "moss": "moss", "path": "path", "soil": "soil", "pebbles": "pebbles"}),
 		"cliff": mat(ROCK, {"rock": "cliff", "green": "green", "soil": "soil"}, {"size": 0.34, "cliff": 1.0}),
 		"rock": mat(ROCK, {"rock": "rock", "green": "green", "soil": "soil"}, {"size": 0.62, "cliff": 0.0}),
+		"mine": mat(MINE, {"rock": "cliff", "grass": "grass", "soil": "soil", "green": "green"}),
 		"bark": mat(BARK, {"bark": "bark", "bark2": "bark2", "green": "green"}),
 		"wood": mat(WOOD, {"wood": "wood"}),
 		"cut": mat(CUT),
