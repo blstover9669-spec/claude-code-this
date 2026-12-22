@@ -913,7 +913,7 @@ func dig(c: Vector3, r: float, by_prof := false, only := -1) -> int:
 		return 0
 	var changed := terrain.carve(c, r + HOLE_ROOM)
 	if not by_prof:
-		sfx._play3d("clink", c, 0.85, randf_range(0.85, 1.05))
+		sfx.dig(c, 0.85, randf_range(0.85, 1.05), c.y > AT.y - 0.6)
 		sfx.tap("stone", 0.8, c)
 		fx.dust(c, "stone", 0.9)
 		fx.burst(c, Color("#6b5a7a"), 7, 1.6, 0.45)
@@ -1140,7 +1140,7 @@ func open_up(h: Vector3) -> void:
 		y += 0.35
 	_after_dig(Vector3(h.x, top, h.z), FREE_R)
 	freed += 1
-	sfx._play3d("clink", h, 0.6, 0.7)
+	sfx.dig(h, 0.6, 0.7)
 	fx.dust(h + Vector3(0, 0.6, 0), "stone", 1.0)
 	main.ui.toast("The ground opens up above you!", Color("#ffd166"))
 
@@ -1311,7 +1311,7 @@ func _prof_step(dt: float) -> void:
 		if got > 0:
 			prof_mined += 1
 			prof_earned += got
-			sfx._play3d("clink", tp, 0.9, randf_range(1.0, 1.25))
+			sfx.dig(tp, 0.9, randf_range(1.0, 1.25))
 		prof_next += 1
 	prof.global_position = p
 	var to: Vector3 = prof_path[mini(prof_next + 1, prof_path.size() - 1)]

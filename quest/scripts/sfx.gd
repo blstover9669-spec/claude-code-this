@@ -34,6 +34,15 @@ var horror_on := false
 var horror_saved: AudioStream
 var horror_saved_db := 0.0
 var on_tap: Callable
+## (REAL SCRAMBLE, the SteamVR copy) its sounds take over while it's `on` (see
+## real/real_sound.gd): real ones, from where things are, and the wind in
+## place of the song (`plain`: it's the ordinary song that's on)
+var real = null
+var plain := true
+
+
+func _is_real() -> bool:
+	return real != null and real.on
 
 
 func setup() -> void:
@@ -184,7 +193,8 @@ func near(at: Vector3, unit := UNIT, far := FAR) -> float:
 
 
 ## Swap the wind for a looping music track (the Christmas season).
-func set_music(stream: AudioStream, db: float) -> void:
+func set_music(stream: AudioStream, db: float, p_plain := true) -> void:
+	plain = p_plain
 	wind.stream = looped(stream)
 	wind.volume_db = db
 	wind.play()
@@ -193,6 +203,8 @@ func set_music(stream: AudioStream, db: float) -> void:
 ## A sound at a spot in the world: 2D, as loud as it is from where you are.
 func _play3d(n: String, at: Vector3, gain: float, pitch := 1.0) -> void:
 	if not enabled or not streams.has(n):
+		return
+	if _is_real() and real.play(n, at, gain, pitch):
 		return
 	var g := gain * near(at)
 	if g <= 0.001:
@@ -207,6 +219,8 @@ func _play3d(n: String, at: Vector3, gain: float, pitch := 1.0) -> void:
 
 func _play2d(n: String, gain: float, pitch := 1.0) -> void:
 	if not enabled or not streams.has(n):
+		return
+	if _is_real() and real.play2d(n, gain, pitch):
 		return
 	var p := pool2d[i2]
 	i2 = (i2 + 1) % pool2d.size()
@@ -223,6 +237,10 @@ func _r() -> float:
 func tap(mat: String, s: float, at: Vector3) -> void:
 	if on_tap.is_valid():
 		on_tap.call(at, s)
+	if _is_real():
+		if enabled:
+			real.tap(mat, s, at)
+		return
 	var n := "tap_" + mat
 	if mat == "shroom":
 		boing(at, s)
@@ -233,7 +251,20 @@ func tap(mat: String, s: float, at: Vector3) -> void:
 
 
 func boing(at: Vector3, s := 1.0) -> void:
+	if _is_real():
+		if enabled:
+			real.boing(at, s)
+		return
 	_play3d("boing", at, clampf(s, 0.2, 1.0) * 0.75, randf_range(0.92, 1.08))
+
+
+## A pickaxe (or a dug-out ball): `earth`: not rock.
+func dig(at: Vector3, gain: float, pitch: float, earth := false) -> void:
+	if _is_real():
+		if enabled:
+			real.dig(at, gain, pitch, earth)
+		return
+	_play3d("clink", at, gain, pitch)
 
 
 func chirp(at: Vector3, pitch := 1.0) -> void:
@@ -283,12 +314,16 @@ func whoosh_up() -> void:
 func update(dt: float, speed: float, at: Vector3) -> void:
 	clock += dt
 	listener = at
+	if real != null and wind:
+		var b: StringName = &"Hush" if real.on and plain and not horror_on and not death_on else &"Music"
+		if wind.bus != b:
+			wind.bus = b
 	if rush and rush.stream:
 		var k := clampf((speed - 2.5) / 9.0, 0.0, 1.0)
 		var target := linear_to_db(maxf(k * 0.32, 0.0001))
 		rush.volume_db = lerpf(rush.volume_db, target, 1.0 - exp(-dt / 0.08))
 		rush.pitch_scale = 0.8 + k * 0.6
-	if clock > next_bird and not horror_on:
+	if clock > next_bird and not horror_on and not _is_real():
 		next_bird = clock + randf_range(3.0, 9.0)
 		var a := randf() * TAU
 		var d := randf_range(18.0, 43.0)

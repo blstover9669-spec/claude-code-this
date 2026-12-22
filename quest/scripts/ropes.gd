@@ -245,7 +245,7 @@ func _try_grab(side: int) -> void:
 	held[side] = best
 	held_s[side] = clampf(best_s, 0.4, _len(best))
 	player.haptic(h, 0.6, 0.05)
-	sfx.tap("wood", 0.5, h.pos)
+	sfx.tap("rope" if _is_real(best) else "wood", 0.5, h.pos)
 	# take hold with this hand if it's the first, higher up (climbing) or on
 	# another rope (swinging across)
 	if swing_rope < 0 or best != swing_rope or held_s[side] < swing_s:

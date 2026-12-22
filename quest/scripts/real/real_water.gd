@@ -178,6 +178,7 @@ var next_rise := 4.0
 var probe_t := 0.0
 ## RealWorld sets it: a splash or a plop was made (where, how hard)
 var on_splash: Callable
+var drop_fx: CPUParticles3D
 var phys: Phys
 
 
@@ -343,6 +344,20 @@ func splash(p: Vector3, hard: float) -> void:
 			_flee(f, p)
 	if on_splash.is_valid():
 		on_splash.call(p, hard)
+
+
+## A drop falls off a wet hand.
+func drip(p: Vector3) -> void:
+	if drop_fx == null:
+		drop_fx = _droplets()
+		drop_fx.amount = 2
+		drop_fx.explosiveness = 0.6
+		drop_fx.initial_velocity_min = 0.0
+		drop_fx.initial_velocity_max = 0.15
+		drop_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		drop_fx.emission_sphere_radius = 0.05
+	drop_fx.global_position = p - Vector3(0, 0.06, 0)
+	drop_fx.restart()
 
 
 func _flee(f: Dictionary, from: Vector3) -> void:

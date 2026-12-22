@@ -1194,7 +1194,7 @@ func _apply_curse() -> void:
 	_break_boards(true)
 	if main.og_stand:
 		main.og_stand._check()
-	main.sfx.set_music(load(BROKEN_HUM), -8.0)
+	main.sfx.set_music(load(BROKEN_HUM), -8.0, false)
 	notif.visible = true
 
 

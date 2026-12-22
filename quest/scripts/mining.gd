@@ -429,7 +429,7 @@ func hit(p: Vector3, n: Vector3, quiet := false) -> void:
 		hits = 0
 		_build_cave()
 	hits = mini(hits + 1, HITS_TO_OPEN)
-	sfx._play3d("clink", p, 0.95, randf_range(0.92, 1.08))
+	sfx.dig(p, 0.95, randf_range(0.92, 1.08))
 	fx.dust(p, "stone", 1.0)
 	fx.burst(p, Color("#ff3a2a"), 4 + hits * 2, 1.5, 0.5)
 	if held >= 0:

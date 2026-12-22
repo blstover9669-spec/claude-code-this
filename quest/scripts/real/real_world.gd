@@ -30,6 +30,7 @@ var water: RealWater
 var clouds: RealClouds
 var ropes: RealRopes
 var fuzz: RealFuzz
+var sound: RealSound
 var wind_now := RealWind.new()
 var wind := Vector3(0.6, 0.0, 0.35)
 
@@ -116,6 +117,11 @@ func build() -> void:
 	fuzz = RealFuzz.new()
 	add_child(fuzz)
 	fuzz.build(main)
+	step.call(0.995, "listening to the birds")
+	await get_tree().process_frame
+	sound = RealSound.new()
+	add_child(sound)
+	sound.build(self)
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
@@ -141,6 +147,9 @@ func _test_args() -> void:
 				print("EYESHOT viewport ", im.get_size() if im else "none", " ", t.is_valid(), " ", rd != null)
 				if im:
 					im.save_png(a.substr(10)))
+		elif a.begins_with("--hear="):
+			var f := a.substr(7).split(",")
+			_hear.call_deferred(f[0], float(f[1]), f[2] if f.size() > 2 else "")
 		elif a == "--slowsky":
 			sky.env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
 			sky.env.sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -148,6 +157,26 @@ func _test_args() -> void:
 			sky.clock = float(a.substr(7))
 		elif a.begins_with("--tour="):
 			tour.call_deferred(a.substr(7))
+
+
+## (tests) --hear=FILE,SECONDS[,what]: records what it sounds like, once
+## you're in (what: "taps", something touched every so often).
+func _hear(path: String, seconds: float, what: String) -> void:
+	while not main.loaded:
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--windy="):
+			wind_now.strength = float(a.substr(8))
+			wind_now._want = wind_now.strength
+			wind_now._next = 1e9
+	sound.record(path, seconds)
+	if what == "taps":
+		var at: Vector3 = main.player.head + Vector3(0.3, -0.5, -0.4)
+		for m in ["grass", "stone", "wood", "cap", "leaf", "crystal", "rope", "shroom"]:
+			for i in range(3):
+				main.sfx.tap(m, 0.35 + 0.3 * i, at)
+				await get_tree().create_timer(0.4).timeout
 
 
 ## The SHROOM MINE island: real rock, earth and grass in place of its painted
@@ -334,6 +363,7 @@ func update(dt: float, cam: Vector3) -> void:
 		show_real(not there)
 	# (your look and everyone's is the real one everywhere)
 	fuzz.update(dt, cam, sky.night)
+	sound.update(dt, cam, shown and main.loaded)
 	if not shown:
 		return
 	if main.shot_path == "":

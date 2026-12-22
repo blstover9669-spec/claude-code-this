@@ -504,6 +504,214 @@ func _xmas_check() -> Dictionary:
 	return res
 
 
+## (REAL SCRAMBLE) its sounds: the song makes way for the wind, which follows
+## the gusts; birds by day, crickets by night; what you touch sounds like what
+## it is; the falling wind's still there; and it all goes back to normal.
+func _realsound_check() -> Dictionary:
+	var res := {}
+	var fx: Sfx = m.sfx
+	var ph: Phys = m.level.phys
+	RealLib.add_globals()
+	var w := RealWorld.new()
+	m.level.add_child(w)
+	w.main = m
+	w.level = m.level
+	w.sky = RealSky.new()
+	w.water = RealWater.new()
+	w.add_child(w.sky)
+	w.add_child(w.water)
+	w.water.rings.resize(RealWater.RINGS)
+	for i in range(4):
+		w.water.drops.append(w.water._droplets())
+	w.sky.clock = 105.0
+	w.wind_now.strength = 0.2
+	w.wind_now._want = 0.2
+	w.wind_now._next = 1e9
+	# three trees
+	var spots := [Vector3(9, 6, 0), Vector3(-14, 7, 6), Vector3(3, 6, -19)]
+	for i in range(3):
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 2.5
+		sm.height = 5.0
+		mi.mesh = sm
+		mi.position = spots[i]
+		w.add_child(mi)
+		w.meshes["o%d_leaf" % i] = mi
+	var plain_rush: AudioStream = fx.rush.stream
+	var sd := RealSound.new()
+	w.add_child(sd)
+	sd.build(w)
+	var missing := 0
+	var all := 0
+	for n in RealSound.SETS:
+		all += (sd.takes[n] as Array).size()
+		missing += int(RealSound.SETS[n]) - (sd.takes[n] as Array).size()
+	for n in RealSound.ONES:
+		all += 1
+		missing += 1 if sd.takes[n][0] == null else 0
+	res["sounds"] = all + RealSound.LOOPS.size()
+	res["none_missing"] = missing == 0
+	var me := {"ear": Vector3(0, 1.7, 0), "speed": 0.0}
+	var step := func(n: int, dt := 0.05) -> void:
+		for i in range(n):
+			w.wind_now.update(dt)
+			sd.update(dt, me["ear"], true)
+			fx.update(dt, me["speed"], me["ear"])
+	step.call(80)
+	res["wind_instead_of_the_song"] = fx.wind.bus == &"Hush" and AudioServer.is_bus_mute(AudioServer.get_bus_index("Hush")) and sd.on
+	var calm := db_to_linear(sd.ear.volume_db)
+	var tree_calm := db_to_linear((sd.trees[0]["p"] as AudioStreamPlayer3D).volume_db)
+	w.wind_now.strength = 1.25
+	w.wind_now._want = 1.25
+	var loud := 0.0
+	var tree_loud := 0.0
+	var follows := true
+	for i in range(160):
+		step.call(1)
+		loud = maxf(loud, db_to_linear(sd.ear.volume_db))
+		for t in sd.trees:
+			if t["c"] != null and t["k"] >= 1.0:
+				var c: Vector3 = (t["c"] as MeshInstance3D).position
+				tree_loud = maxf(tree_loud, db_to_linear((t["p"] as AudioStreamPlayer3D).volume_db))
+				follows = follows and (t["p"] as AudioStreamPlayer3D).global_position.distance_to(c) < 2.6
+	res["wind_db_calm_strong"] = [snappedf(linear_to_db(calm), 0.5), snappedf(linear_to_db(loud), 0.5)]
+	res["wind_follows_the_gusts"] = loud > calm * 4.0 and tree_loud > tree_calm * 4.0
+	res["trees_rustle_where_they_are"] = follows
+	# falling still does the falling wind (with its real sound)
+	res["falling_wind_real"] = fx.rush.stream == sd.fall_loop and fx.rush.playing
+	step.call(20)
+	var still := db_to_linear(fx.rush.volume_db)
+	me["speed"] = 11.0
+	step.call(20)
+	res["falling_wind_louder"] = db_to_linear(fx.rush.volume_db) > 0.2 and still < 0.02
+	me["speed"] = 0.0
+	# birds sing out of the trees by day
+	w.wind_now.strength = 0.3
+	w.wind_now._want = 0.3
+	sd.log.clear()
+	sd.snowy = false
+	for i in range(900):
+		step.call(1)
+		for s in sd.singers:
+			(s["p"] as AudioStreamPlayer3D).stop()
+	var songs := 0
+	var in_trees := true
+	for e in sd.log:
+		if String(e[0]).begins_with("bird_") and not e[0] in ["bird_raven", "bird_wings"]:
+			songs += 1
+			var near := INF
+			for q in spots:
+				near = minf(near, (e[1] as Vector3).distance_to(q))
+			in_trees = in_trees and near < 2.6
+	res["birds_sing_in_45_s"] = songs
+	res["birds_sing_from_trees"] = songs >= 5 and in_trees
+	# go up to one: it flies off
+	var s0: Dictionary = {}
+	for s in sd.singers:
+		if s["c"] != null:
+			s0 = s
+	sd.log.clear()
+	var was_ear: Vector3 = me["ear"]
+	if not s0.is_empty():
+		me["ear"] = (s0["perch"] as Vector3) + Vector3(0.8, 0, 0)
+		step.call(2)
+	res["it_flies_off_when_close"] = not s0.is_empty() and s0["c"] == null and sd.log.any(func(e) -> bool: return e[0] == "bird_wings")
+	me["ear"] = was_ear
+	# at night: no birds, crickets (not in winter)
+	w.sky.night = 1.0
+	w.sky.clock = 740.0
+	step.call(120)
+	sd.log.clear()
+	step.call(200)
+	var sang := sd.log.any(func(e) -> bool: return String(e[0]).begins_with("bird_"))
+	var cr := db_to_linear(sd.crickets.volume_db)
+	sd.snowy = true
+	step.call(120)
+	res["crickets_at_night"] = cr > 0.08 and not sang
+	res["no_crickets_in_snow"] = db_to_linear(sd.crickets.volume_db) < 0.02
+	sd.snowy = false
+	w.sky.night = 0.0
+	w.sky.clock = 105.0
+	# what things sound like
+	var kind := {}
+	for i in range(ph.count):
+		if ph.cmat[i] == "wood" and ph.cneg[i] == 0:
+			var at := Vector3(ph.cx[i], ph.cy[i], ph.cz[i])
+			# (from the outside in)
+			for d in [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)]:
+				var o: Vector3 = at + d * 8.0
+				var near := ph.gather(at.x + d.x * 4.0, at.y + d.y * 4.0, at.z + d.z * 4.0, 6.0)
+				if ph.sphere_cast(near, o, at, 0.05) and ph.res_col == i:
+					var k := "tap_wood" if ph.ctype[i] == Phys.BOX else "tap_bark"
+					if not kind.has(k):
+						kind[k] = ph.res_pos
+	sd.closed = 0.0
+	var plays := func(mat: String, at: Vector3, want: String) -> bool:
+		sd.log.clear()
+		fx.tap(mat, 0.7, at)
+		return sd.log.any(func(e) -> bool: return e[0] == want and (e[1] as Vector3).distance_to(at) < 0.01)
+	res["planks_sound_like_planks"] = kind.has("tap_wood") and plays.call("wood", kind["tap_wood"], "tap_wood")
+	res["trunks_sound_like_bark"] = kind.has("tap_bark") and plays.call("wood", kind["tap_bark"], "tap_bark")
+	var g := Vector3(2, 0.0, 9)
+	res["grass_stone_cap_crystal"] = plays.call("grass", g, "tap_grass") and plays.call("stone", g, "tap_stone") and plays.call("cap", g, "tap_cap") and plays.call("crystal", g, "tap_crystal") and plays.call("leaf", g, "tap_leaf") and plays.call("rope", g, "grip")
+	sd.snowy = true
+	res["snow_crunches"] = plays.call("grass", g, "tap_snow") and plays.call("wood", g, "tap_snow")
+	sd.snowy = false
+	var heard := []
+	var old_tap: Callable = fx.on_tap
+	fx.on_tap = func(at: Vector3, s: float) -> void: heard.append(at)
+	fx.tap("grass", 0.6, g)
+	fx.on_tap = old_tap
+	res["taps_still_passed_on"] = heard.size() == 1
+	sd.log.clear()
+	fx.dig(g, 0.9, 1.0)
+	fx.click(g)
+	res["mining_and_clicks"] = sd.log.size() >= 2 and sd.log[0][0] == "mine_hit" and sd.log[-1][0] == "click"
+	# in the pond: dull, close; splashes and drops
+	sd.log.clear()
+	w.water.splash(RealWater.AT, 2.0)
+	res["splash"] = sd.log.any(func(e) -> bool: return e[0] == "water_hand") and sd.log.any(func(e) -> bool: return e[0] == "water_body")
+	me["ear"] = Vector3(RealWater.AT.x, RealWater.WATER_Y - 0.3, RealWater.AT.z)
+	step.call(4)
+	var rs := AudioServer.get_bus_index("RealSfx")
+	res["dull_under_water"] = sd.under and sd.below.playing and AudioServer.is_bus_effect_enabled(rs, 0)
+	me["ear"] = was_ear
+	step.call(4)
+	res["clear_again_above"] = not sd.under and not sd.below.playing and not AudioServer.is_bus_effect_enabled(rs, 0)
+	# in a tunnel it echoes
+	for i in range(8):
+		sd._hits[i] = 0.9
+	sd._ray_at = 1e9
+	step.call(60)
+	res["echo_in_a_tunnel"] = sd.closed > 0.9 and sd.room.wet > 0.2 and AudioServer.is_bus_effect_enabled(rs, 1)
+	sd._ray_at = 0.0
+	step.call(200)
+	res["none_outside"] = sd.closed < 0.05 and not AudioServer.is_bus_effect_enabled(rs, 1)
+	# a quick hand cuts the air
+	var mode_was: String = m.mode
+	m.mode = "vrsim"
+	var hp: Vector3 = P.hands[0].pos
+	step.call(5)
+	var quiet := db_to_linear(sd.hands[0].volume_db)
+	for i in range(6):
+		P.hands[0].pos = hp + Vector3(0.45 * (i % 2), 0, 0)
+		step.call(1)
+	res["quick_hand_swishes"] = quiet < 0.01 and db_to_linear(sd.hands[0].volume_db) > 0.05
+	P.hands[0].pos = hp
+	m.mode = mode_was
+	var t0 := Time.get_ticks_usec()
+	step.call(200, 0.011)
+	res["ms_a_frame"] = snappedf((Time.get_ticks_usec() - t0) / 200000.0, 0.01)
+	# and off again
+	sd.update(0.02, me["ear"], false)
+	fx.update(0.02, 0.0, me["ear"])
+	res["normal_again"] = fx.wind.bus == &"Music" and fx.rush.stream == plain_rush and not sd.on and not sd.ear.playing
+	fx.real = null
+	w.queue_free()
+	return res
+
+
 ## Swinging ropes: hanging clear of everything; grab one with grip while
 ## running at it and you swing (the hand stays on the rope), let go and you
 ## fling off; grab higher with the other hand to climb.
@@ -8558,7 +8766,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -8700,6 +8908,7 @@ func run(main) -> void:
 	print("SELFTEST_STEAMVR ", JSON.stringify(_steamvr_check()))
 	print("SELFTEST_REAL ", JSON.stringify(_real_check()))
 	print("SELFTEST_REALROPE ", JSON.stringify(_realrope_check()))
+	print("SELFTEST_REALSOUND ", JSON.stringify(_realsound_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
