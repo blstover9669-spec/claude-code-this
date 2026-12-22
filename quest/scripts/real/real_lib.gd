@@ -173,6 +173,15 @@ void fragment() {
 	vec3 nn = normalize(g + vec3(n.x * 2.0 - 1.0, 0.0, 1.0 - n.y * 2.0) * 0.95);
 	float r = clamp(n.b * 0.9 + 0.08, 0.35, 1.0);
 	float v = COLOR.r;
+	if (under > 0.01) {
+		// sunlight through the ripples draws a moving net on the bed
+		float ct = real_wind.w * 0.045;
+		float n1 = n3(vec3(wp.xz * 0.52, ct)) - n3(vec3(wp.xz * 0.50 + 0.37, 0.5 - ct));
+		float n2 = n3(vec3(wp.xz * 0.95 + 0.2, ct * 1.3 + 0.2)) - n3(vec3(wp.xz * 0.90 + 0.71, 0.8 - ct * 1.2));
+		float net = smoothstep(0.050, 0.0, abs(n1)) * 0.75 + smoothstep(0.045, 0.0, abs(n2)) * 0.45;
+		float dp = max(water_y - wp.y, 0.0);
+		c *= mix(vec3(1.0), (0.80 + 1.7 * net * exp(-dp * 0.7)) * exp(-dp * vec3(0.95, 0.42, 0.55)), under);
+	}
 	// wet near the water: darker and shinier
 	float wet = clamp(max(COLOR.a * 1.1, under), 0.0, 1.0) * (1.0 - n.a * 0.5);
 	c *= mix(1.0, 0.55, wet);
@@ -843,7 +852,7 @@ vec3 wind_dir() { return vec3(real_wind.x, 0.0, real_wind.z) / max(length(real_w
 
 const LEAF := """
 shader_type spatial;
-render_mode cull_disabled, diffuse_lambert_wrap, specular_schlick_ggx, world_vertex_coords, alpha_to_coverage;
+render_mode cull_disabled, diffuse_lambert_wrap, specular_schlick_ggx, world_vertex_coords, alpha_to_coverage, depth_prepass_alpha;
 uniform sampler2D leaf_a : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D leaf_n : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float snow_k = 1.0;

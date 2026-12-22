@@ -38,6 +38,11 @@ var cneg := PackedByteArray()
 var crot := PackedByteArray()
 ## GRID colliders: their VoxelTerrain (by collider index)
 var grids := {}
+## (REAL SCRAMBLE, the SteamVR copy) the pond's a real one: a ball rolled
+## along x is taken out of this collider, the Meadow's top (and only it):
+## [x from, x to, y, z, its radius]. -1: none.
+var bowl_i := -1
+var bowl := PackedFloat64Array()
 
 var hit_col := -1
 # sphere_cast results
@@ -187,6 +192,11 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 		var b := absf(dy) - cp[o + 1]
 		var ma := maxf(a, 0.0)
 		var mb := maxf(b, 0.0)
+		if i == bowl_i:
+			var wx := x - clampf(x, bowl[0], bowl[1])
+			var wy := y - bowl[2]
+			var wz := z - bowl[3]
+			return maxf(minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2], bowl[4] - sqrt(wx * wx + wy * wy + wz * wz))
 		return minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2]
 	elif t == GRID:
 		return (grids[i] as VoxelTerrain).sample(x, y, z)

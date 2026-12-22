@@ -1244,6 +1244,10 @@ def build():
             put("s0", "wood", m, g=rng.random(), b=0.1)
     pond_things()
     plants()
+    fish = os.path.join(os.path.dirname(OUT), "../fish/fish.npz")
+    if os.path.exists(fish):
+        q = np.load(fish)
+        put("q1", "fish", dict(p=q["p"], n=q["n"], t=q["t"], uv=q["uv"], i=q["i"]))
     say("built:", len(parts), "meshes,", n_leaf, "leafy branches")
 
 
@@ -1513,7 +1517,7 @@ def sky_seen(meshes, rays):
     global _RT
     import multiprocessing as mp
     import trimesh
-    solid = [m for n, m in meshes.items() if n.split("_")[1] not in ("leaf", "plant", "metal", "rope")]
+    solid = [m for n, m in meshes.items() if n.split("_")[1] not in ("leaf", "plant", "metal", "rope", "fish")]
     P = np.concatenate([m["p"] for m in solid])
     off = np.cumsum([0] + [len(m["p"]) for m in solid])[:-1]
     I = np.concatenate([m["i"].astype(np.int64) + o for m, o in zip(solid, off)])
@@ -1521,7 +1525,7 @@ def sky_seen(meshes, rays):
     _RT = trimesh.ray.ray_pyembree.RayMeshIntersector(trimesh.Trimesh(P, I, process=False, validate=False))
     _RT.intersects_any(np.zeros((1, 3)), np.array([[0, 1.0, 0]]))
     # (leaves and small plants have theirs already)
-    names = [n for n in meshes if n.split("_")[1] not in ("leaf", "metal", "plant")]
+    names = [n for n in meshes if n.split("_")[1] not in ("leaf", "metal", "plant", "fish")]
     jobs, where = [], []
     for name in names:
         m = meshes[name]

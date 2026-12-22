@@ -221,6 +221,13 @@ func _load_luts() -> void:
 	sky_mat.set_shader_parameter("k", K)
 
 
+## How bright flat ground is lit right now (sun, sky and moon).
+func daylight() -> Vector3:
+	var sl := maxf(sun_dir.y, 0.0) * K / PI
+	var a := smoothstep(-8.0, 25.0, sun_el)
+	return Vector3(sun_col.r * sl + 0.24 * a + night * 0.012, sun_col.g * sl + 0.33 * a + night * 0.017, sun_col.b * sl + 0.46 * a + night * 0.030)
+
+
 ## The sun's color once it's come through the air, at this height (degrees).
 func direct(el: float) -> Color:
 	var x := clampf((el - S_MIN) / (S_MAX - S_MIN), 0.0, 1.0) * (SU - 1)

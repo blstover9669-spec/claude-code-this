@@ -22,6 +22,7 @@ var doing := ""
 var ready_now := false
 var small := {}
 var grass: RealGrass
+var water: RealWater
 var wind := Vector3(0.6, 0.0, 0.35)
 
 
@@ -62,8 +63,8 @@ func build() -> void:
 	for mi: MeshInstance3D in map.get_children():
 		var n := String(mi.name)
 		var bits := n.split("_")
-		if n.begins_with("p"):
-			# (one of each small plant: the grass puts them everywhere)
+		if n.begins_with("p") or n.begins_with("q"):
+			# (one of each small plant: the grass puts them everywhere; a fish)
 			small[bits[0]] = mi.mesh
 			mi.queue_free()
 			continue
@@ -84,6 +85,11 @@ func build() -> void:
 	add_child(grass)
 	await grass.build(small, snowy)
 	print("REAL grass: ", grass.count)
+	step.call(0.92, "the pond and its fish")
+	await get_tree().process_frame
+	water = RealWater.new()
+	add_child(water)
+	water.build(small["q1"], level.phys, snowy)
 	step.call(1.0, "done")
 	ready_now = true
 	_test_args()
@@ -153,6 +159,15 @@ func update(dt: float, cam: Vector3) -> void:
 	RenderingServer.global_shader_parameter_set("real_wind", Vector4(wind.x, 0.55, wind.z, clock))
 	sky.update(dt, wind)
 	grass.look(cam, clock)
+	var movers := {}
+	if main.mode != "freecam" and main.mode != "attract":
+		movers["h0"] = main.player.hands[0].pos
+		movers["h1"] = main.player.hands[1].pos
+		movers["me"] = main.player.head - Vector3(0, 0.35, 0)
+	for b in main.bots:
+		if b.visible and b.position.distance_squared_to(RealWater.AT) < 60.0:
+			movers[b] = b.position
+	water.update(dt, sky.daylight(), movers, cam)
 	var n := sky.night
 	(mats["glow"] as ShaderMaterial).set_shader_parameter("glow", 0.10 + n * 1.5)
 	(mats["crystal"] as ShaderMaterial).set_shader_parameter("glow", n * 0.35)
