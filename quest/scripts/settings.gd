@@ -24,7 +24,9 @@ extends Node3D
 ##     SHOW FPS       ON: how many frames a second, under what you look at
 ##     MORE REALISTIC SHADERS  ON: bumpy textures, shine, glow (off at
 ##                    first: for strong graphics cards, GTX 1080 Ti, RTX and up)
-##   (touch one to change it; all saved)
+##     (2nd page) REAL SCRAMBLE  ON: everything looks real (GTX 1080 Ti and
+##                    up only: see RealGate); the game opens again for it
+##   (touch one to change it; all saved; the arrows turn the page)
 ##   (In the SteamVR copy a tap of B opens and closes this menu too: SteamVR
 ##   keeps the menu button for itself on some controllers. Hold B for the
 ##   Developer menu there.)
@@ -51,12 +53,19 @@ const DEV_TAB := "DEV SETTINGS"
 ## panel], where their buttons are, and what each one can be
 const SVR_TAB := "STEAMVR"
 const SVR_ROWS := [["TEXTURES", "textures", 0.125], ["ANTI-ALIASING", "msaa", 0.074], ["SHADOWS", "shadows", 0.023],
-	["TURNING", "turn", -0.028], ["SHOW FPS", "fps", -0.079], ["MORE REALISTIC SHADERS", "realistic", -0.13]]
+	["TURNING", "turn", -0.028], ["SHOW FPS", "fps", -0.079], ["MORE REALISTIC SHADERS", "realistic", -0.13],
+	["REAL SCRAMBLE", "real", 0.105]]
+## which page each one's on, how many pages, and the arrows under them
+const SVR_PAGE_OF := {"textures": 0, "msaa": 0, "shadows": 0, "turn": 0, "fps": 0, "realistic": 0, "real": 1}
+const SVR_PAGES := 2
+const SVR_ARROW_X := 0.115
+const SVR_ARROW_Y := -0.183
+const SVR_ARROW_W := 0.075
 const SVR_BTN_X := 0.13
 const SVR_BTN_W := 0.17
 const SVR_BTN_H := 0.044
-const SVR_DEFAULTS := {"textures": 1, "msaa": 2, "shadows": 0, "turn": 0, "fps": 0, "realistic": 0}
-const SVR_COUNTS := {"textures": 2, "msaa": 4, "shadows": 2, "turn": 3, "fps": 2, "realistic": 2}
+const SVR_DEFAULTS := {"textures": 1, "msaa": 2, "shadows": 0, "turn": 0, "fps": 0, "realistic": 0, "real": 0}
+const SVR_COUNTS := {"textures": 2, "msaa": 4, "shadows": 2, "turn": 3, "fps": 2, "realistic": 2, "real": 2}
 ## (SteamVR copy) B: a tap opens the menu; held this long, it's the
 ## Developer menu's instead
 const B_HOLD := 0.5
@@ -116,6 +125,9 @@ var dev_cool := 0.0
 ## each hand is on, and the FPS counter
 var svr_buttons := {}
 var svr_touch := ["", ""]
+var svr_page := 0
+var svr_pages: Array = []
+var svr_page_label: Label3D
 var svr_cool := 0.0
 var fps_label: Label3D
 ## (SteamVR copy) B on the right controller: down, since when, with X, Y or A
@@ -222,8 +234,10 @@ func _svr_touch(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
 	var on := ""
 	if near_it and absf(lp.x - SVR_BTN_X) < SVR_BTN_W * 0.5 + 0.01:
 		for row in SVR_ROWS:
-			if absf(lp.y - float(row[2])) < SVR_BTN_H * 0.5 + 0.008:
+			if SVR_PAGE_OF[row[1]] == svr_page and absf(lp.y - float(row[2])) < SVR_BTN_H * 0.5 + 0.008:
 				on = row[1]
+	if near_it and absf(lp.y - SVR_ARROW_Y) < 0.022 and absf(absf(lp.x) - SVR_ARROW_X) < SVR_ARROW_W * 0.5 + 0.008:
+		on = "next" if lp.x > 0.0 else "prev"
 	if on != "" and on != svr_touch[hi] and now >= svr_cool:
 		svr_cool = now + 0.35
 		press_svr(on)
@@ -233,6 +247,17 @@ func _svr_touch(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
 
 ## The next choice of a STEAMVR setting (what touching its button does).
 func press_svr(key: String) -> void:
+	if key == "prev" or key == "next":
+		show_svr_page(posmod(svr_page + (1 if key == "next" else -1), SVR_PAGES))
+		if panel:
+			main.sfx.click(panel.global_position)
+		return
+	if key == "real":
+		if panel:
+			main.sfx.click(panel.global_position)
+		main.real_gate.press()
+		_show_svr()
+		return
 	set_svr(key, (svr_value(key) + 1) % int(SVR_COUNTS[key]))
 	if panel:
 		main.sfx.click(panel.global_position)
@@ -241,7 +266,17 @@ func press_svr(key: String) -> void:
 	main.ui.toast("%s: %s" % [names[key], svr_text(key)], Color("#7bdff2"))
 
 
+## Turns the STEAMVR tab's page.
+func show_svr_page(i: int) -> void:
+	svr_page = clampi(i, 0, SVR_PAGES - 1)
+	for k in range(svr_pages.size()):
+		(svr_pages[k] as Node3D).visible = k == svr_page
+	if svr_page_label:
+		svr_page_label.text = "PAGE %d / %d" % [svr_page + 1, SVR_PAGES]
+
+
 func _show_svr() -> void:
+	show_svr_page(svr_page)
 	for key in svr_buttons:
 		var b: Dictionary = svr_buttons[key]
 		var v := svr_value(key)
@@ -707,21 +742,35 @@ func _build() -> void:
 	# DEV SETTINGS: the DEVELOPER MENU switch, and what it does
 	# STEAMVR (the SteamVR copy): a button for each setting
 	svr_buttons = {}
+	svr_pages = []
+	svr_page_label = null
 	if built_tabs.has(SVR_TAB):
 		var vp: Node3D = pages[built_tabs.find(SVR_TAB)]
+		for k in range(SVR_PAGES):
+			var pg := Node3D.new()
+			vp.add_child(pg)
+			svr_pages.append(pg)
 		for row in SVR_ROWS:
 			var y: float = row[2]
+			var pg: Node3D = svr_pages[SVR_PAGE_OF[row[1]]]
 			# (a long name shrinks to fit the panel)
 			var rw := (main.fonts["bold"] as Font).get_string_size(str(row[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 			var rpx := minf(0.00048, 0.3 / maxf(rw, 1.0))
-			var rl := _label(vp, row[0], rpx, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, y, 0.002), TEXT)
+			var rl := _label(pg, row[0], rpx, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, y, 0.002), HEAD if row[1] == "real" else TEXT)
 			rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			var bb := _box(vp, Vector3(SVR_BTN_W, SVR_BTN_H, 0.01), Vector3(SVR_BTN_X, y, 0.0), Color("#ff4136"))
-			var bl := _label(vp, "", 0.00048, Vector3(SVR_BTN_X, y, 0.007), Color.WHITE)
+			var bb := _box(pg, Vector3(SVR_BTN_W, SVR_BTN_H, 0.01), Vector3(SVR_BTN_X, y, 0.0), Color("#ff4136"))
+			var bl := _label(pg, "", 0.00048, Vector3(SVR_BTN_X, y, 0.007), Color.WHITE)
 			svr_buttons[row[1]] = {"box": bb, "label": bl}
-		var gpu := _label(vp, "for GTX 1080 Ti, RTX and up", 0.00032, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, -0.155, 0.002), DIM)
+		var gpu := _label(svr_pages[0], "for GTX 1080 Ti, RTX and up", 0.00032, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, -0.155, 0.002), DIM)
 		gpu.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_label(vp, "Touch a button to change it (saved)", 0.00036, Vector3(0, -0.183, 0.002), DIM)
+		var about := ["Real trees, real grass, real water with fish,", "and a sun that moves with real shadows.", "", "Only for a GTX 1080 Ti and up.", "The game closes and opens again by itself."]
+		for k in range(about.size()):
+			_label(svr_pages[1], about[k], 0.00042, Vector3(0, 0.045 - 0.034 * k, 0.002), TEXT if k < 2 else DIM)
+		# the arrows
+		for sd in [-1.0, 1.0]:
+			_box(vp, Vector3(SVR_ARROW_W, 0.034, 0.01), Vector3(sd * SVR_ARROW_X, SVR_ARROW_Y, 0.0), TRACK)
+			_label(vp, "<" if sd < 0.0 else ">", 0.0005, Vector3(sd * SVR_ARROW_X, SVR_ARROW_Y, 0.007), FILL)
+		svr_page_label = _label(vp, "", 0.00036, Vector3(0, SVR_ARROW_Y, 0.002), DIM)
 		_show_svr()
 	dev_switch = {}
 	dev_note = null

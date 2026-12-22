@@ -5409,6 +5409,117 @@ func _spirit_check() -> Dictionary:
 ## too), real OpenGL (VR can't use ANGLE), and the controllers SteamVR uses
 ## have their buttons (Index: the menu on the left trackpad, its system
 ## button is SteamVR's).
+## (REAL SCRAMBLE, the SteamVR copy) the graphics card check, the setting on
+## its own page at the very end, BLOCKED, the warning, and what it opens.
+func _real_check() -> Dictionary:
+	var res := {}
+	var G = load("res://scripts/real/real_gate.gd")
+	var yes := ["NVIDIA GeForce GTX 1080 Ti", "NVIDIA GeForce GTX 1080 Ti/PCIe/SSE2", "NVIDIA GeForce RTX 2070", "NVIDIA GeForce RTX 2080 SUPER",
+		"NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3060 Ti", "NVIDIA GeForce RTX 3070 Laptop GPU", "NVIDIA GeForce RTX 3090", "NVIDIA GeForce RTX 4060",
+		"NVIDIA GeForce RTX 4060 Laptop GPU", "NVIDIA GeForce RTX 4070 SUPER", "NVIDIA GeForce RTX 4090", "NVIDIA GeForce RTX 5050", "NVIDIA GeForce RTX 5070 Ti",
+		"NVIDIA TITAN Xp", "NVIDIA TITAN RTX", "NVIDIA RTX A4000", "NVIDIA RTX 6000 Ada Generation", "AMD Radeon RX 5700 XT", "AMD Radeon RX 6600 XT",
+		"AMD Radeon RX 6700 XT", "AMD Radeon RX 7600", "AMD Radeon RX 7900 XTX", "AMD Radeon RX 9070 XT", "AMD Radeon VII", "Intel(R) Arc(TM) A770 Graphics", "Intel(R) Arc(TM) B580 Graphics",
+		"ANGLE (NVIDIA, NVIDIA GeForce GTX 1080 Ti (0x00001B06) Direct3D11 vs_5_0 ps_5_0, D3D11)"]
+	var no := ["NVIDIA GeForce GTX 1080", "NVIDIA GeForce GTX 1070 Ti", "NVIDIA GeForce GTX 1060 6GB", "NVIDIA GeForce GTX 1050 Ti", "NVIDIA GeForce GTX 1650", "NVIDIA GeForce GTX 1660 SUPER",
+		"NVIDIA GeForce GTX 980 Ti", "NVIDIA GeForce RTX 2060", "NVIDIA GeForce RTX 3050", "NVIDIA GeForce RTX 3050 Laptop GPU", "NVIDIA GeForce RTX 3060 Laptop GPU", "NVIDIA GeForce RTX 4050 Laptop GPU",
+		"NVIDIA GeForce RTX 2070 with Max-Q Design", "NVIDIA GeForce MX450", "NVIDIA GeForce GT 1030", "AMD Radeon RX 580", "AMD Radeon RX Vega 64", "AMD Radeon RX 6500 XT", "AMD Radeon RX 6600", "AMD Radeon RX 5700",
+		"AMD Radeon(TM) Graphics", "AMD Radeon 780M Graphics", "Intel(R) UHD Graphics 630", "Intel(R) Iris(R) Xe Graphics", "Intel(R) Arc(TM) A380 Graphics", "llvmpipe (LLVM 19.1.7, 256 bits)", ""]
+	var wrong := []
+	for n in yes:
+		if not G.good(G.clean(n)):
+			wrong.append("should pass: " + n)
+	for n in no:
+		if G.good(G.clean(n)):
+			wrong.append("should not: " + n)
+	res["graphics_cards"] = wrong.is_empty()
+	if not wrong.is_empty():
+		res["wrong"] = wrong
+	# the setting: the very last one, on the last page
+	var last: Array = Settings.SVR_ROWS[Settings.SVR_ROWS.size() - 1]
+	res["very_last_setting"] = last[0] == "REAL SCRAMBLE" and Settings.SVR_PAGE_OF["real"] == Settings.SVR_PAGES - 1 and Settings.SVR_DEFAULTS["real"] == 0
+	var was_path: String = m.profile_path
+	var was_args: PackedStringArray = m.args
+	var was_svr: bool = m.steamvr
+	var was_gate = m.real_gate
+	m.profile_path = "user://selftest_real.cfg"
+	m.steamvr = true
+	var gate = G.new()
+	m.add_child(gate)
+	gate.setup(m)
+	gate.dry = true
+	m.real_gate = gate
+	var st: Settings = m.settings
+	if st.open:
+		st.toggle()
+	if st.panel:
+		st.panel.queue_free()
+		st.panel = null
+	st.toggle()
+	st.select_tab(st.built_tabs.find(Settings.SVR_TAB))
+	var first: bool = st.svr_page == 0 and (st.svr_pages[0] as Node3D).visible and not (st.svr_pages[1] as Node3D).visible
+	# the > arrow, touched with a hand
+	var at: Vector3 = st.panel.global_transform * Vector3(Settings.SVR_ARROW_X, Settings.SVR_ARROW_Y, 0.0)
+	st.fake_hands = [st.panel.global_transform * Vector3(0, 0, 0.5), at]
+	st.svr_cool = 0.0
+	st.update(0.016, 50.0)
+	res["pages_turn"] = first and st.svr_page == 1 and (st.svr_pages[1] as Node3D).visible and st.svr_page_label.text == "PAGE 2 / 2"
+	st.fake_hands = []
+	# a card that's too weak: BLOCKED, and it stays off
+	m.args = PackedStringArray(["--gpu=NVIDIA GeForce GTX 1650"])
+	st.press_svr("real")
+	var words := ""
+	for c in gate.panel.get_children():
+		if c is Label3D:
+			words += (c as Label3D).text + "|"
+	res["blocked"] = gate.kind == "blocked" and words.contains("BLOCKED") and words.contains("GTX 1080 Ti") and words.contains("GTX 1650") and not gate.value() and gate.launched.is_empty()
+	gate.press_button("ok")
+	res["blocked_closes"] = gate.panel == null
+	# a good one: it turns on and opens again in the stronger engine
+	m.args = PackedStringArray(["--gpu=NVIDIA GeForce GTX 1080 Ti"])
+	st.press_svr("real")
+	var a: PackedStringArray = gate.launched[0] if gate.launched.size() == 1 else PackedStringArray()
+	res["turns_on"] = gate.value() and a.size() > 3 and a[0] == "--rendering-method" and a[1] == "forward_plus" and "--real" in a and st.svr_text("real") == "ON"
+	# the warning, the first time
+	gate.show_panel("warning")
+	words = ""
+	for c in gate.panel.get_children():
+		if c is Label3D:
+			words += (c as Label3D).text + "|"
+	var warned: bool = words.contains("PLEASE READ THIS WARNING") and words.contains("lag BADLY")
+	gate.press_button("ok")
+	res["warning"] = warned and gate.panel == null and int(m.profile.get_value("steamvr", "real_warn", 1)) == 0
+	# off again: the normal engine
+	gate.launched.clear()
+	m.real = Node.new()
+	st.press_svr("real")
+	(m.real as Node).free()
+	m.real = null
+	a = gate.launched[0] if gate.launched.size() == 1 else PackedStringArray()
+	res["turns_off"] = not gate.value() and not "--rendering-method" in a and not "--real" in a
+	# twice without getting going: it turns itself off (never stuck)
+	gate._save("real", 1)
+	gate._save("real_try", 2)
+	var failed_was: bool = m.real_failed
+	m.args = PackedStringArray()
+	var again: bool = G.at_start(m)
+	m.profile.load(m.profile_path)
+	res["never_stuck"] = not again and m.real_failed and not gate.value()
+	m.real_failed = failed_was
+	if st.open:
+		st.toggle()
+	st.panel.queue_free()
+	st.panel = null
+	gate.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_real.cfg"))
+	m.profile_path = was_path
+	m.args = was_args
+	m.steamvr = was_svr
+	m.real_gate = was_gate
+	m.profile = ConfigFile.new()
+	m.profile.load(was_path)
+	return res
+
+
 func _steamvr_check() -> Dictionary:
 	var res := {}
 	res["openxr_on_by_default"] = bool(ProjectSettings.get_setting("xr/openxr/enabled"))
@@ -8307,7 +8418,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -8447,6 +8558,7 @@ func run(main) -> void:
 	print("SELFTEST_SPIRIT ", JSON.stringify(_spirit_check()))
 	print("SELFTEST_FIN ", JSON.stringify(_fin_check()))
 	print("SELFTEST_STEAMVR ", JSON.stringify(_steamvr_check()))
+	print("SELFTEST_REAL ", JSON.stringify(_real_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))

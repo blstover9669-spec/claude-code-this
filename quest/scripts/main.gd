@@ -82,6 +82,7 @@ var loading: Node3D
 var loading_spin: Node3D
 var loading_fade := -1.0
 var loading_mats: Array = []
+var loading_note: Label3D
 ## the web version ("Mode 2: New" on the link): the same game in the browser,
 ## starting VR through WebXR from a screen with ENTER VR on it
 var web := false
@@ -132,6 +133,10 @@ var update_lock: UpdateLock
 var settings: Settings
 ## REAL SCRAMBLE (the SteamVR copy's last setting): the realistic map
 var real
+## its setting, graphics card check and warning (null in the other copies)
+var real_gate
+## it was on, but it couldn't get going: it's been turned off
+var real_failed := false
 ## (V2.6.0) the UPDATE LOG (the menu's 2nd tab), from the internet
 var update_log: UpdateLog
 ## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
@@ -157,6 +162,10 @@ func _ready() -> void:
 	owner_exe = OS.has_feature("owner_exe") or "--owner-exe" in args
 	if OS.has_feature("nonsaver") or "--nonsaver" in args:
 		nonsaver_start()
+	# (the SteamVR copy) REAL SCRAMBLE needs the stronger graphics engine:
+	# the game opens again in it
+	if steamvr and not web and not "--selftest" in args and not _is_shot() and load("res://scripts/real/real_gate.gd").at_start(self):
+		return
 	xr_interface = XRServer.find_interface("WebXR" if web else "OpenXR")
 	if not web and xr_interface and xr_interface.is_initialized():
 		get_viewport().use_xr = true
@@ -172,19 +181,30 @@ func _ready() -> void:
 	# open again with SteamVR's own, once
 	if steamvr and not xr_on and not web and _steamvr_retry():
 		return
+	if steamvr and not xr_on and "--real" in args and not _is_shot() and load("res://scripts/real/real_gate.gd").vr_again(self):
+		return
 	_make_fonts()
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
 	headset = "" if web or pc else OS.get_model_name()
 	xmas = (is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args) and not "--no-xmas" in args
-	if xr_on or "--view=loading" in args:
-		_show_loading()
+	var real_mode := steamvr and "--real" in args
+	for a in args:
+		if a.begins_with("--vrscale="):
+			# (tests on a computer with no graphics card)
+			get_viewport().scaling_3d_scale = float(a.substr(10))
+	if xr_on or "--view=loading" in args or (real_mode and not _is_shot()):
+		_show_loading(real_mode)
 		for i in range(4):
 			await get_tree().process_frame
 	await _build()
 	loaded = true
 	if loading:
 		loading_fade = 0.0
+	if real_mode and real != null and real_gate != null and not _is_shot():
+		get_tree().create_timer(3.0).timeout.connect(real_gate.all_good)
+	elif real_failed:
+		get_tree().create_timer(3.0).timeout.connect(func() -> void: ui.toast("REAL SCRAMBLE couldn't start on this PC, so it's off", Color("#ffd43b"), true, 5.0))
 	if "--bake-mine" in args:
 		mine_island.bake()
 		get_tree().quit()
@@ -665,7 +685,7 @@ static func is_xmas_season(d: Dictionary) -> bool:
 
 
 ## While the level loads: a spinning circle in the dark with LOADING above it.
-func _show_loading() -> void:
+func _show_loading(for_real := false) -> void:
 	loading = Node3D.new()
 	camera.add_child(loading)
 	var mk := func(c: Color) -> StandardMaterial3D:
@@ -699,7 +719,11 @@ func _show_loading() -> void:
 		dot.position = Vector3(cos(a), sin(a), 0) * 0.16
 		dot.material_override = mk.call(Color(1.0, 0.82, 0.4, 0.15 + 0.85 * i / 11.0))
 		loading_spin.add_child(dot)
-	for line in [["LOADING", 0.29, 90, Color("#fff7ec")], [headset, -0.33, 44, Color("#cbb8f0")]]:
+	var lines := [["LOADING", 0.29, 90, Color("#fff7ec")], [headset, -0.33, 44, Color("#cbb8f0")]]
+	if for_real:
+		lines = [["REAL SCRAMBLE", 0.42, 130, Color("#ffd166")], ["LOADING", 0.26, 70, Color("#fff7ec")], ["", -0.33, 54, Color("#cbb8f0")]]
+	loading_note = null
+	for line in lines:
 		var l := Label3D.new()
 		l.text = line[0]
 		l.font = fonts["bold"]
@@ -710,11 +734,22 @@ func _show_loading() -> void:
 		l.render_priority = 127
 		l.position = Vector3(0, line[1], -1.6)
 		loading.add_child(l)
+		if for_real and line[0] == "":
+			loading_note = l
+
+
+func _is_shot() -> bool:
+	for a in args:
+		if a.begins_with("--shot="):
+			return true
+	return false
 
 
 func _loading_tick(dt: float) -> void:
 	if loading_spin:
 		loading_spin.rotation.z -= dt * 5.0
+	if loading_note and real:
+		loading_note.text = "%d%%\n%s" % [int(real.progress * 100.0), real.doing]
 	if loading_fade >= 0.0:
 		# a smooth fade out into the game
 		loading_fade += dt
@@ -1002,13 +1037,24 @@ func _build() -> void:
 		level.set_textures(false)
 	if "--realistic" in args:
 		level.set_realistic(true)
-	if steamvr and "--real" in args:
+	if steamvr:
+		real_gate = load("res://scripts/real/real_gate.gd").new()
+		real_gate.name = "RealGate"
+		add_child(real_gate)
+		real_gate.setup(self)
+	if steamvr and "--real" in args and RenderingServer.get_rendering_device() == null:
+		# (this computer can't run the stronger engine at all: back to normal)
+		profile.set_value("steamvr", "real", 0)
+		profile.save(profile_path)
+		real_failed = true
+	elif steamvr and "--real" in args:
 		real = load("res://scripts/real/real_world.gd").new()
 		real.name = "RealWorld"
 		add_child(real)
 		real.setup(self)
 		await real.build()
 		real.show_real(true)
+		await real.warm_up()
 	# (test renders: tuning the realistic look) --rx=tonemap,exposure,glow,contrast,saturation
 	for a in args:
 		if a.begins_with("--rx=") and level.env:
@@ -1245,6 +1291,9 @@ func _steamvr_retry() -> bool:
 		return false
 	OS.set_environment("XR_RUNTIME_JSON", json)
 	var again := PackedStringArray(["--", "--xr-retry"])
+	if "--real" in args:
+		# (REAL SCRAMBLE's engine stays)
+		again = PackedStringArray(["--rendering-method", "forward_plus", "--", "--xr-retry"])
 	again.append_array(args)
 	var pid := OS.create_process(OS.get_executable_path(), again)
 	if pid <= 0:
@@ -1439,6 +1488,8 @@ func step(dt: float, now: float) -> void:
 		if update_lock:
 			update_lock.update(dt, now)
 		settings.update(dt, now)
+		if real_gate:
+			real_gate.update(dt, now)
 		if not hollow.active:
 			mine_island.update(dt, now)
 		if pending_first_room and mode == "desktop" and under_construction.allows_play():

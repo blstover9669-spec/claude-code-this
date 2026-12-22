@@ -20,6 +20,9 @@ var clock := 0.0
 var progress := 0.0
 var doing := ""
 var ready_now := false
+var shown := false
+var moved := {}
+var hole_was := Vector4(0, 0, 0, -1)
 var small := {}
 var grass: RealGrass
 var water: RealWater
@@ -83,14 +86,15 @@ func build() -> void:
 	step.call(0.75, "every blade of grass")
 	grass = RealGrass.new()
 	add_child(grass)
-	await grass.build(small, snowy)
+	if not "--nograss" in OS.get_cmdline_user_args():
+		await grass.build(small, snowy)
 	print("REAL grass: ", grass.count)
 	step.call(0.92, "the pond and its fish")
 	await get_tree().process_frame
 	water = RealWater.new()
 	add_child(water)
 	water.build(small["q1"], level.phys, snowy)
-	step.call(1.0, "done")
+	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
 
@@ -105,6 +109,16 @@ func _test_args() -> void:
 		elif a == "--smallshadow":
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			sky.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		elif a.begins_with("--eyeshot="):
+			# (what the headset gets: both eyes, side by side, after a while)
+			get_tree().create_timer(6.0).timeout.connect(func() -> void:
+				await RenderingServer.frame_post_draw
+				var rd := RenderingServer.get_rendering_device()
+				var t := RenderingServer.texture_get_rd_texture(get_viewport().get_texture().get_rid())
+				var im: Image = get_viewport().get_texture().get_image()
+				print("EYESHOT viewport ", im.get_size() if im else "none", " ", t.is_valid(), " ", rd != null)
+				if im:
+					im.save_png(a.substr(10)))
 		elif a == "--slowsky":
 			sky.env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
 			sky.env.sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -114,20 +128,118 @@ func _test_args() -> void:
 			tour.call_deferred(a.substr(7))
 
 
-## The normal map goes away, this one's here instead (and back).
+## The normal map goes away, this one's here instead (and back). (The normal
+## one is only out of sight, on no layer: other parts of the game still turn
+## its pieces on and off as they need.)
 func show_real(on: bool) -> void:
+	shown = on
 	visible = on
-	for n in ["world_solid", "world_glow", "world_cloud", "world_water"]:
+	var hide: Array = [level.sky]
+	for n in ["world_solid", "world_glow", "world_water"]:
 		var mi := level.get_node_or_null(n) as MeshInstance3D
 		if mi:
-			mi.visible = not on
+			hide.append(mi)
+			hide.append_array(mi.get_children())
+	for mi in hide:
+		if mi is VisualInstance3D:
+			if on and (mi as VisualInstance3D).layers != 0:
+				mi.set_meta("real_layers", (mi as VisualInstance3D).layers)
+				(mi as VisualInstance3D).layers = 0
+			elif not on and (mi as VisualInstance3D).layers == 0:
+				(mi as VisualInstance3D).layers = int(mi.get_meta("real_layers", 1))
 	level.sun.visible = not on
 	level.sky_fill.visible = not on
 	level.ground_fill.visible = not on
-	level.sky.visible = not on
 	for c in level.get_children():
 		if c is WorldEnvironment:
 			(c as WorldEnvironment).environment = sky.env if on else level.env
+	water.set_deep(on)
+	if not on:
+		level.set_night(level.night)
+
+
+## Places with their own light and look (the wardrobe, the vents, the ERROR
+## world, dreams, HORROR...): everything's the normal way there.
+func _elsewhere() -> bool:
+	var m = main
+	if m.hollow.active or m.death_dream.owns_sky() or (m.horror and m.horror.owns_sky()):
+		return true
+	if m.mode == "freecam" or m.mode == "attract":
+		return false
+	var h: Vector3 = m.player.head
+	return h.y > 130.0 or absf(h.x) > 260.0 or absf(h.z) > 260.0 or h.y < -600.0
+
+
+## Everything drawn once from all around, still behind the loading screen (so
+## nothing stutters the first time you look at it).
+func warm_up() -> void:
+	if "--nowarm" in OS.get_cmdline_user_args():
+		return
+	doing = "getting ready"
+	var vp := SubViewport.new()
+	vp.size = Vector2i(192, 192)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var cam := Camera3D.new()
+	cam.far = 900.0
+	cam.fov = 90.0
+	vp.add_child(cam)
+	cam.current = true
+	for v in [[Vector3(0, 1.6, 17.5), Vector3(0, 2, 0)], [Vector3(-12, 1.6, 4), Vector3(-14.6, 0, 0.4)], [Vector3(0, 6, 0), Vector3(-12, 5, -11)], [Vector3(20, 3, 20), Vector3(34, 6, 30)]]:
+		cam.global_transform = Transform3D(Basis.looking_at((v[1] as Vector3) - (v[0] as Vector3), Vector3.UP), v[0])
+		grass.look(v[0], clock, true)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	vp.queue_free()
+	grass.look(level.spawn, clock, true)
+
+
+# ------------------------------------------------- as smooth as it can be
+
+## How long the graphics card takes for a frame, and what's turned down if
+## it's too long (0 nothing ... 6 everything that can be).
+var gpu_ms := 0.0
+var steps_down := 0
+var judge_at := 8.0
+const STEPS := ["everything on", "less grass", "softer corners off", "smaller shadows", "a little less sharp", "still less grass", "less sharp"]
+
+
+func _quality(dt: float) -> void:
+	var vp := get_viewport().get_viewport_rid()
+	if judge_at == 8.0:
+		RenderingServer.viewport_set_measure_render_time(vp, true)
+	var ms := RenderingServer.viewport_get_measured_render_time_gpu(vp)
+	gpu_ms = lerpf(gpu_ms, ms, minf(1.0, dt * 1.5)) if gpu_ms > 0.0 else ms
+	judge_at -= dt
+	if judge_at > 0.0:
+		return
+	judge_at = 3.0
+	var hz := 90.0 if main.xr_on else 60.0
+	if main.xr_on and main.xr_interface and float(main.xr_interface.get("display_refresh_rate")) > 1.0:
+		hz = clampf(float(main.xr_interface.get("display_refresh_rate")), 60.0, 120.0)
+	var room := 1000.0 / hz * 0.86
+	if gpu_ms > room and steps_down < STEPS.size() - 1:
+		steps_down += 1
+		_apply_steps()
+	elif gpu_ms > 0.01 and gpu_ms < room * 0.55 and steps_down > 0:
+		steps_down -= 1
+		judge_at = 8.5
+		_apply_steps()
+
+
+func _apply_steps() -> void:
+	var s := steps_down
+	grass.amount = 1.0 if s < 1 else (0.7 if s < 5 else 0.4)
+	grass.next_look = 0.0
+	sky.env.ssao_enabled = s < 2
+	RenderingServer.directional_shadow_atlas_set_size(4096 if s < 3 else 2048, true)
+	sky.sun.directional_shadow_max_distance = 90.0 if s < 3 else 60.0
+	var k := 1.0 if s < 4 else (0.85 if s < 6 else 0.72)
+	if main.xr_on and main.xr_interface and "render_target_size_multiplier" in main.xr_interface:
+		main.xr_interface.set("render_target_size_multiplier", k)
+	else:
+		get_viewport().scaling_3d_scale = k
+	print("REAL quality: %s (%.1f ms a frame)" % [STEPS[s], gpu_ms])
 
 
 ## (test pictures) --tour=FILE: a list of [picture, from, at, seconds since
@@ -156,6 +268,14 @@ func update(dt: float, cam: Vector3) -> void:
 	if not ready_now:
 		return
 	clock += dt
+	var there := _elsewhere()
+	if there == shown:
+		show_real(not there)
+	if not shown:
+		return
+	if main.shot_path == "":
+		_quality(dt)
+	_follow_objects()
 	RenderingServer.global_shader_parameter_set("real_wind", Vector4(wind.x, 0.55, wind.z, clock))
 	sky.update(dt, wind)
 	grass.look(cam, clock)
@@ -171,3 +291,38 @@ func update(dt: float, cam: Vector3) -> void:
 	var n := sky.night
 	(mats["glow"] as ShaderMaterial).set_shader_parameter("glow", 0.10 + n * 1.5)
 	(mats["crystal"] as ShaderMaterial).set_shader_parameter("glow", n * 0.35)
+	# the clouds (still the normal ones), in this light
+	var d := sky.daylight()
+	level.cloud_mat.emission = Color(d.x * 0.10, d.y * 0.10, d.z * 0.12).linear_to_srgb()
+	level.sea_mat.albedo_color = Color(d.x * 0.42, d.y * 0.42, d.z * 0.44).linear_to_srgb()
+	level.fireflies.visible = n > 0.05 and not snowy
+	(level.fireflies.material_override as ShaderMaterial).set_shader_parameter("night", n)
+
+
+## The Developer menu moved, turned, sized or deleted something: the real one
+## goes with it. A hole somebody digs under the island shows here too.
+func _follow_objects() -> void:
+	var dev = main.devmenu.objects if main.devmenu else null
+	var now_moved := {}
+	if dev:
+		for i in dev.parts:
+			if objects.has(i):
+				now_moved[i] = true
+				var part: Dictionary = dev.parts[i]
+				var st: Dictionary = dev.state(i)
+				var b: Basis = (part["turn"] as Basis) * Basis.from_scale(st["s"])
+				var t := Transform3D(b, (part["shown"] as Vector3) - b * dev.pivots[i])
+				for mi: MeshInstance3D in objects[i]:
+					mi.transform = t
+					mi.visible = not bool(st["d"])
+	for i in moved:
+		if not now_moved.has(i):
+			for mi: MeshInstance3D in objects[i]:
+				mi.transform = Transform3D.IDENTITY
+				mi.visible = true
+	moved = now_moved
+	var h: Vector4 = main.mining.hole_mat.get_shader_parameter("hole") if main.mining.cave != null else Vector4(0, 0, 0, -1)
+	if h != hole_was:
+		hole_was = h
+		(mats["cliff"] as ShaderMaterial).set_shader_parameter("hole", h)
+		(mats["cliff"] as ShaderMaterial).set_shader_parameter("hole_glow", float(main.mining.hole_mat.get_shader_parameter("glow")) if h.w > 0.0 else 0.0)

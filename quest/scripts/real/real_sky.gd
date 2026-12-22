@@ -122,8 +122,8 @@ var env: Environment
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var fill: DirectionalLight3D
-## where in the day it is (seconds since sunrise)
-var clock := 0.0
+## where in the day it is (seconds since sunrise; it starts in the morning)
+var clock := 105.0
 ## 0 day to 1 night, for everything that glows in the dark
 var night := 0.0
 var sun_dir := Vector3.UP
