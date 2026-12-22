@@ -22,7 +22,12 @@ extends Node3D
 ##     SHADOWS        ON: the sun casts shadows (the map, the fuzzes...)
 ##     TURNING        SNAP (in steps), SMOOTH, or OFF (the right thumbstick)
 ##     SHOW FPS       ON: how many frames a second, under what you look at
+##     MORE REALISTIC SHADERS  ON: bumpy textures, shine, glow (off at
+##                    first: for strong graphics cards, GTX 1080 Ti, RTX and up)
 ##   (touch one to change it; all saved)
+##   (In the SteamVR copy a tap of B opens and closes this menu too: SteamVR
+##   keeps the menu button for itself on some controllers. Hold B for the
+##   Developer menu there.)
 ## Touch a bar and slide along it to set it (saved). Press the menu button
 ## again to close it. It works anywhere, even in the tutorial.
 
@@ -45,13 +50,16 @@ const DEV_TAB := "DEV SETTINGS"
 ## (SteamVR copy) the STEAMVR tab: its settings [name, profile key, y on the
 ## panel], where their buttons are, and what each one can be
 const SVR_TAB := "STEAMVR"
-const SVR_ROWS := [["TEXTURES", "textures", 0.12], ["ANTI-ALIASING", "msaa", 0.065], ["SHADOWS", "shadows", 0.01],
-	["TURNING", "turn", -0.045], ["SHOW FPS", "fps", -0.1]]
+const SVR_ROWS := [["TEXTURES", "textures", 0.125], ["ANTI-ALIASING", "msaa", 0.074], ["SHADOWS", "shadows", 0.023],
+	["TURNING", "turn", -0.028], ["SHOW FPS", "fps", -0.079], ["MORE REALISTIC SHADERS", "realistic", -0.13]]
 const SVR_BTN_X := 0.13
 const SVR_BTN_W := 0.17
 const SVR_BTN_H := 0.044
-const SVR_DEFAULTS := {"textures": 1, "msaa": 2, "shadows": 0, "turn": 0, "fps": 0}
-const SVR_COUNTS := {"textures": 2, "msaa": 4, "shadows": 2, "turn": 3, "fps": 2}
+const SVR_DEFAULTS := {"textures": 1, "msaa": 2, "shadows": 0, "turn": 0, "fps": 0, "realistic": 0}
+const SVR_COUNTS := {"textures": 2, "msaa": 4, "shadows": 2, "turn": 3, "fps": 2, "realistic": 2}
+## (SteamVR copy) B: a tap opens the menu; held this long, it's the
+## Developer menu's instead
+const B_HOLD := 0.5
 const MSAA_NAMES := ["OFF", "2X", "4X", "8X"]
 const TURN_NAMES := ["SNAP", "SMOOTH", "OFF"]
 const TAB_W := 0.27
@@ -110,6 +118,10 @@ var svr_buttons := {}
 var svr_touch := ["", ""]
 var svr_cool := 0.0
 var fps_label: Label3D
+## (SteamVR copy) B on the right controller: down, since when, with X, Y or A
+var b_was := false
+var b_at := 0.0
+var b_combo := false
 ## per tab: its button {"box", "label"}, and what's on it
 var tab_buttons: Array = []
 var pages: Array = []
@@ -169,6 +181,7 @@ func set_svr(key: String, v: int) -> void:
 func apply_steamvr() -> void:
 	if main.level != null:
 		main.level.set_textures(svr_value("textures") == 1)
+		main.level.set_realistic(svr_value("realistic") == 1)
 		main.level.set_shadows(svr_value("shadows") == 1)
 	var vp := get_viewport()
 	if vp:
@@ -223,7 +236,8 @@ func press_svr(key: String) -> void:
 	set_svr(key, (svr_value(key) + 1) % int(SVR_COUNTS[key]))
 	if panel:
 		main.sfx.click(panel.global_position)
-	var names := {"textures": "TEXTURES", "msaa": "ANTI-ALIASING", "shadows": "SHADOWS", "turn": "TURNING", "fps": "SHOW FPS"}
+	var names := {"textures": "TEXTURES", "msaa": "ANTI-ALIASING", "shadows": "SHADOWS", "turn": "TURNING", "fps": "SHOW FPS",
+		"realistic": "MORE REALISTIC SHADERS"}
 	main.ui.toast("%s: %s" % [names[key], svr_text(key)], Color("#7bdff2"))
 
 
@@ -266,6 +280,31 @@ func _hand(i: int) -> Vector3:
 	return fake_hands[i] if fake_hands.size() == 2 else player.hands[i].pos
 
 
+## (SteamVR copy, in VR) A quick tap of B on the right controller opens or
+## closes the menu (SteamVR keeps the left menu button for itself on some
+## controllers). B with X, Y or A is something else; held, it's the
+## Developer menu's.
+func _b_tap(now: float) -> void:
+	if not main.steamvr or main.mode != "vr":
+		return
+	var b := _button(1, &"by_button", "b")
+	if b and not b_was:
+		b_at = now
+		b_combo = false
+	if b and (_button(0, &"ax_button", "x") or _button(0, &"by_button", "y") or _button(1, &"ax_button", "a")):
+		b_combo = true
+	if not b and b_was and not b_combo and now - b_at < B_HOLD:
+		toggle()
+	b_was = b
+
+
+func _button(side: int, action: StringName, fake_key: String) -> bool:
+	if fake.has(fake_key):
+		return bool(fake[fake_key])
+	var c: XRController3D = player.hands[side].controller
+	return c != null and c.is_button_pressed(action)
+
+
 ## Up and down on either thumbstick (the one pushed further).
 func _stick_y() -> float:
 	if fake.has("stick"):
@@ -287,6 +326,7 @@ func update(dt: float, now: float) -> void:
 	if down and not was_down:
 		toggle()
 	was_down = down
+	_b_tap(now)
 	if save_at > 0.0 and now >= save_at:
 		save_at = -1.0
 		main.profile.save(main.profile_path)
@@ -541,7 +581,7 @@ func set_dev_menu(on: bool) -> void:
 	main.profile.set_value("dev", "menu", on)
 	main.profile.save(main.profile_path)
 	_show_dev()
-	var key := "press B" if main.mode == "desktop" else "tap B"
+	var key := "press B" if main.mode == "desktop" else ("hold B" if main.steamvr else "tap B")
 	main.ui.toast(("Developer menu on: %s to open it" % key) if on else "Developer menu off", Roles.DEV_COLOR, true)
 
 
@@ -563,7 +603,7 @@ func _show_dev() -> void:
 	((dev_switch["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = Color("#2ecc40") if on else Color("#ff4136")
 	(dev_switch["label"] as Label3D).text = "ON" if on else "OFF"
 	var who: String = main.roles.role_name()
-	var key := "press B" if main.mode == "desktop" else "tap B on your right controller"
+	var key := "press B" if main.mode == "desktop" else ("hold B on your right controller" if main.steamvr else "tap B on your right controller")
 	dev_note.text = "You are: %s\nTurn it on, then %s\nto open the Developer menu." % [who, key]
 
 
@@ -671,12 +711,17 @@ func _build() -> void:
 		var vp: Node3D = pages[built_tabs.find(SVR_TAB)]
 		for row in SVR_ROWS:
 			var y: float = row[2]
-			var rl := _label(vp, row[0], 0.00048, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, y, 0.002), TEXT)
+			# (a long name shrinks to fit the panel)
+			var rw := (main.fonts["bold"] as Font).get_string_size(str(row[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+			var rpx := minf(0.00048, 0.3 / maxf(rw, 1.0))
+			var rl := _label(vp, row[0], rpx, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, y, 0.002), TEXT)
 			rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			var bb := _box(vp, Vector3(SVR_BTN_W, SVR_BTN_H, 0.01), Vector3(SVR_BTN_X, y, 0.0), Color("#ff4136"))
 			var bl := _label(vp, "", 0.00048, Vector3(SVR_BTN_X, y, 0.007), Color.WHITE)
 			svr_buttons[row[1]] = {"box": bb, "label": bl}
-		_label(vp, "Touch a button to change it (saved)", 0.0004, Vector3(0, -0.165, 0.002), DIM)
+		var gpu := _label(vp, "for GTX 1080 Ti, RTX and up", 0.00032, Vector3(SVR_BTN_X - SVR_BTN_W * 0.5 - 0.03, -0.155, 0.002), DIM)
+		gpu.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_label(vp, "Touch a button to change it (saved)", 0.00036, Vector3(0, -0.183, 0.002), DIM)
 		_show_svr()
 	dev_switch = {}
 	dev_note = null
@@ -689,4 +734,5 @@ func _build() -> void:
 		dev_switch = {"box": sb, "label": sl}
 		dev_note = _label(dp, "", 0.00042, Vector3(0, -0.04, 0.002), DIM)
 		_show_dev()
-	_label(panel, "Press the menu button again to close", 0.0004, Vector3(0, -0.212, 0.002), Color("#9f8cc9"))
+	_label(panel, "Tap B or the menu button again to close" if main.steamvr and main.mode == "vr" else "Press the menu button again to close", 0.0004,
+		Vector3(0, -0.212, 0.002), Color("#9f8cc9"))

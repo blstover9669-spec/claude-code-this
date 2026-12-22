@@ -5497,6 +5497,9 @@ func _steamvr_check() -> Dictionary:
 	# things and are saved
 	var st: Settings = m.settings
 	var keep_svr: bool = m.steamvr
+	# (its own save file while it presses buttons: nothing left in the real one)
+	var keep_ppath: String = m.profile_path
+	m.profile_path = "user://selftest_steamvr.cfg"
 	var keep_vals := {}
 	for k in Settings.SVR_DEFAULTS:
 		keep_vals[k] = m.profile.get_value("steamvr", k, null)
@@ -5533,6 +5536,80 @@ func _steamvr_check() -> Dictionary:
 	var shadows_off: bool = not lv.sun.shadow_enabled and is_equal_approx(lv.sun.light_energy, Level.SUN_ENERGY)
 	res["steamvr_tab_settings"] = four and defaults_ok and smooth and off and snap and aa8 and aa0 and fps_on and not st.fps_label.visible \
 		and tex_off and lv.textures_on and shadows_on and shadows_off
+	# MORE REALISTIC SHADERS: off at first; on, the shaders swap and the
+	# colors and shadows step up; off again, back as they were
+	var real_off_first: bool = st.svr_text("realistic") == "OFF" and not lv.realistic
+	st.press_svr("realistic")
+	var real_on: bool = lv.realistic and lv.env.adjustment_enabled and lv.sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	st.press_svr("realistic")
+	res["realistic_setting"] = real_off_first and real_on and not lv.realistic and not lv.env.adjustment_enabled \
+		and lv.sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	var hi_world := Level.realistic_code(world)
+	var hi_snow := Level.realistic_code(snow)
+	var mine_snow := Level.with_textures((Level.SNOW_WORLD_SHADER % [Level.SNOW_FN, Level.DETAIL_FN]).replace(
+		"vec3 c = snowy(base, n, wpos);", "vec3 c = mix(base, snowy(base, n, wpos), COLOR.a);"), Level.SNOW_BASE, Level.SNOW_BASE_TEX)
+	var hi_mine := Level.realistic_code(mine_snow)
+	res["realistic_shaders"] = hi_world.contains("render_mode diffuse_burley, specular_schlick_ggx;") and hi_world.contains("textured_hi(COLOR.rgb") \
+		and hi_world.contains("NORMAL = normalize((VIEW_MATRIX * vec4(bn_hi, 0.0)).xyz);") and hi_world.contains("ROUGHNESS = rg_hi;") \
+		and not hi_world.contains("ROUGHNESS = 1.0;") and hi_snow.contains("ROUGHNESS = mix(rg_hi, 0.5, on_snow);") \
+		and hi_snow.contains("textured_hi(COLOR.rgb, COLOR.a, n, wpos, bn_hi, rg_hi)") and hi_mine.contains("ROUGHNESS = mix(rg_hi, 0.5, on_snow);") \
+		and not world.contains("textured_hi(COLOR.rgb")
+	# (SteamVR copy, in VR) a quick tap of B opens and closes the menu; not
+	# with X, not held long (that's the Developer menu's)
+	var keep_mode: String = m.mode
+	var keep_open: bool = st.open
+	m.mode = "vr"
+	if st.open:
+		st.toggle()
+	st.b_was = false
+	st.fake = {"b": true, "x": false, "y": false, "a": false}
+	st._b_tap(10.0)
+	st.fake["b"] = false
+	st._b_tap(10.2)
+	var tap_opens: bool = st.open
+	st.fake["b"] = true
+	st._b_tap(11.0)
+	st.fake["b"] = false
+	st._b_tap(11.1)
+	var tap_closes: bool = not st.open
+	st.fake = {"b": true, "x": true, "y": false, "a": false}
+	st._b_tap(12.0)
+	st.fake["b"] = false
+	st._b_tap(12.1)
+	var not_with_x: bool = not st.open
+	st.fake = {"b": true, "x": false, "y": false, "a": false}
+	st._b_tap(13.0)
+	st.fake["b"] = false
+	st._b_tap(13.9)
+	var not_held: bool = not st.open
+	# (and the Developer menu: B held, for a developer)
+	var dm: DevMenu = m.devmenu
+	var keep_dev := [m.roles.is_owner, m.roles.is_developer, m.profile.get_value("dev", "menu", false), dm.open]
+	m.roles.is_owner = true
+	m.roles.is_developer = true
+	m.profile.set_value("dev", "menu", true)
+	if dm.open:
+		dm.set_open(false)
+	dm.b_was = false
+	dm.fake = {"1:by_button": true, "0:ax_button": false, "0:by_button": false, "1:ax_button": false}
+	dm.update(DT, 20.0)
+	var not_yet: bool = not dm.open
+	dm.update(DT, 20.6)
+	var held_opens: bool = dm.open
+	dm.fake["1:by_button"] = false
+	dm.update(DT, 20.7)
+	var stays_open: bool = dm.open
+	dm.set_open(false)
+	dm.fake = {}
+	m.roles.is_owner = keep_dev[0]
+	m.roles.is_developer = keep_dev[1]
+	m.profile.set_value("dev", "menu", keep_dev[2])
+	res["b_opens_the_menu"] = tap_opens and tap_closes and not_with_x and not_held
+	res["b_held_developer_menu"] = not_yet and held_opens and stays_open
+	st.fake = {}
+	m.mode = keep_mode
+	if st.open != keep_open:
+		st.toggle()
 	for k in keep_vals:
 		if keep_vals[k] == null:
 			if m.profile.has_section_key("steamvr", k):
@@ -5544,6 +5621,9 @@ func _steamvr_check() -> Dictionary:
 	P.smooth_turn = false
 	st.get_viewport().msaa_3d = keep_msaa
 	lv.set_textures(true)
+	lv.set_realistic(false)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_ppath
 	# (build 83) the SteamVR logo over the name: yours in the mirror (higher
 	# over a nametag), and on everyone else who plays through SteamVR
 	P.set_steamvr_logo(true)

@@ -998,6 +998,19 @@ func _build() -> void:
 		level.set_shadows(true)
 	if "--no-textures" in args:
 		level.set_textures(false)
+	if "--realistic" in args:
+		level.set_realistic(true)
+	# (test renders: tuning the realistic look) --rx=tonemap,exposure,glow,contrast,saturation
+	for a in args:
+		if a.begins_with("--rx=") and level.env:
+			var v := a.substr(5).split(",")
+			level.env.tonemap_mode = int(v[0])
+			level.env.tonemap_exposure = float(v[1])
+			level.env.glow_enabled = float(v[2]) > 0.0
+			level.env.glow_intensity = float(v[2])
+			level.env.adjustment_enabled = true
+			level.env.adjustment_contrast = float(v[3])
+			level.env.adjustment_saturation = float(v[4])
 	if modmenu.full:
 		devmenu = DevMenu.new()
 		devmenu.name = "DevMenu"
@@ -2321,7 +2334,8 @@ func _setup_shot() -> void:
 			sim_step = func(_t: float, _dt: float) -> void:
 				player.head_basis_local = Basis.from_euler(Vector3(-0.22, 0.0, 0))
 				player.hands[0].local = Vector3(-0.25, 1.15, -0.3)
-				player.hands[1].local = Vector3(0.06, 1.32, -0.46)
+				# (on the STEAMVR tab the hand stays off the buttons)
+				player.hands[1].local = Vector3(0.36, 1.0, -0.25) if shot_view == "settings_svr" else Vector3(0.06, 1.32, -0.46)
 				frames[0] += 1
 				settings.fake = {"menu": frames[0] > 10}
 				if shot_view == "settings_log" and frames[0] == 12:

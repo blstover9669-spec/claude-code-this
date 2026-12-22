@@ -167,6 +167,9 @@ var ring_tele: MeshInstance3D
 ## B: down, and whether it went with another button (a combo, not this)
 var b_was := false
 var b_combo := false
+## (SteamVR copy, in VR) when B went down, and whether holding it already opened the menu
+var b_down_at := 0.0
+var b_fired := false
 var was_allowed := false
 ## typing in a box: which ("py", "sx", ...), what's typed, and whether the
 ## next key starts it over
@@ -340,13 +343,21 @@ func update(dt: float, now: float) -> void:
 		return
 	if not was_allowed:
 		was_allowed = true
-	# B: a tap opens it or closes it (B with X, Y or A is something else)
+	# B: a tap opens it or closes it (B with X, Y or A is something else).
+	# (SteamVR copy, in VR: a tap of B is the menu's there, so it's B held)
 	var b := _pressed(1, &"by_button")
+	var hold: bool = main.steamvr and main.mode == "vr"
 	if b and not b_was:
 		b_combo = false
+		b_down_at = now
+		b_fired = false
 	if b and (_pressed(0, &"ax_button") or _pressed(0, &"by_button") or _pressed(1, &"ax_button")):
 		b_combo = true
-	if not b and b_was and not b_combo:
+	if hold:
+		if b and not b_combo and not b_fired and now - b_down_at >= Settings.B_HOLD:
+			b_fired = true
+			set_open(not open)
+	elif not b and b_was and not b_combo:
 		set_open(not open)
 	b_was = b
 	if open:

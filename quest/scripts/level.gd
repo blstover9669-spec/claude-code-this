@@ -133,14 +133,9 @@ const WORLD_CLASSES := "res://data/tex/world_classes.bin"
 const TEX_FN := """// (SteamVR copy) the map's textures: a tint on each part's own color
 uniform sampler2DArray world_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_on = 1.0;
+uniform float BUMP_K = 6.0;
 const float TEX_SCALE[10] = {0.9, 0.8, 0.7, 0.45, 0.42, 0.4, 0.55, 0.5, 0.8, 0.9};
-vec3 textured(vec3 c, float a, vec3 wn, vec3 wp) {
-	vec2 uv = detail_uv(wp, wn);
-	vec2 dx = dFdx(uv);
-	vec2 dy = dFdy(uv);
-	if (tex_on < 0.5) {
-		return c;
-	}
+int tex_class(vec3 c, float a, vec3 wn) {
 	int cls = -1;
 	if (a > 0.5 && a < 0.74) {
 		cls = int((a - 0.5) * 64.0);
@@ -158,11 +153,57 @@ vec3 textured(vec3 c, float a, vec3 wn, vec3 wp) {
 			cls = 5;
 		}
 	}
-	if (cls < 0 || cls > 9) {
+	return (cls < 0 || cls > 9) ? -1 : cls;
+}
+vec3 textured(vec3 c, float a, vec3 wn, vec3 wp) {
+	vec2 uv = detail_uv(wp, wn);
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
+	if (tex_on < 0.5) {
+		return c;
+	}
+	int cls = tex_class(c, a, wn);
+	if (cls < 0) {
 		return c;
 	}
 	float k = TEX_SCALE[cls];
 	vec3 t = textureGrad(world_tex, vec3(uv * k, float(cls)), dx * k, dy * k).rgb;
+	return c * t * 2.0;
+}
+// (MORE REALISTIC SHADERS) each texture's bumps (from its own light and
+// dark), and how rough or shiny it is (the mushroom caps shine)
+const float TEX_BUMP[10] = {0.5, 0.7, 1.0, 0.6, 0.8, 1.0, 1.1, 0.25, 0.35, 0.4};
+const float TEX_ROUGH[10] = {0.85, 0.55, 0.9, 0.95, 0.72, 0.68, 0.75, 0.95, 0.32, 0.7};
+vec3 textured_hi(vec3 c, float a, vec3 wn, vec3 wp, out vec3 bn, out float rough) {
+	bn = wn;
+	rough = 0.85;
+	vec2 uv = detail_uv(wp, wn);
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
+	if (tex_on < 0.5) {
+		return c;
+	}
+	int cls = tex_class(c, a, wn);
+	if (cls < 0) {
+		return c;
+	}
+	float k = TEX_SCALE[cls];
+	vec2 tu = uv * k;
+	float layer = float(cls);
+	vec3 t = textureGrad(world_tex, vec3(tu, layer), dx * k, dy * k).rgb;
+	float e = 1.0 / 256.0;
+	float h0 = dot(t, vec3(0.3333));
+	float hu = dot(textureGrad(world_tex, vec3(tu + vec2(e, 0.0), layer), dx * k, dy * k).rgb, vec3(0.3333));
+	float hv = dot(textureGrad(world_tex, vec3(tu + vec2(0.0, e), layer), dx * k, dy * k).rgb, vec3(0.3333));
+	vec3 aw = abs(wn);
+	vec3 ta = vec3(1.0, 0.0, 0.0);
+	vec3 tb = vec3(0.0, 0.0, 1.0);
+	if (aw.y <= 0.6) {
+		ta = aw.x > aw.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+		tb = vec3(0.0, 1.0, 0.0);
+	}
+	bn = normalize(wn - ((hu - h0) * ta + (hv - h0) * tb) * TEX_BUMP[cls] * BUMP_K);
+	rough = TEX_ROUGH[cls];
 	return c * t * 2.0;
 }
 """
@@ -211,6 +252,10 @@ var world_mat: ShaderMaterial
 var textured := false
 var textures_on := true
 var tex_mats: Array = []
+## (SteamVR copy) MORE REALISTIC SHADERS on, and each material's two shaders
+## {material: [as it is, realistic]}
+var realistic := false
+var tex_codes := {}
 ## Christmas season: the whole map under snow
 ## V2.0: the Meadow's pond. Ripples glint with the sky; at Christmas it's ice.
 const WATER_SHADER := """
@@ -554,12 +599,58 @@ static func with_textures(code: String, line: String, textured_line: String) -> 
 
 
 ## (SteamVR copy) A material that draws the map's textures: the texture
-## array, and on or off like the rest.
+## array, and on or off like the rest. Its shader as it is now, and the more
+## realistic one (MORE REALISTIC SHADERS), are kept to swap between.
 func add_tex_mat(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("world_tex", load(WORLD_TEX))
 	m.set_shader_parameter("tex_on", 1.0 if textures_on else 0.0)
 	if not tex_mats.has(m):
 		tex_mats.append(m)
+	if m.shader and not tex_codes.has(m):
+		var lo: String = m.shader.code
+		tex_codes[m] = [lo, realistic_code(lo)]
+		if realistic:
+			m.shader.code = tex_codes[m][1]
+
+
+## (MORE REALISTIC SHADERS) A map shader made more realistic: softer light
+## (Burley) and shine (GGX), the textures' bumps, how rough each one is.
+static func realistic_code(code: String) -> String:
+	var hi := code.replace("render_mode diffuse_lambert, specular_disabled;", "render_mode diffuse_burley, specular_schlick_ggx;")
+	# the map: its color, bumps and shine
+	hi = hi.replace("ALBEDO = detailed(textured(COLOR.rgb, COLOR.a, normalize(wnorm), wpos), normalize(wnorm), wpos, true);\n\tROUGHNESS = 1.0;",
+		"vec3 bn_hi;\n\tfloat rg_hi;\n\tALBEDO = detailed(textured_hi(COLOR.rgb, COLOR.a, normalize(wnorm), wpos, bn_hi, rg_hi), normalize(wnorm), wpos, true);\n"
+		+ "\tNORMAL = normalize((VIEW_MATRIX * vec4(bn_hi, 0.0)).xyz);\n\tROUGHNESS = rg_hi;")
+	# under the snow: the same, and the snow a little glossy
+	hi = hi.replace(SNOW_BASE_TEX, "vec3 bn_hi;\n\tfloat rg_hi;\n\tvec3 base = detailed(textured_hi(COLOR.rgb, COLOR.a, n, wpos, bn_hi, rg_hi), n, wpos, false);")
+	if hi.contains("textured_hi(COLOR.rgb, COLOR.a, n, wpos"):
+		hi = hi.replace("\tALBEDO = c;\n\tROUGHNESS = 1.0;", "\tALBEDO = c;\n\tNORMAL = normalize((VIEW_MATRIX * vec4(mix(bn_hi, n, on_snow * 0.6), 0.0)).xyz);\n"
+			+ "\tROUGHNESS = mix(rg_hi, 0.5, on_snow);")
+	return hi
+
+
+## (SteamVR copy, the STEAMVR tab) MORE REALISTIC SHADERS: the map's shaders
+## swapped for the realistic ones (bumps, shine, softer light), richer colors,
+## softer and sharper shadows (for strong graphics cards: GTX 1080 Ti, RTX
+## and up).
+func set_realistic(on: bool) -> void:
+	realistic = on
+	for m in tex_mats:
+		var mm := m as ShaderMaterial
+		if mm.shader and tex_codes.has(mm):
+			var want: String = tex_codes[mm][1 if on else 0]
+			if mm.shader.code != want:
+				mm.shader.code = want
+	if env:
+		# (a little more contrast and color; the renderer's tonemappers and glow
+		# only washed it out, so not those)
+		env.adjustment_enabled = on
+		env.adjustment_contrast = 1.1
+		env.adjustment_saturation = 1.08
+		env.fog_sun_scatter = 0.18 if on else 0.0
+	if sun:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if on else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.shadow_blur = 1.5 if on else 1.0
 
 
 ## (SteamVR copy) The textures on or off (the STEAMVR tab).
@@ -583,7 +674,7 @@ func set_shadows(on: bool) -> void:
 	# (with shadows the sunny parts come out brighter: the sun turned down so
 	# they look like they do without)
 	sun.light_energy = SUN_ENERGY * (shadow_sun_k if on else 1.0)
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if realistic else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 60.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.6
