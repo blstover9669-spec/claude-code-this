@@ -504,6 +504,93 @@ func _xmas_check() -> Dictionary:
 	return res
 
 
+## (REAL SCRAMBLE) the realistic fuzzes: on you, every shrmonk and other
+## players; the normal parts out of sight, hats and all still there; back to
+## normal for the monster, ghosts and paws over a menu; colors, blinking.
+func _realfuzz_check() -> Dictionary:
+	var res := {}
+	RealLib.add_globals()
+	var fz := RealFuzz.new()
+	m.level.add_child(fz)
+	fz.build(m)
+	var cam := P.head + Vector3(0, 0, 2)
+	fz.update(DT, cam, 0.0)
+	res["everyone_dressed"] = fz.suits.size() == 1 + m.bots.size()
+	var gone := func(v: Node) -> bool: return (v as GeometryInstance3D).visibility_range_begin > 1000.0
+	var me: RealFuzz.Suit = fz.suits[P]
+	res["normal_parts_out_of_sight"] = gone.call(P.body_mesh) and gone.call(P.body_eyes) and gone.call(P.mouth_node) and gone.call(P.paws[0]) and gone.call(P.paws[1]) and gone.call(P.hands[0].arm) and gone.call(m.bots[0].body)
+	var hidden := true
+	for q in me.pairs:
+		for k in q[1]:
+			hidden = hidden and (k as Node3D).visible
+	res["real_parts_on"] = hidden and me.pairs.size() >= 9
+	# the hat on top isn't hidden with it
+	P.owned = PackedStringArray(["cap"])
+	P.set_hat("cap")
+	res["hat_stays"] = P.hat_mesh != null and P.hat_mesh.visibility_range_begin < 1.0
+	P.set_hat("")
+	# its color follows yours
+	P.set_color(3)
+	fz.update(DT, cam, 0.0)
+	res["your_color"] = (me.skins["body"][0] as ShaderMaterial).get_shader_parameter("tint") == P.body_mat.albedo_color \
+		and (me.furs["hand"][0][0] as ShaderMaterial).get_shader_parameter("tint") == P.hand_mat.albedo_color
+	P.set_color(0)
+	# blinks with the normal eyes
+	var up: Node3D = me.lids[0][0]
+	P.body_eyes.scale.y = 1.0
+	for i in range(20):
+		fz.update(DT, cam, 0.0)
+	var open := up.rotation.x
+	P.body_eyes.scale.y = 0.12
+	for i in range(12):
+		fz.update(DT, cam, 0.0)
+	res["eyelids_blink"] = up.rotation.x - open > 0.5
+	P.body_eyes.scale.y = 1.0
+	# a paw over a menu: the normal one (it can be drawn on top)
+	P.paws[1].material_override = P.hand_over_mat
+	fz.update(DT, cam, 0.0)
+	res["paw_over_a_menu"] = not gone.call(P.paws[1]) and gone.call(P.paws[0])
+	P.paws[1].material_override = P.hand_mat
+	fz.update(DT, cam, 0.0)
+	res["paw_back"] = gone.call(P.paws[1])
+	# see-through (a ghost): the normal look; and back
+	P.body_mat.albedo_color.a = 0.35
+	fz.update(DT, cam, 0.0)
+	res["ghost_is_the_normal_one"] = not gone.call(P.body_mesh) and not me.on
+	P.body_mat.albedo_color.a = 1.0
+	fz.update(DT, cam, 0.0)
+	res["and_back"] = gone.call(P.body_mesh) and me.on
+	# another player
+	var av := RemoteAvatar.new()
+	m.add_child(av)
+	av.setup(m.level.meshes, m.fonts, m.level.phys, m.fx)
+	av.set_profile("SKY", 2, "cap", "", false)
+	fz.dress_avatar(av)
+	res["other_players"] = fz.suits.has(av) and gone.call(av.body_mesh) and (fz.suits[av] as RealFuzz.Suit).balls.size() == 2
+	av.free()
+	fz.update(DT, cam, 0.0)
+	res["gone_when_they_leave"] = fz.suits.size() == 1 + m.bots.size()
+	# fewer hairs far away
+	fz.update(DT, m.bots[0].body.global_position + Vector3(0, 0, 1), 0.0)
+	var near: int = (fz.suits[m.bots[0]].furs["body"][0][1] as MultiMesh).visible_instance_count
+	fz.update(DT, m.bots[0].body.global_position + Vector3(0, 0, 30), 0.0)
+	var far: int = (fz.suits[m.bots[0]].furs["body"][0][1] as MultiMesh).visible_instance_count
+	res["hair_layers_near_far"] = [near, far]
+	res["fewer_far_away"] = m.bots[0].is_visible_in_tree() == false or (near > 20 and far < 8)
+	var t0 := Time.get_ticks_usec()
+	for i in range(100):
+		fz.update(DT, cam, 0.0)
+	res["ms_a_frame"] = snappedf((Time.get_ticks_usec() - t0) / 100000.0, 0.01)
+	for who in fz.suits:
+		var s: RealFuzz.Suit = fz.suits[who]
+		fz._show(s, false)
+		for q in s.pairs:
+			for k in q[1]:
+				(k as Node).queue_free()
+	fz.queue_free()
+	return res
+
+
 ## (REAL SCRAMBLE) eating a mushroom: you pick a real-looking one out of the
 ## ground, chew and swallow it, and then 3 real-life things, in order (energy,
 ## tummy ache, sleepy), a warning about wild ones, and you're fine again.
@@ -8886,17 +8973,19 @@ func run(main) -> void:
 	out["colliders"] = m.level.phys.count
 	out["nav_nodes"] = m.level.nav.n
 	out["nav_edges"] = m.level.nav.e_to.size()
-	# -- --only=NAME runs just one check (mine, shop, ...)
+	# -- --only=NAME runs just one check (mine, shop, ...); basics: just the
+	# ones without a name of their own
+	var basics := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -8908,6 +8997,9 @@ func run(main) -> void:
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
 					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
 					"mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
+			if only == "basics":
+				basics = true
+				break
 			# (several, one after the other: --only=vents,roles)
 			for one in only.split(","):
 				var got = await checks[one].call()
@@ -8999,6 +9091,8 @@ func run(main) -> void:
 	print("SELFTEST_VOID ", JSON.stringify(_void_check()))
 	print("SELFTEST_MOD ", JSON.stringify(_mod_check()))
 	print("SELFTEST_GLOW ", JSON.stringify(_glow_check()))
+	if basics:
+		return
 	print("SELFTEST_MINE ", JSON.stringify(_mine_check()))
 	print("SELFTEST_SHOP ", JSON.stringify(_shop_check()))
 	print("SELFTEST_COMBO ", JSON.stringify(_combo_check()))
@@ -9040,6 +9134,7 @@ func run(main) -> void:
 	print("SELFTEST_REALROPE ", JSON.stringify(_realrope_check()))
 	print("SELFTEST_REALSOUND ", JSON.stringify(_realsound_check()))
 	print("SELFTEST_REALEAT ", JSON.stringify(_realeat_check()))
+	print("SELFTEST_REALFUZZ ", JSON.stringify(_realfuzz_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
@@ -9049,6 +9144,13 @@ func run(main) -> void:
 	print("SELFTEST_CONSTRUCTION ", JSON.stringify(_construction_check()))
 	print("SELFTEST_MINEISLAND ", JSON.stringify(_mine_island_check()))
 
+	print("SELFTEST_SIM ", JSON.stringify(_sim_check()))
+	# last, as it breaks the world on purpose
+	print("SELFTEST_HOLLOW ", JSON.stringify(_hollow_check()))
+	m.game.stop_round(true)
+
+
+func _sim_check() -> Dictionary:
 	# 8. bot-only rounds of every mode
 	var g: Game = m.game
 	var sim := {}
@@ -9115,10 +9217,7 @@ func run(main) -> void:
 	sim["bots_hidden_after_reset"] = hidden
 	sim["ms_per_bot_frame"] = snappedf((Time.get_ticks_usec() - tb) / 1000.0 / frames, 0.001)
 	sim["worst_frame_ms"] = snappedf(worst, 0.01)
-	print("SELFTEST_SIM ", JSON.stringify(sim))
-	# last, as it breaks the world on purpose
-	print("SELFTEST_HOLLOW ", JSON.stringify(_hollow_check()))
-	g.stop_round(true)
+	return sim
 
 
 ## (V2.8.0) DEV SETTINGS and the Developer menu (B): who gets it, the switch,
