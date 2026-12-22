@@ -507,6 +507,124 @@ func _xmas_check() -> Dictionary:
 ## Swinging ropes: hanging clear of everything; grab one with grip while
 ## running at it and you swing (the hand stays on the rope), let go and you
 ## fling off; grab higher with the other hand to climb.
+## (REAL SCRAMBLE) the real rope physics on the island's ropes: they hang
+## straight, keep their length, sway in the wind, stretch and bounce with you
+## on them, whip when you let go, don't fold, lie on what they touch, and go
+## back to the normal ones.
+func _realrope_check() -> Dictionary:
+	var res := {}
+	var rp: Ropes = m.ropes
+	var ph: Phys = m.level.phys
+	RealLib.add_globals()
+	var wind := RealWind.new()
+	wind.strength = 0.0
+	wind._want = 0.0
+	wind._next = 1e9
+	var rr := RealRopes.new()
+	m.level.add_child(rr)
+	rr.build(rp, wind, null)
+	rp.fake = {"0:grip": 0.0, "1:grip": 0.0}
+	P.head_local = Vector3(0, 1.6, 0)
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.6, -0.1)
+	P.hands[1].local = P.head_local + Vector3(0.0, 0.45, -0.1)
+	_place(Vector3(2, 1.6, 9), 0.0)
+	P.update_vr(DT, now)
+	rr.cam = Vector3(0, 3, 0)
+	var length := func(r: int) -> float:
+		var l := 0.0
+		for i in range(RealRopes.N):
+			l += (rr.pts[r][i + 1] as Vector3).distance_to(rr.pts[r][i])
+		return l
+	var step := func(n: int) -> void:
+		for i in range(n):
+			wind.clock += DT
+			rp.update(DT, now)
+			P.update_vr(DT, now)
+			now += DT
+	var t0 := Time.get_ticks_usec()
+	step.call(180)
+	res["ms_a_frame_5_ropes"] = snappedf((Time.get_ticks_usec() - t0) / 180.0 / 1000.0, 0.01)
+	var worst := 0.0
+	var lean := 0.0
+	for r in range(5):
+		worst = maxf(worst, absf(length.call(r) / rp._len(r) - 1.0))
+		var e: Vector3 = (rr.pts[r][RealRopes.N] as Vector3) - rp._anchor(r)
+		lean = maxf(lean, Vector2(e.x, e.z).length())
+	res["hangs_still_and_straight"] = worst < 0.03 and lean < 0.06
+	res["length_off_pct"] = snappedf(worst * 100.0, 0.1)
+	# a good wind: they lean with it
+	wind.strength = 1.2
+	wind.angle = 0.0
+	step.call(300)
+	var blown := 0.0
+	for r in range(5):
+		blown = maxf(blown, (rr.pts[r][RealRopes.N] as Vector3).x - rp._anchor(r).x)
+	res["wind_pushes_them_m"] = snappedf(blown, 0.02)
+	res["sways_in_wind"] = blown > 0.05 and blown < 2.5
+	wind.strength = 0.0
+	step.call(400)
+	# grab one on the run: it stretches a little, bounces, holds
+	var a0: Vector3 = Ropes.ROPES[0][0]
+	var l0: float = Ropes.ROPES[0][1]
+	var at := a0 + Vector3(0, -l0 + 1.0, 0)
+	_place(at - (P.hands[1].local - P.head_local), 0.0)
+	P.update_vr(DT, now)
+	P.vel = Vector3(3.0, -1.5, 0)
+	rp.fake["1:grip"] = 1.0
+	step.call(1)
+	res["grabbed"] = P.rope_on and rp.swing_rope == 0
+	var st := {"most": 0.0, "nan": false, "fold": 9.0, "far": 0.0, "off": 0.0}
+	for i in range(int(4.0 / DT)):
+		step.call(1)
+		st["most"] = maxf(st["most"], rp.swing_p.distance_to(a0) / rp.swing_s)
+		st["far"] = maxf(st["far"], Vector2(P.hands[1].pos.x - a0.x, P.hands[1].pos.z - a0.z).length())
+		st["off"] = maxf(st["off"], rp._closest(0, P.hands[1].pos)[0])
+		for k in range(1, RealRopes.N):
+			var p: PackedVector3Array = rr.pts[0]
+			st["nan"] = st["nan"] or is_nan(p[k].x)
+			st["fold"] = minf(st["fold"], p[k + 1].distance_to(p[k - 1]) / (2.0 * l0 / RealRopes.N))
+	res["stretch_most_pct"] = snappedf((st["most"] - 1.0) * 100.0, 0.1)
+	res["stretches_like_a_rope"] = st["most"] > 1.008 and st["most"] < 1.0 + RealRopes.STRETCH * 3.05
+	res["you_swing"] = st["far"] > 1.0
+	res["hand_stays_on_it"] = st["off"] < 0.2
+	res["hand_off_rope_m"] = snappedf(st["off"], 0.001)
+	res["no_sharp_folds"] = st["fold"] > 0.35 and not st["nan"]
+	res["folds_least"] = snappedf(st["fold"], 0.01)
+	# let go: you fly on, and the rope swings by itself
+	rp.fake["1:grip"] = 0.0
+	step.call(1)
+	var fling := P.vel.length()
+	_place(Vector3(2, 1.6, 9), 0.0)
+	step.call(30)
+	var e1: Vector3 = rr.pts[0][RealRopes.N]
+	step.call(20)
+	var e2: Vector3 = rr.pts[0][RealRopes.N]
+	res["let_go"] = not P.rope_on and fling > 0.2
+	res["rope_keeps_swinging"] = e1.distance_to(e2) > 0.05
+	# a hand can push it without holding it
+	step.call(500)
+	var mid: Vector3 = rr.pts[1][20]
+	_place(mid - Vector3(0.3, 0.0, 0.0) - (P.hands[1].local - P.head_local), 0.0)
+	var pushed := {"far": 0.0}
+	for i in range(30):
+		P.rig_pos.x += 0.012
+		P.vel = Vector3.ZERO
+		step.call(1)
+		pushed["far"] = maxf(pushed["far"], ((rr.pts[1][20] as Vector3) - mid).length())
+	res["hands_push_it"] = pushed["far"] > 0.03
+	# the rest of the game sees the same rope; and back to normal
+	var same: bool = (rp.pts[0] as PackedVector3Array).size() == Ropes.SEGS + 1 and (rp.pts[0][Ropes.SEGS] as Vector3).distance_to(rr.pts[0][RealRopes.N]) < 0.001
+	rr.set_on(false)
+	step.call(700)
+	res["same_rope_for_the_game"] = same
+	res["normal_again"] = (rp.segs[0][0] as Node3D).visible
+	rp.real = null
+	rr.queue_free()
+	rp.fake = {}
+	_reset(Vector3(2, 1.5, 9))
+	return res
+
+
 func _rope_check() -> Dictionary:
 	var res := {}
 	var rp: Ropes = m.ropes
@@ -8440,7 +8558,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -8581,6 +8699,7 @@ func run(main) -> void:
 	print("SELFTEST_FIN ", JSON.stringify(_fin_check()))
 	print("SELFTEST_STEAMVR ", JSON.stringify(_steamvr_check()))
 	print("SELFTEST_REAL ", JSON.stringify(_real_check()))
+	print("SELFTEST_REALROPE ", JSON.stringify(_realrope_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))

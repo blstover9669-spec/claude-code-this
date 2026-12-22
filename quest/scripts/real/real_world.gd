@@ -27,6 +27,8 @@ var small := {}
 var grass: RealGrass
 var water: RealWater
 var clouds: RealClouds
+var ropes: RealRopes
+var wind_now := RealWind.new()
 var wind := Vector3(0.6, 0.0, 0.35)
 
 
@@ -101,6 +103,11 @@ func build() -> void:
 	add_child(clouds)
 	clouds.build(level)
 	_mine_look()
+	step.call(0.98, "the ropes")
+	await get_tree().process_frame
+	ropes = RealRopes.new()
+	add_child(ropes)
+	ropes.build(main.ropes, wind_now, mats["rope"])
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
@@ -193,6 +200,7 @@ func show_real(on: bool) -> void:
 		if c is WorldEnvironment:
 			(c as WorldEnvironment).environment = sky.env if on else level.env
 	water.set_deep(on)
+	ropes.set_on(on)
 	if not on:
 		level.set_night(level.night)
 
@@ -317,7 +325,26 @@ func update(dt: float, cam: Vector3) -> void:
 	if main.shot_path == "":
 		_quality(dt)
 	_follow_objects()
-	RenderingServer.global_shader_parameter_set("real_wind", Vector4(wind.x, 0.55, wind.z, clock))
+	wind_now.update(dt)
+	wind = wind_now.dir() * wind_now.strength
+	RenderingServer.global_shader_parameter_set("real_wind", wind_now.packed())
+	ropes.cam = cam
+	# hands and bodies push the grass aside
+	var push := [Vector4(0, -999, 0, 0.1), Vector4(0, -999, 0, 0.1), Vector4(0, -999, 0, 0.1), Vector4(0, -999, 0, 0.1)]
+	if main.mode != "freecam" and main.mode != "attract":
+		var pl: VRPlayer = main.player
+		for i in range(2):
+			var hp: Vector3 = pl.hands[i].pos
+			push[i] = Vector4(hp.x, hp.y, hp.z, 0.17)
+		push[2] = Vector4(pl.body_pos.x, pl.body_pos.y - 0.1, pl.body_pos.z, 0.42)
+	var close := 30.0
+	for b in main.bots:
+		var bd: float = b.global_position.distance_squared_to(cam)
+		if b.visible and bd < close:
+			close = bd
+			push[3] = Vector4(b.global_position.x, b.global_position.y - 0.12, b.global_position.z, 0.45)
+	for i in range(4):
+		RenderingServer.global_shader_parameter_set("real_push%d" % i, push[i])
 	sky.update(dt, wind)
 	grass.look(cam, clock)
 	var movers := {}

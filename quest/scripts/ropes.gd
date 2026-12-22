@@ -71,6 +71,9 @@ var arm_yaw := 0.0
 ## and their heads and bodies (which push the ropes aside like yours do)
 var others: Array = []
 var other_bodies := PackedVector3Array()
+## (REAL SCRAMBLE, the SteamVR copy) the island's ropes done for real: see
+## RealRopes (null: the normal ones)
+var real = null
 
 
 func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx) -> void:
@@ -187,7 +190,9 @@ func update(dt: float, now: float) -> void:
 		swing_p += swing_v * dt
 		var d := swing_p - a
 		var l := d.length()
-		if l > swing_s:
+		if _is_real(swing_rope):
+			real.hang(dt, a)
+		elif l > swing_s:
 			# the rope is taut: keep to its length, lose the outward motion
 			var dn := d / l
 			swing_p = a + dn * swing_s
@@ -203,6 +208,10 @@ func update(dt: float, now: float) -> void:
 		player.rope_on = false
 	_simulate(dt, now, true)
 	_draw()
+
+
+func _is_real(r: int) -> bool:
+	return real != null and real.on and r < real.count
 
 
 ## Nearest point on a rope to a spot: [distance, how far down the rope].
@@ -362,7 +371,11 @@ func _simulate(dt: float, now: float, push_body: bool) -> void:
 	var g := Vector3(0, -9.8, 0) * dt * dt
 	var head := player.head
 	var body := player.body_pos
+	if real != null and real.on:
+		real.simulate(dt, push_body)
 	for r in range(defs.size()):
+		if _is_real(r):
+			continue
 		var p: PackedVector3Array = pts[r]
 		var o: PackedVector3Array = old[r]
 		var wind := Vector3(sin(now * 0.7 + r), 0, cos(now * 0.53 + r * 2.0)) * 0.02 * dt * dt
@@ -427,6 +440,8 @@ static func _push_out(q: Vector3, c: Vector3, rad: float) -> Vector3:
 
 func _draw() -> void:
 	for r in range(defs.size()):
+		if _is_real(r):
+			continue
 		var p: PackedVector3Array = pts[r]
 		var list: Array = segs[r]
 		for i in range(SEGS):
