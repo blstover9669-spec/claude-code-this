@@ -544,8 +544,8 @@ void fragment() {
 		c = mix(c, vec3(0.70, 0.17, 0.02), smoothstep(0.86, 1.02, t + (a - 0.5) * 0.25) * 0.65);
 		c *= 0.82 + 0.36 * b;
 		c *= 1.0 - 0.13 * smoothstep(0.80, 1.0, t) * (0.5 + 0.5 * ray2);
-		r = 0.30;
-		coat = 0.75;
+		r = 0.36;
+		coat = 0.45;
 		sss = vec3(0.55, 0.06, 0.02);
 	} else if (kind < 2.5) {
 		// violet webcap: dark felt, a little scaly
@@ -559,8 +559,8 @@ void fragment() {
 		c = mix(vec3(0.62, 0.13, 0.20), vec3(0.80, 0.36, 0.38), smoothstep(0.1, 1.0, t + (a - 0.5) * 0.5));
 		c *= 0.90 + 0.2 * b;
 		c *= 1.0 - 0.10 * smoothstep(0.55, 1.0, t) * (0.5 + 0.5 * ray2);
-		r = 0.34;
-		coat = 0.6;
+		r = 0.46;
+		coat = 0.22;
 		sss = vec3(0.70, 0.22, 0.22);
 	} else if (kind < 4.5) {
 		// bracket: a ring for every spell of growing
@@ -605,7 +605,7 @@ void fragment() {
 	ROUGHNESS = r;
 	SPECULAR = 0.45;
 	CLEARCOAT = coat * (1.0 - s);
-	CLEARCOAT_ROUGHNESS = 0.13;
+	CLEARCOAT_ROUGHNESS = 0.20;
 	BACKLIGHT = sss * 0.35 * (1.0 - s);
 	AO = v;
 	AO_LIGHT_AFFECT = 0.1;
@@ -726,7 +726,7 @@ uniform float glow = 0.0;
 //VARY
 void fragment() {
 	// quartz: clear with a tint, veils and cracks inside it
-	vec3 tint = mix(vec3(0.55, 0.80, 0.90), vec3(0.62, 0.46, 0.86), UV2.x);
+	vec3 tint = mix(vec3(0.26, 0.62, 0.80), vec3(0.44, 0.20, 0.78), UV2.x);
 	vec3 g = normalize(wn);
 	vec3 vw = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	vec3 rd = refract(-vw, g, 1.0 / 1.45);
@@ -746,7 +746,7 @@ void fragment() {
 	// lines across every face, as they grow
 	float st = n3(vec3(0.3, UV.y * 3.7, COLOR.g * 5.0));
 	vec3 nn = normalize(g + n3g(op * 1.1) * 0.05 + vec3(0.0, (st - 0.5) * 0.10, 0.0));
-	ALBEDO = mix(tint * 0.10, vec3(0.82, 0.85, 0.90), clamp(veil * 1.1, 0.0, 0.85));
+	ALBEDO = mix(tint * 0.12, mix(vec3(0.80, 0.84, 0.90), tint * 1.1, 0.62), clamp(veil * 0.95, 0.0, 0.70));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
 	ROUGHNESS = mix(0.05, 0.28, clamp(veil + smoothstep(0.55, 0.7, st) * 0.3, 0.0, 1.0));
 	SPECULAR = 0.65;
@@ -754,7 +754,7 @@ void fragment() {
 	BACKLIGHT = tint * 0.8;
 	AO = mix(COLOR.r, 1.0, 0.3);
 	// the light that gets inside comes back out
-	vec3 inside = tint * tint * (real_bounce.rgb * 1.6 + vec3(0.06, 0.08, 0.11) * real_sun.w);
+	vec3 inside = tint * (0.35 + 0.65 * tint) * (real_bounce.rgb * 1.6 + vec3(0.06, 0.08, 0.11) * real_sun.w);
 	EMISSION = inside * (0.25 + veil * 0.8 + bright * 3.0) + tint * glow * (0.10 + bright * 1.4 + veil * 0.25);
 }
 """
@@ -1041,6 +1041,68 @@ static func noise3() -> ImageTexture3D:
 		_noise.create(Image.FORMAT_RGBA8, n, n, n, true, all)
 	return _noise
 
+
+## The rising lava: black crust in drifting plates, glowing where it tears
+## open. (`ice`, in winter: ice floes on black, freezing water.)
+const LAVA := """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
+uniform float ice = 0.0;
+uniform float power = 1.0;
+//LIB
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wp.xz;
+	float tm = TIME * mix(1.0, 0.35, ice);
+	mat2 r1 = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	vec2 drift = vec2(0.012, 0.007) * tm;
+	vec3 w = n3g(vec3(p * 0.019, 0.3 + tm * 0.0020));
+	float big = n3(vec3(p * 0.043 + w.xy * 0.040 + drift * 0.30, tm * 0.0030));
+	float mid = n3(vec3(r1 * p * 0.117 + w.yz * 0.050 + drift * 0.55, 0.4 + tm * 0.0060));
+	float sml = n3(vec3(r1 * p * 0.53 + w.xz * 0.05 + drift * 1.6, 0.7 + tm * 0.0100));
+	float tiny = n3(vec3(p * 2.9 + drift * 3.0, 0.2));
+	// where two plates meet
+	float c1 = 1.0 - abs(big - 0.5) * 9.0;
+	float c2 = 1.0 - abs(mid - 0.52) * 11.0;
+	float heat = max(c1, c2 * 0.80 * smoothstep(0.30, 0.55, big + (sml - 0.5) * 0.3)) + (sml - 0.5) * 0.70 + (tiny - 0.5) * 0.22;
+	float d = length(VERTEX);
+	float far = smoothstep(35.0, 150.0, d);
+	float open = mix(smoothstep(0.10, 0.85, heat), 0.20, far);
+	vec3 g = n3g(vec3(r1 * p * 0.53 + w.xz * 0.05 + drift * 1.6, 0.7 + tm * 0.0100)) * 0.55 + n3g(vec3(p * 2.9 + drift * 3.0, 0.2)) * 0.45;
+	g.xz *= 1.0 - far;
+	vec3 nn = normalize(vec3(-g.x, 1.6, -g.y) * vec3(1.0 - open * 0.7, 1.0, 1.0 - open * 0.7));
+	vec3 c;
+	float r;
+	vec3 e = vec3(0.0);
+	if (ice < 0.5) {
+		// ropes of cooled crust, still a bit glassy
+		float rope_ = 0.5 + 0.5 * sin((big * 60.0 + sml * 9.0));
+		c = mix(vec3(0.012, 0.010, 0.010), vec3(0.055, 0.047, 0.043), sml * 0.7 + tiny * 0.3) * (0.7 + 0.5 * rope_);
+		r = mix(0.52, 0.80, tiny);
+		float o2 = open * open;
+		e = vec3(0.090, 0.0045, 0.0) * smoothstep(-0.45, 0.45, mix(heat, 0.0, far))
+			+ vec3(1.05, 0.125, 0.008) * o2
+			+ vec3(0.95, 0.46, 0.065) * o2 * o2 * o2;
+		e *= (0.80 + 0.35 * tiny + 0.10 * sin(tm * 1.3 + big * 30.0)) * power;
+		r = mix(r, 0.35, open);
+	} else {
+		float sn = smoothstep(0.35, 0.7, sml + tiny * 0.3);
+		c = mix(vec3(0.17, 0.29, 0.35), vec3(0.47, 0.53, 0.58), sn);
+		r = mix(0.22, 0.85, sn);
+		c = mix(c, vec3(0.006, 0.020, 0.028), open);
+		r = mix(r, 0.04, open);
+		nn = normalize(mix(nn, normalize(vec3(-g.x * 0.12, 1.0, -g.y * 0.12)), open));
+		// a raised rim round each floe
+		c = mix(c, vec3(0.55, 0.60, 0.64), smoothstep(0.0, 0.35, open) * smoothstep(0.62, 0.35, open) * (1.0 - far));
+	}
+	ALBEDO = c;
+	NORMAL = normalize((VIEW_MATRIX * vec4(nn * (FRONT_FACING ? 1.0 : -1.0), 0.0)).xyz);
+	ROUGHNESS = r;
+	SPECULAR = 0.5;
+	EMISSION = e;
+}
+"""
 
 ## Where hairs grow: fine, evenly spaced specks in 3 directions (repeats).
 static func hair3() -> ImageTexture3D:

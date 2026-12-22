@@ -25,6 +25,9 @@ var moved := {}
 var hole_was := Vector4(0, 0, 0, -1)
 var small := {}
 var map_root: Node3D
+var lava_mat: ShaderMaterial
+var lava_plain: Material
+var lava_light: DirectionalLight3D
 var grass: RealGrass
 var water: RealWater
 var clouds: RealClouds
@@ -108,6 +111,16 @@ func build() -> void:
 	add_child(clouds)
 	clouds.build(level)
 	_mine_look()
+	# lava lights everything from underneath
+	lava_plain = level.lava.material_override
+	lava_mat = RealLib.mat(RealLib.LAVA, {}, {"ice": 1.0 if snowy else 0.0})
+	lava_light = DirectionalLight3D.new()
+	lava_light.rotation = Vector3(PI * 0.5, 0, 0)
+	lava_light.light_color = Color(1.0, 0.30, 0.06)
+	lava_light.light_specular = 0.2
+	lava_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	lava_light.visible = false
+	add_child(lava_light)
 	step.call(0.98, "the ropes")
 	await get_tree().process_frame
 	ropes = RealRopes.new()
@@ -217,6 +230,8 @@ func _mine_look() -> void:
 ## its pieces on and off as they need.)
 func show_real(on: bool) -> void:
 	shown = on
+	if not on and water.murky:
+		water.murk(sky.env, false, Vector3.ZERO)
 	for n in [sky, grass, water, clouds, ropes]:
 		if n:
 			(n as Node3D).visible = on
@@ -238,6 +253,9 @@ func show_real(on: bool) -> void:
 				(mi as VisualInstance3D).layers = 0
 			elif not on and (mi as VisualInstance3D).layers == 0:
 				(mi as VisualInstance3D).layers = int(mi.get_meta("real_layers", 1))
+	level.lava.material_override = lava_mat if on else lava_plain
+	if not on:
+		lava_light.visible = false
 	level.sun.visible = not on
 	level.sky_fill.visible = not on
 	level.ground_fill.visible = not on
@@ -292,6 +310,7 @@ func warm_up() -> void:
 ## it's too long (0 nothing ... 6 everything that can be).
 var gpu_ms := 0.0
 var steps_down := 0
+var scale_was := 1.0
 var judge_at := 8.0
 const STEPS := ["everything on", "less grass", "softer corners off", "smaller shadows", "a little less sharp", "still less grass", "less sharp"]
 
@@ -299,6 +318,7 @@ const STEPS := ["everything on", "less grass", "softer corners off", "smaller sh
 func _quality(dt: float) -> void:
 	var vp := get_viewport().get_viewport_rid()
 	if judge_at == 8.0:
+		scale_was = get_viewport().scaling_3d_scale
 		RenderingServer.viewport_set_measure_render_time(vp, true)
 	var ms := RenderingServer.viewport_get_measured_render_time_gpu(vp)
 	gpu_ms = lerpf(gpu_ms, ms, minf(1.0, dt * 1.5)) if gpu_ms > 0.0 else ms
@@ -326,11 +346,8 @@ func _apply_steps() -> void:
 	sky.env.ssao_enabled = s < 2
 	RenderingServer.directional_shadow_atlas_set_size(4096 if s < 3 else 2048, true)
 	sky.sun.directional_shadow_max_distance = 90.0 if s < 3 else 60.0
-	var k := 1.0 if s < 4 else (0.85 if s < 6 else 0.72)
-	if main.xr_on and main.xr_interface and "render_target_size_multiplier" in main.xr_interface:
-		main.xr_interface.set("render_target_size_multiplier", k)
-	else:
-		get_viewport().scaling_3d_scale = k
+	# (works in the headset too, at once)
+	get_viewport().scaling_3d_scale = scale_was * (1.0 if s < 4 else (0.85 if s < 6 else 0.72))
 	print("REAL quality: %s (%.1f ms a frame)" % [STEPS[s], gpu_ms])
 
 
@@ -349,6 +366,24 @@ func tour(path: String) -> void:
 		var a := Vector3(v[1][0], v[1][1], v[1][2])
 		var b := Vector3(v[2][0], v[2][1], v[2][2])
 		main._look(a, b)
+		if v.size() > 5:
+			# (a shrmonk, or the little mushrooms, put where you look)
+			if String(v[5]).contains("bot"):
+				for i in range(mini(3, main.bots.size())):
+					var bt: Bot = main.bots[i]
+					bt.set_process(false)
+					bt.position = b + Vector3(-0.9 + i * 0.9, 0.0, -0.2 * (i % 2))
+					var f := a - bt.position
+					bt.rotation = Vector3(0, atan2(f.x, f.z) + 0.25 * (i - 1), 0)
+			if String(v[5]).contains("shroom"):
+				for i in range(4):
+					var sh: Dictionary = main.glowshrooms.shrooms[i]
+					sh["alive"] = true
+					sh["node"].visible = true
+					sh["pos"] = Vector3(b.x - 0.24 + i * 0.16, b.y, b.z + 0.10 * (i % 2))
+			if String(v[5]).begins_with("lava"):
+				main.game.set_process(false)
+				lava_at = float(String(v[5]).substr(4))
 		if v.size() > 3:
 			sky.clock = float(v[3])
 		for i in range(int(v[4]) if v.size() > 4 else 2):
@@ -358,9 +393,14 @@ func tour(path: String) -> void:
 	OS.kill(OS.get_process_id())
 
 
+var lava_at := INF
+
+
 func update(dt: float, cam: Vector3) -> void:
 	if not ready_now:
 		return
+	if lava_at != INF:
+		level.set_lava(lava_at, true)
 	clock += dt
 	var there := _elsewhere()
 	if there == shown:
@@ -409,6 +449,13 @@ func update(dt: float, cam: Vector3) -> void:
 	(mats["glow"] as ShaderMaterial).set_shader_parameter("glow", 0.10 + n * 1.5)
 	(mats["crystal"] as ShaderMaterial).set_shader_parameter("glow", n * 0.35)
 	clouds.update(cam, sky, level.hard_on)
+	if water.murky or RealWater.in_pond(cam):
+		water.murk(sky.env, RealWater.in_pond(cam), sky.daylight())
+	if main.mode == "vr" or main.mode == "vrsim" or main.mode == "desktop":
+		main.player.vel = RealWater.swim(main.player.vel, main.player.head - Vector3(0, 0.25, 0), dt)
+	lava_mat.set_shader_parameter("power", lerpf(1.0, 0.30, n))
+	lava_light.visible = level.lava_k > 0.01 and not snowy
+	lava_light.light_energy = level.lava_k * (1.5 + 0.10 * sin(clock * 2.1) + 0.06 * sin(clock * 5.3))
 	level.fireflies.visible = n > 0.05 and not snowy
 	(level.fireflies.material_override as ShaderMaterial).set_shader_parameter("night", n)
 

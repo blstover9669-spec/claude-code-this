@@ -102,8 +102,15 @@ void vertex() {
 void fragment() {
 	if (len < 0.03) discard;
 	// the hairs: thick at the foot, thin at the tip, some shorter than others
-	float a = texture(hair3, op * dens).r;
-	float b = n3(op * dens * 1.3 + 0.31);
+	// (never finer than you can see: further off, thicker tufts of it)
+	float fp = length(fwidth(op)) * dens * 13.0;
+	float lv = max(log2(fp * 1.9 + 0.0001), 0.0);
+	float l0 = floor(lv);
+	float lf = lv - l0;
+	float d0 = dens * exp2(-l0);
+	float a = mix(texture(hair3, op * d0).r, texture(hair3, op * d0 * 0.5 + 0.37).r, lf);
+	a = clamp(0.5 + (a - 0.5) * (1.0 + 0.38 * sin(lf * PI)), 0.0, 1.0);
+	float b = mix(n3(op * d0 * 1.3 + 0.31), n3(op * d0 * 0.65 + 0.31), lf);
 	float cl = n3(op * 5.3 + 0.7);
 	float v = a;
 	float need = 0.30 + pow(h, 1.35) * (0.64 + 0.42 * (0.5 - cl) + 0.5 * (0.5 - b));

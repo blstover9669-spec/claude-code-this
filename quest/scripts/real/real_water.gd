@@ -179,6 +179,8 @@ var probe_t := 0.0
 ## RealWorld sets it: a splash or a plop was made (where, how hard)
 var on_splash: Callable
 var drop_fx: CPUParticles3D
+var murky := false
+var clear_fog := []
 var phys: Phys
 
 
@@ -229,6 +231,36 @@ static func bed(x: float, z: float) -> float:
 
 static func in_pond(p: Vector3) -> bool:
 	return p.y < WATER_Y and p.y > -1.4 and bed(p.x, p.z) < WATER_Y
+
+
+## How you move with your body in it: slower and slower, and nearly floating.
+static func swim(vel: Vector3, body: Vector3, dt: float) -> Vector3:
+	if not in_pond(body):
+		return vel
+	return vel * exp(-2.4 * dt) + Vector3(0, 9.8 * 0.80 * dt, 0)
+
+
+## Your eyes are under (or out again): green and murky, you can't see far.
+func murk(env: Environment, under: bool, light: Vector3) -> void:
+	if under == murky and not under:
+		return
+	if under and not murky:
+		clear_fog = [env.fog_density, env.fog_aerial_perspective, env.fog_sky_affect, env.fog_sun_scatter, env.fog_light_color, env.fog_light_energy]
+		env.fog_density = 0.95
+		env.fog_aerial_perspective = 0.0
+		env.fog_sky_affect = 1.0
+		env.fog_sun_scatter = 0.0
+	murky = under
+	if under:
+		env.fog_light_color = Color(0.36, 0.52, 0.27) if not snowy else Color(0.24, 0.42, 0.44)
+		env.fog_light_energy = 0.20 * maxf(light.x * 0.3 + light.y * 0.6 + light.z * 0.1, 0.004)
+	else:
+		env.fog_density = clear_fog[0]
+		env.fog_aerial_perspective = clear_fog[1]
+		env.fog_sky_affect = clear_fog[2]
+		env.fog_sun_scatter = clear_fog[3]
+		env.fog_light_color = clear_fog[4]
+		env.fog_light_energy = clear_fog[5]
 
 
 func _surface() -> ArrayMesh:

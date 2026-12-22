@@ -100,7 +100,7 @@ def body(p):
     m = np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1)
     d = smin(d, ell(m, (0.150, -0.062, 0.212), (0.085, 0.080, 0.090)), 0.06)
     # brows
-    d = smin(d, ell(m, (0.108, 0.146, 0.262), (0.070, 0.026, 0.046)), 0.032)
+    d = smin(d, ell(m, (0.108, 0.153, 0.256), (0.066, 0.022, 0.040)), 0.034)
     # sockets for the eyes
     d = smax(d, -(np.linalg.norm(m - np.array(EYE[0]), axis=-1) - (EYE_R + 0.0035)), 0.010)
     # the nose, its nostrils, and the line down to the mouth
@@ -164,7 +164,7 @@ def lid(up):
         s = (i / nu * 2 - 1) * 0.985
         x = np.sin(s * np.radians(86))
         w = np.sqrt(max(0.0, 1 - x * x))
-        f0 = np.radians(31) * np.sqrt(max(0.0, 1 - (s / 0.985) ** 2)) ** 0.85 if up else np.radians(33) * np.sqrt(max(0.0, 1 - (s / 0.985) ** 2)) ** 0.85
+        f0 = np.radians(37) * np.sqrt(max(0.0, 1 - (s / 0.985) ** 2)) ** 0.85 if up else np.radians(33) * np.sqrt(max(0.0, 1 - (s / 0.985) ** 2)) ** 0.85
         for j in range(nv + 1):
             t = j / nv
             f = f0 + (np.radians(125) - f0) * t

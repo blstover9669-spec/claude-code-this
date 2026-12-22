@@ -52,6 +52,14 @@ func _go() -> void:
 	fuzz = RealFuzz.new()
 	root.add_child(fuzz)
 	fuzz.load_parts()
+	if a[0] == "lava" or a[0] == "ice":
+		floor_.queue_free()
+		var lv := MeshInstance3D.new()
+		var lp := PlaneMesh.new()
+		lp.size = Vector2(600, 600)
+		lv.mesh = lp
+		lv.material_override = RealLib.mat(RealLib.LAVA, {}, {"ice": 1.0 if a[0] == "ice" else 0.0})
+		root.add_child(lv)
 	if a[0] == "shroom":
 		var sc: Node = (load(RealEat.SCENE) as PackedScene).instantiate()
 		var mesh: Mesh = (sc.get_child(0) as MeshInstance3D).mesh
@@ -68,7 +76,7 @@ func _go() -> void:
 	ms["player_mitt"] = ms["player_mitt_r"]
 	var list := []
 	var cols := [0, 3, 2]
-	for k in range(3 if a[0] == "fuzz" else (0 if a[0] == "shroom" else 1)):
+	for k in range(3 if a[0] == "fuzz" else (1 if a[0] == "paws" else 0)):
 		var av := RemoteAvatar.new()
 		root.add_child(av)
 		av.setup(ms, fonts, null, null)
