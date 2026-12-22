@@ -45,6 +45,8 @@ const BLOCKED := ["BLOCKED", [
 
 var main
 var panel: Node3D
+## the warning still has to be shown
+var waiting := false
 var kind := ""
 var buttons: Array = []
 var on_btn := ["", ""]
@@ -284,8 +286,13 @@ func all_good() -> void:
 		_save("real", 0)
 		show_panel("blocked", using)
 		return
-	if int(main.profile.get_value("steamvr", "real_warn", 1)) == 1:
-		show_panel("warning")
+	waiting = int(main.profile.get_value("steamvr", "real_warn", 1)) == 1
+
+
+## The warning waits its turn: never on top of the Terms of Service, the
+## tutorial or the wardrobe.
+func _clear_now() -> bool:
+	return not main.tos_needed() and not main.wardrobe.active and not main.tutorial.active
 
 
 # ============================================================== the panels
@@ -347,6 +354,9 @@ func press_button(id: String) -> void:
 
 
 func update(dt: float, _now: float) -> void:
+	if waiting and panel == null and _clear_now():
+		waiting = false
+		show_panel("warning")
 	if panel == null:
 		return
 	ok_at -= dt

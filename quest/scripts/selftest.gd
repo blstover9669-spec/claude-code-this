@@ -6082,6 +6082,29 @@ func _real_check() -> Dictionary:
 	m.real_gate = was_gate
 	m.profile = ConfigFile.new()
 	m.profile.load(was_path)
+	# the warning waits until the rules, the tutorial and the wardrobe are done
+	var g2 = m.real_gate if m.real_gate else null
+	if g2 == null:
+		g2 = load("res://scripts/real/real_gate.gd").new()
+		m.add_child(g2)
+		g2.setup(m)
+	g2.close()
+	var tos_was: int = m.profile.get_value("roles", "tos", 0)
+	m.profile.set_value("roles", "tos", 0)
+	g2.waiting = true
+	g2.update(0.02, now)
+	var early: bool = g2.panel != null
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	m.wardrobe.enter(false)
+	g2.update(0.02, now)
+	early = early or g2.panel != null
+	m.wardrobe.exit_room()
+	g2.update(0.02, now)
+	res["warning_after_the_rules"] = not early and g2.panel != null and g2.kind == "warning" and not g2.waiting
+	g2.close()
+	m.profile.set_value("roles", "tos", tos_was)
+	if g2 != m.real_gate:
+		g2.queue_free()
 	return res
 
 
