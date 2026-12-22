@@ -5464,6 +5464,28 @@ func _real_check() -> Dictionary:
 	st.update(0.016, 50.0)
 	res["pages_turn"] = first and st.svr_page == 1 and (st.svr_pages[1] as Node3D).visible and st.svr_page_label.text == "PAGE 2 / 2"
 	st.fake_hands = []
+	# BRIGHTNESS: slid with a hand, the middle is normal, saved, and it's
+	# above REAL SCRAMBLE
+	var lv_env: Environment = m.level.env
+	var bx := func(k: float) -> Vector3: return st.panel.global_transform * Vector3(Settings.BRIGHT_X + (k - 0.5) * Settings.BRIGHT_W, Settings.BRIGHT_Y, 0.0)
+	var normal: bool = st.brightness() == 50 and is_equal_approx(lv_env.tonemap_exposure, 1.0)
+	st.fake_hands = [st.panel.global_transform * Vector3(0, 0, 0.5), bx.call(1.0)]
+	st.update(0.016, 51.0)
+	var brighter: bool = st.brightness() == 100 and lv_env.tonemap_exposure > 2.0 and (st.bright_bar["pct"] as Label3D).text == "100%"
+	st.fake_hands[1] = bx.call(0.0)
+	st.update(0.016, 51.1)
+	var darker: bool = st.brightness() == 0 and lv_env.tonemap_exposure < 0.5
+	st.fake_hands[1] = bx.call(0.52)
+	st.update(0.016, 51.2)
+	var middle: bool = st.brightness() == 50 and is_equal_approx(lv_env.tonemap_exposure, 1.0)
+	st.fake_hands[1] = bx.call(0.8)
+	st.update(0.016, 51.3)
+	st.fake_hands = []
+	st.update(0.016, 52.5)
+	var saved_cf := ConfigFile.new()
+	saved_cf.load(m.profile_path)
+	res["brightness"] = normal and brighter and darker and middle and int(saved_cf.get_value("steamvr", "bright", 50)) == 80 and Settings.BRIGHT_Y > float(last[2])
+	st.set_brightness(50)
 	# a card that's too weak: BLOCKED, and it stays off
 	m.args = PackedStringArray(["--gpu=NVIDIA GeForce GTX 1650"])
 	st.press_svr("real")

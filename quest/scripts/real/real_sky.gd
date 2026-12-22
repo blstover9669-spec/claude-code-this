@@ -130,6 +130,10 @@ var sun_dir := Vector3.UP
 var moon_dir := Vector3.UP
 var sun_el := 45.0
 var sun_col := Color.WHITE
+## the BRIGHTNESS setting (1: normal)
+var bright := 1.0
+## how much moonlight there is (0 to 1)
+var moon_k := 0.0
 ## the clouds blow across with the wind
 var drift := Vector2.ZERO
 var snowy := false
@@ -228,6 +232,14 @@ func daylight() -> Vector3:
 	return Vector3(sun_col.r * sl + 0.24 * a + night * 0.012, sun_col.g * sl + 0.33 * a + night * 0.017, sun_col.b * sl + 0.46 * a + night * 0.030)
 
 
+## The color far things fade into: the sky just over the horizon, all round.
+func haze_col() -> Vector3:
+	var a := smoothstep(-9.0, 14.0, sun_el)
+	var warm := 1.0 - smoothstep(2.0, 22.0, sun_el)
+	var c := Vector3(0.46, 0.56, 0.70).lerp(Vector3(0.44, 0.30, 0.24), warm) * a
+	return c + Vector3(0.0070, 0.0105, 0.0200) * night
+
+
 ## The sun's color once it's come through the air, at this height (degrees).
 func direct(el: float) -> Color:
 	var x := clampf((el - S_MIN) / (S_MAX - S_MIN), 0.0, 1.0) * (SU - 1)
@@ -286,6 +298,7 @@ func apply(wind := Vector3.ZERO, dt := 0.0) -> void:
 		sun.light_volumetric_fog_energy = 1.0
 	# by moonlight (much brighter than a real one, or you'd see nothing)
 	var ml := smoothstep(-5.0, -8.5, sun_el) * smoothstep(-0.5, 7.0, rad_to_deg(asin(moon_dir.y)))
+	moon_k = ml
 	moon.visible = ml > 0.002
 	moon.shadow_enabled = moon.visible
 	if moon.visible:
@@ -307,7 +320,8 @@ func apply(wind := Vector3.ZERO, dt := 0.0) -> void:
 	sky_mat.set_shader_parameter("night", night)
 	sky_mat.set_shader_parameter("drift", drift)
 	# your eyes get used to the dark
-	env.tonemap_exposure = lerpf(lerpf(1.0, 1.45, 1.0 - smoothstep(2.0, 24.0, sun_el)), 2.7, night)
+	var seen := lerpf(lerpf(0.74 if snowy else 1.0, 1.35, 1.0 - smoothstep(2.0, 24.0, sun_el)), 2.7, night)
+	env.tonemap_exposure = seen * bright
 	RenderingServer.global_shader_parameter_set("real_sun", Vector4(sun_dir.x, sun_dir.y, sun_dir.z, 1.0 - night))
 	# light off the ground: grass (or snow) lit by the sun and the sky
 	var g := Color(0.50, 0.53, 0.60) if snowy else Color(0.095, 0.125, 0.048)

@@ -24,6 +24,8 @@ extends Node3D
 ##     SHOW FPS       ON: how many frames a second, under what you look at
 ##     MORE REALISTIC SHADERS  ON: bumpy textures, shine, glow (off at
 ##                    first: for strong graphics cards, GTX 1080 Ti, RTX and up)
+##     (2nd page) BRIGHTNESS  a bar: how bright everything is (the middle is
+##                    the normal brightness)
 ##     (2nd page) REAL SCRAMBLE  ON: everything looks real (GTX 1080 Ti and
 ##                    up only: see RealGate); the game opens again for it
 ##   (touch one to change it; all saved; the arrows turn the page)
@@ -54,10 +56,15 @@ const DEV_TAB := "DEV SETTINGS"
 const SVR_TAB := "STEAMVR"
 const SVR_ROWS := [["TEXTURES", "textures", 0.125], ["ANTI-ALIASING", "msaa", 0.074], ["SHADOWS", "shadows", 0.023],
 	["TURNING", "turn", -0.028], ["SHOW FPS", "fps", -0.079], ["MORE REALISTIC SHADERS", "realistic", -0.13],
-	["REAL SCRAMBLE", "real", 0.105]]
+	["REAL SCRAMBLE", "real", 0.062]]
 ## which page each one's on, how many pages, and the arrows under them
 const SVR_PAGE_OF := {"textures": 0, "msaa": 0, "shadows": 0, "turn": 0, "fps": 0, "realistic": 0, "real": 1}
 const SVR_PAGES := 2
+## BRIGHTNESS: a bar over REAL SCRAMBLE (0 to 100, 50 is normal)
+const BRIGHT_PAGE := 1
+const BRIGHT_Y := 0.122
+const BRIGHT_X := 0.1
+const BRIGHT_W := 0.25
 const SVR_ARROW_X := 0.115
 const SVR_ARROW_Y := -0.183
 const SVR_ARROW_W := 0.075
@@ -126,6 +133,9 @@ var dev_cool := 0.0
 var svr_buttons := {}
 var svr_touch := ["", ""]
 var svr_page := 0
+## the BRIGHTNESS bar: {"fill", "knob", "pct"}, and which hand's on it
+var bright_bar := {}
+var bright_touch := [false, false]
 var svr_pages: Array = []
 var svr_page_label: Label3D
 var svr_cool := 0.0
@@ -181,6 +191,57 @@ func svr_text(key: String) -> String:
 	return "ON" if v == 1 else "OFF"
 
 
+## BRIGHTNESS, 0 to 100 (50: normal), and how many times brighter that is.
+func brightness() -> int:
+	return clampi(int(main.profile.get_value("steamvr", "bright", 50)), 0, 100)
+
+
+static func bright_k(v: int) -> float:
+	return pow(2.0, (clampi(v, 0, 100) - 50) / 50.0 * 1.35)
+
+
+func set_brightness(v: int, save := true) -> void:
+	main.profile.set_value("steamvr", "bright", clampi(v, 0, 100))
+	if save:
+		main.profile.save(main.profile_path)
+	apply_brightness()
+	_show_bright()
+
+
+func apply_brightness() -> void:
+	var k := bright_k(brightness())
+	if main.level != null and main.level.env:
+		main.level.env.tonemap_exposure = k
+	if main.real != null and main.real.sky != null:
+		main.real.sky.bright = k
+
+
+func _show_bright() -> void:
+	if bright_bar.is_empty():
+		return
+	var v := brightness() / 100.0
+	var fill: MeshInstance3D = bright_bar["fill"]
+	fill.scale = Vector3(maxf(v, 0.001), 1.0, 1.0)
+	fill.position.x = BRIGHT_X - BRIGHT_W * 0.5 + BRIGHT_W * v * 0.5
+	(bright_bar["knob"] as Node3D).position.x = BRIGHT_X - BRIGHT_W * 0.5 + BRIGHT_W * v
+	(bright_bar["pct"] as Label3D).text = "%d%%" % brightness()
+
+
+## A hand on the BRIGHTNESS bar slides it (it catches on the middle: normal).
+func _bright_slide(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
+	var on := svr_page == BRIGHT_PAGE and near_it and absf(lp.y - BRIGHT_Y) < BAR_H * 0.5 + 0.012 and absf(lp.x - BRIGHT_X) < BRIGHT_W * 0.5 + 0.025
+	if on:
+		var v := roundi(clampf((lp.x - (BRIGHT_X - BRIGHT_W * 0.5)) / BRIGHT_W, 0.0, 1.0) * 100.0)
+		if absi(v - 50) <= 3:
+			v = 50
+		if v != brightness():
+			if v / 5 != brightness() / 5 or v == 50:
+				player.haptic(player.hands[hi], 0.45 if v == 50 else 0.2, 0.02)
+			set_brightness(v, false)
+			save_at = now + 0.6
+	bright_touch[hi] = on
+
+
 ## Changes one (saved) and puts it to work.
 func set_svr(key: String, v: int) -> void:
 	main.profile.set_value("steamvr", key, clampi(v, 0, SVR_COUNTS[key] - 1))
@@ -191,6 +252,7 @@ func set_svr(key: String, v: int) -> void:
 
 ## Every STEAMVR setting, put to work (at the start, and when one changes).
 func apply_steamvr() -> void:
+	apply_brightness()
 	if main.level != null:
 		main.level.set_textures(svr_value("textures") == 1)
 		main.level.set_realistic(svr_value("realistic") == 1)
@@ -277,6 +339,7 @@ func show_svr_page(i: int) -> void:
 
 func _show_svr() -> void:
 	show_svr_page(svr_page)
+	_show_bright()
 	for key in svr_buttons:
 		var b: Dictionary = svr_buttons[key]
 		var v := svr_value(key)
@@ -393,6 +456,7 @@ func update(dt: float, now: float) -> void:
 				_scroll_touch(hi, lp, near_it)
 			SVR_TAB:
 				_svr_touch(hi, lp, near_it, now)
+				_bright_slide(hi, lp, near_it, now)
 			DEV_TAB:
 				_dev_touch(hi, lp, near_it, now)
 	if tab_name() == "UPDATE LOG":
@@ -742,6 +806,7 @@ func _build() -> void:
 	# DEV SETTINGS: the DEVELOPER MENU switch, and what it does
 	# STEAMVR (the SteamVR copy): a button for each setting
 	svr_buttons = {}
+	bright_bar = {}
 	svr_pages = []
 	svr_page_label = null
 	if built_tabs.has(SVR_TAB):
@@ -765,7 +830,16 @@ func _build() -> void:
 		gpu.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var about := ["Real trees, real grass, real water with fish,", "and a sun that moves with real shadows.", "", "Only for a GTX 1080 Ti and up.", "The game closes and opens again by itself."]
 		for k in range(about.size()):
-			_label(svr_pages[1], about[k], 0.00042, Vector3(0, 0.045 - 0.034 * k, 0.002), TEXT if k < 2 else DIM)
+			_label(svr_pages[1], about[k], 0.00042, Vector3(0, 0.008 - 0.032 * k, 0.002), TEXT if k < 2 else DIM)
+		# BRIGHTNESS
+		var bp: Node3D = svr_pages[BRIGHT_PAGE]
+		var bn := _label(bp, "BRIGHTNESS", 0.00048, Vector3(BRIGHT_X - BRIGHT_W * 0.5 - 0.022, BRIGHT_Y, 0.002), TEXT)
+		bn.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_box(bp, Vector3(BRIGHT_W, BAR_H, 0.008), Vector3(BRIGHT_X, BRIGHT_Y, 0.0), TRACK)
+		_box(bp, Vector3(0.003, BAR_H * 1.25, 0.009), Vector3(BRIGHT_X, BRIGHT_Y, 0.0), DIM)
+		bright_bar = {"fill": _box(bp, Vector3(BRIGHT_W, BAR_H * 0.8, 0.01), Vector3(BRIGHT_X, BRIGHT_Y, 0.002), HEAD),
+			"knob": _box(bp, Vector3(0.016, BAR_H * 1.5, 0.02), Vector3(BRIGHT_X, BRIGHT_Y, 0.006), Color.WHITE),
+			"pct": _label(bp, "50%", 0.00042, Vector3(BRIGHT_X + BRIGHT_W * 0.5 + 0.038, BRIGHT_Y, 0.002), DIM)}
 		# the arrows
 		for sd in [-1.0, 1.0]:
 			_box(vp, Vector3(SVR_ARROW_W, 0.034, 0.01), Vector3(sd * SVR_ARROW_X, SVR_ARROW_Y, 0.0), TRACK)

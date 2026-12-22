@@ -26,6 +26,7 @@ var hole_was := Vector4(0, 0, 0, -1)
 var small := {}
 var grass: RealGrass
 var water: RealWater
+var clouds: RealClouds
 var wind := Vector3(0.6, 0.0, 0.35)
 
 
@@ -94,6 +95,11 @@ func build() -> void:
 	water = RealWater.new()
 	add_child(water)
 	water.build(small["q1"], level.phys, snowy)
+	step.call(0.96, "the clouds")
+	await get_tree().process_frame
+	clouds = RealClouds.new()
+	add_child(clouds)
+	clouds.build(level)
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
@@ -135,11 +141,14 @@ func show_real(on: bool) -> void:
 	shown = on
 	visible = on
 	var hide: Array = [level.sky]
-	for n in ["world_solid", "world_glow", "world_water"]:
+	for n in ["world_solid", "world_glow", "world_water", "world_cloud", "world_hardcloud"]:
 		var mi := level.get_node_or_null(n) as MeshInstance3D
 		if mi:
 			hide.append(mi)
 			hide.append_array(mi.get_children())
+	for c in level.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).material_override == level.sea_mat:
+			hide.append(c)
 	for mi in hide:
 		if mi is VisualInstance3D:
 			if on and (mi as VisualInstance3D).layers != 0:
@@ -260,7 +269,7 @@ func tour(path: String) -> void:
 		for i in range(int(v[4]) if v.size() > 4 else 2):
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(v[0])
-		print("TOUR %s (%.1f s)" % [v[0], Time.get_ticks_msec() / 1000.0])
+		print("TOUR %s (%.1f s) at %s, clouds think %s, mode %s" % [v[0], Time.get_ticks_msec() / 1000.0, main.camera.global_position, clouds.puff_mat.get_shader_parameter("eye"), main.mode])
 	get_tree().quit()
 
 
@@ -291,10 +300,7 @@ func update(dt: float, cam: Vector3) -> void:
 	var n := sky.night
 	(mats["glow"] as ShaderMaterial).set_shader_parameter("glow", 0.10 + n * 1.5)
 	(mats["crystal"] as ShaderMaterial).set_shader_parameter("glow", n * 0.35)
-	# the clouds (still the normal ones), in this light
-	var d := sky.daylight()
-	level.cloud_mat.emission = Color(d.x * 0.10, d.y * 0.10, d.z * 0.12).linear_to_srgb()
-	level.sea_mat.albedo_color = Color(d.x * 0.42, d.y * 0.42, d.z * 0.44).linear_to_srgb()
+	clouds.update(cam, sky, level.hard_on)
 	level.fireflies.visible = n > 0.05 and not snowy
 	(level.fireflies.material_override as ShaderMaterial).set_shader_parameter("night", n)
 

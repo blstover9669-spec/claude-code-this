@@ -1029,6 +1029,8 @@ func _build() -> void:
 	settings.setup(self)
 	# (test renders) the sun's shadows on, or the textures off
 	for a in args:
+		if a.begins_with("--bright="):
+			settings.set_brightness(int(a.substr(9)), false)
 		if a.begins_with("--sunk="):
 			level.shadow_sun_k = float(a.substr(7))
 	if "--shadows" in args:
