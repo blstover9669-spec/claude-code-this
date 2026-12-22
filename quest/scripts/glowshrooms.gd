@@ -104,6 +104,9 @@ var fade_ball: MeshInstance3D
 var net_hook: Callable
 ## asked when you eat one: true means the DEATH dream (1 in 10) took over
 var special_trip: Callable
+## (REAL SCRAMBLE, the SteamVR copy) asked first: true means it did what eating
+## a mushroom does in real life
+var real_eat: Callable
 ## online, in someone else's room: shrooms only grow back where the host says
 var regrow_here := true
 ## shrooms other players are holding: index -> [their fuzz, which hand]
@@ -642,6 +645,8 @@ func _eat(side: int, now: float) -> void:
 	for h in player.hands:
 		player.haptic(h, 0.6, 0.08)
 	if not tripping:
+		if real_eat.is_valid() and real_eat.call():
+			return
 		if special_trip.is_valid() and special_trip.call():
 			return
 		tripping = true

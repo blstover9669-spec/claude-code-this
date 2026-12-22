@@ -275,6 +275,7 @@ class Suit:
 	var gaze_at := 0.0
 	var stretchy: Array = []
 	var paws: Array = []
+	var lips: MeshInstance3D
 
 
 var main
@@ -285,6 +286,10 @@ var suits := {}
 var clock := 0.0
 var rng := RandomNumberGenerator.new()
 var amount := 1.0
+## your own face after eating something: eyelids heavy, looking ill, chewing
+var my_droop := 0.0
+var my_ill := 0.0
+var my_chew := 0.0
 
 
 func build(p_main) -> void:
@@ -445,6 +450,7 @@ func _face(s: Suit, mouth: Node3D, layers: int) -> void:
 		var mo := _mi(meshes["mouth"], RealLib.mat(MOUTH), layers)
 		mo.position = Vector3(0, -0.082, 0) - FuzzModel.MOUTH_AT
 		mouth.add_child(mo)
+		s.lips = mo
 		s.pairs.append([mouth, [mo]])
 
 
@@ -583,9 +589,12 @@ func update(dt: float, cam: Vector3, dark: float) -> void:
 
 
 func _dress_up(s: Suit, dt: float, cam: Vector3, dark: float) -> void:
+	var me: bool = main != null and s.who == main.player
 	# its colors, and glowing while IT or with spores
 	for w in [["body", s.body_mat], ["hand", s.hand_mat], ["arm", s.arm_mat]]:
 		var c: Color = (w[1] as StandardMaterial3D).albedo_color
+		if me and my_ill > 0.01 and w[0] == "body":
+			c = c.lerp(Color(0.50, 0.62, 0.30), my_ill * 0.45)
 		if s.cols.get(w[0]) != c:
 			s.cols[w[0]] = c
 			for m in s.skins[w[0]]:
@@ -627,7 +636,11 @@ func _dress_up(s: Suit, dt: float, cam: Vector3, dark: float) -> void:
 	s.was = at
 	# blinking, looking about
 	var shut := 1.0 if s.eyes.scale.y < 0.5 else 0.0
-	s.blink = move_toward(s.blink, shut, dt * (16.0 if shut > 0.5 else 9.0))
+	s.blink = move_toward(s.blink, maxf(shut, my_droop) if me else shut, dt * (16.0 if shut > 0.5 else 9.0))
+	if me and s.lips:
+		# (jaws going round while you chew)
+		var k2 := absf(sin(clock * 7.5)) * my_chew
+		s.lips.scale = Vector3(1.0 - k2 * 0.10, 1.0 + k2 * 0.55, 1.0)
 	if clock > s.gaze_at:
 		s.gaze_at = clock + rng.randf_range(0.5, 2.8)
 		s.gaze_to = Vector2(rng.randf_range(-0.30, 0.30), rng.randf_range(-0.16, 0.18))

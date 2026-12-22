@@ -13,7 +13,7 @@ const DIR := "res://data/real/snd/"
 const SETS := {"tap_grass": 6, "tap_dirt": 6, "tap_leaf": 6, "tap_snow": 6, "tap_stone": 6, "tap_wood": 6, "tap_bark": 6, "tap_cap": 6,
 	"tap_crystal": 6, "rope": 8, "grip": 4, "groan": 6, "eat_chew": 3, "eat_tummy": 4, "mine_hit": 6, "mine_fall": 3, "mine_dig": 5,
 	"mine_crumble": 3, "water_hand": 8, "water_body": 3, "water_drip": 6, "bird_robin": 3, "bird_lark": 3, "bird_vireo": 2,
-	"bird_wren": 2, "bird_tit": 2, "bird_chip": 2, "bird_sparrow": 2, "bird_throat": 2, "bird_raven": 2}
+	"bird_wren": 2, "bird_tit": 2, "bird_chip": 2, "bird_sparrow": 2, "bird_throat": 2, "bird_raven": 2, "chirp": 6}
 const ONES := ["eat_bite", "eat_gulp", "eat_yawn", "bird_wings", "night_owl"]
 const LOOPS := ["wind_ear", "wind_leaf0", "wind_leaf1", "wind_leaf2", "wind_far", "wind_fall", "wind_hand", "bird_far", "night_crickets", "night_frogs",
 	"water_pond", "water_under", "lava"]
@@ -318,6 +318,9 @@ func dig(p: Vector3, gain: float, pitch: float, earth := false) -> void:
 
 ## Any other sound of the game's, from where it is. (true: played)
 func play(n: String, p: Vector3, gain: float, pitch: float) -> bool:
+	if n == "chirp":
+		at("chirp", p, gain * 1.3, pitch)
+		return true
 	var s = sfx.streams.get(n)
 	if s:
 		_put(s, n, p, gain, pitch, 2.5)

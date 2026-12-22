@@ -232,6 +232,13 @@ if want("bird"):
     w = clean(hp(x, 180), 1.4, 0.05)
     save("bird_wings", lvl(fades(w[: int(1.7 * SR)], 0.01, 1.2), 0.12), 4)
 
+# ----------------------------------------------- the shrmonks (a small animal)
+if want("chirp"):
+    x = clean(hp(load("b_small", 0.9, 11), 1500, 4), 2.0, 0.01, 30)
+    y = clean(hp(load("b_rising", 0.2, 14), 900, 4), 2.0, 0.01, 30)
+    c = [x[int(a * SR) : int(b * SR)] for a, b in ((0.02, 0.36), (2.05, 2.42), (3.25, 3.62))] + hits(y, 3, 0.34, gap=0.4, band=1500)
+    group("chirp", [start(speed(fades(v, 0.01, 0.08), k)) for v, k in zip(c, (0.50, 0.56, 0.47, 0.62, 0.55, 0.60))], 0.11)
+
 # ------------------------------------------------------------------- the night
 if want("night"):
     x = hp(load("n_crickets", 6, 40, 2), 900)

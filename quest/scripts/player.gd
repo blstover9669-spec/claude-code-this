@@ -139,6 +139,8 @@ var arm_scale := 1.0
 ## BOOST throws you this many times harder (1: normal, as everywhere else)
 var fly_mult := 1.0
 var mod_boost := 1.0
+## (REAL SCRAMBLE) what you ate: stronger, or weaker, for a while
+var food_mult := 1.0
 ## counters for the self-test (touches started, tap sounds, dust bursts)
 var stat_contacts := 0
 var stat_taps := 0
@@ -910,8 +912,8 @@ func update_vr(dt: float, now: float) -> void:
 	elif any_prev and not bounced:
 		var v := _estimate_vel(now)
 		if v.length() > VEL_LIMIT:
-			vel = v * JUMP_MULT * speed_mult * mod_boost
-			var mx := MAX_JUMP * speed_mult * mod_boost
+			vel = v * JUMP_MULT * speed_mult * mod_boost * food_mult
+			var mx := MAX_JUMP * speed_mult * mod_boost * food_mult
 			if vel.length() > mx:
 				vel = vel.normalized() * mx
 		else:
@@ -1224,7 +1226,7 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 				desk_body = phys.rs_pos
 				vel = phys.rs_vel
 		return
-	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult * mod_boost
+	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult * mod_boost * food_mult
 	var grounded := now - desk_ground_t < 0.12
 	var accel := (38.0 if grounded else 9.0) * dt
 	var ax := wx * top - vel.x

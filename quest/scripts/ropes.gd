@@ -291,7 +291,7 @@ func _release(fling: bool) -> void:
 		var v := swing_v * FLING_MULT
 		if pull.length() > VRPlayer.VEL_LIMIT:
 			v += pull * VRPlayer.JUMP_MULT
-		var cap := maxf(swing_v.length() * FLING_MULT, VRPlayer.MAX_JUMP * 1.25 * player.speed_mult * player.mod_boost)
+		var cap := maxf(swing_v.length() * FLING_MULT, VRPlayer.MAX_JUMP * 1.25 * player.speed_mult * player.mod_boost * player.food_mult)
 		player.vel = v.limit_length(cap)
 		player.hist_n = 0
 		if player.vel.length() > 4.0:

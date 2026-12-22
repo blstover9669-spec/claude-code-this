@@ -1044,7 +1044,10 @@ func _build() -> void:
 		real_gate.name = "RealGate"
 		add_child(real_gate)
 		real_gate.setup(self)
-	if steamvr and "--real" in args and RenderingServer.get_rendering_device() == null:
+	var only_hear := false # (tests: just its sound, with nothing drawn)
+	for a in args:
+		only_hear = only_hear or a.begins_with("--hear=")
+	if steamvr and "--real" in args and RenderingServer.get_rendering_device() == null and not only_hear:
 		# (this computer can't run the stronger engine at all: back to normal)
 		profile.set_value("steamvr", "real", 0)
 		profile.save(profile_path)

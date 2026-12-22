@@ -31,6 +31,7 @@ var clouds: RealClouds
 var ropes: RealRopes
 var fuzz: RealFuzz
 var sound: RealSound
+var eat: RealEat
 var wind_now := RealWind.new()
 var wind := Vector3(0.6, 0.0, 0.35)
 
@@ -122,6 +123,9 @@ func build() -> void:
 	sound = RealSound.new()
 	add_child(sound)
 	sound.build(self)
+	eat = RealEat.new()
+	add_child(eat)
+	eat.build(self)
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
@@ -172,7 +176,7 @@ func _hear(path: String, seconds: float, what: String) -> void:
 			wind_now._next = 1e9
 	sound.record(path, seconds)
 	if what == "taps":
-		var at: Vector3 = main.player.head + Vector3(0.3, -0.5, -0.4)
+		var at: Vector3 = sound.cam + Vector3(0.3, -0.5, -0.4)
 		for m in ["grass", "stone", "wood", "cap", "leaf", "crystal", "rope", "shroom"]:
 			for i in range(3):
 				main.sfx.tap(m, 0.35 + 0.3 * i, at)
@@ -364,6 +368,7 @@ func update(dt: float, cam: Vector3) -> void:
 	# (your look and everyone's is the real one everywhere)
 	fuzz.update(dt, cam, sky.night)
 	sound.update(dt, cam, shown and main.loaded)
+	eat.update(dt)
 	if not shown:
 		return
 	if main.shot_path == "":

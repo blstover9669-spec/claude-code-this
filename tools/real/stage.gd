@@ -52,13 +52,23 @@ func _go() -> void:
 	fuzz = RealFuzz.new()
 	root.add_child(fuzz)
 	fuzz.load_parts()
+	if a[0] == "shroom":
+		var sc: Node = (load(RealEat.SCENE) as PackedScene).instantiate()
+		var mesh: Mesh = (sc.get_child(0) as MeshInstance3D).mesh
+		for k in range(4):
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.material_override = RealLib.mat(RealEat.SHROOM, {}, {"kind": float(k % 2), "glow": 0.012 + sky.night * 0.16})
+			mi.transform = [Transform3D(Basis(Vector3.UP, 0.4), Vector3(-0.10, 0, 0)), Transform3D(Basis(Vector3(0, 0, 1), 0.12), Vector3(0.09, 0, -0.03)),
+				Transform3D(Basis(Vector3(1, 0, 0), -1.9), Vector3(-0.09, 0.075, 0.18)), Transform3D(Basis(Vector3(1, 0, 0), -2.2), Vector3(0.10, 0.075, 0.16))][k]
+			root.add_child(mi)
 	var base: Font = load("res://data/fonts/Fredoka.ttf")
 	var fonts := {"bold": base, "semibold": base, "regular": base}
 	var ms := FuzzModel.meshes()
 	ms["player_mitt"] = ms["player_mitt_r"]
 	var list := []
 	var cols := [0, 3, 2]
-	for k in range(3 if a[0] == "fuzz" else 1):
+	for k in range(3 if a[0] == "fuzz" else (0 if a[0] == "shroom" else 1)):
 		var av := RemoteAvatar.new()
 		root.add_child(av)
 		av.setup(ms, fonts, null, null)

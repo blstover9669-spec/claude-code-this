@@ -504,6 +504,136 @@ func _xmas_check() -> Dictionary:
 	return res
 
 
+## (REAL SCRAMBLE) eating a mushroom: you pick a real-looking one out of the
+## ground, chew and swallow it, and then 3 real-life things, in order (energy,
+## tummy ache, sleepy), a warning about wild ones, and you're fine again.
+func _realeat_check() -> Dictionary:
+	var res := {}
+	var gl: Glowshrooms = m.glowshrooms
+	RealLib.add_globals()
+	var w := RealWorld.new()
+	m.level.add_child(w)
+	w.main = m
+	w.level = m.level
+	w.sky = RealSky.new()
+	w.water = RealWater.new()
+	w.add_child(w.sky)
+	w.add_child(w.water)
+	w.shown = true
+	var sd := RealSound.new()
+	w.add_child(sd)
+	sd.build(w)
+	w.sound = sd
+	var et := RealEat.new()
+	w.add_child(et)
+	et.build(w)
+	w.eat = et
+	var mode_was: String = m.mode
+	m.mode = "vrsim"
+	var said := []
+	var run := func(sec: float, each := Callable()) -> void:
+		for i in range(int(sec / DT)):
+			if each.is_valid():
+				each.call()
+			P.update_vr(DT, now)
+			gl.update(DT, now)
+			sd.update(DT, P.head, true)
+			et.update(DT)
+			if said.is_empty() or said[-1] != m.ui.toast_text:
+				said.append(m.ui.toast_text)
+			now += DT
+	# a jump: both hands pushed down hard (how high it takes you)
+	P.head_local = Vector3(0, 1.0, 0)
+	var jump := func() -> float:
+		P.hands[0].local = P.head_local + Vector3(-0.2, -0.55, -0.15)
+		P.hands[1].local = P.head_local + Vector3(0.2, -0.55, -0.15)
+		_place(Vector3(2, 0.75, 9), 0.0)
+		for i in range(40):
+			P.update_vr(DT, now)
+			now += DT
+		var top := 0.0
+		for i in range(14):
+			for h in P.hands:
+				h.local.y -= 0.035
+			P.update_vr(DT, now)
+			top = maxf(top, P.vel.y)
+			now += DT
+		for i in range(12):
+			for h in P.hands:
+				h.local.y += 0.05
+			P.update_vr(DT, now)
+			top = maxf(top, P.vel.y)
+			now += DT
+		return top
+	var plain: float = jump.call()
+	P.food_mult = 1.20
+	var strong: float = jump.call()
+	P.food_mult = 0.80
+	var weak: float = jump.call()
+	P.food_mult = 1.0
+	res["jump_ms_plain_energy_ache"] = [snappedf(plain, 0.01), snappedf(strong, 0.01), snappedf(weak, 0.01)]
+	res["energy_jumps_higher"] = strong > plain * 1.1 and weak < plain * 0.9
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
+	P.hands[1].local = P.head_local + Vector3(0.35, -0.3, -0.3)
+	_place(Vector3(2, 0.95, 9), 0.0)
+	run.call(0.4)
+	# it stands in the ground, not floating
+	var s: Dictionary = gl.shrooms[0]
+	s["alive"] = true
+	s["pos"] = Vector3(3.0, 0.0, 8.0)
+	run.call(0.1)
+	var mi: MeshInstance3D = et.looks[0]["mi"]
+	var ground: Dictionary = m.level.phys.ray(Vector3(3.0, 1.0, 8.0), Vector3.DOWN, 3.0)
+	res["real_one_in_the_ground"] = mi.is_visible_in_tree() and absf(mi.global_position.y - (ground["p"] as Vector3).y) < 0.02 \
+		and s["node"].get_children().filter(func(c) -> bool: return c != mi and (c as Node3D).visible).is_empty()
+	s["pos"] = P.hands[1].pos - Vector3(0, 0.1, 0)
+	run.call(0.1)
+	res["picked"] = gl.held[1] == 0 and mi.global_position.distance_to(P.hands[1].pos) < 0.12
+	sd.log.clear()
+	said.clear()
+	run.call(0.6, func() -> void: P.hands[1].local = P.head_local + Vector3(0.0, -0.1, 0.0))
+	P.hands[1].local = P.head_local + Vector3(0.35, -0.3, -0.3)
+	res["eaten_no_hallways"] = gl.eaten >= 1 and not gl.tripping and et.t > 0.0
+	var home := P.head
+	var got := {}
+	var shut := [0, false]
+	var ill := [0.0]
+	run.call(RealEat.CHEW + 43.0, func() -> void:
+		if et.part >= 0 and not got.has(et.part):
+			got[et.part] = P.food_mult
+		if et.open < 0.05 and not shut[1]:
+			shut[0] += 1
+		shut[1] = et.open < 0.05
+		ill[0] = maxf(ill[0], et.ill))
+	var names := sd.log.map(func(e) -> String: return String(e[0]))
+	res["chewed_and_swallowed"] = names.has("eat_bite") and names.count("eat_chew") == 2 and names.has("eat_gulp") and names.find("eat_bite") < names.find("eat_chew") and names.rfind("eat_chew") < names.find("eat_gulp")
+	res["three_things"] = said.slice(0, 5)
+	res["energy_tummy_sleepy_in_order"] = got.get(0, 0) == 1.20 and got.get(1, 0) == 0.80 and got.get(2, 0) == 0.88 \
+		and said.size() >= 3 and said.any(func(t) -> bool: return t.contains("ENERGY")) and said.any(func(t) -> bool: return t.contains("TUMMY")) and said.any(func(t) -> bool: return t.contains("SLEEPY"))
+	res["tummy_gurgles"] = names.count("eat_tummy") >= 3 and ill[0] > 0.5
+	res["yawns_and_nods_off"] = names.count("eat_yawn") == 2 and shut[0] == RealEat.NODS.size()
+	res["warns_about_wild_ones"] = said[-1] == RealEat.LAST
+	res["fine_again"] = et.t < 0.0 and P.food_mult == 1.0 and et.open > 0.99 and et.ill < 0.01 and not et.lids.visible
+	res["never_moved_you"] = P.head.distance_to(home) < 0.2
+	# another one while it's still going: just "full"
+	res["one_at_a_time"] = et.start() and et.start() and m.ui.toast_text.contains("full")
+	et._finish()
+	# in the normal look: the normal thing
+	w.shown = false
+	et.update(DT)
+	res["normal_look_normal_thing"] = not et.start() and not mi.visible and (s["node"].get_child(0) as Node3D).visible
+	gl.real_eat = Callable()
+	sd.set_on(false)
+	m.sfx.update(DT, 0.0, P.head)
+	m.sfx.real = null
+	m.sfx.wind.bus = "Music"
+	for l in et.looks:
+		(l["mi"] as Node).queue_free()
+	w.queue_free()
+	m.mode = mode_was
+	return res
+
+
 ## (REAL SCRAMBLE) its sounds: the song makes way for the wind, which follows
 ## the gusts; birds by day, crickets by night; what you touch sounds like what
 ## it is; the falling wind's still there; and it all goes back to normal.
@@ -8766,7 +8896,7 @@ func run(main) -> void:
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
 				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
-				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
+				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
 					"testplace": _testplace_check, "og": _og_check, "deathdream": _deathdream_check,
@@ -8909,6 +9039,7 @@ func run(main) -> void:
 	print("SELFTEST_REAL ", JSON.stringify(_real_check()))
 	print("SELFTEST_REALROPE ", JSON.stringify(_realrope_check()))
 	print("SELFTEST_REALSOUND ", JSON.stringify(_realsound_check()))
+	print("SELFTEST_REALEAT ", JSON.stringify(_realeat_check()))
 	print("SELFTEST_FUZZ ", JSON.stringify(_fuzz_check()))
 	print("SELFTEST_AUDIO ", JSON.stringify(_audio_check()))
 	print("SELFTEST_SIGNEDIN ", JSON.stringify(_signedin_check()))
