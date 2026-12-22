@@ -130,6 +130,8 @@ var update_lock: UpdateLock
 ## V2.5.2: SETTINGS (the left controller's menu button): music and sound
 ## volume, your ID and PlayFab ID
 var settings: Settings
+## REAL SCRAMBLE (the SteamVR copy's last setting): the realistic map
+var real
 ## (V2.6.0) the UPDATE LOG (the menu's 2nd tab), from the internet
 var update_log: UpdateLog
 ## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
@@ -1000,6 +1002,13 @@ func _build() -> void:
 		level.set_textures(false)
 	if "--realistic" in args:
 		level.set_realistic(true)
+	if steamvr and "--real" in args:
+		real = load("res://scripts/real/real_world.gd").new()
+		real.name = "RealWorld"
+		add_child(real)
+		real.setup(self)
+		await real.build()
+		real.show_real(true)
 	# (test renders: tuning the realistic look) --rx=tonemap,exposure,glow,contrast,saturation
 	for a in args:
 		if a.begins_with("--rx=") and level.env:
@@ -1447,6 +1456,8 @@ func step(dt: float, now: float) -> void:
 	ui.update(dt, now, mode == "vr" or mode == "vrsim" or mode == "desktop", view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
+	if real:
+		real.update(dt, view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
 	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
@@ -2942,7 +2953,12 @@ func _setup_shot() -> void:
 
 func _shot_tick() -> void:
 	shot_frames += 1
-	if shot_frames == 45:
+	var last := 45
+	for a in args:
+		if a.begins_with("--frames="):
+			last = int(a.substr(9))
+			print("frame %d at %.1f s" % [shot_frames, Time.get_ticks_msec() / 1000.0])
+	if shot_frames == last:
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shot_path)
