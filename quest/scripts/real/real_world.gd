@@ -346,6 +346,8 @@ func _apply_steps() -> void:
 	sky.env.ssao_enabled = s < 2
 	RenderingServer.directional_shadow_atlas_set_size(4096 if s < 3 else 2048, true)
 	sky.sun.directional_shadow_max_distance = 90.0 if s < 3 else 60.0
+	sky.sun.shadow_normal_bias = 1.1 if s < 3 else 2.4
+	fuzz.amount = 1.0 if s < 2 else (0.72 if s < 5 else 0.5)
 	# (works in the headset too, at once)
 	get_viewport().scaling_3d_scale = scale_was * (1.0 if s < 4 else (0.85 if s < 6 else 0.72))
 	print("REAL quality: %s (%.1f ms a frame)" % [STEPS[s], gpu_ms])
@@ -381,6 +383,28 @@ func tour(path: String) -> void:
 					sh["alive"] = true
 					sh["node"].visible = true
 					sh["pos"] = Vector3(b.x - 0.24 + i * 0.16, b.y, b.z + 0.10 * (i % 2))
+			if String(v[5]) == "me":
+				# (out of your own eyes, hands up in front of you)
+				var pl: VRPlayer = main.player
+				main.mode = "vrsim"
+				pl.visible = true
+				pl.needs_spawn = false
+				var f2 := (b - a).normalized()
+				pl.yaw = atan2(-f2.x, -f2.z)
+				pl.rig_basis = Basis(Vector3.UP, pl.yaw)
+				var tilt := Basis(Vector3.RIGHT, asin(f2.y))
+				pl.head_local = Vector3(0, 1.6, 0)
+				pl.head_basis_local = tilt
+				pl.rig_pos = a - pl.rig_basis * pl.head_local
+				pl.reset_hands()
+				main.sim_step = func(_t: float, _dt: float) -> void:
+					pl.head_basis_local = tilt
+					pl.rig_pos = a - pl.rig_basis * pl.head_local
+					pl.vel = Vector3.ZERO
+					pl.hands[0].local = pl.head_local + tilt * Vector3(-0.24, -0.16, -0.46)
+					pl.hands[1].local = pl.head_local + tilt * Vector3(0.22, -0.12, -0.44)
+					pl.hands[0].basis_local = tilt * Basis.from_euler(Vector3(1.15, -0.35, -0.25))
+					pl.hands[1].basis_local = tilt * Basis.from_euler(Vector3(1.25, 0.45, 0.9))
 			if String(v[5]).begins_with("lava"):
 				main.game.set_process(false)
 				lava_at = float(String(v[5]).substr(4))
