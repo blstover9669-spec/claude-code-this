@@ -7,6 +7,7 @@ materials. Usage: python3 tools/real/make_sky.py quest/data/real
   sky.bin     half floats: [air light][haze light], each SUN x UP x ROUND x rgb,
               then the sun's own colour through the air (SUN x rgb)
   noise3.bin  64^3 rgba bytes: smooth noise (repeats) and its slopes
+  hair3.bin   64^3 bytes: fine, evenly spaced specks (where each hair grows)
   noise2.webp 512^2 rgba: cloud noises (repeat)
 """
 import os
@@ -186,6 +187,9 @@ def noises():
     # texture axes: x is the last one
     rgba = np.stack([x, 0.5 + 0.5 * np.clip(g[2] * k, -1, 1), 0.5 + 0.5 * np.clip(g[1] * k, -1, 1), 0.5 + 0.5 * np.clip(g[0] * k, -1, 1)], -1)
     open(os.path.join(OUT, "noise3.bin"), "wb").write((rgba * 255 + 0.5).astype(np.uint8).tobytes())
+    v = tile_noise((n, n, n), 0.0, 9, 13, 25)
+    r = np.argsort(np.argsort(v.reshape(-1))) / v.size          # (every shade as common)
+    open(os.path.join(OUT, "hair3.bin"), "wb").write((r.reshape(n, n, n) * 255 + 0.5).astype(np.uint8).tobytes())
     n = 512
     a = np.clip(0.5 + tile_noise((n, n), 1.75, 2, 3, 200) * 0.17, 0, 1)
     b = np.clip(0.5 + tile_noise((n, n), 1.35, 3, 6, 250) * 0.17, 0, 1)

@@ -3016,4 +3016,6 @@ func _shot_tick() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shot_path)
 		print("saved ", shot_path)
+		if "--real" in args:
+			OS.kill(OS.get_process_id()) # (tidying up takes ages without a graphics card)
 		get_tree().quit()

@@ -24,10 +24,12 @@ var shown := false
 var moved := {}
 var hole_was := Vector4(0, 0, 0, -1)
 var small := {}
+var map_root: Node3D
 var grass: RealGrass
 var water: RealWater
 var clouds: RealClouds
 var ropes: RealRopes
+var fuzz: RealFuzz
 var wind_now := RealWind.new()
 var wind := Vector3(0.6, 0.0, 0.35)
 
@@ -66,6 +68,7 @@ func build() -> void:
 	var scn: PackedScene = ResourceLoader.load_threaded_get(MAP)
 	var map := scn.instantiate()
 	add_child(map)
+	map_root = map
 	for mi: MeshInstance3D in map.get_children():
 		var n := String(mi.name)
 		var bits := n.split("_")
@@ -108,6 +111,11 @@ func build() -> void:
 	ropes = RealRopes.new()
 	add_child(ropes)
 	ropes.build(main.ropes, wind_now, mats["rope"])
+	step.call(0.99, "fur and eyes")
+	await get_tree().process_frame
+	fuzz = RealFuzz.new()
+	add_child(fuzz)
+	fuzz.build(main)
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
@@ -176,7 +184,11 @@ func _mine_look() -> void:
 ## its pieces on and off as they need.)
 func show_real(on: bool) -> void:
 	shown = on
-	visible = on
+	for n in [sky, grass, water, clouds, ropes]:
+		if n:
+			(n as Node3D).visible = on
+	if map_root:
+		map_root.visible = on
 	var hide: Array = [level.sky]
 	for n in ["world_solid", "world_glow", "world_water", "world_cloud", "world_hardcloud"]:
 		var mi := level.get_node_or_null(n) as MeshInstance3D
@@ -310,7 +322,7 @@ func tour(path: String) -> void:
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(v[0])
 		print("TOUR %s (%.1f s)" % [v[0], Time.get_ticks_msec() / 1000.0])
-	get_tree().quit()
+	OS.kill(OS.get_process_id())
 
 
 func update(dt: float, cam: Vector3) -> void:
@@ -320,6 +332,8 @@ func update(dt: float, cam: Vector3) -> void:
 	var there := _elsewhere()
 	if there == shown:
 		show_real(not there)
+	# (your look and everyone's is the real one everywhere)
+	fuzz.update(dt, cam, sky.night)
 	if not shown:
 		return
 	if main.shot_path == "":

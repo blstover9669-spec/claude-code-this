@@ -990,7 +990,9 @@ void fragment() {
 
 static var _globals := false
 static var _tex := {}
+static var _shaders := {}
 static var _noise: ImageTexture3D
+static var _hair: ImageTexture3D
 
 
 ## Everything the shaders share, there before any of them is made.
@@ -1040,14 +1042,33 @@ static func noise3() -> ImageTexture3D:
 	return _noise
 
 
+## Where hairs grow: fine, evenly spaced specks in 3 directions (repeats).
+static func hair3() -> ImageTexture3D:
+	if _hair == null:
+		var b := FileAccess.get_file_as_bytes(DIR + "hair3.bin")
+		var n := 64
+		var imgs: Array[Image] = []
+		for z in range(n):
+			imgs.append(Image.create_from_data(n, n, false, Image.FORMAT_R8, b.slice(z * n * n, (z + 1) * n * n)))
+		_hair = ImageTexture3D.new()
+		_hair.create(Image.FORMAT_R8, n, n, n, false, imgs)
+	return _hair
+
+
 ## A material: its shader with the shared parts put in, its pictures.
 static func mat(code: String, pics := {}, params := {}) -> ShaderMaterial:
-	var sh := Shader.new()
-	sh.code = code.replace("//LIB", LIB).replace("//SNOW", SNOW_TEX).replace("//TRI", TRI).replace("//VARY", VARY).replace("//WIND", WIND)
+	# (everything that looks the same shares one shader: it's only made once)
+	var sh: Shader = _shaders.get(code)
+	if sh == null:
+		sh = Shader.new()
+		sh.code = code.replace("//LIB", LIB).replace("//SNOW", SNOW_TEX).replace("//TRI", TRI).replace("//VARY", VARY).replace("//WIND", WIND)
+		_shaders[code] = sh
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	if code.contains("//LIB"):
 		m.set_shader_parameter("noise3", noise3())
+	if code.contains("sampler3D hair3"):
+		m.set_shader_parameter("hair3", hair3())
 	if code.contains("//SNOW"):
 		m.set_shader_parameter("snow_a", tex("snow_a"))
 		m.set_shader_parameter("snow_n", tex("snow_n"))
