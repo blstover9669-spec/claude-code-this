@@ -118,7 +118,7 @@ void snowed(inout vec3 c, inout vec3 n, inout float r, vec3 p, vec3 view_pos, fl
 	vec3 sc = texture(snow_a, p.xz * 0.55).rgb;
 	float k = smoothstep(0.05, 0.6, s + (sn.a - 0.5) * 0.35);
 	vec3 up = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.45) + vec3(sn.x * 2.0 - 1.0, 0.0, 1.0 - sn.y * 2.0) * 0.55);
-	c = mix(c, sc * vec3(0.98, 0.99, 1.0), k);
+	c = mix(c, sc * vec3(0.79, 0.81, 0.835), k);
 	n = normalize(mix(n, up, k));
 	// tiny crystals flash as you move
 	vec3 cell = floor(p * 260.0);

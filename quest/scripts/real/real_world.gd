@@ -111,6 +111,7 @@ func build() -> void:
 	add_child(clouds)
 	clouds.build(level)
 	_mine_look()
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 	# lava lights everything from underneath
 	lava_plain = level.lava.material_override
 	lava_mat = RealLib.mat(RealLib.LAVA, {}, {"ice": 1.0 if snowy else 0.0})
@@ -152,6 +153,7 @@ func _test_args() -> void:
 		elif a == "--nossao":
 			sky.env.ssao_enabled = false
 		elif a == "--smallshadow":
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			sky.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		elif a.begins_with("--eyeshot="):
@@ -347,6 +349,7 @@ func _apply_steps() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(4096 if s < 3 else 2048, true)
 	sky.sun.directional_shadow_max_distance = 90.0 if s < 3 else 60.0
 	sky.sun.shadow_normal_bias = 1.1 if s < 3 else 2.4
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if s < 2 else (RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if s < 4 else RenderingServer.SHADOW_QUALITY_SOFT_LOW))
 	fuzz.amount = 1.0 if s < 2 else (0.72 if s < 5 else 0.5)
 	# (works in the headset too, at once)
 	get_viewport().scaling_3d_scale = scale_was * (1.0 if s < 4 else (0.85 if s < 6 else 0.72))
