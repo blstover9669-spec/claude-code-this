@@ -199,8 +199,9 @@ func missing_players() -> int:
 ## Someone who's away (ghost on the chair, AFK or in the wardrobe) can't be
 ## tagged, spored, hit or be IT.
 static func _away(e) -> bool:
-	# (in the vents: not in the world, so out of rounds too)
-	return e.away or e.get("in_vents") == true or e.get("ghosted") == true
+	# (in the vents: not in the world, so out of rounds too; the same on the
+	# island after the ending)
+	return e.away or e.get("in_vents") == true or e.get("ghosted") == true or NextMap.holds(e.body_pos)
 
 
 # ------------------------------------------------------------ setup
@@ -220,13 +221,13 @@ func _rebuild_ents(for_round := false) -> void:
 	if remote:
 		return # the host says who's playing
 	ents = []
-	if human_active and not (for_round and player.away):
+	if human_active and not (for_round and (player.away or NextMap.holds(player.body_pos))):
 		ents.append(player)
 	for b in bots:
 		if b.active:
 			ents.append(b)
 	for r in remotes:
-		if r.ready_to_play() and not (for_round and r.away):
+		if r.ready_to_play() and not (for_round and (r.away or NextMap.holds(r.body_pos))):
 			ents.append(r)
 
 
@@ -700,7 +701,7 @@ func _remote_update(dt: float, t: float) -> void:
 ## it (favor the tagger: if it looked like a tag to you, it counts), sent to
 ## the host. Nothing changes here until the host says so.
 func _local_checks(dt: float, t: float) -> void:
-	if not ents.has(player) or not player.alive or player.away:
+	if not ents.has(player) or not player.alive or _away(player):
 		return
 	var m: String = mode()["id"]
 	if (m == "tag" or m == "infection" or m == "combined" or m == "horror") and (player.it or player.infected) and t >= player.stun_until:

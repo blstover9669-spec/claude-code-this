@@ -10,9 +10,9 @@ extends Node3D
 ## dark blue sky. On top of the big mushroom in the middle there's a swirl of
 ## glitchy blue particles (JoinBack): climb up and go in. Your screen turns
 ## blue, then black, and there's SHROOM SCRAMBLE with three of you and a
-## loading bar (EndTitle), which loads the next map (NextMap: a room with
-## "test" everywhere, until there is one). None of it is saved: the next start
-## is the normal map without snow.
+## loading bar (EndTitle), which loads the next map (NextMap: only an island,
+## with nothing on it, for now). None of it is saved: the next start is the
+## normal map without snow.
 ##
 ## You never really move across the map: you float in an empty place far away
 ## (everyone in the room in a ring, so you fly side by side) and everything
@@ -376,6 +376,8 @@ func _free_player() -> void:
 		gl._go_home()
 	if main.tv_games:
 		main.tv_games.stop_mine()
+	if main.next_map:
+		main.next_map.leave()
 	main.ropes._let_go_all(false)
 	player.fly_dir = Vector3.ZERO
 
@@ -1022,6 +1024,8 @@ func _into_title() -> void:
 	add_child(ending)
 	ending.setup(main, player.head, face)
 	dir = face
+	# (what the bar loads, while it's still black)
+	main.next_map.load_it()
 
 
 func _title_part(dt: float, now: float) -> void:

@@ -100,6 +100,9 @@ var sea_mat: StandardMaterial3D
 var fireflies: MultiMeshInstance3D
 ## 0 = day, 1 = night
 var night := 0.0
+## (build 86) you're on the island after the ending: only it and the sky, no
+## fireflies, no light from the lava of the map below
+var bare := false
 var lava_k := 0.0
 
 ## Lantern mushrooms and crystals: their own colours, glowing brighter at night.
@@ -1070,7 +1073,7 @@ func set_night(n: float) -> void:
 	glow_mat.set_shader_parameter("glow", k * 1.9)
 	cloud_mat.emission = Color8(0x6a, 0x5a, 0x78).lerp(Color8(0x26, 0x28, 0x4a), k)
 	sea_mat.albedo_color = Color8(0xf6, 0xdb, 0xe8).lerp(Color8(0x1c, 0x22, 0x44), k)
-	fireflies.visible = k > 0.02 and not xmas
+	fireflies.visible = k > 0.02 and not xmas and not bare
 	(fireflies.material_override as ShaderMaterial).set_shader_parameter("night", k)
 	_apply_ground_fill()
 
@@ -1084,7 +1087,7 @@ func set_lava(y: float, visible_now: bool) -> void:
 	lava_y = y
 	lava.position.y = y
 	lava.visible = visible_now
-	lava_k = clampf((y + 4.0) / 8.0, 0.0, 0.8) if visible_now else 0.0
+	lava_k = clampf((y + 4.0) / 8.0, 0.0, 0.8) if visible_now and not bare else 0.0
 	_apply_ground_fill()
 
 

@@ -718,23 +718,18 @@ func _season_check() -> Dictionary:
 	res["words_over_bar_under_title"] = et.title.position.y > EndTitle.LOAD_Y and EndTitle.LOAD_Y > EndTitle.BAR_Y
 	phase.call("title", 6.0)
 	var half_full: float = et.shown
+	var ready_early: bool = m.next_map.ground != null and m.next_map.shown != null and not m.next_map.shown.visible and not m.next_map.inside
 	phase.call("title", 8.4)
 	res["bar_fills"] = half_full > 0.2 and half_full < 0.9 and et.shown == 1.0
 	until.call(999.0)
 	for i in range(60):
 		frame.call()
-	# --- loaded: the room with "test" everywhere
+	# --- loaded: the island (build 86), and only the island
 	res["over"] = not xe.active and xe.stage == null and xe.veil == null and xe.portal == null and xe.ending == null
-	res["in_the_test_room"] = m.next_map.inside and NextMap.holds(P.head) and not P.room_mode
-	var room_y := P.head.y
-	for i in range(200):
-		P.update_vr(DT, now)
-		now += DT
-	res["it_has_a_floor"] = absf(P.head.y - room_y) < 0.8 and NextMap.holds(P.head)
-	# (a hand and your head can't go through the walls)
-	var wall: Vector3 = NextMap.AT + Vector3(NextMap.HALF.x + 0.1, 0, 0)
-	res["it_has_walls"] = ph.sdf(wall.x, wall.y, wall.z, ph.gather(wall.x, wall.y, wall.z, 1.0)) < 0.0
-	res["not_saved"] = not m.profile.has_section("next_map") and P.spawn_point == m.level.spawn
+	res["on_the_island"] = m.next_map.inside and NextMap.holds(P.head) and not P.room_mode and m.next_map.shown.visible
+	res["loaded_behind_the_bar"] = ready_early
+	res["island"] = _island_check(ph)
+	res["not_saved"] = not m.profile.has_section("next_map")
 	res["everything_back"] = m.ui.visible and m.server_board.visible and m.glowshrooms.visible and (m.level.get_node("world_solid") as Node3D).visible \
 		and m.level.env.background_color.b < 0.99 and m.game.bots.size() == bots_in and P.fly_dir == Vector3.ZERO and m.spawn_mirror.enabled \
 		and (m.ui.board_mesh as MeshInstance3D).material_override != null and (m.ui.board_mesh as MeshInstance3D).material_override.get_class() != "" \
@@ -768,10 +763,10 @@ func _season_check() -> Dictionary:
 	res["try_out_starts"] = xe.begin(true)
 	through.call()
 	res["try_out_over"] = not xe.active and xe.runs == 2 and m.next_map.inside and NextMap.holds(P.head)
-	# back on the map (the void or a new start): the room lets go of you
+	# somewhere else: the island lets go of you
 	_reset(m.level.spawn)
 	m.next_map.update(DT, now)
-	res["out_of_the_room"] = not m.next_map.inside
+	res["off_the_island"] = not m.next_map.inside and not m.next_map.shown.visible and not m.level.bare and P.spawn_point == m.level.spawn
 	# on a computer (the keyboard): the same
 	m.mode = "desktop"
 	P.start_desktop()
@@ -810,10 +805,32 @@ func _season_check() -> Dictionary:
 	for i in range(20):
 		P.update_desktop(DT, now, inp)
 		now += DT
+	# on the island: walk, and off its edge
+	var iw := P.head
+	inp["fwd"] = 1.0
+	for i in range(90):
+		P.update_desktop(DT, now, inp)
+		m.next_map.update(DT, now)
+		now += DT
+	var isle_walk := Vector2(P.head.x - iw.x, P.head.z - iw.z).length()
+	var isle_y: float = P.head.y - m.next_map.top_at(P.head.x, P.head.z)
+	var fell_was: int = m.next_map.falls
+	for i in range(3000):
+		P.update_desktop(DT, now, inp)
+		m.next_map.update(DT, now)
+		now += DT
+		if m.next_map.falls > fell_was:
+			break
+	inp["fwd"] = 0.0
+	for i in range(5):
+		P.update_desktop(DT, now, inp)
+		m.next_map.update(DT, now)
+		now += DT
+	var isle_back: bool = m.next_map.falls == fell_was + 1 and m.next_map.inside and P.head.distance_to(NextMap.AT) < 4.0
 	res["keyboard_white_map"] = on_white
 	res["keyboard_title"] = in_title
 	res["keyboard"] = {"starts": ok, "flies": fly_far, "stands": dy > -1.0 and dy < 1.5, "walks_on_it": walked > 0.5 and walked < 6.0, "falls": dy2 < dy - 1.5,
-		"test_room": not xe.active and NextMap.holds(P.head), "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01)]}
+		"island": not xe.active and NextMap.holds(P.head), "walks_there": isle_walk > 3.0 and isle_y > 0.3 and isle_y < 2.5, "falls_off_and_comes_back": isle_back, "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01)]}
 	m.mode = "vrsim"
 	P.needs_spawn = true
 	P.update_vr(DT, now)
@@ -850,7 +867,7 @@ func _season_check() -> Dictionary:
 	until.call(16.0)
 	res["still_lands_on_the_platform"] = P.head.distance_to(XmasEnd.ARENA) < 4.0 and not P.room_mode
 	through.call()
-	res["and_through_to_the_room"] = NextMap.holds(P.head) and not P.room_mode and not xe.active
+	res["and_through_to_the_island"] = NextMap.holds(P.head) and not P.room_mode and not xe.active
 	v.set_item("")
 	Roles.test_owner_id = ""
 	Roles.test_owner_name_sha = ""
@@ -864,6 +881,118 @@ func _season_check() -> Dictionary:
 	res["never_over_the_error_world"] = not xe.active and m.season_due < 0.0
 	m.hollow.active = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## (build 86) The island after the ending: solid, no holes in what you see,
+## what you see is where it's solid, nothing else there, falling off puts you
+## back on it, and rounds on the map don't count you in.
+func _island_check(ph: Phys) -> Dictionary:
+	var res := {}
+	var im: NextMap = m.next_map
+	var c := NextMap.AT
+	# you land on it and stay
+	for i in range(200):
+		P.update_vr(DT, now)
+		im.update(DT, now)
+		now += DT
+	res["you_stand_on_it"] = P.head.distance_to(c) < 4.0 and P.head.y > c.y + 0.1 and P.head.y < c.y + 2.0
+	res["spawn_is_there"] = P.spawn_point.distance_to(c) < 4.0
+	# how big it is, and how it's joined up: every edge of every facet has
+	# exactly one other facet on it (a hole would leave one alone)
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	var edges := {}
+	var ids := {}
+	var tris := 0
+	var far_off := 0.0
+	var off_sum := 0.0
+	var off_n := 0
+	var arr := (im.shown.mesh as ArrayMesh).surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var vn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var inside_out := 0
+	tris += v.size() / 3
+	for t in range(0, v.size(), 3):
+		var k := [0, 0, 0]
+		for j in range(3):
+			var p := v[t + j]
+			lo = lo.min(p)
+			hi = hi.max(p)
+			var key := Vector3i((p * 400.0).round())
+			if not ids.has(key):
+				ids[key] = ids.size()
+			k[j] = ids[key]
+		for j in range(3):
+			var e := Vector2i(k[j], k[(j + 1) % 3])
+			edges[e] = int(edges.get(e, 0)) + 1
+		# (seen from outside, and lit from there)
+		var fn := (v[t + 2] - v[t]).cross(v[t + 1] - v[t])
+		if fn.length() > 0.002 and fn.normalized().dot(vn[t]) < 0.7:
+			inside_out += 1
+		if t % 60 == 0:
+			var q := (v[t] + v[t + 1] + v[t + 2]) / 3.0 + c
+			var off := absf(ph.sdf(q.x, q.y, q.z, ph.gather(q.x, q.y, q.z, 1.0)))
+			far_off = maxf(far_off, off)
+			off_sum += off
+			off_n += 1
+	var alone := 0
+	for e: Vector2i in edges:
+		if e.x != e.y and int(edges[e]) != int(edges.get(Vector2i(e.y, e.x), 0)):
+			alone += 1
+	res["size_m"] = [snappedf(hi.x - lo.x, 0.1), snappedf(hi.y - lo.y, 0.1), snappedf(hi.z - lo.z, 0.1)]
+	res["big"] = hi.x - lo.x > 40.0 and hi.z - lo.z > 40.0 and hi.y - lo.y > 12.0
+	res["facets"] = tris
+	res["edges_alone"] = alone
+	res["no_holes"] = alone == 0 and tris > 5000
+	res["facets_inside_out"] = inside_out
+	res["none_inside_out"] = inside_out == 0
+	res["solid_where_you_see_it_cm"] = [snappedf(100.0 * off_sum / off_n, 0.1), snappedf(far_off * 100.0, 0.1)]
+	res["solid_where_you_see_it"] = far_off < 0.08 and off_sum / off_n < 0.02
+	res["solid_inside"] = ph.sdf(c.x, c.y - 2.0, c.z, ph.gather(c.x, c.y - 2.0, c.z, 1.0)) < -1.0
+	# nothing else anywhere near it: every mesh, sprite and text in the game
+	var others := []
+	var box := AABB(c - Vector3(150, 150, 150), Vector3(300, 300, 300))
+	for n in m.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if not g.is_visible_in_tree() or g == im.shown or m.origin.is_ancestor_of(g) or P.is_ancestor_of(g) \
+				or m.fx.is_ancestor_of(g) or g == m.level.sky:
+			continue
+		if (g.global_transform * g.get_aabb()).intersects(box):
+			others.append(str(g.get_path()).right(60))
+	res["whats_else_there"] = others
+	res["only_the_island"] = others.is_empty()
+	# (what floats around you anywhere: not here)
+	m.level.set_night(1.0)
+	res["no_fireflies_at_night"] = not m.level.fireflies.visible
+	m.level.set_night(0.0)
+	var code: String = (im.shown.material_override as ShaderMaterial).shader.code
+	res["its_own_look"] = code.contains("isle(COLOR") and code.contains("detailed(made.rgb") and not code.contains("wpos, true)") and not code.contains("snowy(")
+	# a round on the map below isn't yours, and its lava doesn't light you
+	m.game._rebuild_ents(true)
+	res["not_in_the_maps_rounds"] = not m.game.ents.has(P) and Game._away(P)
+	m.game._rebuild_ents()
+	m.level.set_lava(6.0, true)
+	res["no_light_from_lava"] = m.level.lava_k == 0.0
+	m.level.set_lava(-40.0, false)
+	# off the edge: down, and back on it
+	P.rig_pos = c + Vector3(34, 2, 0) - P.rig_basis * P.head_local
+	P.vel = Vector3.ZERO
+	P._update_head()
+	var fell := false
+	for i in range(1200):
+		P.update_vr(DT, now)
+		fell = fell or P.head.y < c.y - 20.0
+		im.update(DT, now)
+		now += DT
+		if im.falls > 0 and not P.needs_spawn:
+			break
+	for i in range(30):
+		P.update_vr(DT, now)
+		im.update(DT, now)
+		now += DT
+	res["fall_off_and_youre_back"] = fell and im.falls == 1 and im.inside and P.head.distance_to(c) < 4.0
+	res["it_says_island"] = m.ui.toast_text.contains("Back to the island")
 	return res
 
 
@@ -9655,8 +9784,8 @@ func _mp14(host: bool) -> Dictionary:
 	res["three_of_me"] = xe.ending != null and xe.ending.yous.size() == 3
 	res["over"] = _mp2_run(20.0, func() -> bool: return not xe.active)
 	_mp2_run(0.5)
-	res["test_room"] = m.next_map.inside and NextMap.holds(P.head)
-	res["test_room_together"] = _mp2_run(12.0, func() -> bool: return is_instance_valid(av) and av.visible and NextMap.holds(av.body_mesh.global_position))
+	res["island"] = m.next_map.inside and NextMap.holds(P.head)
+	res["island_together"] = _mp2_run(12.0, func() -> bool: return is_instance_valid(av) and av.visible and NextMap.holds(av.body_mesh.global_position))
 	res["home_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1) if is_instance_valid(av) else -1.0
 	res["no_snow"] = not m.xmas and not cd.shown
 	res["still_in_the_room"] = net.in_room() and net.players.size() == 2

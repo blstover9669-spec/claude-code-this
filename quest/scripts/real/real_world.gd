@@ -278,10 +278,21 @@ func _elsewhere() -> bool:
 		return true
 	if m.hollow.active or m.death_dream.owns_sky() or (m.horror and m.horror.owns_sky()):
 		return true
-	if m.mode == "freecam" or m.mode == "attract":
+	if m.mode == "freecam" or m.mode == "attract" or (m.next_map and m.next_map.inside):
 		return false
 	var h: Vector3 = m.player.head
 	return h.y > 130.0 or absf(h.x) > 260.0 or absf(h.z) > 260.0 or h.y < -600.0
+
+
+## (build 86) On the island after the ending: never any snow there (it can
+## still be on the map, when the owner tries the ending out), and no trees
+## around, so only the wind's to be heard. And back.
+func on_island(on: bool) -> void:
+	var s := snowy and not on
+	RenderingServer.global_shader_parameter_set("real_snow", 1.0 if s else 0.0)
+	sky.snowy = s
+	sound.snowy = s
+	sound.bare = on
 
 
 ## (build 84) The Christmas season just ended: the snow melts off everything,
@@ -499,7 +510,7 @@ func update(dt: float, cam: Vector3) -> void:
 	lava_mat.set_shader_parameter("power", lerpf(1.0, 0.30, n))
 	lava_light.visible = level.lava_k > 0.01 and not snowy
 	lava_light.light_energy = level.lava_k * (1.5 + 0.10 * sin(clock * 2.1) + 0.06 * sin(clock * 5.3))
-	level.fireflies.visible = n > 0.05 and not snowy
+	level.fireflies.visible = n > 0.05 and not snowy and not level.bare
 	(level.fireflies.material_override as ShaderMaterial).set_shader_parameter("night", n)
 
 

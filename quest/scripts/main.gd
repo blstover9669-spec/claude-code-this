@@ -222,8 +222,8 @@ func _ready() -> void:
 		get_tree().create_timer(3.0).timeout.connect(real_gate.all_good)
 	elif real_failed:
 		get_tree().create_timer(3.0).timeout.connect(func() -> void: ui.toast("REAL SCRAMBLE couldn't start on this PC, so it's off", Color("#ffd43b"), true, 5.0))
-	if "--bake-mine" in args:
-		mine_island.bake()
+	if "--bake-mine" in args or "--bake-island" in args:
+		(mine_island if "--bake-mine" in args else next_map).bake()
 		get_tree().quit()
 		return
 	if "--selftest" in args:
@@ -1348,7 +1348,7 @@ func _name_reminder() -> void:
 func _on_player_respawn() -> void:
 	# during a round the void knocks you out; otherwise you just pop back in
 	if not game.on_fell(player):
-		ui.toast("Whoops! Back to the meadow", Color("#7bdff2"))
+		ui.toast("Whoops! Back to the island" if next_map.inside else "Whoops! Back to the meadow", Color("#7bdff2"))
 
 
 ## (the SteamVR copy) SteamVR's own VR runtime file (steamxr_win64.json):
@@ -2808,7 +2808,8 @@ func _setup_shot() -> void:
 					several = true
 					stops = Array(a.substr(6).split(","))
 			# (build 85: w2 is 2 seconds into the white map, top is on the
-			# mushroom by the particles, b0.3 going in, t1.5 the title, room)
+			# mushroom by the particles, b0.3 going in, t1.5 the title; build 86:
+			# island is where you come in, isleX the island from somewhere else)
 			var one := func() -> void:
 				clock += 1.0 / 60.0
 				sim_step.call(clock, 1.0 / 60.0)
@@ -2824,7 +2825,7 @@ func _setup_shot() -> void:
 				var part := qs.left(1)
 				var secs := float(qs) if part.is_valid_int() else float(qs.substr(1))
 				var want: String = {"w": "white", "b": "blue", "t": "title"}.get(part, "ride")
-				if qs == "top" or qs == "far" or want == "blue" or want == "title" or qs == "room":
+				if qs == "top" or qs == "far" or want == "blue" or want == "title" or qs.begins_with("isl"):
 					while xmas_end.active and xmas_end.phase in ["ride", "white"] and (xmas_end.phase == "ride" or xmas_end.pt < 1.5):
 						one.call()
 				if qs == "top" and xmas_end.portal:
@@ -2836,14 +2837,25 @@ func _setup_shot() -> void:
 					player.head_basis_local = Basis.from_euler(Vector3(0.30, 0.12, 0))
 					for i in range(30):
 						one.call()
-				elif qs == "room":
+				elif qs.begins_with("isl"):
 					while xmas_end.active and xmas_end.phase == "white":
 						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
 						one.call()
 					while xmas_end.active:
 						one.call()
-					for i in range(40):
-						one.call()
+					blink_t = -1.0
+					blink_mesh.visible = false
+					if qs == "island":
+						for i in range(60):
+							one.call()
+					else:
+						# from outside, from above, over the edge, from the hill, below
+						mode = "freecam"
+						var c := NextMap.AT
+						var see: Array = {"isleside": [Vector3(38, 5, 34), Vector3(0, -5, 0)], "isletop": [Vector3(4, 62, 24), Vector3.ZERO],
+							"isleedge": [Vector3(19.5, 1.6, 3), Vector3(27, -3, 6)], "islehill": [Vector3(-9.5, 4.4, -8.5), Vector3(8, 0, 9)],
+							"isleunder": [Vector3(26, -15, 22), Vector3(0, -7, 0)], "islelow": [Vector3(6, 1.2, 9), Vector3(-9.5, 1.5, -8.5)]}[qs]
+						_look(c + (see[0] as Vector3), c + (see[1] as Vector3))
 				else:
 					if want in ["blue", "title"] and xmas_end.phase == "white":
 						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
