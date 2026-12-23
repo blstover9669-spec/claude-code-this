@@ -10,9 +10,8 @@ extends Node3D
 ## dark blue sky. On top of the big mushroom in the middle there's a swirl of
 ## glitchy blue particles (JoinBack): climb up and go in. Your screen turns
 ## blue, then black, and there's SHROOM SCRAMBLE with three of you and a
-## loading bar (EndTitle), which loads the next map (NextMap: the main island
-## with nothing on it, for now). None of it is saved: the next start is the
-## normal map without snow.
+## loading bar (EndTitle). (Build 89) What it loads is the new map (NextMap),
+## and you stay there: from then on the game starts on it.
 ##
 ## You never really move across the map: you float in an empty place far away
 ## (everyone in the room in a ring, so you fly side by side) and everything
@@ -312,6 +311,9 @@ var ending: EndTitle
 var whites: Array = []
 var bots_were: Array = []
 var mirror_was := true
+## is the new map there yet?
+var got_map := false
+var load_turn := 0
 
 
 func setup(p_main) -> void:
@@ -326,7 +328,8 @@ func setup(p_main) -> void:
 ## May it start? Not over the ending worlds, the tutorial or the rules.
 func can_start() -> bool:
 	var dd = main.death_dream
-	return not active and not main.hollow.active and not (dd != null and dd.blocks_world()) and not (main.tutorial != null and main.tutorial.active) \
+	# (on the new map it's all over already)
+	return not active and main.level.map == "old" and not main.hollow.active and not (dd != null and dd.blocks_world()) and not (main.tutorial != null and main.tutorial.active) \
 		and not (main.update_lock != null and main.update_lock.inside) and main.under_construction.allows_play() \
 		and (not main.tos_needed() or main.shot_path != "") and main.mode in ["vr", "vrsim", "desktop"]
 
@@ -376,8 +379,6 @@ func _free_player() -> void:
 		gl._go_home()
 	if main.tv_games:
 		main.tv_games.stop_mine()
-	if main.next_map:
-		main.next_map.leave()
 	main.ropes._let_go_all(false)
 	player.fly_dir = Vector3.ZERO
 
@@ -549,14 +550,7 @@ func _put_away() -> void:
 	if real != null and real.shown:
 		real.show_real(false)
 	saved = {"music": main.sfx.wind.volume_db}
-	hidden.clear()
-	var keep := [level, player, main.fx, self, main.net]
-	for c in main.get_children():
-		if c is Node3D and not c in keep and not c is XROrigin3D:
-			_hide(c)
-	for c in level.get_children():
-		if c is Node3D and not String(c.name).begins_with("world_") and not c is Light3D and c != level.sky:
-			_hide(c)
+	_hide_all(false)
 	eaten.clear()
 	for n in ["world_solid", "world_glow", "world_cloud", "world_hardcloud", "world_water"]:
 		var mi := level.get_node_or_null(n) as MeshInstance3D
@@ -574,6 +568,18 @@ func _put_away() -> void:
 	player.room_mode = true
 	player.pinned = false
 	player.vel = Vector3.ZERO
+
+
+## Everything out of sight but you (with_map: the map itself too).
+func _hide_all(with_map: bool) -> void:
+	hidden.clear()
+	var keep := [level, player, main.fx, self, main.net]
+	for c in main.get_children():
+		if c is Node3D and not c in keep and not c is XROrigin3D:
+			_hide(c)
+	for c in level.get_children():
+		if c is Node3D and (with_map or not String(c.name).begins_with("world_")) and not c is Light3D and c != level.sky:
+			_hide(c)
 
 
 func _hide(c: Node3D) -> void:
@@ -620,6 +626,10 @@ func _put_back() -> void:
 		if is_instance_valid(h[0]):
 			(h[0] as Node3D).visible = h[1]
 	hidden.clear()
+	_bots_back()
+
+
+func _bots_back() -> void:
 	for i in range(mini(bots_were.size(), main.bots.size())):
 		(main.bots[i] as Bot).set_active(bots_were[i])
 	bots_were.clear()
@@ -903,6 +913,8 @@ func _into_white() -> void:
 	player.pinned = false
 	saved["fog"] = [level.env.fog_depth_begin, level.env.fog_depth_end]
 	_paint_white()
+	# (the new map, read in the background from now on)
+	main.next_map.prepare()
 	portal = JoinBack.new()
 	add_child(portal)
 	portal.setup(main.sfx, main.fonts["bold"], mushroom_top())
@@ -1012,11 +1024,13 @@ func _into_title() -> void:
 	pt = 0.0
 	portal.queue_free()
 	portal = null
-	for e in eaten:
-		(e[0] as Node3D).visible = false
-	for n in [main.ui, main.server_board, main.spawn_mirror, main.mine_island, main.ropes, level.snowfall]:
-		if n != null:
-			(n as Node3D).visible = false
+	# the old map's done for: all of it back in its own look (what's on both
+	# maps keeps it), and out of sight
+	var music: float = saved["music"]
+	_put_back()
+	_hide_all(true)
+	saved["music"] = music
+	got_map = false
 	level.set_night(0.0)
 	var face := _facing()
 	_place(TITLE_AT)
@@ -1024,24 +1038,33 @@ func _into_title() -> void:
 	add_child(ending)
 	ending.setup(main, player.head, face)
 	dir = face
-	# (what the bar loads, while it's still black)
-	main.next_map.load_it()
 
 
+## The bar loads the new map, a bit of it every other frame (the first bits
+## while it's still black).
 func _title_part(dt: float, now: float) -> void:
 	ending.step(dt, now)
-	if ending.finished():
+	load_turn += 1
+	if not got_map and load_turn % 2 == 0:
+		got_map = main.next_map.step()
+	ending.wait = not got_map
+	if got_map and ending.finished():
 		_into_next()
 
 
-## Loaded: the map's as it was (no snow any more), and you're in the next one.
+## Loaded: you're on the new map, in the mushroom house (friends side by
+## side), looking out of its door.
 func _into_next() -> void:
 	ending.queue_free()
 	ending = null
 	_put_back()
 	main.sfx.wind.volume_db = saved["music"]
-	if not test and on_done.is_valid():
+	# (a try-out too: only that it isn't saved)
+	if on_done.is_valid():
 		on_done.call()
+	level.env.fog_depth_begin = saved["fog"][0]
+	level.env.fog_depth_end = saved["fog"][1]
+	level.set_night(level.night)
 	player.phys_only = PackedInt32Array()
 	player.room_mode = false
 	player.pinned = false
@@ -1049,11 +1072,11 @@ func _into_next() -> void:
 	player.needs_spawn = false
 	if main.mode == "desktop":
 		player.desk_was_room = false
-	level.env.fog_depth_begin = saved["fog"][0]
-	level.env.fog_depth_end = saved["fog"][1]
-	level.set_night(level.night)
-	main.next_map.enter()
-	main.blink()
+	var slot: int = main.net.my_slot if main.net.in_room() else -1
+	var off := Vector3.ZERO if slot < 0 else Vector3(cos(TAU * slot / 8.0), 0, sin(TAU * slot / 8.0)) * 1.1
+	main.vents._move_to(level.spawn + off, Vector3(0, 0, -1))
+	player.vel = Vector3.ZERO
+	main.dark(0.5)
 	_finish()
 
 
@@ -1100,7 +1123,7 @@ func _late_colors() -> void:
 			over = INTO.lerp(Color.BLACK, smoothstep(BLACK_FROM, BLACK_AT - 0.1, pt))
 		"title":
 			over = Color.BLACK
-			a = maxf(1.0 - smoothstep(0.0, 0.3, pt), smoothstep(EndTitle.FULL_AT + 0.15, EndTitle.END_AT, ending.t if ending else 0.0))
+			a = maxf(1.0 - smoothstep(0.0, 0.3, pt), smoothstep(EndTitle.FULL_AT + 0.15, EndTitle.END_AT, ending.bar_time() if ending else 0.0))
 	veil_mat.set_shader_parameter("color", over)
 	veil_mat.set_shader_parameter("a", a)
 	veil_mat.set_shader_parameter("edge", e)

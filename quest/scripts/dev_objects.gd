@@ -101,6 +101,34 @@ var clock := 0.0
 var sent: Array = []
 
 
+## (build 89) Another map: what was moved about on the old one is gone with it.
+func map_changed() -> void:
+	if task >= 0:
+		WorkerThreadPool.wait_for_task_completion(task)
+		task = -1
+		_bg_boxes = []
+	for i in parts:
+		var part: Dictionary = parts[i]
+		(part["node"] as Node).queue_free()
+		for c in part["copies"]:
+			phys.park(c)
+		if int(part["extra"]) >= 0:
+			phys.park(int(part["extra"]))
+	for d in [parts, states, sim, send_at, knock_in, spare]:
+		(d as Dictionary).clear()
+	undo.clear()
+	redo.clear()
+	work = PackedVector3Array()
+	merged_dirty = false
+	selected = -1
+	if highlight:
+		highlight.visible = false
+	boxes = []
+	pivots = PackedVector3Array()
+	names = PackedStringArray()
+	setup(main)
+
+
 func setup(p_main) -> void:
 	main = p_main
 	level = main.level

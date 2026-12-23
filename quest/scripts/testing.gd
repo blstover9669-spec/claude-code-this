@@ -246,7 +246,13 @@ func spawn(id: String, at: Vector3) -> void:
 		"seasonend":
 			if main.roles.main_owner():
 				set_open(false)
-				if not main.xmas_end.begin(true):
+				# (it ends on the new map, till you close the game: your friends
+				# in the room would still be on this one)
+				if main.level.map == "new":
+					ui.toast("You're on the new map already", Color("#7bdff2"))
+				elif main.net.in_room():
+					ui.toast("Leave the room first", Color("#ff8787"))
+				elif not main.xmas_end.begin(true):
 					ui.toast("Not right now", Color("#ff8787"))
 		"ghost", "dissolve":
 			var av := _fuzz_at(_ground_below(at))

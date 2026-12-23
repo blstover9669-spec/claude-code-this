@@ -185,6 +185,13 @@ var fake_hands: Array = []
 var test_aim := [Vector3.ZERO, Vector3.ZERO]
 
 
+## (build 89) Another map: other objects.
+func map_changed() -> void:
+	objects.map_changed()
+	if open:
+		set_open(false)
+
+
 func setup(p_main) -> void:
 	main = p_main
 	player = main.player

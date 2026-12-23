@@ -704,6 +704,21 @@ static func is_xmas_season(d: Dictionary) -> bool:
 	return int(d.get("day", 0)) <= 24 or (int(d.get("day", 0)) == 25 and int(d.get("hour", 23)) < int(Countdown.END["hour"]))
 
 
+## (build 89) Which map you start on: the new one once the Christmas season's
+## over (you saw it end, or it's later than that). (Tests and pictures say
+## which: --map=new, else the old one.)
+func on_new_map() -> bool:
+	if "--map=new" in args:
+		return true
+	if "--map=old" in args or "--selftest" in args or _is_shot() or "--bake-mine" in args or "--xmas" in args:
+		return false
+	return new_map_time(season_gone, Time.get_unix_time_from_system())
+
+
+static func new_map_time(seen: bool, unix: float) -> bool:
+	return seen or unix >= Countdown.end_here()
+
+
 ## Did this headset see this season end already?
 func _season_seen() -> bool:
 	var cf := ConfigFile.new()
@@ -716,9 +731,9 @@ func _season_over(missed: bool) -> void:
 	season_gone = true
 	profile.set_value("season", "gone", SEASON)
 	profile.save(profile_path)
-	if missed:
-		blink()
+	if missed or level.map == "new":
 		end_christmas()
+		_new_map_now()
 	else:
 		season_due = clock
 		_season_step()
@@ -734,6 +749,23 @@ func _season_step() -> void:
 		countdown.hide_sign()
 		if not hollow.active and not death_dream.blocks_world():
 			end_christmas()
+		_new_map_now()
+
+
+## (build 89) The new map at once, for someone who doesn't see the ending: it's
+## dark for a moment and you're in the mushroom house. (In the ERROR world or
+## after DEATH: from the next start on.)
+func _new_map_now() -> void:
+	if level.map == "new" or hollow.active or death_dream.blocks_world():
+		return
+	dark(0.6)
+	# (in the rules, the tutorial or the update screen you stay where you are)
+	var busy: bool = (tutorial != null and tutorial.active) or (update_lock != null and update_lock.inside) or tos_needed()
+	if not busy:
+		xmas_end._free_player()
+	next_map.all_at_once()
+	if not busy:
+		player.needs_spawn = true
 
 
 ## (build 84) No more Christmas: the snow, the music, the candy canes, the
@@ -885,6 +917,12 @@ func _build() -> void:
 	level = Level.new()
 	add_child(level)
 	level.xmas = xmas
+	# (build 89) after the Christmas ending it's the new map
+	level.map = "new" if on_new_map() else "old"
+	if level.map == "new" and not "--xmas" in args:
+		# (first started after the season: no snow either)
+		xmas = false
+		level.xmas = false
 	level.low_end = headset.contains("Quest 2")
 	# (the SteamVR copy) every part of the map gets its own texture (the
 	# STEAMVR tab turns them off)
@@ -914,14 +952,7 @@ func _build() -> void:
 	player.set_name_font(fonts["semibold"])
 	player.badge_font = fonts["bold"]
 
-	spawn_mirror = Mirror.new()
-	level.add_child(spawn_mirror)
-	spawn_mirror.transform = Transform3D(Basis(Vector3.UP, MIRROR_YAW), MIRROR_POS)
-	spawn_mirror.setup(MIRROR_SIZE, WOOD, true)
-	var drop := MIRROR_POS.y - MIRROR_SIZE.y * 0.5
-	spawn_mirror.add_feet(drop, WOOD)
-	var mcol := spawn_mirror.add_collider(level.phys, drop)
-	level.nav.block_colliders(level.phys, PackedInt32Array([mcol]))
+	_place_mirror()
 
 	var shared := level.meshes.duplicate()
 	shared["vc_mat"] = Level.lambert(Color.WHITE, true)
@@ -1032,11 +1063,7 @@ func _build() -> void:
 	net = Net.new()
 	add_child(net)
 	net.setup(self)
-	server_board = ServerBoard.new()
-	level.add_child(server_board)
-	_place_board()
-	server_board.setup(net, player, sfx, fonts)
-	_board_colliders()
+	_make_board()
 	# rounds, bots and the shared world online
 	netgame = NetGame.new()
 	netgame.setup(self)
@@ -1348,7 +1375,7 @@ func _name_reminder() -> void:
 func _on_player_respawn() -> void:
 	# during a round the void knocks you out; otherwise you just pop back in
 	if not game.on_fell(player):
-		ui.toast("Whoops! Back to the island" if next_map.inside else "Whoops! Back to the meadow", Color("#7bdff2"))
+		ui.toast("Whoops! Back to the mushroom house" if level.map == "new" else "Whoops! Back to the meadow", Color("#7bdff2"))
 
 
 ## (the SteamVR copy) SteamVR's own VR runtime file (steamxr_win64.json):
@@ -1576,7 +1603,6 @@ func step(dt: float, now: float) -> void:
 		if season_due >= 0.0:
 			_season_step()
 		xmas_end.update(dt, now)
-		next_map.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
 		if update_lock:
@@ -1640,6 +1666,33 @@ func set_online(on: bool) -> void:
 	ui.dirty = true
 
 
+## The mirror by the spawn (again when the map changes): on the old map it
+## stands on wooden feet, on the new one it's a big arch on the house's wall.
+const NEW_MIRROR := Vector2(1.7, 2.3)
+var mirror_col := -1
+
+
+func _place_mirror() -> void:
+	if spawn_mirror:
+		level.phys.park(mirror_col)
+		spawn_mirror.queue_free()
+	spawn_mirror = Mirror.new()
+	level.add_child(spawn_mirror)
+	if level.map == "new":
+		spawn_mirror.new_look = true
+		var low := 0.22
+		spawn_mirror.transform = level.place("mirror") * Transform3D(Basis.IDENTITY, Vector3(0, low + NEW_MIRROR.y * 0.5, 0.1))
+		spawn_mirror.setup(NEW_MIRROR, WOOD, true)
+		mirror_col = spawn_mirror.add_collider(level.phys, low)
+	else:
+		spawn_mirror.transform = Transform3D(Basis(Vector3.UP, MIRROR_YAW), MIRROR_POS)
+		spawn_mirror.setup(MIRROR_SIZE, WOOD, true)
+		var drop := MIRROR_POS.y - MIRROR_SIZE.y * 0.5
+		spawn_mirror.add_feet(drop, WOOD)
+		mirror_col = spawn_mirror.add_collider(level.phys, drop)
+	level.nav.block_colliders(level.phys, PackedInt32Array([mirror_col]))
+
+
 ## The SERVERS board stands right of the spawn, past the mirror, turned to
 ## face you, its feet on the ground.
 func ground_y(x: float, z: float) -> float:
@@ -1651,6 +1704,9 @@ func ground_y(x: float, z: float) -> float:
 
 
 func _place_board() -> void:
+	if level.map == "new":
+		server_board.transform = level.place("servers") * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.12))
+		return
 	var p := BOARD_POS
 	var lst := level.phys.gather(p.x, 1.0, p.z, 4.0)
 	var y := 3.0
@@ -1660,6 +1716,25 @@ func _place_board() -> void:
 	server_board.transform = Transform3D(Basis(Vector3.UP, atan2(to.x, to.z)), Vector3(p.x, y, p.z))
 
 
+## The SERVERS board (again when the map changes).
+var board_cols := PackedInt32Array()
+
+
+func _make_board() -> void:
+	var pf: PlayFab = playfab
+	if server_board:
+		for i in board_cols:
+			level.phys.park(i)
+		server_board.queue_free()
+	server_board = ServerBoard.new()
+	server_board.new_look = level.map == "new"
+	level.add_child(server_board)
+	_place_board()
+	server_board.setup(net, player, sfx, fonts)
+	server_board.playfab = pf
+	_board_colliders()
+
+
 ## The SERVERS board is solid: you can't walk or reach through it (and the
 ## bots path around it). The buttons stick out in front, so pokes still land.
 func _board_colliders() -> void:
@@ -1667,11 +1742,16 @@ func _board_colliders() -> void:
 	var b := bt.basis.orthonormalized()
 	var cols := PackedInt32Array()
 	cols.append(level.phys.add_box(bt * Vector3(0, ServerBoard.FACE_Y, -0.06),
-		Vector3(ServerBoard.W * 0.5 + 0.05, ServerBoard.H * 0.5 + 0.05, 0.05), b, "wood"))
+		Vector3(ServerBoard.W * 0.5 + (0.15 if server_board.new_look else 0.05), ServerBoard.H * 0.5 + (0.15 if server_board.new_look else 0.05), 0.05), b, "wood"))
 	var post_h := (ServerBoard.FACE_Y + ServerBoard.H * 0.5 + 0.15) * 0.5
 	for sx in [-1.0, 1.0]:
-		cols.append(level.phys.add_box(bt * Vector3(sx * (ServerBoard.W * 0.5 + 0.08), post_h, -0.05),
-			Vector3(0.06, post_h, 0.06), b, "wood"))
+		if server_board.new_look:
+			var h := ServerBoard.FACE_Y - ServerBoard.H * 0.5
+			cols.append(level.phys.add_box(bt * Vector3(sx * ServerBoard.W * 0.36, h * 0.5, -0.06), Vector3(0.09, h * 0.5, 0.09), b, "cap"))
+		else:
+			cols.append(level.phys.add_box(bt * Vector3(sx * (ServerBoard.W * 0.5 + 0.08), post_h, -0.05),
+				Vector3(0.06, post_h, 0.06), b, "wood"))
+	board_cols = cols
 	level.nav.block_colliders(level.phys, cols)
 
 
@@ -2808,8 +2888,8 @@ func _setup_shot() -> void:
 					several = true
 					stops = Array(a.substr(6).split(","))
 			# (build 85: w2 is 2 seconds into the white map, top is on the
-			# mushroom by the particles, b0.3 going in, t1.5 the title; build 86:
-			# island is where you come in, isleX the island from somewhere else)
+			# mushroom by the particles, b0.3 going in, t1.5 the title; build 89:
+			# new is the new map as you come in, newtree what's outside)
 			var one := func() -> void:
 				clock += 1.0 / 60.0
 				sim_step.call(clock, 1.0 / 60.0)
@@ -2825,7 +2905,7 @@ func _setup_shot() -> void:
 				var part := qs.left(1)
 				var secs := float(qs) if part.is_valid_int() else float(qs.substr(1))
 				var want: String = {"w": "white", "b": "blue", "t": "title"}.get(part, "ride")
-				if qs == "top" or qs == "far" or want == "blue" or want == "title" or qs.begins_with("isl"):
+				if qs == "top" or qs == "far" or want == "blue" or want == "title" or qs.begins_with("new"):
 					while xmas_end.active and xmas_end.phase in ["ride", "white"] and (xmas_end.phase == "ride" or xmas_end.pt < 1.5):
 						one.call()
 				if qs == "top" and xmas_end.portal:
@@ -2837,28 +2917,24 @@ func _setup_shot() -> void:
 					player.head_basis_local = Basis.from_euler(Vector3(0.30, 0.12, 0))
 					for i in range(30):
 						one.call()
-				elif qs.begins_with("isl"):
+				elif qs.begins_with("new"):
 					while xmas_end.active and xmas_end.phase == "white":
 						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
 						one.call()
 					while xmas_end.active:
 						one.call()
 					blink_t = -1.0
+					dark_t = -1.0
 					blink_mesh.visible = false
-					if qs == "island":
-						for i in range(200):
-							one.call()
-					elif qs == "isledrop":
-						for i in range(12):
+					print("steps (ms): ", next_map.took)
+					if qs == "new":
+						for i in range(40):
 							one.call()
 					else:
-						# from outside, from above, over the edge, from the hill, below
 						mode = "freecam"
-						var c := NextMap.AT
-						var see: Array = {"isleside": [Vector3(44, 9, 40), Vector3(0, -5, 0)], "isletop": [Vector3(4, 62, 24), Vector3.ZERO],
-							"isleedge": [Vector3(20.5, 1.8, 3), Vector3(28, -3, 8)], "isleunder": [Vector3(30, -20, 26), Vector3(0, -7, 0)],
-							"islelow": [Vector3(6, 1.2, 9), Vector3(-9.5, 1.0, -8.5)]}[qs]
-						_look(c + (see[0] as Vector3), c + (see[1] as Vector3))
+						var see: Array = {"newtree": [Vector3(3.5, 2.2, 13.5), Vector3(-2, 4.5, -5)], "newin": [Vector3(0, 1.7, 18.6), Vector3(0, 1.6, 10)],
+							"newtop": [Vector3(-38, 30, 40), Vector3(0, 2, 0)]}[qs]
+						_look(see[0], see[1])
 				else:
 					if want in ["blue", "title"] and xmas_end.phase == "white":
 						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))

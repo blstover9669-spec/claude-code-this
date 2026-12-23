@@ -111,7 +111,7 @@ var tail := PackedInt32Array()
 
 
 func _tail_add(i: int) -> void:
-	if i < grid_n or grid_n == 0:
+	if i < grid_n or grid_n == 0 or (i >= more_a and i < more_b):
 		return
 	var at := tail.bsearch(i)
 	if at < tail.size() and tail[at] == i:
@@ -125,10 +125,56 @@ func _tail_drop(i: int) -> void:
 		tail.remove_at(at)
 
 
-func _build_grid() -> void:
+## (build 89) Another map while the game runs. Every collider keeps its number
+## (other parts of the game know theirs by it): the old map's go far away for
+## good, but for the first `keep`, which are the same on both (the main
+## island), and the new one's come after the last. Returns how much further on
+## they are than in the map's own list.
+var more_a := 0
+var more_b := 0
+
+
+func switch_level(level: Dictionary, keep: int) -> int:
+	for i in range(keep, grid_n):
+		park(i)
+	for i in range(more_a, more_b):
+		park(i)
+	var cols: Array = level["colliders"]
+	more_a = count
+	more_b = count + cols.size() - keep
+	for k in range(keep, cols.size()):
+		var c: Dictionary = cols[k]
+		var m: String = c["m"]
+		var props: Array = MATS.get(m, [0.0, 0.0])
+		ctype.append(int(c["t"]))
+		cmat.append(m)
+		cslip.append(props[0])
+		cbounce.append(props[1])
+		var cc: Array = c["c"]
+		cx.append(cc[0])
+		cy.append(cc[1])
+		cz.append(cc[2])
+		cbr.append(c["br"])
+		var p: Array = c["p"]
+		for j in range(13):
+			cp.append(float(p[j]) if j < p.size() else 0.0)
+		cneg.append(0)
+		crot.append(0)
+	count = more_b
+	var was := tail
+	_build_grid(keep)
+	for i in was:
+		_tail_add(i)
+	return more_a - keep
+
+
+func _build_grid(first := -1) -> void:
 	grid = {}
-	grid_n = count
-	for i in range(count):
+	grid_n = count if first < 0 else first
+	var list := range(count)
+	if first >= 0:
+		list = range(first) + range(more_a, more_b)
+	for i in list:
 		var r := cbr[i]
 		for gx in range(floori((cx[i] - r) / CELL), floori((cx[i] + r) / CELL) + 1):
 			for gz in range(floori((cz[i] - r) / CELL), floori((cz[i] + r) / CELL) + 1):

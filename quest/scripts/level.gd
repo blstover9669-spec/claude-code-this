@@ -70,6 +70,10 @@ void fragment() {
 }
 """
 
+## (build 89) which map: "old" (there from the start, until the Christmas
+## ending) or "new" (made by tools/map2, from then on)
+var map := "old"
+const NEW_MAP := "res://data/map2/"
 var data: Dictionary
 ## Christmas season look (snow) and a lighter version for the Quest 2
 var xmas := false
@@ -285,6 +289,40 @@ void fragment() {
 	EMISSION = c * 0.22;
 }
 """
+## (build 89) Running water: a stream over the ground (UV2.x 0), a waterfall
+## (1), one falling off the island into the sky (2: it fades away). UV: across
+## it, and how many meters along.
+const FLOW_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+uniform float night = 0.0;
+varying float kind;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), u.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+void vertex() { kind = UV2.x; }
+void fragment() {
+	float fall = step(0.5, kind);
+	float speed = mix(1.1, 4.2, fall);
+	vec2 p = vec2(UV.x * mix(3.0, 7.0, fall), UV.y * mix(1.6, 0.55, fall) - TIME * speed * mix(1.6, 0.55, fall));
+	float a = n2(p) * 0.6 + n2(p * vec2(2.3, 2.1) + 7.7) * 0.4;
+	float edge = min(UV.x, 1.0 - UV.x) * 2.0;
+	vec3 deep = vec3(0.10, 0.42, 0.66);
+	vec3 light = vec3(0.42, 0.78, 0.93);
+	vec3 c = mix(deep, light, smoothstep(0.25, 0.75, a));
+	float foam = smoothstep(0.64, 0.80, a + (1.0 - smoothstep(0.0, 0.35, edge)) * 0.22 + fall * 0.08);
+	c = mix(c, vec3(0.93, 0.98, 1.0), foam * mix(0.55, 0.85, fall));
+	c *= mix(1.0, 0.32, night);
+	float gone = step(1.5, kind) * smoothstep(3.0, 14.5, UV.y);
+	ALBEDO = c;
+	ALPHA = mix(0.78, 0.86, fall) * smoothstep(0.0, 0.10, edge) * (1.0 - gone);
+}
+"""
+var flow_mat: ShaderMaterial
 const SNOW_FN := """// Christmas: grass and leaves turn white, and snow sits on whatever faces up
 vec3 snowy(vec3 c, vec3 wn, vec3 wp) {
 	bool green = c.g > c.r * 1.08 && c.g > c.b * 1.08;
@@ -374,7 +412,8 @@ var load_ms := 0
 
 func build() -> void:
 	var t0 := Time.get_ticks_msec()
-	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/level.json"))
+	Net.on_new = map == "new"
+	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/level.json" if map == "old" else "res://data/level2.json"))
 	phys.load_level(data)
 	nav.load_level(data)
 	var sp: Array = data["spawn"]
@@ -394,6 +433,8 @@ func _load_meshes() -> void:
 	var header: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/meshes.json"))
 	var bytes := FileAccess.get_file_as_bytes("res://data/meshes.bin")
 	for h in header:
+		if map == "new" and String(h["name"]).begins_with("world_"):
+			continue
 		var cnt := int(h["n"])
 		var off := int(h["off"])
 		var pa := bytes.slice(off, off + cnt * 12).to_float32_array()
@@ -441,12 +482,79 @@ func _load_meshes() -> void:
 			solid_cols = cols
 		elif String(h["name"]).begins_with("hat_"):
 			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
+	if map == "new":
+		_load_new_map()
 	# V2.0: the new fuzz (body, eyes, mouth, paws, arms with elbows) over the
 	# old web models (the old "mouth" stays: it's not used for the fuzz any more)
 	var fm := FuzzModel.meshes()
 	for k in fm:
 		meshes[k] = fm[k]
 	meshes["player_mitt"] = fm["player_mitt_r"]
+
+
+## (build 89) Where something stands on the new map (on the floor), and which
+## way it faces.
+func place(n: String) -> Transform3D:
+	return spot(data, n)
+
+
+static func spot(d: Dictionary, n: String) -> Transform3D:
+	var p: Array = d["places"][n]
+	return Transform3D(Basis(Vector3.UP, float(p[3]) if p.size() > 3 else 0.0), Vector3(p[0], p[1], p[2]))
+
+
+## (build 89) The new map's meshes come ready-made.
+func _load_new_map() -> void:
+	for n in NextMap.FILES:
+		meshes["world_" + n] = load(NEW_MAP + n + ".res")
+	_keep_solid()
+
+
+func _keep_solid() -> void:
+	var arr := (meshes["world_solid"] as ArrayMesh).surface_get_arrays(0)
+	solid_verts = arr[Mesh.ARRAY_VERTEX]
+	solid_norms = arr[Mesh.ARRAY_NORMAL]
+	solid_cols = arr[Mesh.ARRAY_COLOR]
+
+
+## (build 89) Another map while the game runs (NextMap): first what you see...
+func switch_meshes(ready: Dictionary) -> void:
+	for n in ready:
+		meshes[n] = ready[n]
+	_keep_solid()
+	_static_nodes()
+
+
+## ...then what's solid, the bots' paths and where things are. The main island
+## (the first KEEP colliders) is the same on both maps.
+const KEEP := 2
+var col_shift := 0
+
+
+func switch_map(to: String, p_data: Dictionary) -> void:
+	var was_hard := hard_on
+	set_hard(true)
+	map = to
+	Net.on_new = map == "new"
+	data = p_data
+	col_shift = phys.switch_level(data, KEEP)
+	nav.load_level(data)
+	for o in data.get("objects", []):
+		o["c"][0] = _col(int(o["c"][0]))
+	var sp: Array = data["spawn"]
+	spawn = Vector3(sp[0], sp[1], sp[2])
+	_new_map_extras()
+	hard_cols = PackedInt32Array()
+	hard_nodes = PackedInt32Array()
+	hard_y = PackedFloat64Array()
+	hard_on = true
+	_find_hard_clouds()
+	set_hard(was_hard)
+
+
+## A collider's number, from its place in the map's own list.
+func _col(i: int) -> int:
+	return i if i < KEEP else i + col_shift
 
 
 ## Christmas cosmetics (built every time, so owned ones work all year): a
@@ -735,6 +843,21 @@ static func _swap_look(n: Node, old: Material, new_one: Material) -> void:
 		_swap_look(c, old, new_one)
 
 
+## The map's meshes, each with its look (their nodes stay when the map changes).
+func _static_nodes() -> void:
+	for pair in [["world_solid", world_mat], ["world_glow", glow_mat], ["world_cloud", cloud_mat], ["world_hardcloud", cloud_mat], ["world_water", water_mat], ["world_flow", flow_mat]]:
+		if not meshes.has(pair[0]):
+			continue
+		var mi := get_node_or_null(pair[0]) as MeshInstance3D
+		if mi == null:
+			mi = MeshInstance3D.new()
+			mi.material_override = pair[1]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.name = pair[0]
+			add_child(mi)
+		mi.mesh = meshes[pair[0]]
+
+
 func _build_static() -> void:
 	detail_tex = load(DETAIL_PIC)
 	world_mat = _plain_look()
@@ -752,17 +875,81 @@ func _build_static() -> void:
 	var wash := Shader.new()
 	wash.code = WATER_SHADER
 	water_mat.shader = wash
-	for pair in [["world_solid", solid], ["world_glow", glow], ["world_cloud", cloud], ["world_hardcloud", cloud], ["world_water", water_mat]]:
-		if not meshes.has(pair[0]):
-			continue
-		var mi := MeshInstance3D.new()
-		mi.mesh = meshes[pair[0]]
-		mi.material_override = pair[1]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.name = pair[0]
-		add_child(mi)
+	flow_mat = ShaderMaterial.new()
+	var flsh := Shader.new()
+	flsh.code = FLOW_SHADER
+	flow_mat.shader = flsh
+	_static_nodes()
+	if map == "new":
+		_new_map_extras()
 	_find_hard_clouds()
 	set_hard(false)
+
+
+## (build 89) The new map's campfire burns, and its signs say where things are.
+const FIRE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+varying vec2 p;
+varying float seed;
+void vertex() { p = UV; seed = COLOR.r * 10.0; }
+float h2(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 q) {
+	vec2 i = floor(q);
+	vec2 f = fract(q);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), u.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+void fragment() {
+	float up = 1.0 - p.y;
+	float n = n2(vec2(p.x * 4.0 + seed, up * 3.2 - TIME * 2.6)) * 0.65 + n2(vec2(p.x * 9.0 - seed, up * 7.0 - TIME * 4.2)) * 0.35;
+	float wide = (1.0 - up) * 0.42 + 0.05;
+	float d = abs(p.x - 0.5 + (n - 0.5) * 0.35 * up) / wide;
+	float f = smoothstep(1.0, 0.25, d) * smoothstep(1.02, 0.35, up + n * 0.45) * smoothstep(0.0, 0.08, up);
+	vec3 c = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.78, 0.25), smoothstep(0.15, 0.85, f));
+	ALBEDO = c * f * 1.25;
+}
+"""
+
+
+func _new_map_extras() -> void:
+	var sh := Shader.new()
+	sh.code = FIRE_SHADER
+	var fm := ShaderMaterial.new()
+	fm.shader = sh
+	for f in data.get("fires", []):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for k in range(4):
+			var a := k * PI / 4.0
+			var side := Vector3(cos(a), 0, sin(a)) * 0.42 * float(f[3])
+			var top := Vector3(0, 1.35 * float(f[3]), 0)
+			st.set_color(Color(k * 0.23, 0, 0))
+			for v in [[-side, Vector2(0, 1)], [side, Vector2(1, 1)], [side + top, Vector2(1, 0)], [-side, Vector2(0, 1)], [side + top, Vector2(1, 0)], [-side + top, Vector2(0, 0)]]:
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = fm
+		mi.position = Vector3(f[0], f[1], f[2])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	var font: Font = null
+	for s in data.get("signs", []):
+		if font == null:
+			font = load("res://data/fonts/Fredoka.ttf")
+		var l := Label3D.new()
+		l.font = font
+		l.font_size = 48
+		l.outline_size = 10
+		l.outline_modulate = Color("#3a1f10")
+		l.text = ("%s >" if float(s["arrow"]) > 0.0 else "< %s") % s["t"]
+		l.modulate = Color("#fff3d6")
+		l.double_sided = false
+		l.pixel_size = minf(0.0036, float(s["w"]) / maxf(font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x, 1.0))
+		add_child(l)
+		var n := Vector3(s["n"][0], s["n"][1], s["n"][2])
+		l.global_transform = Transform3D(Basis.looking_at(-n, Vector3.UP), Vector3(s["p"][0], s["p"][1], s["p"][2]))
 
 
 ## HARD's sky stairs: their colliders, the nav spots on top of them, and where
@@ -775,8 +962,9 @@ var hard_on := true
 
 func _find_hard_clouds() -> void:
 	var cols: Array = data["colliders"]
-	for i in range(cols.size()):
-		if String(cols[i].get("tag", "")) == "hardcloud":
+	for k in range(cols.size()):
+		if String(cols[k].get("tag", "")) == "hardcloud":
+			var i := _col(k)
 			hard_cols.append(i)
 			hard_y.append(phys.cy[i])
 	for j in range(nav.n):
@@ -1072,6 +1260,8 @@ func set_night(n: float) -> void:
 	sky_mat.set_shader_parameter("night", k)
 	glow_mat.set_shader_parameter("glow", k * 1.9)
 	cloud_mat.emission = Color8(0x6a, 0x5a, 0x78).lerp(Color8(0x26, 0x28, 0x4a), k)
+	if flow_mat:
+		flow_mat.set_shader_parameter("night", k)
 	sea_mat.albedo_color = Color8(0xf6, 0xdb, 0xe8).lerp(Color8(0x1c, 0x22, 0x44), k)
 	fireflies.visible = k > 0.02 and not xmas and not bare
 	(fireflies.material_override as ShaderMaterial).set_shader_parameter("night", k)

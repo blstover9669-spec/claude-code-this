@@ -718,18 +718,21 @@ func _season_check() -> Dictionary:
 	res["words_over_bar_under_title"] = et.title.position.y > EndTitle.LOAD_Y and EndTitle.LOAD_Y > EndTitle.BAR_Y
 	phase.call("title", 6.0)
 	var half_full: float = et.shown
-	var ready_early: bool = m.next_map.shown != null and not m.next_map.shown.visible and not m.next_map.inside
+	var ready_early: bool = m.level.map == "new" and m.next_map.progress() == 1.0 and xe.got_map
 	phase.call("title", 8.4)
 	res["bar_fills"] = half_full > 0.2 and half_full < 0.9 and et.shown == 1.0
 	until.call(999.0)
 	for i in range(60):
 		frame.call()
-	# --- loaded: the island (build 86), and only the island
+	# --- loaded (build 89): the new map, in the mushroom house, looking out
 	res["over"] = not xe.active and xe.stage == null and xe.veil == null and xe.portal == null and xe.ending == null
-	res["on_the_island"] = m.next_map.inside and NextMap.holds(P.head) and not P.room_mode and m.next_map.shown.visible
+	res["on_the_new_map"] = m.level.map == "new" and P.head.distance_to(m.level.spawn) < 1.5 and not P.room_mode and P.spawn_point == m.level.spawn
+	res["looks_out_of_the_door"] = (P.rig_basis * P.head_basis_local * Vector3(0, 0, -1)).dot(Vector3(0, 0, -1)) > 0.9
 	res["loaded_behind_the_bar"] = ready_early
-	res["island"] = _island_check(ph)
-	res["not_saved"] = not m.profile.has_section("next_map")
+	res["steps_ms"] = m.next_map.took
+	res["no_long_hitch"] = m.next_map.took.max() < 60.0
+	res["stays_on_it"] = m.season_gone and m._season_seen() and m.new_map_time(true, 0.0)
+	res["new_map"] = _newmap_check()
 	res["everything_back"] = m.ui.visible and m.server_board.visible and m.glowshrooms.visible and (m.level.get_node("world_solid") as Node3D).visible \
 		and m.level.env.background_color.b < 0.99 and m.game.bots.size() == bots_in and P.fly_dir == Vector3.ZERO and m.spawn_mirror.enabled \
 		and (m.ui.board_mesh as MeshInstance3D).material_override != null and (m.ui.board_mesh as MeshInstance3D).material_override.get_class() != "" \
@@ -751,23 +754,20 @@ func _season_check() -> Dictionary:
 	cd.fake_left = INF
 	cd.on_host({"t": "cd", "e": m.identity.now_unix() + 3600.0})
 	res["a_friends_countdown_not_for_me"] = cd.over and cd.host_end == 0.0
-	# the owner's try-out: from inside the vents, and everything as before
-	P.head_local = Vector3(0, 1.6, 0)
-	# (into the particles, whenever they're there)
-	var through := func() -> void:
-		until.call(20.6)
-		phase.call("white", 1.0)
-		if xe.portal:
-			xe._place(xe.portal.global_position + Vector3(0, 0.9, 0))
-		until.call(999.0)
-	res["try_out_starts"] = xe.begin(true)
-	through.call()
-	res["try_out_over"] = not xe.active and xe.runs == 2 and m.next_map.inside and NextMap.holds(P.head)
-	# somewhere else: the island lets go of you
+	# (and never again: it's all over)
+	res["not_from_the_new_map"] = not xe.begin(true) and not xe.begin()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## The ending on a computer (the keyboard), and the new map after it. (A game of
+## its own: it only happens once in a game.)
+func _seasondesk_check() -> Dictionary:
+	var res := {}
+	var xe: XmasEnd = m.xmas_end
+	m.profile_path = "user://selftest_seasondesk.cfg"
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
 	_reset(m.level.spawn)
-	m.next_map.update(DT, now)
-	res["off_the_island"] = not m.next_map.inside and not m.next_map.shown.visible and not m.level.bare and P.spawn_point == m.level.spawn
-	# on a computer (the keyboard): the same
 	m.mode = "desktop"
 	P.start_desktop()
 	var inp := {"fwd": 1.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": false, "yaw": 0.0, "pitch": 0.0}
@@ -805,39 +805,77 @@ func _season_check() -> Dictionary:
 	for i in range(20):
 		P.update_desktop(DT, now, inp)
 		now += DT
-	# on the island: land, walk, and off its edge
-	for i in range(200):
+	# on the new map: stand, out of the door, and off the edge of the island
+	for i in range(60):
 		P.update_desktop(DT, now, inp)
-		m.next_map.update(DT, now)
 		now += DT
 	var iw := P.head
+	var on_new: bool = not xe.active and m.level.map == "new" and iw.distance_to(m.level.spawn) < 1.5
 	inp["fwd"] = 1.0
-	for i in range(90):
+	for i in range(72 * 4):
 		P.update_desktop(DT, now, inp)
-		m.next_map.update(DT, now)
 		now += DT
-	var isle_walk := Vector2(P.head.x - iw.x, P.head.z - iw.z).length()
-	var isle_y: float = P.head.y - NextMap.AT.y
-	var fell_was: int = m.next_map.falls
-	for i in range(3000):
-		P.update_desktop(DT, now, inp)
-		m.next_map.update(DT, now)
-		now += DT
-		if m.next_map.falls > fell_was:
-			break
+	var out_there := P.head
+	var respawns := {"n": 0}
+	var hook2 := P.on_respawn
+	P.on_respawn = func() -> void:
+		respawns["n"] += 1
+		hook2.call()
+	P.desk_body = Vector3(0, 1.0, 31.0)
 	inp["fwd"] = 0.0
-	for i in range(5):
+	for i in range(1500):
 		P.update_desktop(DT, now, inp)
-		m.next_map.update(DT, now)
 		now += DT
-	var isle_back: bool = m.next_map.falls == fell_was + 1 and m.next_map.inside and P.head.distance_to(P.spawn_point) < 3.0
+		if respawns["n"] > 0:
+			break
+	for i in range(30):
+		P.update_desktop(DT, now, inp)
+		now += DT
 	res["keyboard_white_map"] = on_white
 	res["keyboard_title"] = in_title
 	res["keyboard"] = {"starts": ok, "flies": fly_far, "stands": dy > -1.0 and dy < 1.5, "walks_on_it": walked > 0.5 and walked < 6.0, "falls": dy2 < dy - 1.5,
-		"island": not xe.active and NextMap.holds(P.head), "walks_there": isle_walk > 3.0 and isle_y > 0.3 and isle_y < 2.5, "falls_off_and_comes_back": isle_back, "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01)]}
+		"new_map": on_new, "walks_out_of_the_door": out_there.z < iw.z - 6.5 and out_there.y > 0.5 and out_there.y < 3.5,
+		"falls_off_and_comes_back": respawns["n"] == 1 and P.head.distance_to(m.level.spawn) < 1.5, "says": m.ui.toast_text, "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01), snappedf(iw.z - out_there.z, 0.1)]}
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## The owner's try-out from the Testing menu (a game of its own): all of it,
+## onto the new map, but nothing's saved: the next start is as before.
+func _seasontry_check() -> Dictionary:
+	var res := {}
+	var xe: XmasEnd = m.xmas_end
+	m.profile_path = "user://selftest_seasontry.cfg"
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	_reset(m.level.spawn)
 	m.mode = "vrsim"
-	P.needs_spawn = true
-	P.update_vr(DT, now)
+	var frame := func() -> void:
+		if P.room_mode:
+			P.update_room(DT, now)
+		else:
+			P.update_vr(DT, now)
+		m.clock = now
+		xe.update(DT, now)
+		now += DT
+	var until := func(t: float) -> void:
+		var n := 0
+		while xe.active and xe.t < t and n < 4000:
+			frame.call()
+			n += 1
+	# (into the particles, whenever they're there)
+	var through := func() -> void:
+		until.call(20.6)
+		for i in range(80):
+			frame.call()
+		if xe.portal:
+			xe._place(xe.portal.global_position + Vector3(0, 0.9, 0))
+		until.call(999.0)
+	# a dream or the rules in the way: it waits for you, then starts
+	m.season_due = now
+	m.hollow.active = true
+	m._season_step()
+	res["never_over_the_error_world"] = not xe.active and m.season_due < 0.0 and m.level.map == "old"
+	m.hollow.active = false
 	# the owner's Testing menu has it to try out; nobody else sees the button
 	var tst: TestingMenu = m.testing
 	var btn: Dictionary = tst.buttons[tst.buttons.size() - 1]
@@ -865,129 +903,145 @@ func _season_check() -> Dictionary:
 		m.tv_games.update(DT, now)
 	var was_playing: bool = m.tv_games.me == 0 and m.tv_games.screen == TVGames.COUNT
 	m.tv_games.fake = {}
+	# (not while you're in a room: your friends would still be on this map)
+	var net_was: int = m.net.mode
+	m.net.mode = Net.HOSTING
+	tst.spawn("seasonend", Vector3.ZERO)
+	res["not_in_a_room"] = not xe.active and m.ui.toast_text == "Leave the room first"
+	m.net.mode = net_was
 	tst.spawn("seasonend", Vector3.ZERO)
 	res["owner_can_try_it"] = xe.active and xe.test and not tst.open
 	res["out_of_the_vents_and_the_game"] = was_playing and not v.inside and v.hall == null and m.tv_games.me == -1 and not m.tv_games.on
 	until.call(16.0)
 	res["still_lands_on_the_platform"] = P.head.distance_to(XmasEnd.ARENA) < 4.0 and not P.room_mode
 	through.call()
-	res["and_through_to_the_island"] = NextMap.holds(P.head) and not P.room_mode and not xe.active
+	res["and_through_to_the_new_map"] = not xe.active and m.level.map == "new" and P.head.distance_to(m.level.spawn) < 1.5 and not P.room_mode and not m.xmas
+	res["nothing_saved"] = not m.season_gone and not m._season_seen() and not m.new_map_time(m.season_gone, Countdown.end_here() - 10.0) and m.new_map_time(false, Countdown.end_here() + 1.0)
+	tst.set_open(true)
+	tst.spawn("seasonend", Vector3.ZERO)
+	res["not_a_second_time"] = not xe.active and m.ui.toast_text.contains("new map already")
+	# the real 0 comes while you're still on it: it stays, and now it's saved
+	m._season_over(false)
+	res["then_the_real_one"] = not xe.active and m.season_gone and m._season_seen() and m.level.map == "new"
 	v.set_item("")
 	Roles.test_owner_id = ""
 	Roles.test_owner_name_sha = ""
 	P.pname = "YOU"
 	P.owned = PackedStringArray()
 	m.roles.refresh()
-	# a dream or the rules in the way: it waits for you, then starts
-	m.season_due = now
-	m.hollow.active = true
-	m._season_step()
-	res["never_over_the_error_world"] = not xe.active and m.season_due < 0.0
-	m.hollow.active = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	return res
 
 
-## (build 88) The island after the ending: the map's own main island, as solid
-## as there, nothing on it, nothing else around, no looking through it from
-## below; falling off puts you back on it, and rounds on the map don't count
-## you in.
-func _island_check(ph: Phys) -> Dictionary:
+## The headset slept through the ending (or it can't be shown): the new map at
+## once, and out of whatever you were in.
+func _seasonmiss_check() -> Dictionary:
 	var res := {}
-	var im: NextMap = m.next_map
-	var c := NextMap.AT
-	# you drop onto it and stay
-	res["you_drop_in_m"] = snappedf(P.head.y - c.y, 0.1)
-	for i in range(300):
-		P.update_vr(DT, now)
-		im.update(DT, now)
-		now += DT
-	res["you_stand_on_it"] = P.head.y > c.y + 0.1 and P.head.y < c.y + 2.0 and Vector2(P.head.x - c.x, P.head.z - c.z).length() < NextMap.SIDE + 22.0
-	res["spawn_is_there"] = P.spawn_point.distance_to(c + m.level.spawn) < 2.0
-	# the same triangles as the map's island, and the ring that closes it
-	var arr := ((im.shown.get_child(0) as MeshInstance3D).mesh as ArrayMesh).surface_get_arrays(0)
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var same := v.size() > NextMap.CORNERS
-	var most := 0.0
-	var top := -INF
-	for i in range(NextMap.CORNERS):
-		same = same and v[i].is_equal_approx(m.level.solid_verts[i])
-		most = maxf(most, Vector2(v[i].x, v[i].z).length())
-		top = maxf(top, v[i].y)
-	res["same_as_on_the_map"] = same
-	res["wide_m"] = snappedf(most * 2.0, 0.1)
-	res["flat_and_bare"] = top < 0.05
-	res["one_piece_only"] = im.shown.get_child_count() == 1
-	# (from below, all around: rock everywhere, no sky in between)
-	var through := 0
-	for k in range(48):
-		var a := TAU * k / 48.0
-		var from := Vector3(cos(a) * 27.0, -9.0, sin(a) * 27.0)
-		var to_ := Vector3(cos(a) * 23.6, -2.0, sin(a) * 23.6)
-		var hit := false
-		for t in range(0, v.size(), 3):
-			if v[t].distance_squared_to(to_) > 36.0:
-				continue
-			if (v[t + 2] - v[t]).cross(v[t + 1] - v[t]).dot(to_ - from) < 0.0 and Geometry3D.ray_intersects_triangle(from, (to_ - from).normalized(), v[t], v[t + 1], v[t + 2]) != null:
-				hit = true
-				break
-		if not hit:
-			through += 1
-	res["see_through_from_below"] = through
-	res["closed_below"] = through == 0
-	# as solid as the map's: the same numbers all around it
+	m.profile_path = "user://selftest_seasonmiss.cfg"
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	_reset(m.level.spawn)
+	m.mode = "vrsim"
+	m.wardrobe.enter(false)
+	res["in_the_wardrobe"] = m.wardrobe.active
+	var t0 := Time.get_ticks_msec()
+	m._season_over(true)
+	res["ms"] = Time.get_ticks_msec() - t0
+	P.update_vr(DT, now)
+	now += DT
+	res["on_the_new_map"] = m.level.map == "new" and not m.xmas_end.active and not m.wardrobe.active and P.head.distance_to(m.level.spawn) < 1.5 and not P.room_mode
+	res["no_more_snow"] = not m.xmas and m.level.snowfall == null
+	res["remembered"] = m.season_gone and m._season_seen()
+	res["new_map"] = _newmap_check()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
+## (build 89) The new map, however you got onto it (from the start, or in the
+## middle of a game): what's solid, the bots' paths, the boards, the shrooms,
+## the pickaxe, the ropes, and which rooms you can join.
+func _newmap_check() -> Dictionary:
+	var res := {}
+	var lv: Level = m.level
+	var ph: Phys = lv.phys
+	if lv.map != "new":
+		return {"on_it": false}
+	# as solid as the map's own list says, everywhere
+	var d2: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/level2.json"))
+	var p2 := Phys.new()
+	p2.load_level(d2)
+	for k in range(d2["colliders"].size()):
+		if String(d2["colliders"][k].get("tag", "")) == "hardcloud":
+			p2.cy[k] += 5000.0
+	var here := func(i: int) -> bool: return i < Level.KEEP or (i >= ph.more_a and i < ph.more_b) if ph.more_b > 0 else i < ph.grid_n
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 89
 	var far_off := 0.0
-	var r2 := RandomNumberGenerator.new()
-	r2.seed = 5
-	for i in range(400):
-		var q := Vector3(r2.randf_range(-26, 26), r2.randf_range(-18, 3), r2.randf_range(-26, 26))
-		var there := ph.sdf(q.x + c.x, q.y + c.y, q.z + c.z, im.cols)
-		far_off = maxf(far_off, absf(there - minf(ph.sdf_one(0, q.x, q.y, q.z), ph.sdf_one(1, q.x, q.y, q.z))))
-	res["solid_like_on_the_map"] = far_off < 0.001 and im.cols.size() == 2
-	res["solid_inside"] = ph.sdf(c.x, c.y - 6.0, c.z, ph.gather(c.x, c.y - 6.0, c.z, 1.0)) < -1.0
-	# nothing else anywhere near it: every mesh, sprite and text in the game
-	var others := []
-	var box := AABB(c - Vector3(150, 150, 150), Vector3(300, 300, 300))
-	for n in m.find_children("*", "GeometryInstance3D", true, false):
-		var g := n as GeometryInstance3D
-		if not g.is_visible_in_tree() or im.shown.is_ancestor_of(g) or m.origin.is_ancestor_of(g) or P.is_ancestor_of(g) \
-				or m.fx.is_ancestor_of(g) or g == m.level.sky:
+	var tried := 0
+	for i in range(2500):
+		var q := Vector3(rnd.randf_range(-42, 48), rnd.randf_range(-6, 18), rnd.randf_range(-50, 48))
+		var a := p2.sdf(q.x, q.y, q.z, p2.gather(q.x, q.y, q.z, 1.5))
+		if a > 1.4:
 			continue
-		if (g.global_transform * g.get_aabb()).intersects(box):
-			others.append(str(g.get_path()).right(60))
-	res["whats_else_there"] = others
-	res["only_the_island"] = others.is_empty()
-	# (what floats around you anywhere: not here)
-	m.level.set_night(1.0)
-	res["no_fireflies_at_night"] = not m.level.fireflies.visible
-	m.level.set_night(0.0)
-	var code: String = ((im.shown.get_child(0) as MeshInstance3D).material_override as ShaderMaterial).shader.code
-	res["green_no_snow_no_flowers"] = code.contains("detailed(COLOR.rgb") and not code.contains("wpos, true)") and not code.contains("snowy(")
-	# a round on the map below isn't yours, and its lava doesn't light you
-	m.game._rebuild_ents(true)
-	res["not_in_the_maps_rounds"] = not m.game.ents.has(P) and Game._away(P)
-	m.game._rebuild_ents()
-	m.level.set_lava(6.0, true)
-	res["no_light_from_lava"] = m.level.lava_k == 0.0
-	m.level.set_lava(-40.0, false)
-	# off the edge: down, and back on it
-	P.rig_pos = c + Vector3(34, 2, 0) - P.rig_basis * P.head_local
-	P.vel = Vector3.ZERO
-	P._update_head()
-	var fell := false
-	for i in range(1200):
-		P.update_vr(DT, now)
-		fell = fell or P.head.y < c.y - 20.0
-		im.update(DT, now)
-		now += DT
-		if im.falls > 0 and not P.needs_spawn:
-			break
-	for i in range(30):
-		P.update_vr(DT, now)
-		im.update(DT, now)
-		now += DT
-	res["fall_off_and_youre_back"] = fell and im.falls == 1 and im.inside and P.head.distance_to(P.spawn_point) < 3.0
-	res["it_says_island"] = m.ui.toast_text.contains("Back to the island")
+		tried += 1
+		var lst := PackedInt32Array()
+		for j in ph.gather(q.x, q.y, q.z, 1.5):
+			if here.call(j):
+				lst.append(j)
+		far_off = maxf(far_off, absf(a - ph.sdf(q.x, q.y, q.z, lst)))
+	res["solid_as_it_should_be"] = far_off < 0.001 and tried > 200
+	res["solid_tried"] = [tried, snappedf(far_off, 0.0001)]
+	var left := 0
+	if ph.more_b > 0:
+		for i in range(Level.KEEP, ph.grid_n):
+			if ph.cy[i] > -500.0 and ph.cy[i] < 500.0:
+				left += 1
+	res["nothing_left_of_the_old_map"] = left == 0
+	# the bots' paths: the map's own spots, then the mine's
+	var n2 := Nav.new()
+	n2.load_level(d2)
+	var same := lv.nav.n > n2.n and lv.nav.e_to.size() > n2.e_to.size()
+	for i in range(n2.n):
+		same = same and lv.nav.pos(i).is_equal_approx(n2.pos(i))
+	res["paths"] = [lv.nav.n, lv.nav.e_to.size(), n2.n, n2.e_to.size()]
+	res["paths_right"] = same
+	# (every one of the mine's spots can be walked to from the meadow)
+	res["path_to_the_mine"] = lv.nav.find_path(lv.nav.nearest(0.0, 0.4, 8.0), lv.nav.good_list[lv.nav.good_list.size() - 1]).size() > 2
+	# you stand on the house's floor
+	var keep := P.head
+	_reset(lv.spawn)
+	_steps(1.5, func(_t): pass)
+	res["stands_m"] = snappedf(P.head.y, 0.01)
+	res["stands_in_the_house"] = P.head.y > 0.3 and P.head.y < 2.0 and Vector2(P.head.x - lv.spawn.x, P.head.z - lv.spawn.z).length() < 0.6
+	# the boards and the mirror on its walls, seen from the spawn
+	var ui: GameUI = m.ui
+	var facing := func(n: Node3D) -> bool: return n.global_basis.z.normalized().dot((lv.spawn - n.global_position).normalized()) > 0.35
+	res["scoreboard"] = ui.new_look and ui.board_mesh.global_position.distance_to(lv.place("board").origin) < 2.4 and facing.call(ui.board_mesh) and ui.board_mesh.is_visible_in_tree()
+	res["its_buttons"] = ui.buttons.size() == 8 and ui.buttons.all(func(q: Dictionary) -> bool: return (q["mesh"] as Node3D).is_visible_in_tree() if q.get("mesh") != null else true)
+	res["servers_board"] = m.server_board.new_look and m.server_board.is_visible_in_tree() and facing.call(m.server_board) and m.server_board.global_position.distance_to(lv.place("servers").origin) < 0.3
+	res["mirror"] = m.spawn_mirror.new_look and m.spawn_mirror.enabled and facing.call(m.spawn_mirror) and m.spawn_mirror.is_visible_in_tree()
+	var hard := []
+	for q in [ui.board_mesh.global_position, m.server_board.face.global_position - m.server_board.global_basis.z * 0.06, m.spawn_mirror.global_position]:
+		var w: Vector3 = q
+		hard.append(ph.sdf(w.x, w.y, w.z, ph.gather(w.x, w.y, w.z, 1.0)) < 0.03)
+	res["all_three_solid"] = not hard.has(false)
+	res["only_one_of_each"] = m.find_children("*", "ServerBoard", true, false).filter(func(q: Node) -> bool: return not q.is_queued_for_deletion()).size() == 1 and lv.find_children("*", "Mirror", true, false).filter(func(q: Node) -> bool: return not q.is_queued_for_deletion()).size() == 1
+	# glowshrooms: on the ground, every one
+	var float_ := 0.0
+	for q in m.glowshrooms.shrooms:
+		if q["alive"]:
+			var w: Vector3 = q["pos"]
+			float_ = maxf(float_, absf(ph.sdf(w.x, w.y, w.z, ph.gather(w.x, w.y, w.z, 1.0))))
+	res["shrooms_off_the_ground_m"] = snappedf(float_, 0.01)
+	res["shrooms_on_the_ground"] = float_ < 0.12
+	# the pickaxe in front of the house, five ropes, the VENTS button on the wall
+	res["pickaxe"] = Mining.PICK_SPOT.distance_to(lv.place("pick").origin) < 0.01
+	res["ropes"] = Ropes.ROPES.size() == d2["places"]["ropes"].size() and m.ropes.defs.size() == Ropes.ROPES.size() and m.ropes.segs.size() == Ropes.ROPES.size()
+	res["vents_button"] = m.vents.door.global_position.distance_to(lv.place("vents").origin) < 1.8 and m.vents.door_normal.dot((lv.spawn - m.vents.door.global_position).normalized()) > 0.3
+	if m.devmenu:
+		res["objects"] = m.devmenu.objects.objs.size() == d2["objects"].size() and m.devmenu.objects.names.size() == m.devmenu.objects.objs.size() and m.devmenu.objects.parts.is_empty()
+	# rooms: only with others on this map
+	res["rooms"] = Net.my_version() == Net.PROTO + "-new" and Net.same_version(Net.PROTO + "-new") and not Net.same_version(Net.PROTO)
+	_reset(keep)
 	return res
 
 
@@ -9779,8 +9833,8 @@ func _mp14(host: bool) -> Dictionary:
 	res["three_of_me"] = xe.ending != null and xe.ending.yous.size() == 3
 	res["over"] = _mp2_run(20.0, func() -> bool: return not xe.active)
 	_mp2_run(0.5)
-	res["island"] = m.next_map.inside and NextMap.holds(P.head)
-	res["island_together"] = _mp2_run(12.0, func() -> bool: return is_instance_valid(av) and av.visible and NextMap.holds(av.body_mesh.global_position))
+	res["new_map"] = m.level.map == "new" and P.head.distance_to(m.level.spawn) < 2.0
+	res["new_map_together"] = _mp2_run(12.0, func() -> bool: return is_instance_valid(av) and av.visible and not av.elsewhere and av.body_mesh.global_position.distance_to(m.level.spawn) < 2.5)
 	res["home_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1) if is_instance_valid(av) else -1.0
 	res["no_snow"] = not m.xmas and not cd.shown
 	res["still_in_the_room"] = net.in_room() and net.players.size() == 2
@@ -9948,7 +10002,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,

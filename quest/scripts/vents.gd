@@ -256,6 +256,13 @@ func _label(parent: Node3D, text: String, pix: float, pos: Vector3, color: Color
 	return l
 
 
+## (build 89) The new map: the VENTS button's on another wall.
+func map_changed() -> void:
+	if door:
+		door.queue_free()
+	_build_door()
+
+
 ## The VENTS button: on the free side of the climbing cube, facing the spawn.
 func _build_door() -> void:
 	var ph: Phys = main.level.phys
@@ -279,6 +286,11 @@ func _build_door() -> void:
 		at = main.level.spawn + Vector3(-2.5, -0.35, -1.0)
 		door_normal = (main.level.spawn - at) * Vector3(1, 0, 1)
 		door_normal = door_normal.normalized()
+	if main.level.map == "new":
+		# (build 89: on the wall of the house you spawn in)
+		var w: Transform3D = main.level.place("vents")
+		at = w * Vector3(0, 1.55, 0)
+		door_normal = w.basis.z
 	door = Node3D.new()
 	door.top_level = true
 	add_child(door)

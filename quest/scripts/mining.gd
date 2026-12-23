@@ -7,7 +7,8 @@ extends Node3D
 ## fuzz bounces around without a sound... get too close and the game freezes
 ## and closes itself.
 
-const PICK_SPOT := Vector3(0.8, 0.035, 15.4)
+## (build 89: on the new map it's somewhere else)
+static var PICK_SPOT := Vector3(0.8, 0.035, 15.4)
 const HITS_TO_OPEN := 5
 const HOLE_R := [0.15, 0.3, 0.45, 0.6, 0.75]
 const ISLAND_ROCK := 1          # the Meadow's rocky underside (collider index)
@@ -164,6 +165,8 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_level: Leve
 	tube_mat.set_shader_parameter("is_tube", 1.0)
 	pick = _build_pick()
 	add_child(pick)
+	if level.map == "new":
+		PICK_SPOT = level.place("pick").origin
 	_lay_down(PICK_SPOT, 0.3)
 	# index the rock's triangles in the background (it's a big mesh)
 	var o := ISLAND_ROCK * 13
@@ -175,6 +178,14 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_level: Leve
 		rock_ready = true
 	else:
 		rock_task = WorkerThreadPool.add_task(_index_rock.bind(level.solid_verts, c0, rad))
+
+
+## (build 89) The new map: the pickaxe lies in front of the mushroom house. (The
+## rock to dig in is the main island's, the same one with the same triangles.)
+func map_changed() -> void:
+	plain_mat = level.world_mat
+	PICK_SPOT = level.place("pick").origin
+	_lay_down(PICK_SPOT, 0.3)
 
 
 func _build_pick() -> Node3D:

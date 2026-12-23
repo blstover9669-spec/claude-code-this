@@ -83,6 +83,9 @@ var shroom_mat: ShaderMaterial
 var bites := 0
 var meals := 0
 var shown := 0.0
+## what it loads isn't there yet: the bar waits a little before its end
+var wait := false
+var held := 0.0
 
 
 ## at: where your eyes are; face: which way the title should be (flat).
@@ -110,7 +113,12 @@ func setup(p_main, at: Vector3, face: Vector3) -> void:
 
 
 func finished() -> bool:
-	return t >= END_AT
+	return bar_time() >= END_AT
+
+
+## The bar's own clock (it stands still while it waits).
+func bar_time() -> float:
+	return t - held
 
 
 func _title() -> void:
@@ -257,6 +265,8 @@ static func _mushroom() -> ArrayMesh:
 
 func step(dt: float, now: float) -> void:
 	t += dt
+	if wait and bar_time() > BAR_AT + FILL * 0.95:
+		held += dt
 	clock = now
 	# you can see: the black goes away
 	var see := smoothstep(SEE_AT, SEE_AT + SEE_TIME, t)
@@ -268,7 +278,7 @@ func step(dt: float, now: float) -> void:
 	# the bar: in steps, like loading does
 	bar.visible = t >= BAR_AT
 	if bar.visible:
-		var k := clampf((t - BAR_AT) / FILL, 0.0, 1.0)
+		var k := clampf((bar_time() - BAR_AT) / FILL, 0.0, 1.0)
 		var want := 0.0
 		for s in [[0.0, 0.0], [0.12, 0.22], [0.30, 0.31], [0.42, 0.58], [0.66, 0.66], [0.80, 0.91], [0.93, 0.95], [1.0, 1.0]]:
 			if k >= float(s[0]):

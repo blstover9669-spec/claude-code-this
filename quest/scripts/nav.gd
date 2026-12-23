@@ -49,6 +49,15 @@ var _hv := PackedInt32Array()
 
 
 func load_level(level: Dictionary) -> void:
+	# (build 89: maybe another map's than before)
+	good_list = PackedInt32Array()
+	e_from = PackedInt32Array()
+	e_to = PackedInt32Array()
+	e_jump = PackedByteArray()
+	e_cost = PackedFloat32Array()
+	x_out = {}
+	_saved_cost = {}
+	_saved_good = {}
 	var nodes: Array = level["nodes"]
 	var edges: Array = level["edges"]
 	n = nodes.size()
@@ -174,6 +183,14 @@ func block_colliders(phys: Phys, cols: PackedInt32Array) -> int:
 			continue
 		var a := pos(e_from[ei])
 		var b := pos(e_to[ei])
+		# (nowhere near any of them, seen from above: nothing to try)
+		var near := PackedInt32Array()
+		for c in cols:
+			var q := Vector2(phys.cx[c], phys.cz[c])
+			if Geometry2D.get_closest_point_to_segment(q, Vector2(a.x, a.z), Vector2(b.x, b.z)).distance_to(q) < phys.cbr[c] + BOT_R + 0.05:
+				near.append(c)
+		if near.is_empty():
+			continue
 		var steps := maxi(4, ceili(a.distance_to(b) / 0.2))
 		var v := Vector3.ZERO
 		var t_total := 0.0
@@ -187,7 +204,7 @@ func block_colliders(phys: Phys, cols: PackedInt32Array) -> int:
 				var t := f * t_total
 				p = a + v * t + Vector3(0, -0.5 * G * t * t, 0)
 			var hit := false
-			for c in cols:
+			for c in near:
 				if phys.sdf_one(c, p.x, p.y, p.z) < BOT_R:
 					hit = true
 					break

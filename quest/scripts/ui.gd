@@ -8,6 +8,20 @@ const INK := Color("#2a1640")
 ## LEADERBOARDS (and CLOSE), under the console's two rows
 const LB_BUTTON := {"id": "board", "x": 0.0, "y": -0.47, "w": 1.0, "h": 0.22, "z": 0.1, "color": "#ff8787"}
 const PLANK := Vector3(1.24, 0.36, 0.07)
+## (build 89) the new map's console: where its board and its desk are (from the
+## spot on the wall behind them), and its buttons
+const NEW_BOARD := Transform3D(Basis.IDENTITY, Vector3(0, 2.02, 0.085))
+const NEW_PANEL := Vector3(0, 0.66, 0.66)
+const NEW_TILT := -0.62
+const NEW_BUTTONS := [
+	{"id": "prev", "x": -0.86, "y": 0.27, "w": 0.52, "h": 0.28, "z": 0.1, "color": "#ffa94d"},
+	{"id": "start", "x": 0.0, "y": 0.27, "w": 1.0, "h": 0.32, "z": 0.1, "color": "#51cf66"},
+	{"id": "next", "x": 0.86, "y": 0.27, "w": 0.52, "h": 0.28, "z": 0.1, "color": "#ffa94d"},
+	{"id": "bots", "x": -0.86, "y": -0.07, "w": 0.52, "h": 0.24, "z": 0.1, "color": "#74c0fc"},
+	{"id": "level", "x": -0.285, "y": -0.07, "w": 0.52, "h": 0.24, "z": 0.1, "color": "#b197fc"},
+	{"id": "turn", "x": 0.285, "y": -0.07, "w": 0.52, "h": 0.24, "z": 0.1, "color": "#ffd43b"},
+	{"id": "color", "x": 0.86, "y": -0.07, "w": 0.52, "h": 0.24, "z": 0.1, "color": "#f783ac"},
+	{"id": "board", "x": 0.0, "y": -0.36, "w": 1.4, "h": 0.2, "z": 0.1, "color": "#ff8787"}]
 const CLOSE_AFTER := 1.0
 ## the leaderboard's places: 1st yellow, 2nd dark gray, 3rd dark yellow, the rest light gray
 const RANK_COLORS := [Color("#ffd43b"), Color("#5c5f66"), Color("#b8860b"), Color("#ced4da")]
@@ -76,6 +90,7 @@ vec3 to_srgb(vec3 c) {
 vec3 to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 }
+uniform vec3 rim = vec3(0.62, 0.48, 1.0);
 void fragment() {
 	vec3 base = to_srgb(color.rgb);
 	vec3 c = base;
@@ -87,7 +102,7 @@ void fragment() {
 		vec2 q = abs(lpos.xy) - (hs - vec2(r + 0.03));
 		float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 		float fw = max(fwidth(sd), 1e-5);
-		c = mix(c, vec3(0.62, 0.48, 1.0), (1.0 - smoothstep(0.006, 0.006 + fw * 1.5, abs(sd))) * 0.75);
+		c = mix(c, rim, (1.0 - smoothstep(0.006, 0.006 + fw * 1.5, abs(sd))) * 0.75);
 	}
 	ALBEDO = to_linear(c);
 }
@@ -142,6 +157,10 @@ var toast_init := false
 
 var panel: Node3D
 var buttons: Array = []
+## (build 89) the new map's look, its frame, and what of the scoreboard is solid
+var new_look := false
+var frame: Node3D
+var console_cols := PackedInt32Array()
 var dirty := true
 ## the Hollow One's ERROR world: every button is red, says ERROR and does nothing
 var error_mode := false
@@ -178,6 +197,72 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	# scoreboard
 	board_vp = _viewport(Vector2i(1024, 560), false)
 	board_canvas = _canvas(board_vp, _paint_board)
+	_console(data)
+
+	# wrist display, strapped to the back of the left wrist (see WRIST_LOCAL).
+	# One-sided like a real watch face: looking at your palm hides it.
+	wrist_vp = _viewport(Vector2i(256, 160), true)
+	wrist_canvas = _canvas(wrist_vp, _paint_wrist)
+	wrist_quad = MeshInstance3D.new()
+	var wq := QuadMesh.new()
+	wq.size = Vector2(0.13, 0.081)
+	wrist_quad.mesh = wq
+	wrist_mat = Level.unshaded(Color.WHITE)
+	wrist_mat.albedo_texture = wrist_vp.get_texture()
+	wrist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wrist_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	wrist_mat.render_priority = 90
+	wrist_quad.material_override = wrist_mat
+	wrist_quad.transform = WRIST_LOCAL
+	wrist_quad.layers = Mirror.EYES_ONLY
+	player.hands[0].node.add_child(wrist_quad)
+	# mirrors get a plain copy (always depth-tested) so your reflection is right
+	var mirror_watch := MeshInstance3D.new()
+	mirror_watch.mesh = wq
+	var mm: StandardMaterial3D = wrist_mat.duplicate()
+	mm.render_priority = 0
+	mirror_watch.material_override = mm
+	mirror_watch.transform = WRIST_LOCAL
+	mirror_watch.layers = Mirror.BODY_LAYER
+	player.hands[0].node.add_child(mirror_watch)
+
+	# toast
+	toast_vp = _viewport(Vector2i(1024, 256), true)
+	toast_canvas = _canvas(toast_vp, _paint_toast)
+	toast_quad = MeshInstance3D.new()
+	var tq := QuadMesh.new()
+	tq.size = Vector2(1.0, 0.25)
+	toast_quad.mesh = tq
+	toast_mat = Level.unshaded(Color(1, 1, 1, 0))
+	toast_mat.albedo_texture = toast_vp.get_texture()
+	toast_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	toast_mat.no_depth_test = true
+	toast_mat.render_priority = 100
+	toast_quad.material_override = toast_mat
+	toast_quad.layers = Mirror.EYES_ONLY # a HUD message, not something in the world
+	toast_quad.visible = false
+	add_child(toast_quad)
+	_draw_labels()
+
+
+## The scoreboard and its buttons where the map has them (again when the map
+## changes): the old map's are on a sign by the spawn, the new one's on the
+## wall of the mushroom house (NewBoards has the frame).
+func _console(data: Dictionary) -> void:
+	for n in [board_mesh, panel, frame]:
+		if n != null:
+			(n as Node).queue_free()
+	for i in console_cols:
+		player.phys.park(i)
+	console_cols = PackedInt32Array()
+	buttons = []
+	new_look = data.has("places")
+	var wall := Level.spot(data, "board") if new_look else Transform3D.IDENTITY
+	frame = null
+	if new_look:
+		frame = Node3D.new()
+		add_child(frame)
+		console_cols = NewBoards.scoreboard(frame, player.phys, font_bold, wall, console_cols)
 	var board := MeshInstance3D.new()
 	var bq := QuadMesh.new()
 	bq.size = BOARD_SIZE
@@ -186,27 +271,27 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	bm.albedo_texture = board_vp.get_texture()
 	board.material_override = bm
 	add_child(board)
-	board.transform = m4(data["boardMatrix"])
+	board.transform = wall * NEW_BOARD if new_look else m4(data["boardMatrix"])
 	board_mesh = board
 
 	# console buttons
 	panel = Node3D.new()
 	add_child(panel)
-	panel.transform = m4(data["panelMatrix"])
+	panel.transform = wall * Transform3D(Basis(Vector3.RIGHT, NEW_TILT), NEW_PANEL) if new_look else m4(data["panelMatrix"])
 	var btn_shader := Shader.new()
 	btn_shader.code = BTN_SHADER
-	var specs: Array = (data["buttons"] as Array).duplicate()
-	specs.append(LB_BUTTON)
-	# (the console is full: LEADERBOARDS gets a wooden plank of its own below it, solid like it)
-	var plank := MeshInstance3D.new()
-	var plank_box := BoxMesh.new()
-	plank_box.size = PLANK
-	plank.mesh = plank_box
-	plank.material_override = Level.lambert(Color("#6b3d1f"))
-	plank.position = Vector3(0, LB_BUTTON["y"], FACE_Z - PLANK.z * 0.5)
-	panel.add_child(plank)
-	var pt := panel.transform * Transform3D(Basis.IDENTITY, plank.position)
-	player.phys.add_box(pt.origin, PLANK * 0.5, pt.basis, "wood")
+	var specs: Array = NEW_BUTTONS if new_look else (data["buttons"] as Array) + [LB_BUTTON]
+	if not new_look:
+		# (the console is full: LEADERBOARDS gets a wooden plank of its own below it, solid like it)
+		var plank := MeshInstance3D.new()
+		var plank_box := BoxMesh.new()
+		plank_box.size = PLANK
+		plank.mesh = plank_box
+		plank.material_override = Level.lambert(Color("#6b3d1f"))
+		plank.position = Vector3(0, LB_BUTTON["y"], FACE_Z - PLANK.z * 0.5)
+		panel.add_child(plank)
+		var pt := panel.transform * Transform3D(Basis.IDENTITY, plank.position)
+		console_cols.append(player.phys.add_box(pt.origin, PLANK * 0.5, pt.basis, "wood"))
 	for d in specs:
 		var b := {"id": d["id"], "x": float(d["x"]), "y": float(d["y"]), "w": float(d["w"]), "h": float(d["h"]), "z": float(d["z"]),
 			"color": Color(d["color"]), "cool": 0.0, "down_until": 0.0, "inside": [false, false]}
@@ -270,51 +355,6 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 			mesh.add_child(ring)
 			label.position.x = -0.04
 		buttons.append(b)
-
-	# wrist display, strapped to the back of the left wrist (see WRIST_LOCAL).
-	# One-sided like a real watch face: looking at your palm hides it.
-	wrist_vp = _viewport(Vector2i(256, 160), true)
-	wrist_canvas = _canvas(wrist_vp, _paint_wrist)
-	wrist_quad = MeshInstance3D.new()
-	var wq := QuadMesh.new()
-	wq.size = Vector2(0.13, 0.081)
-	wrist_quad.mesh = wq
-	wrist_mat = Level.unshaded(Color.WHITE)
-	wrist_mat.albedo_texture = wrist_vp.get_texture()
-	wrist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wrist_mat.cull_mode = BaseMaterial3D.CULL_BACK
-	wrist_mat.render_priority = 90
-	wrist_quad.material_override = wrist_mat
-	wrist_quad.transform = WRIST_LOCAL
-	wrist_quad.layers = Mirror.EYES_ONLY
-	player.hands[0].node.add_child(wrist_quad)
-	# mirrors get a plain copy (always depth-tested) so your reflection is right
-	var mirror_watch := MeshInstance3D.new()
-	mirror_watch.mesh = wq
-	var mm: StandardMaterial3D = wrist_mat.duplicate()
-	mm.render_priority = 0
-	mirror_watch.material_override = mm
-	mirror_watch.transform = WRIST_LOCAL
-	mirror_watch.layers = Mirror.BODY_LAYER
-	player.hands[0].node.add_child(mirror_watch)
-
-	# toast
-	toast_vp = _viewport(Vector2i(1024, 256), true)
-	toast_canvas = _canvas(toast_vp, _paint_toast)
-	toast_quad = MeshInstance3D.new()
-	var tq := QuadMesh.new()
-	tq.size = Vector2(1.0, 0.25)
-	toast_quad.mesh = tq
-	toast_mat = Level.unshaded(Color(1, 1, 1, 0))
-	toast_mat.albedo_texture = toast_vp.get_texture()
-	toast_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	toast_mat.no_depth_test = true
-	toast_mat.render_priority = 100
-	toast_quad.material_override = toast_mat
-	toast_quad.layers = Mirror.EYES_ONLY # a HUD message, not something in the world
-	toast_quad.visible = false
-	add_child(toast_quad)
-	_draw_labels()
 
 
 func _on_game_change() -> void:
@@ -624,20 +664,27 @@ func _paint_board(c: Control) -> void:
 		c.draw_string_outline(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, 14, Color.BLACK)
 		c.draw_string(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, Color("#ff2a2a"))
 		return
-	c.draw_rect(Rect2(0, 0, W, H), Color("#5e3a22"))
-	board_panel(c, Rect2(12, 12, W - 24, H - 24), 26)
+	if new_look:
+		_paint_new(c, W, H)
+		if board_view == "candy":
+			_paint_leaderboard(c, W)
+			return
+	else:
+		c.draw_rect(Rect2(0, 0, W, H), Color("#5e3a22"))
+		board_panel(c, Rect2(12, 12, W - 24, H - 24), 26)
 	if board_view == "candy":
 		_paint_leaderboard(c, W)
 		return
-	c.draw_string(font_bold, Vector2(40, 80), "SHROOM", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#ffb347"))
-	var tw := font_bold.get_string_size("SHROOM ", HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
-	c.draw_string(font_bold, Vector2(40 + tw, 80), "SCRAMBLE", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#7bdff2"))
-	var mt: String = game.mode()["name"]
-	var mw := font_bold.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 96.0
-	rr(c, Rect2(W - 40 - mw, 34, mw, 58), 29, Color("#ffd166"))
-	tri(c, Vector2(W - 40 - mw + 26, 63), 11, -1.0, INK)
-	tri(c, Vector2(W - 66, 63), 11, 1.0, INK)
-	c.draw_string(font_bold, Vector2(W - 40 - mw, 75), mt, HORIZONTAL_ALIGNMENT_CENTER, mw, 34, INK)
+	if not new_look:
+		c.draw_string(font_bold, Vector2(40, 80), "SHROOM", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#ffb347"))
+		var tw := font_bold.get_string_size("SHROOM ", HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
+		c.draw_string(font_bold, Vector2(40 + tw, 80), "SCRAMBLE", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#7bdff2"))
+		var mt: String = game.mode()["name"]
+		var mw := font_bold.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 96.0
+		rr(c, Rect2(W - 40 - mw, 34, mw, 58), 29, Color("#ffd166"))
+		tri(c, Vector2(W - 40 - mw + 26, 63), 11, -1.0, INK)
+		tri(c, Vector2(W - 66, 63), 11, 1.0, INK)
+		c.draw_string(font_bold, Vector2(W - 40 - mw, 75), mt, HORIZONTAL_ALIGNMENT_CENTER, mw, 34, INK)
 
 	var line := ""
 	var sub := ""
@@ -684,10 +731,13 @@ func _paint_board(c: Control) -> void:
 		line = "ROUND OVER"
 		sub = "Next round in %d…" % maxi(0, ceili(game.result_timer))
 		col = Color("#ffd166")
-	c.draw_string(font_bold, Vector2(40, 160), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 56, col)
-	var lw := font_bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 56).x
-	c.draw_string(font_semi, Vector2(40 + lw + 26, 156), sub, HORIZONTAL_ALIGNMENT_LEFT, W - 80 - lw - 26, 30, Color("#e9d9ff"))
-	c.draw_string(font_reg, Vector2(40, 202), game.mode()["desc"], HORIZONTAL_ALIGNMENT_LEFT, W - 80, 25, Color("#cbb8f0"))
+	if new_look:
+		_paint_new_top(c, W, line, sub, col)
+	else:
+		c.draw_string(font_bold, Vector2(40, 160), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 56, col)
+		var lw := font_bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 56).x
+		c.draw_string(font_semi, Vector2(40 + lw + 26, 156), sub, HORIZONTAL_ALIGNMENT_LEFT, W - 80 - lw - 26, 30, Color("#e9d9ff"))
+		c.draw_string(font_reg, Vector2(40, 202), game.mode()["desc"], HORIZONTAL_ALIGNMENT_LEFT, W - 80, 25, Color("#cbb8f0"))
 
 	var showing_results := game.state == "results" and game.results.size() > 0
 	var rows := []
@@ -714,13 +764,19 @@ func _paint_board(c: Control) -> void:
 		var r: Dictionary = rows[i]
 		var cx := 40.0 + floorf(i / 5.0) * (col_w + 20.0)
 		var cy := 236.0 + (i % 5) * row_h
-		if r["me"]:
+		if new_look:
+			# (every player on a card of their own, with a mushroom in their color)
+			rr(c, Rect2(cx - 8, cy, col_w, row_h - 6), 14, Color(1.0, 0.82, 0.4, 0.22) if r["me"] else Color(1, 1, 1, 0.07), 2.0 if r["me"] else 0.0, Color("#ffd166"))
+		elif r["me"]:
 			rr(c, Rect2(cx - 8, cy, col_w, row_h - 6), 12, Color(1.0, 0.82, 0.4, 0.14))
 		var x := cx + 6.0
 		if showing_results:
 			c.draw_string(font_bold, Vector2(x, cy + 30), "%d." % (i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("#ffd166") if i == 0 else Color("#9f8cc9"))
 			x += 38.0
-		c.draw_circle(Vector2(x + 12, cy + 20), 12, r["color"])
+		if new_look:
+			_little_shroom(c, Vector2(x + 13, cy + 21), 15.0, r["color"])
+		else:
+			c.draw_circle(Vector2(x + 12, cy + 20), 12, r["color"])
 		var name_col := Color("#ffd166") if r["me"] else Color("#fff7ec")
 		var row_id: String = r.get("pid", "")
 		if row_id != "":
@@ -745,6 +801,67 @@ func _paint_board(c: Control) -> void:
 		c.draw_string(font_reg, Vector2(40, 498 + i * 28), "• " + game.feed[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#9f8cc9") if i > 0 else Color("#cbb8f0"))
 	if game.human_active:
 		c.draw_string(font_reg, Vector2(0, 526), "Push off with your hands · let go to fling!", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"))
+
+
+## (build 89) The new map's scoreboard: a night sky over a mushroom field.
+const MODE_COLORS := {"tag": "#ff8a4c", "infection": "#69db7c", "orbs": "#ffd43b", "lava": "#ff6b6b", "combined": "#e599f7", "sword": "#74c0fc", "horror": "#b2f2bb"}
+
+
+func _paint_new(c: Control, W: float, H: float) -> void:
+	var top := Color("#1b3a5c")
+	var low := Color("#0d1a33")
+	for i in range(28):
+		var k := i / 27.0
+		c.draw_rect(Rect2(0, H * i / 28.0, W, H / 28.0 + 1.0), top.lerp(low, k))
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 11
+	for i in range(70):
+		var p := Vector2(rnd.randf() * W, rnd.randf() * H * 0.8)
+		c.draw_circle(p, rnd.randf_range(0.7, 2.1), Color(1, 1, 1, rnd.randf_range(0.10, 0.5)))
+	# hills and mushrooms along the bottom
+	var hill := PackedVector2Array([Vector2(0, H)])
+	for i in range(33):
+		var x := W * i / 32.0
+		hill.append(Vector2(x, H - 26.0 - 13.0 * sin(x * 0.011 + 0.6) - 7.0 * sin(x * 0.027)))
+	hill.append(Vector2(W, H))
+	c.draw_colored_polygon(hill, Color("#122b3a"))
+	for q in [[38, 34, "#23506a"], [84, 22, "#1d4560"], [952, 40, "#23506a"], [1000, 24, "#1d4560"], [905, 20, "#1d4560"]]:
+		_little_shroom(c, Vector2(q[0], H - 44.0 - float(q[1]) * 0.1), float(q[1]), Color(q[2]), Color(q[2]).darkened(0.12))
+
+
+static func _little_shroom(c: Control, p: Vector2, r: float, color: Color, stem := Color("#fff1dc")) -> void:
+	c.draw_rect(Rect2(p.x - r * 0.22, p.y, r * 0.44, r * 0.85), stem)
+	var cap := PackedVector2Array()
+	for i in range(13):
+		var a := PI + PI * i / 12.0
+		cap.append(p + Vector2(cos(a) * r, sin(a) * r * 0.95 + r * 0.12))
+	c.draw_colored_polygon(cap, color)
+	if r < 18.0:
+		c.draw_circle(p + Vector2(-r * 0.32, -r * 0.35), r * 0.17, Color(1, 1, 1, 0.85))
+		c.draw_circle(p + Vector2(r * 0.30, -r * 0.22), r * 0.13, Color(1, 1, 1, 0.85))
+
+
+## Its top: the mode on a big ribbon in its own color, the time (or what's
+## going on) large, and under them what it's about.
+func _paint_new_top(c: Control, W: float, line: String, sub: String, col: Color) -> void:
+	var mode: Dictionary = game.mode()
+	var mc := Color(MODE_COLORS.get(mode["id"], "#ffd166"))
+	var mw := maxf(300.0, font_bold.get_string_size(mode["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x + 130.0)
+	rr(c, Rect2(28, 28, mw, 76), 38, mc.darkened(0.35))
+	rr(c, Rect2(28, 24, mw, 74), 37, mc)
+	rr(c, Rect2(44, 30, mw - 32, 22), 11, Color(1, 1, 1, 0.22))
+	tri(c, Vector2(62, 62), 13, -1.0, INK)
+	tri(c, Vector2(28 + mw - 34, 62), 13, 1.0, INK)
+	c.draw_string(font_bold, Vector2(28, 77), mode["name"], HORIZONTAL_ALIGNMENT_CENTER, mw, 46, INK)
+	var room := W - 28.0 - mw - 60.0
+	var size := 66
+	var lw := font_bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if lw > room:
+		size = int(size * room / lw)
+	c.draw_string(font_bold, Vector2(W - 32.0 - room, 86), line, HORIZONTAL_ALIGNMENT_RIGHT, room, size, col)
+	c.draw_string(font_semi, Vector2(36, 146), sub, HORIZONTAL_ALIGNMENT_LEFT, W - 72, 32, Color("#fff7ec"))
+	c.draw_string(font_reg, Vector2(36, 186), mode["desc"], HORIZONTAL_ALIGNMENT_LEFT, W - 72, 25, Color("#a9cfe8"))
+	c.draw_line(Vector2(36, 210), Vector2(W - 36, 210), Color(1, 1, 1, 0.14), 2.0)
 
 
 ## The candy cane leaderboard: the top 10 of everyone (from PlayFab, every

@@ -369,7 +369,7 @@ func _on_room(topic: String, msg: Dictionary) -> void:
 
 func _announce() -> void:
 	var msg := {"k": "room", "id": my_id, "name": room_name, "mode": main.game.mode()["name"],
-		"st": "" if main.game.state == "free" else "playing", "n": players.size(), "max": MAX_PLAYERS, "v": PROTO}
+		"st": "" if main.game.state == "free" else "playing", "n": players.size(), "max": MAX_PLAYERS, "v": my_version()}
 	_publish(_code_topic(code) if private_room else PREFIX + "rooms", msg)
 
 
@@ -826,8 +826,16 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 
 
 ## Is that the same multiplayer version as ours? (older games sent a number)
+## (build 89: and the same map; which one's yours is set by main)
+static var on_new := false
+
+
+static func my_version() -> String:
+	return PROTO + ("-new" if on_new else "")
+
+
 static func same_version(v) -> bool:
-	return typeof(v) == TYPE_STRING and v == PROTO
+	return typeof(v) == TYPE_STRING and v == my_version()
 
 
 ## Pickles or spiritB (no mod rank) in the vents for their board (or in the
@@ -1028,7 +1036,7 @@ static func reveal_to(p: Dictionary) -> bool:
 func _join_ready() -> void:
 	# keep the socket open: we punch through our router with it
 	join_nonce = Identity.nonce()
-	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": PROTO, "nc": join_nonce, "w": watching})
+	_publish(PREFIX + "p/" + host_id, {"k": "join", "from": my_id, "eps": _my_eps(), "v": my_version(), "nc": join_nonce, "w": watching})
 	join_sent_at = _now()
 
 
@@ -1377,6 +1385,7 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		p["pose"] = unpack_pose(pkt, 2)
 		p["vents"] = (pkt[1] & 8) != 0 and (_may_vent(p) or _pickles_in_hall(p))
 		p["ghost"] = (pkt[1] & 16) != 0 and (_may_vent(p) or _may_ghost(p))
+		p["newmap"] = (pkt[1] & 32) != 0
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
 
@@ -1500,6 +1509,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			p["wardrobe"] = (flags & 4) != 0
 			p["vents"] = (flags & 8) != 0
 			p["ghost"] = (flags & 16) != 0
+			p["newmap"] = (flags & 32) != 0
 			p["pose"] = pose
 			if avatars.has(s) and not p["away"]:
 				avatars[s].push_pose(now, pose)
@@ -1592,9 +1602,9 @@ func _send_poses(now: float) -> void:
 	send_at = now + SEND_EVERY
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	# 1: AFK, 4: in the wardrobe (2, "quiet", is the host's to say)
-	# 8: in the vents (or under the ground), 16: GHOSTFUZZ
+	# 8: in the vents (or under the ground), 16: GHOSTFUZZ, 32: on the new map
 	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0) | (8 if main.vents and main.vents.hidden() else 0) \
-		| (16 if main.vents and main.vents.ghost else 0)
+		| (16 if main.vents and main.vents.ghost else 0) | (32 if main.level.map == "new" else 0)
 	if mode == JOINED:
 		if test_mute or watching:
 			return
@@ -1613,6 +1623,7 @@ func _send_poses(now: float) -> void:
 		players[0]["wardrobe"] = flags & 4 != 0
 		players[0]["vents"] = flags & 8 != 0
 		players[0]["ghost"] = flags & 16 != 0
+		players[0]["newmap"] = flags & 32 != 0
 		var list := []
 		for s in players:
 			if not players[s]["pose"].is_empty():
@@ -1626,7 +1637,7 @@ func _send_poses(now: float) -> void:
 			var p: Dictionary = players[s]
 			b[off] = s
 			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0) | (4 if p.get("wardrobe", false) else 0) \
-				| (8 if p.get("vents", false) else 0) | (16 if p.get("ghost", false) else 0)
+				| (8 if p.get("vents", false) else 0) | (16 if p.get("ghost", false) else 0) | (32 if p.get("newmap", false) else 0)
 			pack_pose(b, off + 2, p["pose"])
 			off += 2 + POSE_BYTES
 		for s in players:
@@ -1770,12 +1781,16 @@ func update(dt: float, now: float) -> void:
 			a.in_vents = vents
 			a.snaps.clear()
 		a.ghosted = p.get("ghost", false)
+		var other: bool = p.has("newmap") and bool(p["newmap"]) != (main.level.map == "new")
+		if other != a.elsewhere:
+			a.elsewhere = other
+			a.snaps.clear()
 		a.set_away(gone or p.get("afk", false) or wardrobe, now, wardrobe)
 		a.update(dt, now)
 		# in the vents: only those in there see them. (Those outside stay where
 		# they are for the vent people too: walled off, but the TV shows them.)
 		# GHOSTFUZZ: nobody sees them.
-		if (vents and not me_vents) or a.ghosted:
+		if (vents and not me_vents) or a.ghosted or a.elsewhere:
 			a.visible = false
 	_fade_step(dt, now)
 	if netgame and in_room():
