@@ -155,6 +155,8 @@ const TILE_SHADER := """
 shader_type spatial;
 render_mode unshaded, fog_disabled;
 uniform float glow = 0.0;
+// (REAL SCRAMBLE's camera lets in more light: darker there, so black is black)
+uniform float dim = 1.0;
 varying vec3 op;
 varying vec3 on;
 void vertex() { op = VERTEX; on = NORMAL; }
@@ -164,8 +166,9 @@ void fragment() {
 	float line = smoothstep(0.95, 0.985, rim) * step(0.5, on.y);
 	vec3 c = vec3(0.006, 0.007, 0.012) + vec3(0.012, 0.016, 0.03) * step(0.5, on.y);
 	c += vec3(0.02, 0.05, 0.12) * line;
+	c *= dim;
 	c = mix(c, vec3(0.25, 0.75, 1.0), line * glow);
-	ALBEDO = mix(c, vec3(0.03, 0.06, 0.16), step(on.y, 0.5) * 0.6);
+	ALBEDO = mix(c, vec3(0.03, 0.06, 0.16) * dim, step(on.y, 0.5) * 0.6);
 }
 """
 
@@ -282,6 +285,7 @@ func setup(p_main) -> void:
 func can_start() -> bool:
 	var dd = main.death_dream
 	return not active and not main.hollow.active and not (dd != null and dd.blocks_world()) and not (main.tutorial != null and main.tutorial.active) \
+		and not (main.update_lock != null and main.update_lock.inside) and main.under_construction.allows_play() \
 		and (not main.tos_needed() or main.shot_path != "") and main.mode in ["vr", "vrsim", "desktop"]
 
 
@@ -471,6 +475,7 @@ func _build_tiles() -> void:
 	tiles = MultiMeshInstance3D.new()
 	tiles.multimesh = mm
 	tile_mat = _shader(TILE_SHADER)
+	tile_mat.set_shader_parameter("dim", 0.10 if main.real != null else 1.0)
 	tiles.material_override = tile_mat
 	tiles.visible = false
 	stage.add_child(tiles)

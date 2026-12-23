@@ -282,10 +282,7 @@ func _build_cosmetics_view() -> void:
 			role_cap_stand = Node3D.new()
 			spin.add_child(role_cap_stand)
 		elif id == GiftLooks.GIFT_BOX:
-			var gb := GiftLooks.hat()
-			gb.scale = Vector3.ONE * 0.10
-			gb.position = Vector3(0, -0.022, 0)
-			spin.add_child(gb)
+			pass # (made the first time it's shown: only FIN and the owner have it)
 		elif id == "nametag":
 			nametag_label = Label3D.new()
 			nametag_label.font = fonts["bold"]
@@ -414,6 +411,11 @@ func _refresh_cosmetics() -> void:
 			k["hidden"] = not show
 		if not show:
 			continue
+		if id == GiftLooks.GIFT_BOX and (c["spin"] as Node3D).get_child_count() == 0:
+			var gb := GiftLooks.hat()
+			gb.scale = Vector3.ONE * 0.10
+			gb.position = Vector3(0, -0.022, 0)
+			(c["spin"] as Node3D).add_child(gb)
 		# five to a row
 		var x := -0.30 + (slot % 5) * 0.15
 		var y := 0.16 - (slot / 5) * 0.21

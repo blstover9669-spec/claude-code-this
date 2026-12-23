@@ -715,9 +715,26 @@ func _season_check() -> Dictionary:
 	m.roles.refresh()
 	tst.set_open(true)
 	res["owner_sees_it"] = (btn["mesh"] as Node3D).visible
+	# (from the vents, in the middle of a game on the TV, controller in hand)
+	var v: Vents = m.vents
+	v.enter()
+	v.set_item(Pad64.ITEM)
+	P.rig_pos = v.tv_screen.global_position + Vector3(0, -0.15, 2.2) - P.rig_basis * P.head_local
+	P._update_head()
+	for a in [false, true, false, true, false]:
+		now += DT
+		m.tv_games.fake = {"stick": Vector2.ZERO, "a": a, "b": false}
+		m.tv_games.update(DT, now)
+	var was_playing: bool = m.tv_games.me == 0 and m.tv_games.screen == TVGames.COUNT
+	m.tv_games.fake = {}
 	tst.spawn("seasonend", Vector3.ZERO)
 	res["owner_can_try_it"] = xe.active and xe.test and not tst.open
+	res["out_of_the_vents_and_the_game"] = was_playing and not v.inside and v.hall == null and m.tv_games.me == -1 and not m.tv_games.on
+	until.call(16.0)
+	res["still_lands_on_the_platform"] = P.head.distance_to(XmasEnd.ARENA) < 4.0 and not P.room_mode
 	until.call(99.0)
+	res["and_home_again"] = P.head.distance_to(m.level.spawn) < 3.0 and not P.room_mode
+	v.set_item("")
 	Roles.test_owner_id = ""
 	Roles.test_owner_name_sha = ""
 	P.pname = "YOU"
@@ -3531,7 +3548,10 @@ func _updatelog_check() -> Dictionary:
 		var ver := "V" + str(presets.get_value("preset.0.options", "version/name", "?"))
 		# (V2.8.0, build 72) and it says this copy's build is the newest, with its APK
 		var meta := UpdateLog.parse_meta(FileAccess.get_file_as_string(repo))
-		res["github_log_build_is_this_build"] = int(meta["build"]) == UpdateLock.BUILD \
+		# (build 84: a build can come out quietly, the log still saying the one
+		# before, so nobody gets the red PLEASE UPDATE screen because of it; never
+		# a newer one than this, or this copy would lock itself)
+		res["github_log_build_never_newer"] = int(meta["build"]) <= UpdateLock.BUILD and int(meta["build"]) >= 83 \
 			and int(presets.get_value("preset.0.options", "version/code", -1)) == UpdateLock.BUILD and meta["apk"] == UpdateLock.APK_URL
 		res["github_log_newest_is_this_version"] = real is Array and (real as Array).size() > 0 and real[0]["version"] == ver \
 			and (real[0]["lines"] as Array).size() > 0 and real[0].has("fixed") and str(real[0].get("date", "")) != ""

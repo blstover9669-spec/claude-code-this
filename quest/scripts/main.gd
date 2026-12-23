@@ -2043,7 +2043,9 @@ func _setup_shot() -> void:
 				if "--fin" in args:
 					# (build 82) FIN's wardrobe: only his own things
 					_shot_fin()
-					player.set_hat(Vents.SHARK_FIN)
+					if "--giftbox" in args:
+						player.owned.append(GiftLooks.GIFT_BOX)
+					player.set_hat(GiftLooks.GIFT_BOX if "--giftbox" in args else Vents.SHARK_FIN)
 				wardrobe._show_view("cosmetics")
 			var look2 := Basis.from_euler(Vector3(-0.42 if not (shot_view == "cosmetics" or shot_view.ends_with("_tab") or shot_view.begins_with("tos") or shot_view == "tut_guide2") else (-0.12 if shot_view.begins_with("tos") or shot_view == "tut_guide2" else -0.3), 0, 0))
 			var away := shot_view != "room" # hands off the cards (touching one tries it on)
@@ -2784,16 +2786,30 @@ func _setup_shot() -> void:
 				player.hands[1].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
 			player.reset_hands()
 			xmas_end.begin("--tryout" in args)
-			while xmas_end.active and xmas_end.t < stop_at:
-				clock += 1.0 / 60.0
-				sim_step.call(clock, 1.0 / 60.0)
-				if player.room_mode:
-					player.update_room(1.0 / 60.0, clock)
-				else:
-					player.update_vr(1.0 / 60.0, clock)
-				camera.transform = Transform3D(player.head_basis_local, player.head_local)
-				xmas_end.update(1.0 / 60.0, clock)
-			xmas_end.hold_at = xmas_end.t
+			# (--ats=1,2,3: a picture at each of these, OUT_1.png and so on)
+			var stops := [stop_at]
+			var several := false
+			for a in args:
+				if a.begins_with("--ats="):
+					several = true
+					stops = Array(a.substr(6).split(","))
+			for q in stops:
+				xmas_end.hold_at = INF
+				while xmas_end.active and xmas_end.t < float(q):
+					clock += 1.0 / 60.0
+					sim_step.call(clock, 1.0 / 60.0)
+					if player.room_mode:
+						player.update_room(1.0 / 60.0, clock)
+					else:
+						player.update_vr(1.0 / 60.0, clock)
+					camera.transform = Transform3D(player.head_basis_local, player.head_local)
+					xmas_end.update(1.0 / 60.0, clock)
+				xmas_end.hold_at = xmas_end.t
+				if several:
+					for i in range(5):
+						await get_tree().process_frame
+					get_viewport().get_texture().get_image().save_png(shot_path.replace(".png", "_%s.png" % str(q)))
+					print("picture at ", q)
 		"countdown", "countdown_back", "countdown_last":
 			# (build 84) the countdown on top of the scoreboard
 			mode = "freecam"
