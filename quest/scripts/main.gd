@@ -122,6 +122,18 @@ var vents: Vents
 var test_place: TestPlace
 ## the OG BADGE stand behind the spawn (Dec 11th until Dec 14th 2026, 12:00 PM)
 var og_stand: OGStand
+## (build 84) the big countdown on top of the scoreboard
+var countdown: Countdown
+## (build 84) what happens when it hits 0
+var xmas_end: XmasEnd
+## you saw the season end already (it's one time only, whatever the clock or
+## a friend in another time zone says), and since when it's waiting to start
+var season_gone := false
+var season_due := -1.0
+const SEASON := 2026
+const SEASON_WAIT := 600.0
+## (build 84) the 64 controller's games on the vents' TV
+var tv_games = null
 ## the DEATH dream (1 in 10 glowshrooms), and DEATH for good if it catches you
 var death_dream: DeathDream
 ## V2.3: Under construction until Monday (everyone but the owner)
@@ -187,7 +199,8 @@ func _ready() -> void:
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
 	headset = "" if web or pc else OS.get_model_name()
-	xmas = (is_xmas_season(Time.get_date_dict_from_system()) or "--xmas" in args) and not "--no-xmas" in args
+	season_gone = _season_seen()
+	xmas = ((is_xmas_season(Time.get_datetime_dict_from_system()) and not season_gone) or "--xmas" in args) and not "--no-xmas" in args
 	var real_mode := steamvr and "--real" in args
 	for a in args:
 		if a.begins_with("--vrscale="):
@@ -681,7 +694,64 @@ func _hello() -> void:
 
 ## Christmas season: December 1 to 24 (from the 25th it's back to normal).
 static func is_xmas_season(d: Dictionary) -> bool:
-	return int(d.get("month", 0)) == 12 and int(d.get("day", 0)) <= 24
+	if int(d.get("month", 0)) != 12:
+		return false
+	# (build 84) Christmas morning too, until 1:00 PM on the 25th (XmasEnd)
+	return int(d.get("day", 0)) <= 24 or (int(d.get("day", 0)) == 25 and int(d.get("hour", 23)) < int(Countdown.END["hour"]))
+
+
+## Did this headset see this season end already?
+func _season_seen() -> bool:
+	var cf := ConfigFile.new()
+	return cf.load(profile_path) == OK and int(cf.get_value("season", "gone", 0)) == SEASON
+
+
+## (build 84) The countdown hit 0: the ending (XmasEnd). missed: the headset
+## was asleep then, so there's just no more snow.
+func _season_over(missed: bool) -> void:
+	season_gone = true
+	profile.set_value("season", "gone", SEASON)
+	profile.save(profile_path)
+	if missed:
+		blink()
+		end_christmas()
+	else:
+		season_due = clock
+		_season_step()
+
+
+## The ending starts, or waits for you to be done with the tutorial, the rules
+## or a dream (you were here, so you get to see it).
+func _season_step() -> void:
+	if xmas_end.begin():
+		season_due = -1.0
+	elif mode == "attract" or hollow.active or death_dream.cursed or clock - season_due > SEASON_WAIT:
+		season_due = -1.0
+		countdown.hide_sign()
+		if not hollow.active and not death_dream.blocks_world():
+			end_christmas()
+
+
+## (build 84) No more Christmas: the snow, the music, the candy canes, the
+## shrmonks' Santa hats and the countdown are gone.
+func end_christmas() -> void:
+	if not xmas:
+		return
+	xmas = false
+	level.end_christmas()
+	mine_island.end_christmas()
+	mining.hole_mat.set_shader_parameter("snow", 0.0)
+	wardrobe.xmas = false
+	ui.xmas = false
+	ui.dirty = true
+	ui.labels_dirty = true
+	for i in range(bots.size()):
+		bots[i].take_off_christmas()
+	countdown.hide_sign()
+	if sfx.plain:
+		sfx.set_music(load("res://data/sfx/main_music.ogg"), -20.0)
+	if real:
+		real.end_christmas()
 
 
 ## While the level loads: a spinning circle in the dark with LOADING above it.
@@ -994,6 +1064,14 @@ func _build() -> void:
 	og_stand = OGStand.new()
 	add_child(og_stand)
 	og_stand.setup(self)
+	countdown = Countdown.new()
+	add_child(countdown)
+	countdown.setup(self)
+	xmas_end = XmasEnd.new()
+	add_child(xmas_end)
+	xmas_end.setup(self)
+	xmas_end.on_done = end_christmas
+	countdown.on_zero = _season_over
 	playfab = PlayFab.new()
 	add_child(playfab)
 	playfab.setup(self)
@@ -1488,6 +1566,10 @@ func step(dt: float, now: float) -> void:
 		vents.update(dt, now)
 		test_place.update(dt, now)
 		og_stand.update(dt, now)
+		countdown.update(dt, now)
+		if season_due >= 0.0:
+			_season_step()
+		xmas_end.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
 		if update_lock:
@@ -1516,7 +1598,7 @@ func step(dt: float, now: float) -> void:
 		real.update(dt, view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
+	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not xmas_end.active and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
@@ -2591,6 +2673,50 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			var dl: Array = death_dream.debug_view(shot_view)
 			_look(dl[0], dl[1])
+		"xmas_end":
+			# (build 84) the ending, at a moment (--at=seconds after 0)
+			mode = "vrsim"
+			player.visible = true
+			game.set_human(true)
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.from_euler(Vector3(0.03, 0, 0))
+			player.needs_spawn = false
+			player.yaw = 0.0
+			player.rig_basis = Basis.IDENTITY
+			player.rig_pos = level.spawn - player.head_local + Vector3(0, 0.1, -1.0)
+			var stop_at := 3.0
+			for a in args:
+				if a.begins_with("--at="):
+					stop_at = float(a.substr(5))
+			sim_step = func(_t: float, _dt: float) -> void:
+				player.hands[0].local = player.head_local + Vector3(-0.28, -0.24, -0.5)
+				player.hands[1].local = player.head_local + Vector3(0.28, -0.2, -0.5)
+				player.hands[0].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
+				player.hands[1].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
+			player.reset_hands()
+			xmas_end.begin("--tryout" in args)
+			while xmas_end.active and xmas_end.t < stop_at:
+				clock += 1.0 / 60.0
+				sim_step.call(clock, 1.0 / 60.0)
+				if player.room_mode:
+					player.update_room(1.0 / 60.0, clock)
+				else:
+					player.update_vr(1.0 / 60.0, clock)
+				camera.transform = Transform3D(player.head_basis_local, player.head_local)
+				xmas_end.update(1.0 / 60.0, clock)
+			xmas_end.hold_at = xmas_end.t
+		"countdown", "countdown_back", "countdown_last":
+			# (build 84) the countdown on top of the scoreboard
+			mode = "freecam"
+			countdown.fake_left = 7.4 if shot_view == "countdown_last" else 1.0 * 86400.0 + 14.0 * 3600.0 + 22.0 * 60.0 + 5.0
+			countdown.over = false
+			countdown._check()
+			countdown._repaint()
+			var bt := ui.board_mesh.global_transform.orthonormalized()
+			if shot_view == "countdown_back":
+				_look(bt * Vector3(1.2, 1.4, -3.4), bt * Vector3(0, 0.95, 0))
+			else:
+				_look(bt * Vector3(0.5, 0.2, 3.7), bt * Vector3(0, 0.62, 0))
 		"og_stand":
 			# the OG BADGE stand behind the spawn (as it reads on Dec 11th)
 			mode = "freecam"

@@ -1307,6 +1307,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				if netgame:
 					netgame.on_player_joined(s)
 				_send_objects(peer)
+				# (build 84) when our countdown on the scoreboard ends
+				if main.countdown:
+					_send_event(peer, main.countdown.net_event())
 				if not was:
 					print(Net.who_line("Player joined", p["name"], p["color"], pid, p["owner"] or p["pass_owner"]))
 					main.ui.toast(p["name"] + " joined", Color("#7bed9f"))
@@ -1449,6 +1452,10 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			"gs", "ge", "wv":
 				if mode == JOINED and netgame:
 					netgame.client_event(ev)
+			"cd":
+				# (build 84) the host's countdown
+				if mode == JOINED and main.countdown:
+					main.countdown.on_host(ev)
 			"ob", "obs":
 				# (V2.8.0) the map's objects, as the developer changed them
 				if mode == JOINED and main.devmenu:

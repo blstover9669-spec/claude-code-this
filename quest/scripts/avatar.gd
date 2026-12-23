@@ -401,6 +401,9 @@ func ready_to_play() -> bool:
 
 
 func push_pose(t: float, pose: Dictionary) -> void:
+	# (build 84: somewhere else at once, no gliding across the world)
+	if not snaps.is_empty() and ((snaps[-1][1] as Dictionary)["h"] as Vector3).distance_to(pose["h"]) > 60.0:
+		snaps.clear()
 	snaps.append([t, pose])
 	while snaps.size() > 12:
 		snaps.pop_front()

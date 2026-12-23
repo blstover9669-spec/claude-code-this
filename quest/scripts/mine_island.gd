@@ -328,6 +328,21 @@ static func _noise(p: Vector3, s: int) -> float:
 	return lerpf(lerpf(a, b, uy), lerpf(c, e, uy), uz)
 
 
+## (build 84) The Christmas season just ended: no more snow here either. (REAL
+## SCRAMBLE's island has its own look, which knows by itself.)
+func end_christmas() -> void:
+	if main.real != null or terrain == null or broken > 0:
+		return
+	mat = main.level.world_mat
+	terrain.mat = mat
+	for mi in terrain.chunk_mi:
+		if mi != null:
+			(mi as MeshInstance3D).material_override = mat
+	blades.material_override = mat
+	for rt in roots:
+		(rt["node"] as MeshInstance3D).material_override = mat
+
+
 ## The map's own look (its detail, flowers and, at Christmas, snow). At
 ## Christmas the snow stays on the island's outside, not down the holes you
 ## dig (a dug face has 0 in its colour's alpha).

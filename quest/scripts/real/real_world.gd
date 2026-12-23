@@ -274,12 +274,28 @@ func show_real(on: bool) -> void:
 ## world, dreams, HORROR...): everything's the normal way there.
 func _elsewhere() -> bool:
 	var m = main
+	if m.xmas_end and m.xmas_end.world_off:
+		return true
 	if m.hollow.active or m.death_dream.owns_sky() or (m.horror and m.horror.owns_sky()):
 		return true
 	if m.mode == "freecam" or m.mode == "attract":
 		return false
 	var h: Vector3 = m.player.head
 	return h.y > 130.0 or absf(h.x) > 260.0 or absf(h.z) > 260.0 or h.y < -600.0
+
+
+## (build 84) The Christmas season just ended: the snow melts off everything,
+## the birds of summer are back, and the ice on the rising sea is lava again.
+func end_christmas() -> void:
+	snowy = false
+	RenderingServer.global_shader_parameter_set("real_snow", 0.0)
+	sky.snowy = false
+	water.snowy = false
+	sound.snowy = false
+	sound.lava.stream = Sfx.looped(load(RealSound.DIR + "lava.ogg"))
+	if sound.on:
+		sound.lava.play()
+	lava_mat.set_shader_parameter("ice", 0.0)
 
 
 ## Everything drawn once from all around, still behind the loading screen (so

@@ -504,6 +504,212 @@ func _xmas_check() -> Dictionary:
 	return res
 
 
+## (build 84) the countdown on the scoreboard, and what happens when it hits 0:
+## all of it, once, and the map without snow afterwards. (Its own run: it ends
+## Christmas for the game it runs in.)
+func _season_check() -> Dictionary:
+	var res := {}
+	var cd: Countdown = m.countdown
+	var xe: XmasEnd = m.xmas_end
+	m.profile_path = "user://selftest_season.cfg"
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	var day := func(d: int, h: int) -> bool: return m.is_xmas_season({"month": 12, "day": d, "hour": h})
+	res["snow_until_1pm_on_the_25th"] = day.call(1, 0) and day.call(24, 23) and day.call(25, 12) and not day.call(25, 13) and not day.call(26, 1)
+	var dd := Time.get_datetime_dict_from_unix_time(int(Countdown.end_here() + OGStand.local_offset()))
+	res["ends_dec_25_1pm_my_time"] = [dd["year"], dd["month"], dd["day"], dd["hour"], dd["minute"]] == [2026, 12, 25, 13, 0]
+	res["counts_right"] = Countdown.parts(90061.0) == [1, 1, 1, 1] and Countdown.parts(59.2) == [0, 0, 1, 0] and Countdown.parts(-3.0) == [0, 0, 0, 0]
+	res["says_when"] = cd.when_text() == "DECEMBER 25TH, 1:00 PM"
+	if not m.xmas:
+		res["run_with_xmas"] = false
+		return res
+	_reset(m.level.spawn)
+	m.mode = "vrsim"
+	cd.over = false
+	cd.fake_left = 100000.0
+	cd.was_left = cd.fake_left
+	cd._check()
+	var board: Vector3 = m.ui.board_mesh.global_position
+	res["on_top_of_the_board"] = cd.shown and absf(cd.root.global_position.x - board.x) < 0.05 and cd.root.global_position.y - board.y > 1.0 and cd.root.global_position.y - board.y < 1.6
+	var ph: Phys = m.level.phys
+	var c: Vector3 = cd.root.global_position
+	res["you_can_climb_on_it"] = ph.sdf(c.x, c.y, c.z, ph.gather(c.x, c.y, c.z, 1.0)) < 0.0
+	# one frame of the game, as main does it
+	var frame := func() -> void:
+		if P.room_mode:
+			P.update_room(DT, now)
+		else:
+			P.update_vr(DT, now)
+		m.clock = now
+		cd.update(DT, now)
+		if m.season_due >= 0.0:
+			m._season_step()
+		xe.update(DT, now)
+		now += DT
+	var until := func(t: float) -> void:
+		var n := 0
+		while xe.active and xe.t < t and n < 4000:
+			frame.call()
+			n += 1
+	# missed it (the headset was asleep): no ending, but no snow either is
+	# checked at the end; here only that it doesn't start
+	var zeros := {"n": 0, "missed": 0}
+	var hook := cd.on_zero
+	cd.on_zero = func(missed: bool) -> void:
+		zeros["n"] += 1
+		zeros["missed"] += int(missed)
+	cd.fake_left = -2000.0
+	cd.update(DT, now)
+	res["asleep_then_missed"] = zeros["n"] == 1 and zeros["missed"] == 1 and cd.over
+	cd.update(DT, now)
+	res["never_twice"] = zeros["n"] == 1
+	# started after 0: nothing at all
+	cd.over = false
+	cd.was_left = -5.0
+	cd.fake_left = -6.0
+	cd.update(DT, now)
+	res["joined_after_nothing"] = zeros["n"] == 1 and cd.over
+	cd.on_zero = hook
+	# the last seconds: beeps
+	cd.over = false
+	cd.fake_left = 12.0
+	cd._check()
+	cd.beeps = 0
+	for i in range(12):
+		cd.fake_left = 11.5 - i
+		cd.update(DT, now)
+	res["beeps_the_last_10"] = cd.beeps == 10
+	# from inside the wardrobe: it lets you out and it starts
+	m.wardrobe.enter(false)
+	res["in_the_wardrobe"] = m.wardrobe.active
+	var bots_in: int = m.game.bots.size()
+	cd.fake_left = -0.01
+	cd.update(DT, now)
+	res["hits_0_and_starts"] = xe.active and not xe.test and cd.over and not m.wardrobe.active
+	res["remembered_right_away"] = m.season_gone and m._season_seen()
+	var sky := func() -> Color: return xe.ball_mat.albedo_color
+	until.call(0.95)
+	var w: Color = sky.call()
+	res["sky_white"] = w.a > 0.95 and minf(w.r, minf(w.g, w.b)) > 0.95
+	res["map_still_there"] = not xe.world_off
+	until.call(1.9)
+	var b: Color = sky.call()
+	res["then_blue"] = b.b > 0.8 and b.r < 0.35
+	res["map_dissolving"] = xe.world_off and xe.eaten.size() == 5 and float((xe.eaten[0][2] as ShaderMaterial).get_shader_parameter("eat")) > 0.3
+	res["boards_and_props_gone"] = not m.ui.visible and not m.server_board.visible and not m.glowshrooms.visible and not (m.bots[0] as Node3D).visible
+	until.call(2.4)
+	var far: float = P.head.distance_to(m.level.spawn)
+	res["far_from_the_map"] = far > 1000.0
+	var tr0: float = xe.travel
+	until.call(3.4)
+	res["very_fast_m_s"] = snappedf(xe.travel - tr0, 1.0)
+	res["very_fast"] = xe.travel - tr0 > 120.0
+	res["glitching"] = xe.glitches.size() >= 1 and (xe.glitches[0] as XmasEnd.Glitch).parts.size() >= 4
+	res["map_all_gone"] = not (xe.eaten[0][0] as Node3D).visible
+	res["dark_edges"] = float(xe.veil_mat.get_shader_parameter("edge")) > 0.6
+	until.call(6.6)
+	tr0 = xe.travel
+	until.call(7.6)
+	res["then_slowly_m_s"] = snappedf(xe.travel - tr0, 0.1)
+	res["then_slowly"] = xe.travel - tr0 < 4.0 and xe.travel - tr0 > 1.0
+	res["not_glitching_now"] = xe.glitches.is_empty() and (P.body_mesh as Node3D).scale.is_equal_approx(Vector3.ONE)
+	var words := (xe.words.get_child(0) as MeshInstance3D)
+	var tm := words.mesh as TextMesh
+	res["words"] = tm.text.replace("\n", " ") + " " + ((xe.words.get_child(1) as MeshInstance3D).mesh as TextMesh).text
+	res["words_right"] = xe.words.visible and res["words"] == "CHRISTMAS SEASON IS GONE GGs"
+	var to: Vector3 = xe.words.global_position - P.head
+	res["words_right_in_front"] = to.normalized().dot(xe.dir) > 0.85
+	res["words_wide_degrees"] = snappedf(rad_to_deg(2.0 * atan(XmasEnd.WORDS_W * 0.5 / to.length())), 1.0)
+	res["very_big"] = float(res["words_wide_degrees"]) > 50.0
+	until.call(12.5)
+	res["falling"] = xe.drop > 15.0 and not xe.words.visible and xe.falls.visible and P.head.distance_to(m.level.spawn) > 1000.0
+	res["no_platform_yet"] = not xe.tiles.visible
+	until.call(13.4)
+	res["black_platform"] = xe.tiles.visible
+	until.call(15.5)
+	var y1 := P.head.y
+	P.hands[0].local = Vector3(-0.25, 0.5, -0.3)
+	P.hands[1].local = Vector3(0.25, 0.5, -0.3)
+	until.call(17.0)
+	res["standing_on_it"] = absf(P.head.y - y1) < 0.6 and P.head.y > XmasEnd.ARENA.y - 1.0 and P.head.y < XmasEnd.ARENA.y + 2.0 and P.vel.length() < 1.0
+	res["snow_still_on_the_map"] = m.xmas
+	until.call(19.6)
+	y1 = P.head.y
+	until.call(20.2)
+	res["it_broke_you_fell_m"] = snappedf(y1 - P.head.y, 0.1)
+	res["it_broke_you_fall"] = y1 - P.head.y > 1.5 and not P.hands[0].contact and not P.hands[1].contact
+	until.call(21.0)
+	res["home_at_the_spawn"] = P.head.distance_to(m.level.spawn) < 3.0 and not P.room_mode and P.phys_only.is_empty()
+	until.call(99.0)
+	for i in range(30):
+		frame.call()
+	res["over"] = not xe.active and xe.stage == null and xe.veil == null
+	res["how_long"] = snappedf(xe.t, 0.1)
+	res["everything_back"] = m.ui.visible and m.server_board.visible and m.glowshrooms.visible and (m.level.get_node("world_solid") as Node3D).visible \
+		and m.level.env.background_color.b < 0.99 and m.game.bots.size() == bots_in and P.fly_dir == Vector3.ZERO
+	res["no_more_snow"] = not m.xmas and not m.level.xmas and m.level.snowfall == null and not m.wardrobe.xmas and not m.ui.xmas \
+		and not (m.level.world_mat as ShaderMaterial).shader.code.contains("snowy") and (m.level.get_node("world_solid") as MeshInstance3D).material_override == m.level.world_mat \
+		and float(m.level.water_mat.get_shader_parameter("ice")) == 0.0
+	res["island_without_snow"] = m.mine_island.mat == m.level.world_mat and m.mine_island.blades.material_override == m.level.world_mat
+	res["lava_is_lava"] = (m.level.lava.material_override as ShaderMaterial).get_shader_parameter("col_a") == null
+	res["their_own_hats"] = m.bots[0].hat_node.mesh != m.level.meshes["hatonly_santa"] and m.bots[1].hat_node.mesh != m.level.meshes["hatonly_candycane"]
+	res["normal_song"] = m.sfx.wind.stream != null and absf(m.sfx.wind.stream.get_length() - (load("res://data/sfx/main_music.ogg") as AudioStream).get_length()) < 0.01 \
+		and absf(m.sfx.wind.stream.get_length() - (load("res://data/sfx/xmas_music.ogg") as AudioStream).get_length()) + absf(m.sfx.wind.volume_db + 19.0) > 0.5
+	res["countdown_gone"] = not cd.shown and cd.root == null
+	cd.update(DT, now)
+	res["no_second_time"] = not xe.active and m.season_due < 0.0
+	# a friend whose countdown isn't over yet: nothing for you any more
+	cd.fake_left = INF
+	cd.on_host({"t": "cd", "e": m.identity.now_unix() + 3600.0})
+	res["a_friends_countdown_not_for_me"] = cd.over and cd.host_end == 0.0
+	# the owner's try-out: from inside the vents, and everything as before
+	P.head_local = Vector3(0, 1.6, 0)
+	res["try_out_starts"] = xe.begin(true)
+	until.call(99.0)
+	res["try_out_over"] = not xe.active and xe.runs == 2 and P.head.distance_to(m.level.spawn) < 3.0
+	# on a computer (the keyboard): the same
+	m.mode = "desktop"
+	P.start_desktop()
+	var inp := {"fwd": 1.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": false, "yaw": 0.0, "pitch": 0.0}
+	var desk := func(t: float) -> void:
+		var n := 0
+		while xe.active and xe.t < t and n < 4000:
+			P.update_desktop(DT, now, inp)
+			xe.update(DT, now)
+			now += DT
+			n += 1
+	P.update_desktop(DT, now, inp)
+	var ok := xe.begin(true)
+	desk.call(4.0)
+	var fly_far := P.head.distance_to(m.level.spawn) > 1000.0
+	inp["fwd"] = 0.0
+	desk.call(13.5)
+	inp["fwd"] = 0.6
+	desk.call(14.5)
+	inp["fwd"] = 0.0
+	desk.call(16.5)
+	var dy := P.head.y - XmasEnd.ARENA.y
+	var walked := Vector2(P.head.x, P.head.z).distance_to(Vector2(XmasEnd.ARENA.x, XmasEnd.ARENA.z))
+	desk.call(20.2)
+	var dy2 := P.head.y - XmasEnd.ARENA.y
+	desk.call(99.0)
+	for i in range(20):
+		P.update_desktop(DT, now, inp)
+		now += DT
+	res["keyboard"] = {"starts": ok, "flies": fly_far, "stands": dy > -1.0 and dy < 1.5, "walks_on_it": walked > 0.5 and walked < 6.0, "falls": dy2 < dy - 1.5,
+		"home": not xe.active and P.head.distance_to(m.level.spawn) < 3.0, "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01)]}
+	m.mode = "vrsim"
+	P.needs_spawn = true
+	P.update_vr(DT, now)
+	# a dream or the rules in the way: it waits for you, then starts
+	m.season_due = now
+	m.hollow.active = true
+	m._season_step()
+	res["never_over_the_error_world"] = not xe.active and m.season_due < 0.0
+	m.hollow.active = false
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
 ## (REAL SCRAMBLE) the realistic fuzzes: on you, every shrmonk and other
 ## players; the normal parts out of sight, hats and all still there; back to
 ## normal for the monster, ghosts and paws over a menu; colors, blinking.
@@ -8978,6 +9184,76 @@ func _xr_check() -> Dictionary:
 	return res
 
 
+## (build 84) Two players in a room: the guest follows the host's countdown, it
+## hits 0 for both at the same moment, they see each other the whole way, and
+## come home together.
+func _mp14(host: bool) -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var xe: XmasEnd = m.xmas_end
+	var cd: Countdown = m.countdown
+	m.profile_path = "user://mp14_%s.cfg" % ("host" if host else "join")
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	_mp2_setup("HOSTY" if host else "GUESTY", m.level.spawn + Vector3(0.0 if host else 1.2, 0.0, 0.0))
+	m.camera.transform = Transform3D(P.head_basis_local, P.head_local)
+	if host:
+		net.host_room(false)
+		res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	else:
+		var box := {"id": ""}
+		res["sees_room"] = _mp2_run(40.0, func() -> bool:
+			for e in net.room_list():
+				if e[1]["name"] == "HOSTY's room":
+					box["id"] = e[0]
+					return true
+			return false)
+		net.join_room(box["id"])
+	res["together"] = _mp2_run(60.0, func() -> bool: return net.in_room() and net.players.size() == 2)
+	if not res["together"]:
+		return res
+	var zero := 0.0
+	if host:
+		_mp2_run(3.0)
+		# (its countdown ends in 8 seconds; the guest's own is an hour away)
+		cd.fake_end = m.identity.now_unix() + 8.0
+		cd.tell_at = 0.0
+		zero = cd.fake_end
+	else:
+		cd.fake_end = m.identity.now_unix() + 3600.0
+		res["the_hosts_countdown"] = _mp2_run(20.0, func() -> bool: return cd.host_end > 0.0 and cd.left() < 9.0 and cd.left() > 0.0)
+		zero = cd.host_end
+	res["starts"] = _mp2_run(15.0, func() -> bool: return xe.active)
+	if not res["starts"]:
+		return res
+	res["started_after_0_s"] = snappedf(m.identity.now_unix() - zero, 0.01)
+	res["at_the_same_moment"] = absf(float(res["started_after_0_s"])) < 0.35
+	var other := func() -> RemoteAvatar:
+		for s in net.avatars:
+			return net.avatars[s]
+		return null
+	_mp2_run(20.0, func() -> bool: return xe.t > 4.2)
+	var av: RemoteAvatar = other.call()
+	res["flying"] = xe.active and xe.travel > 150.0
+	res["flying_side_by_side_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1) if av else -1.0
+	res["flying_side_by_side"] = av != null and av.visible and float(res["flying_side_by_side_m"]) < 5.0
+	res["they_glitch_too"] = xe.glitches.size() == 2
+	_mp2_run(20.0, func() -> bool: return xe.t > 16.0)
+	res["on_the_platform_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1)
+	res["on_the_platform_together"] = xe.tiles.visible and av.visible and float(res["on_the_platform_together_m"]) < 6.0 and absf(av.body_mesh.global_position.y - P.head.y) < 1.5
+	res["over"] = _mp2_run(20.0, func() -> bool: return not xe.active)
+	_mp2_run(3.0)
+	res["home"] = P.head.distance_to(m.level.spawn) < 4.0
+	res["home_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1) if is_instance_valid(av) else -1.0
+	res["home_together"] = is_instance_valid(av) and av.visible and float(res["home_together_m"]) < 6.0
+	res["no_snow"] = not m.xmas and not cd.shown
+	res["still_in_the_room"] = net.in_room() and net.players.size() == 2
+	_mp2_run(3.0 if host else 1.0)
+	net.leave("")
+	_mp2_run(1.0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
 func run(main) -> void:
 	m = main
 	P = m.player
@@ -9002,7 +9278,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
@@ -9019,7 +9295,7 @@ func run(main) -> void:
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
 					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
-					"mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
+					"mp14host": _mp14.bind(true), "mp14join": _mp14.bind(false), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
 			if only == "basics":
 				basics = true
 				break

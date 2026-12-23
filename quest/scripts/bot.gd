@@ -114,12 +114,21 @@ var swing_until := 0.0
 var sword: Node3D
 var hp_label: Label3D
 var hat_node: MeshInstance3D
+var hat_plain: Mesh
 
 
 ## Christmas season: a Santa hat or a candy cane instead of the usual hat
 ## (the mouth is its own part now, so it stays).
 func wear_christmas(hat_mesh: Mesh, _mouth_mesh: Mesh) -> void:
+	hat_plain = hat_node.mesh
 	hat_node.mesh = hat_mesh
+
+
+## (build 84) Their usual hat again.
+func take_off_christmas() -> void:
+	if hat_plain:
+		hat_node.mesh = hat_plain
+		hat_plain = null
 var shadow_at := 0.0
 var shadow_y := -100.0
 var last_chirp := 0.0

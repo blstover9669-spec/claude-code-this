@@ -926,6 +926,16 @@ func update_vr(dt: float, now: float) -> void:
 	_finish_frame(dt)
 
 
+## (build 84) Something solid just went away: hands on it aren't holding on to
+## the air where it was.
+func let_go_of(solid: int) -> void:
+	for h in hands:
+		if h.contact and h.col == solid:
+			h.contact = false
+			both_stuck = false
+			owed = Vector3.ZERO
+
+
 ## Hanging on a rope: the rope moves the hand that holds it, the body hangs
 ## from that hand, and the head still can't go through things.
 func _rope_frame(dt: float) -> void:

@@ -684,18 +684,57 @@ func set_shadows(on: bool) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _build_static() -> void:
-	detail_tex = load(DETAIL_PIC)
-	world_mat = ShaderMaterial.new()
+## The map's own look (no snow).
+func _plain_look() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
 	var wsh := Shader.new()
 	wsh.code = WORLD_SHADER % DETAIL_FN
 	if textured:
 		wsh.code = with_textures(wsh.code, "ALBEDO = detailed(COLOR.rgb, normalize(wnorm), wpos, true);",
 			"ALBEDO = detailed(textured(COLOR.rgb, COLOR.a, normalize(wnorm), wpos), normalize(wnorm), wpos, true);")
-	world_mat.shader = wsh
-	world_mat.set_shader_parameter("detail", detail_tex)
+	m.shader = wsh
+	m.set_shader_parameter("detail", detail_tex)
 	if textured:
-		add_tex_mat(world_mat)
+		add_tex_mat(m)
+	return m
+
+
+## (build 84) The Christmas season just ended (XmasEnd): the snow's gone, the
+## pond's water and the lava's lava again.
+func end_christmas() -> void:
+	if not xmas:
+		return
+	xmas = false
+	var old := world_mat
+	tex_mats.erase(old)
+	tex_codes.erase(old)
+	world_mat = _plain_look()
+	_swap_look(self, old, world_mat)
+	if textured:
+		set_textures(textures_on)
+		set_realistic(realistic)
+	if water_mat:
+		water_mat.set_shader_parameter("ice", 0.0)
+	if snowfall:
+		snowfall.queue_free()
+		snowfall = null
+	var lmat := lava.material_override as ShaderMaterial
+	if lmat:
+		for k in ["col_a", "col_b", "col_c"]:
+			lmat.set_shader_parameter(k, null)
+	set_night(night)
+
+
+static func _swap_look(n: Node, old: Material, new_one: Material) -> void:
+	for c in n.get_children():
+		if c is GeometryInstance3D and (c as GeometryInstance3D).material_override == old:
+			(c as GeometryInstance3D).material_override = new_one
+		_swap_look(c, old, new_one)
+
+
+func _build_static() -> void:
+	detail_tex = load(DETAIL_PIC)
+	world_mat = _plain_look()
 	var solid: Material = world_mat
 	glow_mat = ShaderMaterial.new()
 	var gsh := Shader.new()
