@@ -92,7 +92,8 @@ func load_it() -> void:
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		shown.mesh = am
 	shown.material_override = mat
-	shown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if main.real != null else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# (your shadow falls on it, its own doesn't: that only drew lines on the grass)
+	shown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shown)
 	shown.global_position = AT
 
