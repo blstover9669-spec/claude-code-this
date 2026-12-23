@@ -105,11 +105,13 @@ func _steps() -> Array:
 				ready["world_" + n] = ResourceLoader.load_threaded_get(Level.NEW_MAP + n + ".res")
 			lv.switch_meshes(ready),
 		func() -> void:
-			lv.switch_map("new", parsed),
-		func() -> void:
+			# (all at once: the bots must never look for a spot of the old
+			# map's on the new one's list)
+			lv.switch_map("new", parsed)
 			main.mine_island._add_nav()
 			for b in main.bots:
-				(b as Bot).place_at(lv.nav.random_good()),
+				(b as Bot).new_map()
+			main.glowshrooms.scatter(20261225),
 		func() -> void:
 			main.ui._console(lv.data)
 			lv.nav.block_colliders(lv.phys, main.ui.console_cols)
@@ -120,7 +122,6 @@ func _steps() -> Array:
 		func() -> void:
 			main._make_board(),
 		func() -> void:
-			main.glowshrooms.scatter(20261225)
 			main.mining.map_changed()
 			main.ropes.map_changed(lv)
 			main.vents.map_changed()

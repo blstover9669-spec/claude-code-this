@@ -636,7 +636,7 @@ export const signpost = logged('signpost', (ctx, x, z, gy, arms) => {
     ctx.B.add('solid', prep(triGeo(tr), I4(), (px, py, pz, nx, ny, nz, out) => { out.copy(PAL.plank).multiplyScalar(0.95 + 0.1 * Math.sin((px * ux + pz * uz) * 11 + i)); }));
     const c = P(len * 0.42, 0, 0.10 + T);
     if (ctx.solid) ctx.W.addBox(c[0], c[1], c[2], len * 0.62, h, T, quatY(Math.atan2(-uz, ux)), MAT.wood, 0.01);
-    for (const s of [1, -1]) { const q = P(len * 0.545, 0, 0.10 + T + s * (T + 0.006)); ctx.signs.push({ t: text, p: q, n: [sx * s, 0, sz * s], w: 0.80, arrow: s > 0 ? 1 : -1 }); }
+    for (const s of [1, -1]) { const q = P(len * 0.585, 0, 0.10 + T + s * (T + 0.006)); ctx.signs.push({ t: text, p: q, n: [sx * s, 0, sz * s], w: 0.70, arrow: s > 0 ? 1 : -1 }); }
   });
 });
 

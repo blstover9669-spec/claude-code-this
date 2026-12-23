@@ -958,7 +958,11 @@ func _new_map_extras() -> void:
 	var font: Font = null
 	for s in data.get("signs", []):
 		if font == null:
-			font = load("res://data/fonts/Fredoka.ttf")
+			var fv := FontVariation.new()
+			fv.base_font = load("res://data/fonts/Fredoka.ttf")
+			# (the weight only takes the tag's number)
+			fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
+			font = fv
 		var l := Label3D.new()
 		l.font = font
 		l.font_size = 48
@@ -967,7 +971,7 @@ func _new_map_extras() -> void:
 		l.text = ("%s >" if float(s["arrow"]) > 0.0 else "< %s") % s["t"]
 		l.modulate = Color("#fff3d6")
 		l.double_sided = false
-		l.pixel_size = minf(0.0036, float(s["w"]) / maxf(font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x, 1.0))
+		l.pixel_size = minf(0.0040, float(s["w"]) / maxf(font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x, 1.0))
 		add_child(l)
 		var n := Vector3(s["n"][0], s["n"][1], s["n"][2])
 		l.global_transform = Transform3D(Basis.looking_at(-n, Vector3.UP), Vector3(s["p"][0], s["p"][1], s["p"][2]))

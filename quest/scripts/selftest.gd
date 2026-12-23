@@ -994,6 +994,8 @@ func _newmap_check() -> Dictionary:
 	var ph: Phys = lv.phys
 	if lv.map != "new":
 		return {"on_it": false}
+	# (the bots think of spots that are on this map's list)
+	res["bots_spots"] = m.bots.all(func(b: Bot) -> bool: return maxi(maxi(b.wander_node, b.goal), maxi(b.lava_node, b.flee_node)) < lv.nav.n)
 	# as solid as the map's own list says, everywhere
 	var d2: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/level2.json"))
 	var p2 := Phys.new()

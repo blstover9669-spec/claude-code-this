@@ -284,6 +284,21 @@ func set_status_look(kind: String) -> void:
 	MonsterLook.apply(body, [eyes, mouth_mi, hat_node], hand_nodes, true, 1.0, monster)
 
 
+## (build 89) Another map: every spot it had in mind was the old one's.
+func new_map() -> void:
+	path = PackedInt32Array()
+	path_idx = 0
+	path_failed = false
+	jump_to = -1
+	flee_node = -1
+	wander_node = -1
+	lava_node = -1
+	avoid_node = -1
+	intent_node = -1
+	approach = -1
+	place_at(nav.random_good())
+
+
 func place_at(node: int) -> void:
 	var p := nav.pos(node)
 	pos = Vector3(p.x + randf_range(-0.25, 0.25), p.y + 0.2, p.z + randf_range(-0.25, 0.25))
