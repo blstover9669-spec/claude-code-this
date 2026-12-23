@@ -227,6 +227,60 @@ for rep in range(2):
 mix[:SR] += mix[L:L + SR]
 save("tv_music", mix[:L], 0.55, 3)
 
+# ------------------------------------------- the white map, and joining back
+# the particles' hum: a loop, buzzing and stuttering
+d = 4.0
+t = t_(d)
+hum = np.zeros((len(t), 2))
+for f, a in ((55, 1.0), (110, 0.7), (165, 0.35), (220, 0.4), (330, 0.18)):
+    # (whole numbers of waves, so it goes round without a click)
+    for c in range(2):
+        hum[:, c] += a * np.sin(2 * np.pi * f * t + 0.6 * c + 0.8 * np.sin(2 * np.pi * (0.5 + 0.25 * c) * t))
+hum = np.tanh(hum * 1.4) * (0.72 + 0.28 * np.sin(2 * np.pi * 1.0 * t))[:, None]
+r = np.random.default_rng(851)
+for k in range(34):
+    a = r.uniform(0, d - 0.2)
+    w = r.uniform(0.02, 0.09)
+    f = r.choice([420, 640, 900, 1300, 1900])
+    b = tone(f, w, "square") * np.clip(np.minimum(t_(w), w - t_(w)) / 0.004, 0, 1)
+    p_ = r.uniform(0.15, 0.85)
+    put(hum[:, 0], b, a, 0.35 * (1 - p_))
+    put(hum[:, 1], b, a, 0.35 * p_)
+loop_out = filt(np.concatenate([hum, hum, hum]), "low", 3200)[len(hum):2 * len(hum)]
+# (no fades at its ends: it's a loop)
+if not ONLY or any("end_portal".startswith(o) for o in ONLY):
+    q_ = os.path.join(OUT, "end_portal.ogg")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "3", q_],
+                   input=(loop_out / np.abs(loop_out).max() * 0.6).astype(np.float32).tobytes(), check=True)
+    made.append(("end_portal", d, os.path.getsize(q_)))
+# going in: sucked up, then dark
+d = 2.4
+t = t_(d)
+f = np.interp(t, [0, 0.45, 1.0, d], [180, 1500, 260, 38])
+y = tone(f, d, "saw") * 0.4 + tone(f * 1.505, d) * 0.5
+y = filt(y, "low", 2600) * np.interp(t, [0, 0.4, 0.9, d], [0.2, 1.0, 0.7, 0.0])
+n = filt(noise(d, 2), "band", (300, 6000)) * np.interp(t, [0, 0.4, 0.75, d], [0.0, 1.0, 0.35, 0.0])[:, None]
+b = np.sin(2 * np.pi * np.cumsum(34 + 70 * np.exp(-np.maximum(t - 0.42, 0) / 0.08)) / SR) * np.exp(-np.maximum(t - 0.42, 0) / 0.5) * (t > 0.42)
+save("end_enter", verb(np.stack([y, y], 1) * 0.6 + n * 0.5 + b[:, None] * 0.9, 1.4, 0.3), 0.85)
+# the title: a big warm chord with bells on it
+d = 5.0
+t = t_(d)
+pad = np.zeros((len(t), 2))
+for f in (65.4, 130.8, 196.0, 261.6, 329.6, 392.0, 523.3):
+    for c in range(2):
+        pad[:, c] += tone(f * (1 + 0.002 * np.sin(2 * np.pi * (0.2 + 0.07 * c) * t + f)), d, "saw") / (1 + f / 160)
+pad = filt(pad, "low", 1700) * (np.clip(t / 0.03, 0, 1) * np.exp(-t / 2.4))[:, None]
+for k, f in enumerate((523.3, 659.3, 784.0, 1046.5, 1318.5)):
+    q = bell(f, 2.4, 0.5)
+    put(pad, np.stack([q, q], 1), 0.05 + k * 0.10, 0.55)
+save("end_title", verb(pad, 2.0, 0.35), 0.75)
+# a bite of a mushroom, and chewing
+d = 0.62
+y = np.zeros(int(SR * d))
+for a, g, lo, hi, w in ((0.0, 1.0, 500, 5200, 0.05), (0.03, 0.7, 250, 2400, 0.07), (0.20, 0.35, 180, 1500, 0.06), (0.34, 0.30, 180, 1300, 0.06), (0.48, 0.22, 160, 1200, 0.06)):
+    put(y, filt(noise(w), "band", (lo, hi)) * np.exp(-t_(w) / (w * 0.35)) * np.clip(t_(w) / 0.003, 0, 1), a, g)
+save("end_munch", y, 0.6)
+
 for n, s, b_ in made:
     print("%-14s %5.2f s %5.1f KB" % (n, s, b_ / 1024))
 print("%d sounds, %.0f KB" % (len(made), sum(x[2] for x in made) / 1024))

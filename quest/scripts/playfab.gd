@@ -276,6 +276,17 @@ func update_leaderboard(post := true) -> void:
 		main.ui.dirty = true
 
 
+## (build 85) Two players named BOBBY who signed in on December 23rd, 2026,
+## between 3:15 and 3:40 (UTC): tests of the game, nobody real. They're left
+## out of the list (their accounts are still on PlayFab).
+const TEST_FROM := "2026-12-23T03:15"
+const TEST_TO := "2026-12-23T03:40"
+
+
+static func test_player(n: String, first: String) -> bool:
+	return n == "BOBBY" and first >= TEST_FROM and first < TEST_TO
+
+
 ## The owner's SIGNED IN board: every player on the list, from the Worker.
 func fetch_players() -> void:
 	if state != "in" or worker == "":
@@ -295,6 +306,8 @@ func fetch_players() -> void:
 		var got = j.get("players", [])
 		for e in (got if typeof(got) == TYPE_ARRAY else []):
 			var d := _dict(e)
+			if test_player(str(d.get("name", "")), str(d.get("first", ""))):
+				continue
 			players_list.append({"id": str(d.get("id", "")), "name": shown_name(str(d.get("name", "?"))), "color": int(d.get("color", -1)),
 				"first": str(d.get("first", "")), "banned": d.get("banned", false) == true, "until": int(d.get("until", 0)),
 				"me": d.get("me", false) == true})

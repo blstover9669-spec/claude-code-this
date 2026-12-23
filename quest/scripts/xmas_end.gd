@@ -5,8 +5,14 @@ extends Node3D
 ## dissolves; you shoot forward VERY FAST and your fuzz glitches out; 3 seconds
 ## later you slow down and drift past giant floating words: CHRISTMAS SEASON IS
 ## GONE, GGs; everything turns blue and you fall; a black platform glitches in
-## under you, holds you for a bit, cracks and breaks; and you're on the map
-## again, without snow.
+## under you, holds you for a bit, cracks and breaks.
+## (Build 85) Then you fall into the Christmas map, all of it white, under a
+## dark blue sky. On top of the big mushroom in the middle there's a swirl of
+## glitchy blue particles (JoinBack): climb up and go in. Your screen turns
+## blue, then black, and there's SHROOM SCRAMBLE with three of you and a
+## loading bar (EndTitle), which loads the next map (NextMap: a room with
+## "test" everywhere, until there is one). None of it is saved: the next start
+## is the normal map without snow.
 ##
 ## You never really move across the map: you float in an empty place far away
 ## (everyone in the room in a ring, so you fly side by side) and everything
@@ -24,8 +30,18 @@ const PLATFORM_AT := 13.0
 const LAND_AT := 13.35
 const CRACK_AT := 17.8
 const BREAK_AT := 19.4
+## into the white map
 const HOME_AT := 20.5
-const DONE_AT := 21.8
+## how high over the spawn you come in there (m), its sky, the particles' blue
+const DROP := 11.0
+const SKY := Color(0.012, 0.040, 0.235)
+const INTO := Color(0.03, 0.22, 1.0)
+## going in: all blue, then black (seconds)
+const BLACK_FROM := 0.75
+const BLACK_AT := 1.65
+## the title is in an empty place of its own
+const TITLE_AT := Vector3(0, 900, -2600)
+const TITLE_SKY := Color(0.006, 0.018, 0.095)
 const FAST := 150.0
 const DRIFT := 2.1
 const WHITE := Color(1, 1, 1)
@@ -40,7 +56,20 @@ const WORDS_W := 48.0
 const TILES := 8
 const TILE := 1.4
 const TILE_H := 0.35
-const SOUNDS := ["end_rise", "end_warp", "end_glitch0", "end_glitch1", "end_glitch2", "end_text", "end_land", "end_crack"]
+const SOUNDS := ["end_rise", "end_warp", "end_glitch0", "end_glitch1", "end_glitch2", "end_text", "end_land", "end_crack",
+	"end_portal", "end_enter", "end_title", "end_munch"]
+## everything on the map, white: only its shape shows, in soft bluish shade
+const WHITE_LOOK := """
+shader_type spatial;
+render_mode unshaded, cull_back;
+varying vec3 wn;
+void vertex() { wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz; }
+void fragment() {
+	vec3 n = normalize(wn);
+	float s = 0.56 + 0.30 * (n.y * 0.5 + 0.5) + 0.16 * (dot(n, normalize(vec3(0.55, 0.15, 0.75))) * 0.5 + 0.5);
+	ALBEDO = mix(vec3(0.40, 0.49, 0.78), vec3(1.0), smoothstep(0.58, 0.96, s));
+}
+"""
 
 ## put into the map's own shader: noise eats it away, its edge glowing, all of
 ## it turning blue
@@ -270,6 +299,16 @@ var runs := 0
 var on_done: Callable
 ## (pictures) time stops here
 var hold_at := INF
+## "ride" (the timed part, till you fall into the white map), "white" (until
+## you go into the particles), "blue", "title"; and how long it's been that
+var phase := "ride"
+var pt := 0.0
+var portal: JoinBack
+var ending: EndTitle
+## what got painted white: [it, its look, was it there]
+var whites: Array = []
+var bots_were: Array = []
+var mirror_was := true
 
 
 func setup(p_main) -> void:
@@ -302,6 +341,8 @@ func begin(try_out := false) -> bool:
 	drop = 0.0
 	speed = 0.0
 	fall_v = 0.0
+	phase = "ride"
+	pt = 0.0
 	_free_player()
 	_build()
 	_sound("end_rise", -3.0)
@@ -558,10 +599,20 @@ func _put_back() -> void:
 			(e[0] as MeshInstance3D).transform = e[3]
 			(e[0] as MeshInstance3D).visible = e[4]
 	eaten.clear()
+	for q in whites:
+		if is_instance_valid(q[0]):
+			(q[0] as GeometryInstance3D).material_override = q[1]
+			(q[0] as GeometryInstance3D).visible = q[2]
+	if not whites.is_empty():
+		main.spawn_mirror.enabled = mirror_was
+	whites.clear()
 	for h in hidden:
 		if is_instance_valid(h[0]):
 			(h[0] as Node3D).visible = h[1]
 	hidden.clear()
+	for i in range(mini(bots_were.size(), main.bots.size())):
+		(main.bots[i] as Bot).set_active(bots_were[i])
+	bots_were.clear()
 	world_off = false
 
 
@@ -604,26 +655,35 @@ func _pulse(k: float, s: float) -> void:
 		player.haptic(h, k, s)
 
 
-func update(dt: float, _now: float) -> void:
+func update(dt: float, now: float) -> void:
 	if not active:
 		return
 	dt = minf(dt, 0.1)
 	if t + dt > hold_at:
 		dt = 0.0
 	if int(t * 2.0) != int((t + dt) * 2.0) and "--endlog" in OS.get_cmdline_user_args():
-		print("ending at %.1f s, %d frames a second" % [t + dt, Engine.get_frames_per_second()])
+		print("ending at %.1f s, %s, %d frames a second" % [t + dt, phase, Engine.get_frames_per_second()])
 	t += dt
 	ball.global_position = main.camera.global_position
-	if t < FLY_AT:
-		_dissolve_part()
-	elif t < FALL_AT:
-		_fly_part(dt)
-	elif t < LAND_AT:
-		_fall_part(dt)
-	elif t < HOME_AT:
-		_platform_part(dt)
-	else:
-		_home_part()
+	pt += dt
+	match phase:
+		"white":
+			_white_part(dt)
+		"blue":
+			_blue_part(dt)
+		"title":
+			_title_part(dt, now)
+		_:
+			if t < FLY_AT:
+				_dissolve_part()
+			elif t < FALL_AT:
+				_fly_part(dt)
+			elif t < LAND_AT:
+				_fall_part(dt)
+			elif t < HOME_AT:
+				_platform_part(dt)
+			else:
+				_into_white()
 	if not active:
 		return
 	_colors()
@@ -820,27 +880,165 @@ func _platform_part(dt: float) -> void:
 		stage.global_position = Vector3(ARENA.x, player.head.y, ARENA.z) if t > BREAK_AT + 0.6 else stage.global_position
 
 
-## White again, and back on the map: no snow any more.
-func _home_part() -> void:
-	if _once("home", HOME_AT):
-		for n in [lines, bits, falls, words, tiles]:
+# =============================================================== the white map
+
+## Down into the Christmas map, but all of it is white.
+func _into_white() -> void:
+	phase = "white"
+	pt = 0.0
+	for n in [lines, bits, falls, words, tiles]:
+		(n as Node3D).visible = false
+	player.phys_only = PackedInt32Array()
+	player.room_mode = false
+	player.pinned = false
+	_paint_white()
+	portal = JoinBack.new()
+	add_child(portal)
+	portal.setup(main.sfx, main.fonts["bold"], mushroom_top())
+	player.spawn_point = level.spawn
+	player.needs_spawn = false
+	if main.mode == "desktop":
+		player.desk_was_room = false
+	# (friends come down side by side)
+	var slot: int = main.net.my_slot if main.net.in_room() else -1
+	var off := Vector3.ZERO if slot < 0 else Vector3(cos(TAU * slot / 8.0), 0, sin(TAU * slot / 8.0)) * 0.9
+	_place(level.spawn + off + Vector3(0, DROP, 0))
+	player.vel = Vector3(0, -5.0, 0)
+
+
+## The top of the big mushroom in the middle.
+func mushroom_top() -> Vector3:
+	var ph: Phys = level.phys
+	var p := Vector3(0, 12.0, -3.0)
+	var lst := ph.gather(p.x, p.y - 4.0, p.z, 8.0)
+	while p.y > 1.0 and ph.sdf(p.x, p.y, p.z, lst) > 0.01:
+		p.y -= 0.02
+	return p
+
+
+## The map back in its place, and white; so are the boards and all that stands
+## on it. No shrmonks, nothing glows, nothing can be pressed.
+func _paint_white() -> void:
+	var w := _shader(WHITE_LOOK)
+	for e in eaten:
+		var mi := e[0] as MeshInstance3D
+		mi.transform = e[3]
+		mi.visible = e[4]
+		mi.material_override = w
+	whites.clear()
+	for n in [main.ui, main.server_board, main.spawn_mirror, main.mine_island, main.ropes]:
+		if n == null:
+			continue
+		for h in hidden:
+			if h[0] == n:
+				(n as Node3D).visible = h[1]
+		_whiten(n, w)
+	mirror_was = main.spawn_mirror.enabled
+	main.spawn_mirror.enabled = false
+	if level.snowfall != null:
+		for h in hidden:
+			if h[0] == level.snowfall:
+				level.snowfall.visible = h[1]
+	bots_were.clear()
+	for b in main.bots:
+		bots_were.append((b as Bot).active)
+		(b as Bot).set_active(false)
+
+
+func _whiten(n: Node, w: Material) -> void:
+	if n is SubViewport or (n is Node3D and not (n as Node3D).visible):
+		return
+	if n is GeometryInstance3D:
+		var g := n as GeometryInstance3D
+		whites.append([g, g.material_override, g.visible])
+		if g is MeshInstance3D or g is MultiMeshInstance3D:
+			g.material_override = w
+		else:
+			g.visible = false
+	for c in n.get_children():
+		_whiten(c, w)
+
+
+## You're in there, for as long as you like: climb the big mushroom and go in.
+func _white_part(dt: float) -> void:
+	portal.step(dt, player.head)
+	if not done.has("landed") and pt > 0.35 and player.vel.y > -1.5:
+		done["landed"] = true
+		main.sfx.tap("cloud", 1.0, player.head)
+		main.sfx.tap("cloud", 0.8, player.head + Vector3(0.3, 0, 0))
+		main.fx.burst(player.head - Vector3(0, 0.7, 0), Color.WHITE, 26, 3.0, 0.8)
+		_pulse(0.8, 0.15)
+	if portal.holds(player.head) or portal.holds(player.body_pos):
+		_into_blue()
+	elif pt > 3.0 and OS.has_feature("editor") and "--endgo" in OS.get_cmdline_user_args():
+		# (tests here, never in the game you download)
+		_place(portal.global_position + Vector3(0, 0.9, 0))
+
+
+## In the particles: your screen turns blue, then black.
+func _into_blue() -> void:
+	phase = "blue"
+	pt = 0.0
+	main.ropes._let_go_all(false)
+	player.room_mode = true
+	player.pinned = false
+	player.vel = Vector3.ZERO
+	_sound("end_enter", 0.0)
+	_sound("end_glitch1", -3.0)
+	_pulse(1.0, 0.4)
+
+
+func _blue_part(dt: float) -> void:
+	portal.step(dt, player.head)
+	if pt >= BLACK_AT:
+		_into_title()
+
+
+## SHROOM SCRAMBLE, the three of you, and the loading bar.
+func _into_title() -> void:
+	phase = "title"
+	pt = 0.0
+	portal.queue_free()
+	portal = null
+	for e in eaten:
+		(e[0] as Node3D).visible = false
+	for n in [main.ui, main.server_board, main.spawn_mirror, main.mine_island, main.ropes, level.snowfall]:
+		if n != null:
 			(n as Node3D).visible = false
-		player.phys_only = PackedInt32Array()
-		player.room_mode = false
-		player.pinned = false
-		_put_back()
-		main.sfx.wind.volume_db = saved["music"]
-		if not test and on_done.is_valid():
-			on_done.call()
-		player.spawn_point = level.spawn
-		if main.mode == "desktop":
-			player.desk_was_room = false
-			player.desk_body = level.spawn
-		player.needs_spawn = true
-		player.vel = Vector3.ZERO
-		level.set_night(level.night)
-	if t >= DONE_AT:
-		_finish()
+	level.set_night(0.0)
+	var face := _facing()
+	_place(TITLE_AT)
+	ending = EndTitle.new()
+	add_child(ending)
+	ending.setup(main, player.head, face)
+	dir = face
+
+
+func _title_part(dt: float, now: float) -> void:
+	ending.step(dt, now)
+	if ending.finished():
+		_into_next()
+
+
+## Loaded: the map's as it was (no snow any more), and you're in the next one.
+func _into_next() -> void:
+	ending.queue_free()
+	ending = null
+	_put_back()
+	main.sfx.wind.volume_db = saved["music"]
+	if not test and on_done.is_valid():
+		on_done.call()
+	player.phys_only = PackedInt32Array()
+	player.room_mode = false
+	player.pinned = false
+	player.spawn_point = level.spawn
+	player.needs_spawn = false
+	if main.mode == "desktop":
+		player.desk_was_room = false
+	level.set_night(level.night)
+	main.next_map.enter(dir)
+	main.blink()
+	_finish()
 
 
 func _finish() -> void:
@@ -855,17 +1053,52 @@ func _finish() -> void:
 	if veil:
 		veil.queue_free()
 		veil = null
+	if portal:
+		portal.queue_free()
+		portal = null
+	if ending:
+		ending.queue_free()
+		ending = null
 	if test and main.countdown:
 		main.countdown.fake_left = INF
 
 
+## The same after the ride: the white map's sky, blue, black, the title.
+func _late_colors() -> void:
+	var c := SKY if phase != "title" else TITLE_SKY
+	ball_mat.albedo_color = Color(c, 1.0)
+	ball.visible = true
+	level.env.background_color = c
+	level.env.fog_light_color = c
+	level.env.fog_depth_begin = 45.0
+	level.env.fog_depth_end = 260.0
+	var over := WHITE
+	var a := 0.0
+	var e := 0.0
+	match phase:
+		"white":
+			a = 1.0 - smoothstep(0.0, 0.8, pt)
+			e = 0.65 * smoothstep(5.0, 13.0, -player.vel.y)
+		"blue":
+			a = smoothstep(0.0, 0.32, pt)
+			over = INTO.lerp(Color.BLACK, smoothstep(BLACK_FROM, BLACK_AT - 0.1, pt))
+		"title":
+			over = Color.BLACK
+			a = maxf(1.0 - smoothstep(0.0, 0.3, pt), smoothstep(EndTitle.FULL_AT + 0.15, EndTitle.END_AT, ending.t if ending else 0.0))
+	veil_mat.set_shader_parameter("color", over)
+	veil_mat.set_shader_parameter("a", a)
+	veil_mat.set_shader_parameter("edge", e)
+	veil.visible = a > 0.002 or e > 0.01
+
+
 ## The sky's color, and the white over everything (behind it, things change).
 func _colors() -> void:
+	if phase != "ride":
+		_late_colors()
+		return
 	var a := smoothstep(0.0, BLUE_AT * 0.85, t)
 	var c := WHITE.lerp(BLUE, smoothstep(BLUE_AT + 0.1, FLY_AT - 0.1, t))
 	c = c.lerp(DEEP, smoothstep(FALL_AT, FALL_AT + 1.0, t) * 0.55)
-	if t >= HOME_AT:
-		a = 0.0
 	ball_mat.albedo_color = Color(c, a)
 	ball.visible = a > 0.0
 	if world_off:
@@ -873,7 +1106,7 @@ func _colors() -> void:
 		level.env.fog_light_color = c
 	# white behind which the map's things go (once, slowly), and at the end
 	var v := smoothstep(0.55, BLUE_AT, t) * (1.0 - smoothstep(BLUE_AT + 0.05, BLUE_AT + 0.6, t)) * 0.96
-	v = maxf(v, smoothstep(HOME_AT - 0.45, HOME_AT, t) * (1.0 - smoothstep(HOME_AT + 0.35, DONE_AT, t)))
+	v = maxf(v, smoothstep(HOME_AT - 0.45, HOME_AT, t))
 	veil_mat.set_shader_parameter("a", v)
 	var e: float = veil_mat.get_shader_parameter("edge") if veil_mat.get_shader_parameter("edge") != null else 0.0
 	veil.visible = v > 0.002 or e > 0.01

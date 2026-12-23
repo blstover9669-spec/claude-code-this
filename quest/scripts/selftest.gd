@@ -637,15 +637,108 @@ func _season_check() -> Dictionary:
 	until.call(20.2)
 	res["it_broke_you_fell_m"] = snappedf(y1 - P.head.y, 0.1)
 	res["it_broke_you_fall"] = y1 - P.head.y > 1.5 and not P.hands[0].contact and not P.hands[1].contact
-	until.call(21.0)
-	res["home_at_the_spawn"] = P.head.distance_to(m.level.spawn) < 3.0 and not P.room_mode and P.phys_only.is_empty()
-	until.call(99.0)
-	for i in range(30):
+	# --- (build 85) down into the Christmas map, all white, dark blue sky
+	var phase := func(want: String, secs: float) -> void:
+		var n := 0
+		while xe.active and n < 3000 and (xe.phase != want or xe.pt < secs):
+			frame.call()
+			n += 1
+	phase.call("white", 0.1)
+	res["comes_in_over_the_spawn_m"] = snappedf(P.head.y - m.level.spawn.y, 0.1)
+	phase.call("white", 3.0)
+	var solid := m.level.get_node("world_solid") as MeshInstance3D
+	res["lands_at_the_spawn"] = P.head.distance_to(m.level.spawn) < 2.5 and not P.room_mode and P.phys_only.is_empty() and xe.done.has("landed")
+	res["map_all_white"] = solid.visible and solid.transform == Transform3D.IDENTITY and solid.material_override is ShaderMaterial \
+		and (solid.material_override as ShaderMaterial).shader.code == XmasEnd.WHITE_LOOK and (m.ui.board_mesh as MeshInstance3D).material_override == solid.material_override
+	b = xe.ball_mat.albedo_color
+	res["sky_dark_blue"] = xe.ball.visible and b.a == 1.0 and b.b > 0.15 and b.b < 0.45 and b.r < 0.05 and b.g < 0.1
+	res["no_shrmonks"] = m.bots.all(func(q: Bot) -> bool: return not q.active and not q.visible)
+	res["snow_still_falls"] = m.level.snowfall.visible
+	res["nothing_glows"] = not m.glowshrooms.visible and not m.mining.visible
+	# the boards don't work: punching START does nothing (the whole game's step)
+	var punched: int = m.ui.presses
+	var keep := P.head
+	for q in m.ui.buttons:
+		if q["id"] == "start":
+			P.hands[1].pos = m.ui.panel.global_transform * Vector3(q["x"], q["y"], GameUI.FACE_Z)
+	m.sim_step = Callable()
+	m.step(DT, now)
+	res["boards_dont_work"] = m.ui.presses == punched and m.game.state == "free" and xe.phase == "white"
+	m.vents.update(DT, now)
+	res["no_vents_button"] = not m.vents.door.visible
+	# the particles: on top of the big mushroom, seen from the ground
+	var top: Vector3 = xe.portal.global_position
+	res["particles_on_the_big_mushroom"] = Vector2(top.x, top.z + 3.0).length() < 0.1 and top.y > 7.5 and top.y < 9.5 and xe.portal.swirl.multimesh.instance_count >= 100
+	res["top_m"] = snappedf(top.y, 0.1)
+	res["their_picture"] = JoinBack.WORDS == "JOIN BACK" and xe.portal.vp.size == JoinBack.TILE
+	res["not_in_it_yet"] = not xe.portal.holds(P.head)
+	# up the mushroom: from the ground onto each step in turn, and over the rim
+	# (hand over hand, like you climb)
+	var steps := []
+	for q in [Vector3(1.5, 1.5, -2.2), Vector3(-1.2, 2.9, -1.7), Vector3(-1.0, 4.3, -4.4), Vector3(1.6, 5.7, -3.7)]:
+		steps.append(ph.sdf(q.x, q.y, q.z, ph.gather(q.x, q.y, q.z, 1.0)) < 0.02)
+	res["steps_are_there"] = steps
+	xe._place(top + Vector3(0, 1.0, 2.6))
+	for i in range(40):
 		frame.call()
-	res["over"] = not xe.active and xe.stage == null and xe.veil == null
-	res["how_long"] = snappedf(xe.t, 0.1)
+	res["you_can_stand_up_there"] = P.head.y > top.y - 0.6 and xe.phase == "white" and P.head.distance_to(top) < 4.0
+	# going in: blue, then black
+	xe._place(top + Vector3(0, 0.9, 0.2))
+	frame.call()
+	res["going_in"] = xe.phase == "blue" and P.room_mode
+	phase.call("blue", 0.5)
+	w = xe.veil_mat.get_shader_parameter("color")
+	res["screen_blue"] = xe.veil.visible and float(xe.veil_mat.get_shader_parameter("a")) > 0.98 and w.b > 0.9 and w.r < 0.1
+	phase.call("blue", 1.6)
+	w = xe.veil_mat.get_shader_parameter("color")
+	res["then_black"] = float(xe.veil_mat.get_shader_parameter("a")) > 0.98 and w.b < 0.1
+	# SHROOM SCRAMBLE, then the three of you, then the bar
+	P.set_color(3)
+	phase.call("title", 0.6)
+	var et: EndTitle = xe.ending
+	var say := ""
+	for q in et.title.get_children():
+		say += ((q as MeshInstance3D).mesh as TextMesh).text + " "
+	res["title"] = say.strip_edges()
+	res["title_right"] = say.strip_edges() == "SHROOM SCRAMBLE" and et.shell.visible and et.shell_mat.albedo_color.a > 0.99 and not et.bar.visible and not et.shroom.visible
+	to = et.title.global_position - P.head
+	res["title_in_front_of_you"] = to.length() < 3.0 and to.normalized().dot(-et.global_basis.z) > 0.9
+	phase.call("title", 1.5)
+	res["then_you_can_see"] = not et.shell.visible and et.yous.size() == 3
+	var mine: Color = VRPlayer.COLORS[P.color_idx]
+	res["three_of_you"] = et.yous.all(func(q: RemoteAvatar) -> bool: return q.visible and is_equal_approx(q.color.r, et.yous[0].color.r) and q.hat_mesh.visible == (P.hat != "") and not q.name_tag.visible)
+	res["your_color"] = et.yous[0].base_color == VRPlayer.COLORS[int(m.net._me_entry()["color"])] or mine == et.yous[0].base_color
+	res["pickaxe_and_sword"] = (et.yous[0].hands[1] as Node3D).get_child_count() > 2 and (et.yous[2].hands[0] as Node3D).get_child_count() > 1
+	phase.call("title", 2.2)
+	res["one_eats"] = et.shroom.visible and et.bites >= 1 and float(et.shroom_mat.get_shader_parameter("bites")) >= 1.0
+	res["no_bar_yet"] = not et.bar.visible
+	phase.call("title", 3.2)
+	res["bar_two_seconds_later"] = et.bar.visible and et.shown < 0.2 and et.words.text.begins_with("LOADING")
+	res["words_over_bar_under_title"] = et.title.position.y > EndTitle.LOAD_Y and EndTitle.LOAD_Y > EndTitle.BAR_Y
+	phase.call("title", 6.0)
+	var half_full: float = et.shown
+	phase.call("title", 8.4)
+	res["bar_fills"] = half_full > 0.2 and half_full < 0.9 and et.shown == 1.0
+	until.call(999.0)
+	for i in range(60):
+		frame.call()
+	# --- loaded: the room with "test" everywhere
+	res["over"] = not xe.active and xe.stage == null and xe.veil == null and xe.portal == null and xe.ending == null
+	res["in_the_test_room"] = m.next_map.inside and NextMap.holds(P.head) and not P.room_mode
+	var room_y := P.head.y
+	for i in range(200):
+		P.update_vr(DT, now)
+		now += DT
+	res["it_has_a_floor"] = absf(P.head.y - room_y) < 0.8 and NextMap.holds(P.head)
+	# (a hand and your head can't go through the walls)
+	var wall: Vector3 = NextMap.AT + Vector3(NextMap.HALF.x + 0.1, 0, 0)
+	res["it_has_walls"] = ph.sdf(wall.x, wall.y, wall.z, ph.gather(wall.x, wall.y, wall.z, 1.0)) < 0.0
+	res["not_saved"] = not m.profile.has_section("next_map") and P.spawn_point == m.level.spawn
 	res["everything_back"] = m.ui.visible and m.server_board.visible and m.glowshrooms.visible and (m.level.get_node("world_solid") as Node3D).visible \
-		and m.level.env.background_color.b < 0.99 and m.game.bots.size() == bots_in and P.fly_dir == Vector3.ZERO
+		and m.level.env.background_color.b < 0.99 and m.game.bots.size() == bots_in and P.fly_dir == Vector3.ZERO and m.spawn_mirror.enabled \
+		and (m.ui.board_mesh as MeshInstance3D).material_override != null and (m.ui.board_mesh as MeshInstance3D).material_override.get_class() != "" \
+		and not ((m.ui.board_mesh as MeshInstance3D).material_override is ShaderMaterial and ((m.ui.board_mesh as MeshInstance3D).material_override as ShaderMaterial).shader.code == XmasEnd.WHITE_LOOK) \
+		and m.bots[0].active
 	res["no_more_snow"] = not m.xmas and not m.level.xmas and m.level.snowfall == null and not m.wardrobe.xmas and not m.ui.xmas \
 		and not (m.level.world_mat as ShaderMaterial).shader.code.contains("snowy") and (m.level.get_node("world_solid") as MeshInstance3D).material_override == m.level.world_mat \
 		and float(m.level.water_mat.get_shader_parameter("ice")) == 0.0
@@ -663,9 +756,20 @@ func _season_check() -> Dictionary:
 	res["a_friends_countdown_not_for_me"] = cd.over and cd.host_end == 0.0
 	# the owner's try-out: from inside the vents, and everything as before
 	P.head_local = Vector3(0, 1.6, 0)
+	# (into the particles, whenever they're there)
+	var through := func() -> void:
+		until.call(20.6)
+		phase.call("white", 1.0)
+		if xe.portal:
+			xe._place(xe.portal.global_position + Vector3(0, 0.9, 0))
+		until.call(999.0)
 	res["try_out_starts"] = xe.begin(true)
-	until.call(99.0)
-	res["try_out_over"] = not xe.active and xe.runs == 2 and P.head.distance_to(m.level.spawn) < 3.0
+	through.call()
+	res["try_out_over"] = not xe.active and xe.runs == 2 and m.next_map.inside and NextMap.holds(P.head)
+	# back on the map (the void or a new start): the room lets go of you
+	_reset(m.level.spawn)
+	m.next_map.update(DT, now)
+	res["out_of_the_room"] = not m.next_map.inside
 	# on a computer (the keyboard): the same
 	m.mode = "desktop"
 	P.start_desktop()
@@ -691,12 +795,23 @@ func _season_check() -> Dictionary:
 	var walked := Vector2(P.head.x, P.head.z).distance_to(Vector2(XmasEnd.ARENA.x, XmasEnd.ARENA.z))
 	desk.call(20.2)
 	var dy2 := P.head.y - XmasEnd.ARENA.y
+	desk.call(23.5)
+	var dw := P.head
+	inp["fwd"] = 1.0
+	desk.call(24.5)
+	inp["fwd"] = 0.0
+	var on_white: bool = xe.phase == "white" and P.head.distance_to(dw) > 1.5 and P.head.y < m.level.spawn.y + 3.0
+	xe._place(xe.portal.global_position + Vector3(0, 0.9, 0))
+	desk.call(26.8)
+	var in_title: bool = xe.phase == "title"
 	desk.call(99.0)
 	for i in range(20):
 		P.update_desktop(DT, now, inp)
 		now += DT
+	res["keyboard_white_map"] = on_white
+	res["keyboard_title"] = in_title
 	res["keyboard"] = {"starts": ok, "flies": fly_far, "stands": dy > -1.0 and dy < 1.5, "walks_on_it": walked > 0.5 and walked < 6.0, "falls": dy2 < dy - 1.5,
-		"home": not xe.active and P.head.distance_to(m.level.spawn) < 3.0, "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01)]}
+		"test_room": not xe.active and NextMap.holds(P.head), "numbers": [snappedf(dy, 0.01), snappedf(walked, 0.01), snappedf(dy2, 0.01)]}
 	m.mode = "vrsim"
 	P.needs_spawn = true
 	P.update_vr(DT, now)
@@ -732,8 +847,8 @@ func _season_check() -> Dictionary:
 	res["out_of_the_vents_and_the_game"] = was_playing and not v.inside and v.hall == null and m.tv_games.me == -1 and not m.tv_games.on
 	until.call(16.0)
 	res["still_lands_on_the_platform"] = P.head.distance_to(XmasEnd.ARENA) < 4.0 and not P.room_mode
-	until.call(99.0)
-	res["and_home_again"] = P.head.distance_to(m.level.spawn) < 3.0 and not P.room_mode
+	through.call()
+	res["and_through_to_the_room"] = NextMap.holds(P.head) and not P.room_mode and not xe.active
 	v.set_item("")
 	Roles.test_owner_id = ""
 	Roles.test_owner_name_sha = ""
@@ -5898,6 +6013,9 @@ func _pickles_check() -> Dictionary:
 	var mesh: ArrayMesh = load(DeathLook.PICKLE_JAR)
 	var ab := mesh.get_aabb()
 	res["jar_model"] = mesh.get_surface_count() == 9 and absf(ab.size.y - 0.2) < 0.005 and ab.size.x < 0.14
+	# (build 85) the two test players named BOBBY aren't listed; others are
+	res["test_bobbys_left_out"] = PlayFab.test_player("BOBBY", "2026-12-23T03:25:11.123Z") and not PlayFab.test_player("BOBBY", "2026-12-20T03:25:11.123Z") \
+		and not PlayFab.test_player("BOBBY", "2026-12-24T18:00:00Z") and not PlayFab.test_player("PIP", "2026-12-23T03:25:11.123Z") and not PlayFab.test_player("BOBBY", "")
 	# somebody else: no board, no jar, no vents
 	r.is_owner = false
 	r.role = {}
@@ -9289,6 +9407,23 @@ func _tv_check() -> Dictionary:
 	hit.call(0)
 	res["fins_present_opens"] = float(g.boxes[0]["open"]) >= 0.0 and P.hat == GiftLooks.GIFT_BOX and P.role_cap_node is GiftLooks.Hat and g.opened(GiftLooks.GIFT_BOX)
 	res["then_on_the_board"] = v.buttons.has(Pad64.ITEM) and v.buttons.has(GiftLooks.GIFT_BOX) and (v.buttons[Pad64.ITEM]["label"] as Label3D).text == "64 CONTROLLER (ON)"
+	# after the 31st: nobody gets anything by itself. One you haven't opened
+	# still waits for you, the opened one's gone, and other people see none
+	g.pretend = false
+	m.season_gone = true
+	var keep_off: float = m.identity.time_offset
+	m.identity.time_offset = Gifts.until_here() + 86400.0 - Time.get_unix_time_from_system()
+	res["january_all_opened_all_gone"] = not g.here() and g.got(Pad64.ITEM) and g.got(GiftLooks.GIFT_BOX)
+	m.profile.set_value("gifts", Pad64.ITEM, false)
+	res["january_unopened_not_on_the_board"] = not g.got(Pad64.ITEM) and not v.special_ids().has(Pad64.ITEM)
+	res["january_unopened_still_waits"] = g.there(Pad64.ITEM) and not g.there(GiftLooks.GIFT_BOX)
+	Roles.test_owner_id = "AAAAAAAAAAAAAAAAAAAA"
+	res["january_none_for_others"] = not g.here()
+	Roles.test_owner_id = m.identity.id
+	m.profile.set_value("gifts", Pad64.ITEM, true)
+	m.identity.time_offset = keep_off
+	m.season_gone = false
+	g.pretend = true
 	# the bow on your own head: smack it, the lid pops open
 	var hat := P.role_cap_node as GiftLooks.Hat
 	v.fake_hands = []
@@ -9503,14 +9638,27 @@ func _mp14(host: bool) -> Dictionary:
 	_mp2_run(20.0, func() -> bool: return xe.t > 16.0)
 	res["on_the_platform_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1)
 	res["on_the_platform_together"] = xe.tiles.visible and av.visible and float(res["on_the_platform_together_m"]) < 6.0 and absf(av.body_mesh.global_position.y - P.head.y) < 1.5
+	res["white_map"] = _mp2_run(20.0, func() -> bool: return xe.phase == "white" and xe.pt > 3.5)
+	res["white_map_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1) if is_instance_valid(av) else -1.0
+	res["white_map_together"] = is_instance_valid(av) and av.visible and float(res["white_map_together_m"]) < 5.0 and P.head.distance_to(m.level.spawn) < 4.0
+	# the host goes in first; the guest sees them on the mushroom, then follows
+	if host:
+		xe._place(xe.portal.global_position + Vector3(0, 1.0, 1.6))
+		_mp2_run(2.0)
+	else:
+		res["sees_them_on_the_mushroom"] = _mp2_run(6.0, func() -> bool: return av.body_mesh.global_position.y > 8.0 and av.visible)
+		_mp2_run(2.5)
+	xe._place(xe.portal.global_position + Vector3(0, 0.9, 0))
+	res["title"] = _mp2_run(8.0, func() -> bool: return xe.phase == "title" and xe.pt > 1.6)
+	res["three_of_me"] = xe.ending != null and xe.ending.yous.size() == 3
 	res["over"] = _mp2_run(20.0, func() -> bool: return not xe.active)
-	_mp2_run(3.0)
-	res["home"] = P.head.distance_to(m.level.spawn) < 4.0
+	_mp2_run(0.5)
+	res["test_room"] = m.next_map.inside and NextMap.holds(P.head)
+	res["test_room_together"] = _mp2_run(12.0, func() -> bool: return is_instance_valid(av) and av.visible and NextMap.holds(av.body_mesh.global_position))
 	res["home_together_m"] = snappedf(av.body_mesh.global_position.distance_to(P.head), 0.1) if is_instance_valid(av) else -1.0
-	res["home_together"] = is_instance_valid(av) and av.visible and float(res["home_together_m"]) < 6.0
 	res["no_snow"] = not m.xmas and not cd.shown
 	res["still_in_the_room"] = net.in_room() and net.players.size() == 2
-	_mp2_run(3.0 if host else 1.0)
+	_mp2_run(1.0 if host else 5.0)
 	net.leave("")
 	_mp2_run(1.0)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))

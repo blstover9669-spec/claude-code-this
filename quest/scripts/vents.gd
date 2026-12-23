@@ -1156,7 +1156,7 @@ func update(dt: float, now: float) -> void:
 		if modmenu_on:
 			set_modmenu(false)
 	door.visible = may_enter() and not inside and not under and not rising \
-		and not (main.death_dream != null and main.death_dream.blocks_world())
+		and not (main.death_dream != null and main.death_dream.blocks_world()) and not (main.xmas_end != null and main.xmas_end.active)
 	if under:
 		_under_step()
 	# (playing on the TV: the buttons and your hands are the game's)

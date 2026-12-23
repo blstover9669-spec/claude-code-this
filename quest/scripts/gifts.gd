@@ -4,8 +4,9 @@ extends Node3D
 ## countdown hits 0 until December 31st. FIN's has his GIFT BOX (the present
 ## he wears on his head), PICKLES' has his 64 CONTROLLER. Smack yours and it
 ## opens; anyone else's just shakes: NOT YOURS. The owner (their own headsets)
-## can open both. What was in it is yours for good (the SPECIAL BOARD has it
-## from then on, and anyway once the presents are gone).
+## can open both, and has to open them too. What was in it is yours for good (the SPECIAL BOARD has it
+## from then on). (Build 85) Opening it is the only way to get it: yours keeps
+## waiting for you after the 31st until you do.
 
 const PAD := "pad64"
 ## [what's in it, whose it is, paper, ribbon, what it's called]
@@ -43,12 +44,23 @@ func setup(p_main) -> void:
 		main.sfx.streams[n] = load("res://data/sfx/%s.ogg" % n)
 
 
-## Are the presents there now?
-func here() -> bool:
+## Is that present there now? For everyone until the 31st; after that only
+## yours, for as long as you haven't opened it.
+func there(id: String) -> bool:
 	if pretend:
 		return true
 	var now: float = main.identity.now_unix()
-	return (main.season_gone or now >= Countdown.end_here()) and now < until_here()
+	if not main.season_gone and now < Countdown.end_here():
+		return false
+	return now < until_here() or (mine(id) and not opened(id))
+
+
+## Is there any?
+func here() -> bool:
+	for it in LIST:
+		if there(it[0]):
+			return true
+	return false
 
 
 static func until_here() -> float:
@@ -64,9 +76,9 @@ func opened(id: String) -> bool:
 	return bool(main.profile.get_value("gifts", id, false))
 
 
-## Is it on your SPECIAL BOARD (you opened it, or the presents are gone)?
+## Is it on your SPECIAL BOARD? Only once you've opened it as a present.
 func got(id: String) -> bool:
-	return mine(id) and (opened(id) or main.identity.now_unix() >= until_here())
+	return mine(id) and opened(id)
 
 
 # ================================================================ in the vents
@@ -80,6 +92,8 @@ func load_into(hall: Node3D) -> void:
 	var ph: Phys = main.level.phys
 	for i in range(LIST.size()):
 		var it: Array = LIST[i]
+		if not there(it[0]):
+			continue
 		var n := GiftLooks.present(SIZE, it[2], it[3], 0)
 		n.position = AT[i]
 		root.add_child(n)
@@ -90,10 +104,9 @@ func load_into(hall: Node3D) -> void:
 			_pose(b)
 		boxes.append(b)
 		var c: Vector3 = Vents.HALL + (AT[i] as Vector3) + Vector3(0, SIZE.y * 0.5, 0)
-		if cols.size() <= i:
-			cols.append(ph.add_box(c, SIZE * 0.5, Basis.IDENTITY, "wood"))
-		else:
-			ph.set_box(cols[i], c, SIZE * 0.5, Basis.IDENTITY)
+		while cols.size() <= i:
+			cols.append(ph.add_box(Vector3(0, -5000, 0), SIZE * 0.5, Basis.IDENTITY, "wood"))
+		ph.set_box(cols[i], c, SIZE * 0.5, Basis.IDENTITY)
 
 
 func unload() -> void:
@@ -113,8 +126,9 @@ func update(dt: float, now: float) -> void:
 	if tell_after == INF or main.xmas_end.active:
 		tell_after = now + 8.0
 	_tell(now)
-	# (they appear while you're in there, or the last day ends)
-	if main.vents.inside and main.vents.hall != null and (root != null) != here():
+	# (they appear while you're in there; at the end of the 31st they stay until
+	# you leave the room)
+	if main.vents.inside and main.vents.hall != null and root == null and here():
 		load_into(main.vents.hall)
 	if root == null:
 		_hands()

@@ -126,6 +126,8 @@ var og_stand: OGStand
 var countdown: Countdown
 ## (build 84) what happens when it hits 0
 var xmas_end: XmasEnd
+## (build 85) what the ending's loading bar loads
+var next_map: NextMap
 ## you saw the season end already (it's one time only, whatever the clock or
 ## a friend in another time zone says), and since when it's waiting to start
 var season_gone := false
@@ -1079,6 +1081,9 @@ func _build() -> void:
 	add_child(xmas_end)
 	xmas_end.setup(self)
 	xmas_end.on_done = end_christmas
+	next_map = NextMap.new()
+	add_child(next_map)
+	next_map.setup(self)
 	countdown.on_zero = _season_over
 	playfab = PlayFab.new()
 	add_child(playfab)
@@ -1489,7 +1494,7 @@ func step(dt: float, now: float) -> void:
 		else:
 			player.handle_input(dt)
 			player.update_vr(dt, now)
-		if not hollow.active:
+		if not hollow.active and not xmas_end.active:
 			glowshrooms.update(dt, now)
 			mining.update(dt, now)
 		hollow.update(dt, now)
@@ -1504,7 +1509,7 @@ func step(dt: float, now: float) -> void:
 			player.update_room(dt, now)
 		else:
 			player.update_vr(dt, now)
-		if not hollow.active:
+		if not hollow.active and not xmas_end.active:
 			glowshrooms.update(dt, now)
 			mining.update(dt, now)
 		hollow.update(dt, now)
@@ -1531,7 +1536,7 @@ func step(dt: float, now: float) -> void:
 		elif pressed_now != desk_press_mark:
 			player.desk_freeze = true
 		player.update_desktop(dt, now, desk)
-		if not hollow.active:
+		if not hollow.active and not xmas_end.active:
 			glowshrooms.update(dt, now)
 			mining.update(dt, now)
 		hollow.update(dt, now)
@@ -1550,14 +1555,18 @@ func step(dt: float, now: float) -> void:
 		# (V2.8.1) your hands show over the menus they're at
 		player.menus = open_menus()
 		player.hands_over_menus()
-		server_board.update(dt, now)
-		rolegiver.update(dt, now)
+		# (build 85: in the ending nothing on the map works)
+		var ending := xmas_end.active
+		if not ending:
+			server_board.update(dt, now)
+			rolegiver.update(dt, now)
 		voice.update(dt, now)
 		player.talk = voice.talk_open()
 		# MUTE (and BAN, for those who can) on other players' scoreboard rows
-		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
+		ui.set_row_buttons(net.in_room() and not ending and (voice.on or roles.can("ban")))
 		ui.set_row_icons(net.in_room() and voice.on)
-		notalone.update(dt, now)
+		if not ending:
+			notalone.update(dt, now)
 		vents.update(dt, now)
 		gifts.update(dt, now)
 		tv_games.update(dt, now)
@@ -1567,6 +1576,7 @@ func step(dt: float, now: float) -> void:
 		if season_due >= 0.0:
 			_season_step()
 		xmas_end.update(dt, now)
+		next_map.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
 		if update_lock:
@@ -1574,7 +1584,7 @@ func step(dt: float, now: float) -> void:
 		settings.update(dt, now)
 		if real_gate:
 			real_gate.update(dt, now)
-		if not hollow.active:
+		if not hollow.active and not xmas_end.active:
 			mine_island.update(dt, now)
 		if pending_first_room and mode == "desktop" and under_construction.allows_play():
 			pending_first_room = false
@@ -1588,7 +1598,7 @@ func step(dt: float, now: float) -> void:
 	game.update(dt, now)
 	if horror:
 		horror.update(dt, now)
-	ui.update(dt, now, mode == "vr" or mode == "vrsim" or mode == "desktop", view_pos, view_basis)
+	ui.update(dt, now, (mode == "vr" or mode == "vrsim" or mode == "desktop") and not xmas_end.active, view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
 	if real:
@@ -2785,6 +2795,10 @@ func _setup_shot() -> void:
 				player.hands[0].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
 				player.hands[1].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
 			player.reset_hands()
+			for a in args:
+				if a.begins_with("--hat="):
+					player.owned = PackedStringArray([a.substr(6)])
+					player.set_hat(a.substr(6))
 			xmas_end.begin("--tryout" in args)
 			# (--ats=1,2,3: a picture at each of these, OUT_1.png and so on)
 			var stops := [stop_at]
@@ -2793,17 +2807,50 @@ func _setup_shot() -> void:
 				if a.begins_with("--ats="):
 					several = true
 					stops = Array(a.substr(6).split(","))
+			# (build 85: w2 is 2 seconds into the white map, top is on the
+			# mushroom by the particles, b0.3 going in, t1.5 the title, room)
+			var one := func() -> void:
+				clock += 1.0 / 60.0
+				sim_step.call(clock, 1.0 / 60.0)
+				if player.room_mode:
+					player.update_room(1.0 / 60.0, clock)
+				else:
+					player.update_vr(1.0 / 60.0, clock)
+				camera.transform = Transform3D(player.head_basis_local, player.head_local)
+				xmas_end.update(1.0 / 60.0, clock)
 			for q in stops:
 				xmas_end.hold_at = INF
-				while xmas_end.active and xmas_end.t < float(q):
-					clock += 1.0 / 60.0
-					sim_step.call(clock, 1.0 / 60.0)
-					if player.room_mode:
-						player.update_room(1.0 / 60.0, clock)
-					else:
-						player.update_vr(1.0 / 60.0, clock)
-					camera.transform = Transform3D(player.head_basis_local, player.head_local)
-					xmas_end.update(1.0 / 60.0, clock)
+				var qs := str(q)
+				var part := qs.left(1)
+				var secs := float(qs) if part.is_valid_int() else float(qs.substr(1))
+				var want: String = {"w": "white", "b": "blue", "t": "title"}.get(part, "ride")
+				if qs == "top" or qs == "far" or want == "blue" or want == "title" or qs == "room":
+					while xmas_end.active and xmas_end.phase in ["ride", "white"] and (xmas_end.phase == "ride" or xmas_end.pt < 1.5):
+						one.call()
+				if qs == "top" and xmas_end.portal:
+					xmas_end._place(xmas_end.portal.global_position + Vector3(0.3, 1.05, 3.4))
+					for i in range(30):
+						one.call()
+				elif qs == "far" and xmas_end.portal:
+					xmas_end._place(Vector3(3.0, 1.1, 14.0))
+					player.head_basis_local = Basis.from_euler(Vector3(0.30, 0.12, 0))
+					for i in range(30):
+						one.call()
+				elif qs == "room":
+					while xmas_end.active and xmas_end.phase == "white":
+						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
+						one.call()
+					while xmas_end.active:
+						one.call()
+					for i in range(40):
+						one.call()
+				else:
+					if want in ["blue", "title"] and xmas_end.phase == "white":
+						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
+					var n := 0
+					while xmas_end.active and n < 6000 and (xmas_end.t < secs if want == "ride" else (xmas_end.phase != want or xmas_end.pt < secs)):
+						one.call()
+						n += 1
 				xmas_end.hold_at = xmas_end.t
 				if several:
 					for i in range(5):
