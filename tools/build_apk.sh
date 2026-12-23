@@ -51,3 +51,5 @@ cd "$ROOT/quest"
 "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
 "$GODOT" --headless --path . --install-android-build-template --export-release "${PRESET:-Quest}" "$OUT"
 ls -la "$OUT"
+# (it has to start without a single script error, out of its own files)
+if [ "${PRESET:-Quest}" = "Quest" ]; then bash "$ROOT/tools/check_apk.sh" "$OUT"; fi

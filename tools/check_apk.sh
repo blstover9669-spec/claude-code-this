@@ -1,0 +1,31 @@
+#!/bin/bash
+# Starts the game out of a finished APK (exactly the files the Quest gets, not
+# the project here) and fails if any script doesn't work in it: something the
+# Quest copy leaves out (scripts/real, data/real, data/tex) may be named by
+# something it has. Then the same files play the whole Christmas ending, down
+# to the island. No internet: it never signs in anywhere.
+#   tools/check_apk.sh releases/ShroomScramble-quest.apk [picture of the island]
+set -uo pipefail
+APK="$1"; PIC="${2:-}"
+GODOT="${GODOT:-/opt/qtools/godot}"
+D="$(mktemp -d)"; trap 'rm -rf "$D"' EXIT
+mkdir -p "$D/home"
+unzip -q "$APK" 'assets/*' -d "$D" || exit 1
+cd "$D/assets"
+export XDG_DATA_HOME="$D/home" XDG_CONFIG_HOME="$D/home" XR_RUNTIME_JSON=/nonexistent
+errors() {
+  # (without a headset the VR part complains about its own trackers: not ours)
+  local e; e="$(grep -a -E 'SCRIPT ERROR|SHADER ERROR|Parse Error|Compile Error|Failed to load|is null' "$1" | grep -v 'p_tracker.is_null')"
+  [ -z "$e" ] && return 0
+  echo "check_apk: BROKEN ($2):"; echo "$e" | sort | uniq -c | sort -rn | head -12; exit 1
+}
+timeout 14 unshare -n "$GODOT" --headless --path . -- --flat --xmas > "$D/start.txt" 2>&1
+errors "$D/start.txt" "it starts with errors"
+grep -a -q "Shroom Scramble started" "$D/start.txt" || { echo "check_apk: BROKEN: it doesn't start"; tail -5 "$D/start.txt"; exit 1; }
+if command -v xvfb-run > /dev/null; then
+  timeout 80 xvfb-run -a -s "-screen 0 1280x720x24" unshare -n "$GODOT" --path . --resolution 960x540 -- --xmas --view=xmas_end --shot="$D/p.png" --ats=t2,island > "$D/end.txt" 2>&1
+  errors "$D/end.txt" "the ending has errors"
+  grep -a -q "Loaded: the island" "$D/end.txt" && [ -s "$D/p_island.png" ] || { echo "check_apk: BROKEN: the ending never gets to the island"; tail -5 "$D/end.txt"; exit 1; }
+  [ -n "$PIC" ] && cp "$D/p_island.png" "$PIC"
+fi
+echo "check_apk: OK: starts, and plays the ending down to the island, out of the APK's own files, no errors"

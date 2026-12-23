@@ -242,7 +242,8 @@ static func _finer(vt: VoxelTerrain, v: PackedVector3Array, off: float) -> Packe
 func _look() -> Material:
 	var lv: Level = main.level
 	if main.real != null:
-		return RealLib.mat(real_code(), {"rock": "cliff", "grass": "grass", "soil": "soil", "green": "green"})
+		# (its scripts aren't in the Quest copy: nothing here may name them)
+		return main.real.island_look(fn())
 	var m: ShaderMaterial = lv._plain_look()
 	var code: String = m.shader.code
 	# (SteamVR copy: both of its looks, the usual one and MORE REALISTIC)
@@ -262,34 +263,6 @@ static func fn() -> String:
 static func _isle_code(code: String) -> String:
 	return code.replace("void fragment() {", fn() + "void fragment() {\n\tvec4 made = isle(COLOR, wpos);").replace("wpos, true);", "wpos, false);") \
 		.replace("(COLOR.rgb, COLOR.a,", "(made.rgb, made.a,").replace("detailed(COLOR.rgb,", "detailed(made.rgb,")
-
-
-## (REAL SCRAMBLE) The SHROOM MINE's real rock, earth and grass, the same way;
-## in two sizes (like the Meadow's grass), so on something this big it never
-## lines up with itself.
-const TWO_SIZES := """
-vec4 tri2(sampler2D t, vec3 p, vec3 q, vec3 w, float k) {
-	return mix(tri(t, p, w), tri(t, q, w), k);
-}
-vec4 tri2_n(sampler2D t, vec3 p, vec3 q, vec3 w, inout vec3 n, float k) {
-	vec3 n2 = n;
-	vec4 a = tri_n(t, p, w, n, 1.0);
-	vec4 b = tri_n(t, q, w, n2, 1.0);
-	n = normalize(mix(n, n2, k));
-	return mix(a, b, k);
-}
-"""
-
-
-static func real_code() -> String:
-	var c: String = RealLib.MINE.replace("//VARY", "//VARY" + fn() + TWO_SIZES)
-	for r in [["vec3 c0 = COLOR.rgb;", "vec3 c0 = isle(COLOR, wp).rgb;"], ["float dug = 1.0 - step(0.5, COLOR.a);", "float dug = 0.0;"],
-			["	float mid = n3(op * 0.37);", "	float mid = n3(op * 0.37);\n	vec3 q2 = vec3(op.x * 0.79 - op.z * 0.61, op.y, op.x * 0.61 + op.z * 0.79);\n	float alt = smoothstep(0.42, 0.58, n3(op * 0.17));"],
-			["tri_n(grass_n, op * 0.52, w, nn, 1.0)", "tri2_n(grass_n, op * 0.52, q2 * 0.31, w, nn, alt)"], ["tri(grass_a, op * 0.52, w)", "tri2(grass_a, op * 0.52, q2 * 0.31, w, alt)"],
-			["tri_n(rock_n, op * 0.40, w, nn, 1.0)", "tri2_n(rock_n, op * 0.40, q2 * 0.23, w, nn, alt)"], ["tri(rock_a, op * 0.40, w)", "tri2(rock_a, op * 0.40, q2 * 0.23, w, alt)"]]:
-		assert(c.contains(r[0]))
-		c = c.replace(r[0], r[1])
-	return c
 
 
 ## How high the grass is there (-INF: nothing there).
