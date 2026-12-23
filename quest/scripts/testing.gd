@@ -11,11 +11,14 @@ const ITEMS := [
 	["boing", "BOING"], ["tag", "TAG HIT"], ["spores", "SPORES"],
 	["sword", "SWORD HIT"], ["fanfare", "FANFARE"], ["snow", "SNOW"],
 	["hollow", "HOLLOW ONE"], ["ritual", "RITUAL"], ["candy", "CANDY CANE"],
-	["notalone", "NOT ALONE"],
+	["notalone", "NOT ALONE"], ["seasonend", "THE ENDING"],
 ]
+## (build 84) only the owner (their own headsets) sees this one: what happens
+## when the Christmas countdown hits 0, to try out (the snow stays)
+const OWNER_ONLY := ["seasonend"]
 const COLORS := {"ghost": "#c59bff", "dissolve": "#74c0fc", "poof": "#f1e8ff", "boing": "#ff7ab8", "tag": "#ff9f43",
 	"spores": "#6dff7a", "sword": "#fff176", "fanfare": "#ffd166", "snow": "#e3f2ff", "hollow": "#8a8a96",
-	"ritual": "#ff6b6b", "candy": "#ff8fa3", "notalone": "#e8b48f"}
+	"ritual": "#ff6b6b", "candy": "#ff8fa3", "notalone": "#e8b48f", "seasonend": "#74c0fc"}
 const BTN_W := 0.092
 const BTN_H := 0.032
 const BTN_D := 0.012
@@ -178,6 +181,12 @@ func set_open(v: bool) -> void:
 	open = v
 	panel.visible = v
 	ui.hide_watch = v
+	for b in buttons:
+		if b["id"] in OWNER_ONLY:
+			(b["mesh"] as Node3D).visible = main.roles.main_owner()
+	if picked in OWNER_ONLY and not main.roles.main_owner():
+		picked = "ghost"
+		_paint()
 	if v:
 		ModMenu.face_you(panel, player)
 	sfx.click(player.head)
@@ -188,6 +197,8 @@ func _poke(now: float) -> void:
 	var hp: Vector3 = fake_poke if fake_poke != null else player.hands[1].pos
 	var lp: Vector3 = panel.global_transform.affine_inverse() * hp
 	for b in buttons:
+		if not (b["mesh"] as Node3D).visible:
+			continue
 		var inside: bool = absf(lp.x - b["x"]) < BTN_W * 0.5 + 0.005 and absf(lp.y - b["y"]) < BTN_H * 0.5 + 0.005 \
 			and lp.z < BTN_D + VRPlayer.HAND_R + 0.01 and lp.z > -0.06
 		if inside and not b["inside"] and now > b["cool"]:
@@ -232,6 +243,11 @@ func _ground_below(p: Vector3) -> Vector3:
 func spawn(id: String, at: Vector3) -> void:
 	var now := clock
 	match id:
+		"seasonend":
+			if main.roles.main_owner():
+				set_open(false)
+				if not main.xmas_end.begin(true):
+					ui.toast("Not right now", Color("#ff8787"))
 		"ghost", "dissolve":
 			var av := _fuzz_at(_ground_below(at))
 			av.set_away(true, now)

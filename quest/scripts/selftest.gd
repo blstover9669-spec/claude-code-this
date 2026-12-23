@@ -700,6 +700,29 @@ func _season_check() -> Dictionary:
 	m.mode = "vrsim"
 	P.needs_spawn = true
 	P.update_vr(DT, now)
+	# the owner's Testing menu has it to try out; nobody else sees the button
+	var tst: TestingMenu = m.testing
+	var btn: Dictionary = tst.buttons[tst.buttons.size() - 1]
+	tst.set_open(true)
+	res["ending_not_in_others_testing_menu"] = btn["id"] == "seasonend" and not (btn["mesh"] as Node3D).visible
+	tst.spawn("seasonend", Vector3.ZERO)
+	res["others_cant_start_it"] = not xe.active
+	tst.set_open(false)
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "bossy".sha256_text()
+	P.pname = "BOSSY"
+	P.owned = PackedStringArray(["owner_badge"])
+	m.roles.refresh()
+	tst.set_open(true)
+	res["owner_sees_it"] = (btn["mesh"] as Node3D).visible
+	tst.spawn("seasonend", Vector3.ZERO)
+	res["owner_can_try_it"] = xe.active and xe.test and not tst.open
+	until.call(99.0)
+	Roles.test_owner_id = ""
+	Roles.test_owner_name_sha = ""
+	P.pname = "YOU"
+	P.owned = PackedStringArray()
+	m.roles.refresh()
 	# a dream or the rules in the way: it waits for you, then starts
 	m.season_due = now
 	m.hollow.active = true
@@ -9184,6 +9207,226 @@ func _xr_check() -> Dictionary:
 	return res
 
 
+## (build 84) The 64 CONTROLLER: who may have it, and really playing both games
+## with it: a robot that only has the stick and A, like you.
+func _tv_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var t: TVGames = m.tv_games
+	var g: Gifts = m.gifts
+	var keep_path: String = m.profile_path
+	m.profile_path = "user://selftest_tv.cfg"
+	var was := Roles.test_owner_id
+	var was_p := Roles.test_pickles_id
+	# --- nobody else: not a mod, not another owner, not the NonSaver
+	Roles.test_owner_id = "AAAAAAAAAAAAAAAAAAAA"
+	Roles.test_pickles_id = "BBBBBBBBBBBBBBBBBBBB"
+	m.roles.role = {"role": "MODERATOR"}
+	res["not_for_mods"] = not v.pad_ok() and v.mod_ok()
+	v.set_item(Pad64.ITEM)
+	v.update(DT, now)
+	res["taken_off_them"] = v.item == ""
+	m.nonsaver = true
+	res["not_for_the_nonsaver"] = not v.pad_ok()
+	m.nonsaver = false
+	m.roles.role = {}
+	Roles.test_pickles_id = m.identity.id
+	res["pickles_has_it"] = v.pad_ok() and not v.gift_box_ok()
+	Roles.test_pickles_id = "BBBBBBBBBBBBBBBBBBBB"
+	# --- the owner (their ID, their name, the OWNER badge)
+	Roles.test_owner_id = m.identity.id
+	Roles.test_owner_name_sha = "bossy".sha256_text()
+	P.pname = "BOSSY"
+	P.owned = PackedStringArray(["owner_badge"])
+	m.roles.refresh()
+	res["owner_has_it"] = v.pad_ok() and v.gift_box_ok()
+	# --- the presents: not yet, then there, two of them
+	m.season_gone = false
+	res["no_presents_before_0"] = not g.here() or m.identity.now_unix() >= Countdown.end_here()
+	_reset(m.level.spawn)
+	m.mode = "vrsim"
+	v.enter()
+	res["not_on_the_board_yet"] = not v.buttons.has(Pad64.ITEM) and not v.buttons.has(GiftLooks.GIFT_BOX)
+	g.pretend = true
+	g.update(DT, now)
+	res["presents_there"] = g.boxes.size() == 2 and g.boxes[0]["name"] == "FIN" and g.boxes[1]["name"] == "PICKLES"
+	# your hand comes down on one
+	var hit := func(i: int) -> void:
+		var c: Vector3 = (g.boxes[i]["node"] as Node3D).global_position + Vector3(0, Gifts.SIZE.y, 0)
+		for k in range(12):
+			now += DT
+			v.fake_hands = [Vector3(0, -50, 0), c + Vector3(0, 0.5 - k * 0.05, 0)]
+			g.update(DT, now)
+	# somebody else's: it only shakes
+	Roles.test_owner_id = "AAAAAAAAAAAAAAAAAAAA"
+	hit.call(1)
+	res["not_yours_shakes"] = float(g.boxes[1]["open"]) < 0.0 and float(g.boxes[1]["shake"]) > 0.0 and v.item == "" and not g.opened(Pad64.ITEM)
+	Roles.test_owner_id = m.identity.id
+	now += 1.0
+	hit.call(1)
+	res["pickles_present_opens"] = float(g.boxes[1]["open"]) >= 0.0 and v.item == Pad64.ITEM and v.held is Pad64 and g.opened(Pad64.ITEM) and g.paper != null
+	now += 1.0
+	hit.call(0)
+	res["fins_present_opens"] = float(g.boxes[0]["open"]) >= 0.0 and P.hat == GiftLooks.GIFT_BOX and P.role_cap_node is GiftLooks.Hat and g.opened(GiftLooks.GIFT_BOX)
+	res["then_on_the_board"] = v.buttons.has(Pad64.ITEM) and v.buttons.has(GiftLooks.GIFT_BOX) and (v.buttons[Pad64.ITEM]["label"] as Label3D).text == "64 CONTROLLER (ON)"
+	# the bow on your own head: smack it, the lid pops open
+	var hat := P.role_cap_node as GiftLooks.Hat
+	v.fake_hands = []
+	P.update_body()
+	P.update_visuals()
+	var at := hat.global_transform * GiftLooks.HIT_AT
+	P.hands[1].pos = at
+	P.hands[1].vel = Vector3(0, -2.5, 0)
+	g._bows(DT, now)
+	res["bow_pops_the_lid"] = hat.t >= 0.0
+	for k in range(60):
+		hat.step(DT, now)
+	res["controller_springs_up"] = (hat.parts["jack"] as Node3D).visible and (hat.parts["pad"] as Node3D).position.y > 0.25 and (hat.parts["hinge"] as Node3D).rotation.x < -1.0
+	for k in range(400):
+		hat.step(DT, now)
+	res["and_shuts_again"] = hat.t < 0.0 and not (hat.parts["jack"] as Node3D).visible
+	for i in range(300):
+		now += DT
+		g.update(DT, now)
+	res["confetti_gone"] = g.paper == null
+	# --- the TV
+	var tv: Vector3 = v.tv_screen.global_position
+	var sit := func() -> void:
+		P.rig_pos = tv + Vector3(-0.4, -0.15, 2.4) - P.rig_basis * P.head_local
+		P.vel = Vector3.ZERO
+		P._update_head()
+	var frame := func(stick: Vector2, a := false, b := false) -> void:
+		now += DT
+		m.clock = now
+		t.fake = {"stick": stick, "a": a, "b": b}
+		if P.room_mode:
+			P.update_room(DT, now)
+		v.update(DT, now)
+		t.update(DT, now)
+	var tap := func(a: bool, b: bool) -> void:
+		frame.call(Vector2.ZERO, a, b)
+		frame.call(Vector2.ZERO, a, b)
+		frame.call(Vector2.ZERO)
+		frame.call(Vector2.ZERO)
+	P.rig_pos = Vents.HALL + Vector3(-5.0, 0.9, 0) - P.rig_basis * P.head_local
+	P._update_head()
+	tap.call(true, false)
+	res["too_far_from_the_tv"] = t.me == -1 and not t.on
+	sit.call()
+	frame.call(Vector2.ZERO)
+	res["says_press_a"] = v.tv_label.text == "PRESS A TO PLAY"
+	tap.call(true, false)
+	res["a_starts"] = t.me == 0 and t.on and t.screen == TVGames.MENU and P.room_mode and t.blocks()
+	res["games_on_the_tv"] = not v.tv_live and t.vp != null and (v.tv_screen.material_override as StandardMaterial3D).albedo_texture == t.vp.get_texture() and v.tv_label.text == "NOW PLAYING"
+	# --- PICKLE CATCH, played by a robot
+	res["pickle_catch_first"] = t.game == 0
+	tap.call(true, false)
+	res["counts_down"] = t.screen == TVGames.COUNT and t.gt < 0.0
+	# (a worn stick: a bit off to the side the whole time does nothing)
+	while t.screen == TVGames.COUNT:
+		frame.call(Vector2(0.17, -0.12))
+	for i in range(40):
+		frame.call(Vector2(0.17, -0.12))
+	res["no_stick_drift"] = absf(float(t.ps[0]["x"])) < 0.0001 and float(t.ps[0]["vx"]) == 0.0
+	var most := 0.0
+	while t.screen == TVGames.PLAY and t.gt < 75.0:
+		var q := TVWorlds.robot(t.world, t.ps[0], t.gt)
+		frame.call(q[0], q[1])
+		most = maxf(most, absf(float(t.ps[0]["x"])))
+	res["catch_robot"] = {"caught": t.ps[0]["score"], "seconds": snappedf(t.gt, 0.1), "hearts": t.ps[0]["hearts"], "ran_m": snappedf(most, 0.1)}
+	res["you_can_be_good_at_catching"] = int(t.ps[0]["score"]) >= 45
+	# jumping works
+	if t.screen == TVGames.PLAY:
+		frame.call(Vector2.ZERO, true)
+		for i in range(20):
+			frame.call(Vector2.ZERO)
+		res["a_jumps"] = float(t.ps[0]["y"]) > 0.5 or float(t.ps[0]["stun"]) > 0.0
+		# and standing still you lose
+		while t.screen == TVGames.PLAY and t.gt < 120.0:
+			frame.call(Vector2(1, 0))
+	res["game_over"] = t.screen == TVGames.OVER and t.winner == 3
+	res["high_score_saved"] = int(t.best[0]) == int(t.ps[0]["score"]) and int(m.profile.get_value("tv", "best0", 0)) == int(t.best[0]) and t.new_best
+	for i in range(90):
+		frame.call(Vector2.ZERO)
+	tap.call(true, false)
+	res["a_again"] = t.screen == TVGames.COUNT and int(t.ps[0]["score"]) == 0
+	tap.call(false, true)
+	res["b_menu"] = t.screen == TVGames.MENU and t.me == 0
+	# --- SHROOM HOP
+	frame.call(Vector2(1, 0))
+	frame.call(Vector2.ZERO)
+	res["stick_picks_shroom_hop"] = t.game == 1
+	tap.call(true, false)
+	while t.screen == TVGames.COUNT:
+		frame.call(Vector2.ZERO)
+	var bigs := 0
+	while t.screen == TVGames.PLAY and t.gt < 60.0:
+		var q := TVWorlds.robot(t.world, t.ps[0], t.gt)
+		frame.call(q[0], q[1])
+		if bool(t.ps[0]["big"]):
+			bigs += 1
+	res["hop_robot"] = {"rows": t.ps[0]["score"], "seconds": snappedf(t.gt, 0.1), "alive": t.ps[0]["alive"], "row_when_out": t.ps[0]["row"]}
+	res["you_can_be_good_at_hopping"] = int(t.ps[0]["score"]) >= 80
+	res["big_hops_used"] = bigs > 60
+	while t.screen == TVGames.PLAY and t.gt < 100.0:
+		frame.call(Vector2.ZERO)
+	res["doing_nothing_you_fall"] = t.screen == TVGames.OVER and not bool(t.ps[0]["alive"])
+	res["hop_best_saved"] = int(t.best[1]) == int(t.ps[0]["score"])
+	# --- the other menus stay shut meanwhile, and B, B lets you walk again
+	res["other_menus_wait"] = t.blocks()
+	for i in range(90):
+		frame.call(Vector2.ZERO)
+	tap.call(false, true)
+	tap.call(false, true)
+	res["b_stops"] = t.me == -1 and not t.on and not P.room_mode and v.tv_live and v.tv_label.text != "NOW PLAYING" and t.vp == null
+	res["menus_work_again"] = not t.blocks()
+	# putting it away while playing
+	sit.call()
+	tap.call(true, false)
+	var again := t.me == 0
+	v.press(Pad64.ITEM)
+	frame.call(Vector2.ZERO)
+	res["put_away_stops"] = again and v.item == "" and t.me == -1 and v.tv_live and not P.room_mode
+	v.press(Pad64.ITEM)
+	res["and_out_again"] = v.item == Pad64.ITEM
+	sit.call()
+	tap.call(true, false)
+	v.leave()
+	res["leaving_stops"] = t.me == -1 and not t.on and not P.room_mode and g.root == null
+	# --- packets there and back
+	t.game = 1
+	t.ps[0]["x"] = -1.25
+	t.ps[0]["score"] = 321
+	t.ps[0]["got"] = [3, 500, 65000]
+	var b := t.pack(1)
+	res["packet"] = b.size() == TVGames.HEAD + 6 and b.decode_float(16) == -1.25 and b.decode_u16(28) == 321 and b.decode_u16(TVGames.HEAD + 4) == 65000
+	# only those two IDs through the host
+	var pp := {"pid": "CCCCCCCCCCCCCCCCCCCC", "pass_rtype": "MODERATOR"}
+	m.net._apply_profile(pp, {"name": "SNEAKY", "item": Pad64.ITEM, "pk": true})
+	res["host_says_no"] = pp["item"] == ""
+	pp = {"pid": m.identity.id}
+	m.net._apply_profile(pp, {"name": "BOSS", "item": Pad64.ITEM})
+	res["host_says_yes"] = pp["item"] == Pad64.ITEM
+	pp = {"pid": "CCCCCCCCCCCCCCCCCCCC"}
+	m.net._apply_profile(pp, {"name": "SNEAKY", "hat": GiftLooks.GIFT_BOX})
+	res["gift_box_only_fins"] = pp["hat"] == ""
+	v.set_item("")
+	P.set_hat("")
+	P.owned = PackedStringArray()
+	g.pretend = false
+	t.fake = {}
+	m.profile.erase_section("gifts")
+	m.profile.erase_section("tv")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = keep_path
+	Roles.test_owner_id = was
+	Roles.test_pickles_id = was_p
+	Roles.test_owner_name_sha = ""
+	P.pname = "YOU"
+	m.roles.refresh()
+	return res
+
+
 ## (build 84) Two players in a room: the guest follows the host's countdown, it
 ## hits 0 for both at the same moment, they see each other the whole way, and
 ## come home together.
@@ -9254,6 +9497,139 @@ func _mp14(host: bool) -> Dictionary:
 	return res
 
 
+## (build 84) The TV in the vents, in a room: the owner hosts and is player 1,
+## Pickles joins and is player 2, and a MODERATOR watches: all three see the
+## same game. who: "boss", "pickles" or "watch".
+func _mp15(who: String) -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var t: TVGames = m.tv_games
+	var v: Vents = m.vents
+	var names := {"boss": "BOSSY", "pickles": "PICKLER", "watch": "MODDY"}
+	m.profile_path = "user://mp15_%s.cfg" % who
+	# (who's who: everyone's told the two IDs through files, like the real ones
+	# are in the game)
+	var dir := "/tmp/mp15ids"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var f := FileAccess.open(dir + "/" + who, FileAccess.WRITE)
+	f.store_string(m.identity.id)
+	f.close()
+	_mp2_run(30.0, func() -> bool: return FileAccess.file_exists(dir + "/boss") and FileAccess.file_exists(dir + "/pickles") and FileAccess.file_exists(dir + "/watch"))
+	_mp2_run(0.3)
+	Roles.test_owner_id = FileAccess.get_file_as_string(dir + "/boss")
+	Roles.test_pickles_id = FileAccess.get_file_as_string(dir + "/pickles")
+	Roles.test_owner_name_sha = "bossy".sha256_text()
+	P.owned = PackedStringArray(["owner_badge"]) if who == "boss" else PackedStringArray()
+	_mp2_setup(names[who], m.level.spawn + Vector3({"boss": 0.0, "pickles": 1.0, "watch": -1.0}[who], 0, 0))
+	m.roles.refresh()
+	if who == "boss":
+		net.host_room(false)
+		res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	else:
+		var box := {"id": ""}
+		res["sees_room"] = _mp2_run(40.0, func() -> bool:
+			for e in net.room_list():
+				if e[1]["name"] == "BOSSY's room":
+					box["id"] = e[0]
+					return true
+			return false)
+		if who == "watch":
+			_mp2_run(2.0)
+		net.join_room(box["id"])
+	res["three_of_us"] = _mp2_run(50.0, func() -> bool: return net.in_room() and net.players.size() == 3)
+	if not res["three_of_us"]:
+		return res
+	if who == "watch":
+		# (a mod by hand: the host's list says so too in this test)
+		m.roles.role = {"role": "MODERATOR"}
+	if who == "boss":
+		for s in net.players:
+			if str(net.players[s]["name"]) == "MODDY":
+				net.players[s]["pass_rtype"] = "MODERATOR"
+	var sit := func(x: float) -> void:
+		P.rig_pos = v.tv_screen.global_position + Vector3(x, -0.15, 2.3) - P.rig_basis * P.head_local
+		P.vel = Vector3.ZERO
+		P._update_head()
+	v.enter()
+	res["in_the_vents"] = v.inside
+	sit.call({"boss": -0.6, "pickles": 0.6, "watch": 0.0}[who])
+	t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
+	if who != "watch":
+		v.set_item(Pad64.ITEM)
+	_mp2_run(2.5)
+	if who == "watch":
+		var pads := 0
+		for s in net.avatars:
+			var av: RemoteAvatar = net.avatars[s]
+			if av.item_node is Pad64 and av.visible:
+				pads += 1
+		res["sees_both_controllers"] = pads == 2
+	var press := func(a: bool, b: bool) -> void:
+		t.fake = {"stick": Vector2.ZERO, "a": a, "b": b}
+		_mp2_run(0.12)
+		t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
+		_mp2_run(0.12)
+	if who == "boss":
+		press.call(true, false)
+		res["player_1"] = t.me == 0 and t.on
+		res["player_2_joins"] = _mp2_run(12.0, func() -> bool: return int(t.slots[1]) > 0)
+		_mp2_run(1.5)
+		press.call(true, false)
+	else:
+		res["tv_turns_on"] = _mp2_run(12.0, func() -> bool: return t.on and t.screen == TVGames.MENU and not v.tv_live)
+		if who == "pickles":
+			_mp2_run(1.0)
+			press.call(true, false)
+			res["player_2"] = t.me == 1
+	# PICKLE CATCH, both robots: the first to 20 wins (Pickles' one's a bit slow)
+	res["round_starts"] = _mp2_run(12.0, func() -> bool: return t.screen == TVGames.PLAY and t.two)
+	var same := {"n": 0, "bad": 0, "worst": 0.0}
+	var play := func() -> bool:
+		if t.me >= 0 and t.world != null:
+			var q := TVWorlds.robot(t.world, t.ps[t.me], t.gt)
+			t.fake = {"stick": (q[0] as Vector2) * (1.0 if t.me == 0 else 0.55), "a": q[1], "b": false}
+		return t.screen == TVGames.OVER
+	res["round_ends"] = _mp2_run(45.0, play)
+	t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
+	_mp2_run(0.8)
+	res["catch"] = [int(t.ps[0]["score"]), int(t.ps[1]["score"]), t.winner, t.seed_now]
+	res["somebody_won"] = t.winner in [0, 1] and int(t.ps[t.winner]["score"]) >= TVWorlds.GOAL
+	# then SHROOM HOP: Pickles stops steering after 12 rows and falls
+	if who == "boss":
+		press.call(false, true)
+		t.fake = {"stick": Vector2(1, 0), "a": false, "b": false}
+		_mp2_run(0.12)
+		t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
+		_mp2_run(0.8)
+		press.call(true, false)
+	res["shroom_hop_starts"] = _mp2_run(12.0, func() -> bool: return t.screen == TVGames.PLAY and t.game == 1)
+	res["same_mushrooms"] = str((t.world as TVWorlds.Hop).row(30)["caps"]).md5_text().substr(0, 8) if t.world is TVWorlds.Hop else "?"
+	var hop := func() -> bool:
+		if t.me >= 0 and t.world != null:
+			var q := TVWorlds.robot(t.world, t.ps[t.me], t.gt)
+			if t.me == 1 and int(t.ps[1]["score"]) >= 12:
+				q = [Vector2(1, 0), false]
+			t.fake = {"stick": q[0], "a": q[1], "b": false}
+		return t.screen == TVGames.OVER
+	res["hop_ends"] = _mp2_run(40.0, hop)
+	t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
+	_mp2_run(0.8)
+	res["hop"] = [t.winner, bool(t.ps[0]["alive"]), bool(t.ps[1]["alive"])]
+	res["player_1_wins"] = t.winner == 0 and bool(t.ps[0]["alive"]) and not bool(t.ps[1]["alive"])
+	# player 1 puts it away: LIVE: SPAWN is back for everyone
+	if who == "boss":
+		_mp2_run(1.0)
+		v.press(Pad64.ITEM)
+	res["live_again"] = _mp2_run(8.0, func() -> bool: return not t.on and v.tv_live and t.me == -1)
+	res["can_move"] = not P.room_mode
+	_mp2_run({"boss": 4.0, "pickles": 1.0, "watch": 2.0}[who])
+	v.leave()
+	net.leave("")
+	_mp2_run(0.5)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	return res
+
+
 func run(main) -> void:
 	m = main
 	P = m.player
@@ -9278,7 +9654,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
@@ -9295,7 +9671,7 @@ func run(main) -> void:
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
 					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
-					"mp14host": _mp14.bind(true), "mp14join": _mp14.bind(false), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
+					"mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp14host": _mp14.bind(true), "mp14join": _mp14.bind(false), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
 			if only == "basics":
 				basics = true
 				break

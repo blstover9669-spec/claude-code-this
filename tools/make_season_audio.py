@@ -165,54 +165,6 @@ for k, f in enumerate((1046.5, 1318.5, 1568, 2093, 2637, 3136)):
 save("gift_open", verb(y, 1.0, 0.25), 0.8)
 d = 0.42
 save("gift_no", (tone(np.where(t_(d) < 0.19, 185, 147), d, "square") * 0.6 + tone(np.where(t_(d) < 0.19, 92, 73), d, "tri")) * env(d, 0.01, 0.1) * np.where((t_(d) > 0.165) & (t_(d) < 0.2), 0.0, 1.0), 0.5)
-d = 2.0
-t = t_(d)
-w = tone(np.where((t % 0.8) < 0.4, 660, 880) * 1.0, d, "square")
-save("gift_siren", filt(w, "low", 2600) * env(d, 0.02, 0.15), 0.42)
-d = 0.5
-y = np.zeros(int(SR * d))
-for a, g, f in ((0.0, 1.0, 3200), (0.055, 0.8, 2300), (0.13, 0.35, 5200)):
-    put(y, filt(noise(0.03), "band", (f * 0.6, min(f * 1.8, 18000))) * np.exp(-t_(0.03) / 0.006), a, g)
-put(y, tone(np.linspace(2500, 9000, int(SR * 0.36)), 0.36) * np.exp(-t_(0.36) / 0.2) * 0.05, 0.14)
-save("gift_camera", y, 0.7)
-d = 0.34
-t = t_(d)
-save("gift_squeak", filt(tone(900 + 700 * np.sin(np.pi * t / d) + 40 * np.sin(2 * np.pi * 38 * t), d, "saw"), "band", (700, 5000)) * env(d, 0.02, 0.1), 0.5)
-d = 1.3
-y = np.zeros(int(SR * d))
-a, k = 0.0, 0
-while a < 1.1:
-    put(y, filt(noise(0.02), "band", (1800, 7000)) * np.exp(-t_(0.02) / 0.004) + 0.4 * tone(2100, 0.02) * np.exp(-t_(0.02) / 0.004), a, 0.9)
-    k += 1
-    a += 0.028 + 0.0022 * k
-save("gift_ratchet", y, 0.55)
-d = 0.62
-t = t_(d)
-save("gift_error", (tone(np.where((t % 0.21) < 0.13, 233, 1e-3), d, "square") + tone(np.where((t % 0.21) < 0.13, 220, 1e-3), d, "saw")) * env(d, 0.005, 0.05), 0.42)
-y = np.zeros(int(SR * 1.4))
-for k in range(16):
-    put(y, bell(rng.choice([1568, 1760, 2093, 2349, 2637, 3136, 3520]), 0.6, 0.12), rng.uniform(0, 0.75) ** 1.3, rng.uniform(0.2, 0.6))
-save("gift_sparkle", verb(y, 0.9, 0.3), 0.6)
-# Jingle Bells, the first line, on little bells
-E, G, C, D_ = 1318.5, 1568.0, 1046.5, 1174.7
-q = 0.23
-y = np.zeros((int(SR * 4.4), 2))
-a = 0.0
-for f, b in ((E, 1), (E, 1), (E, 2), (E, 1), (E, 1), (E, 2), (E, 1), (G, 1), (C, 1.5), (D_, 0.5), (E, 4)):
-    for c, g in ((0, 0.9), (1, 1.0)):
-        put(y[:, c], bell(f, 1.0, 0.30), a, 0.5 * g)
-        put(y[:, c], bell(f / 2, 0.9, 0.22), a, 0.18)
-    s = filt(noise(0.09, 2), "high", 6000) * np.exp(-t_(0.09) / 0.02)[:, None]
-    put(y, s, a, 0.10)
-    a += b * q
-save("gift_jingle", y, 0.6)
-d = 0.5
-y = np.zeros(int(SR * d))
-for a, g in ((0, 1), (0.07, 0.7), (0.15, 0.85), (0.24, 0.5)):
-    w = 0.09
-    put(y, filt(noise(w), "band", (500, 4200)) * np.exp(-t_(w) / 0.018), a, g)
-save("gift_crunch", y, 0.7)
-
 # ------------------------------------------------------- the 64 controller's games
 def chip(f, d, duty=0.25, k=0.25):
     t = t_(d)

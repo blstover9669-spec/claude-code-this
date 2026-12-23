@@ -133,7 +133,9 @@ var season_due := -1.0
 const SEASON := 2026
 const SEASON_WAIT := 600.0
 ## (build 84) the 64 controller's games on the vents' TV
-var tv_games = null
+var tv_games: TVGames
+## (build 84) the Christmas presents in the vents
+var gifts: Gifts
 ## the DEATH dream (1 in 10 glowshrooms), and DEATH for good if it catches you
 var death_dream: DeathDream
 ## V2.3: Under construction until Monday (everyone but the owner)
@@ -1057,6 +1059,9 @@ func _build() -> void:
 	vents = Vents.new()
 	add_child(vents)
 	vents.setup(self)
+	gifts = Gifts.new()
+	add_child(gifts)
+	gifts.setup(self)
 	test_place = TestPlace.new()
 	add_child(test_place)
 	test_place.setup(self)
@@ -1067,6 +1072,9 @@ func _build() -> void:
 	countdown = Countdown.new()
 	add_child(countdown)
 	countdown.setup(self)
+	tv_games = TVGames.new()
+	add_child(tv_games)
+	tv_games.setup(self)
 	xmas_end = XmasEnd.new()
 	add_child(xmas_end)
 	xmas_end.setup(self)
@@ -1442,6 +1450,16 @@ func _attract(now: float) -> void:
 	camera.transform = Transform3D(Basis.looking_at(Vector3(0, 3.5, -1) - p, Vector3.UP), p)
 
 
+## The menus on X, A, Y and B. (Build 84: not while you're playing on the
+## vents' TV: the buttons are the game's then.)
+func _menus_step(dt: float, now: float) -> void:
+	if tv_games != null and tv_games.blocks():
+		return
+	for m in [modmenu, advmenu, devmenu, console, budget, testing]:
+		if m != null:
+			m.update(dt, now)
+
+
 func step(dt: float, now: float) -> void:
 	var view_pos: Vector3
 	var view_basis: Basis
@@ -1464,15 +1482,7 @@ func step(dt: float, now: float) -> void:
 			keep_head = false
 			player.rig_pos = last_head - player.rig_basis * player.head_local
 			player.reset_hands()
-		if modmenu:
-			modmenu.update(dt, now)
-		if advmenu:
-			advmenu.update(dt, now)
-		if devmenu:
-			devmenu.update(dt, now)
-		console.update(dt, now)
-		budget.update(dt, now)
-		testing.update(dt, now)
+		_menus_step(dt, now)
 		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
@@ -1488,15 +1498,7 @@ func step(dt: float, now: float) -> void:
 	elif mode == "vrsim":
 		if sim_step.is_valid():
 			sim_step.call(now, dt)
-		if modmenu:
-			modmenu.update(dt, now)
-		if advmenu:
-			advmenu.update(dt, now)
-		if devmenu:
-			devmenu.update(dt, now)
-		console.update(dt, now)
-		budget.update(dt, now)
-		testing.update(dt, now)
+		_menus_step(dt, now)
 		ropes.update(dt, now)
 		if player.room_mode:
 			player.update_room(dt, now)
@@ -1511,14 +1513,7 @@ func step(dt: float, now: float) -> void:
 		view_basis = player.head_basis
 	elif mode == "desktop":
 		_desk_input()
-		console.update(dt, now)
-		budget.update(dt, now)
-		testing.update(dt, now)
-		modmenu.update(dt, now)
-		if advmenu:
-			advmenu.update(dt, now)
-		if devmenu:
-			devmenu.update(dt, now)
+		_menus_step(dt, now)
 		player.desk_panel = console.open or budget.open or testing.open or modmenu.open or (advmenu != null and advmenu.open)
 		var wview: String = wardrobe.view if player.room_mode and wardrobe.active else ""
 		if player.room_mode and wardrobe.active and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
@@ -1564,6 +1559,8 @@ func step(dt: float, now: float) -> void:
 		ui.set_row_icons(net.in_room() and voice.on)
 		notalone.update(dt, now)
 		vents.update(dt, now)
+		gifts.update(dt, now)
+		tv_games.update(dt, now)
 		test_place.update(dt, now)
 		og_stand.update(dt, now)
 		countdown.update(dt, now)
@@ -2343,6 +2340,98 @@ func _setup_shot() -> void:
 				_look(Vents.HALL + Vector3(5.2, 1.7, 1.7), Vents.HALL + Vector3(-6.0, 0.8, -0.6))
 			else:
 				_look(Vents.HALL + Vector3(Vents.TV_X, 1.2, 1.3), Vents.HALL + Vector3(Vents.TV_X, 1.4, -2.2))
+		"vents_gifts", "vents_gifts_open":
+			# (build 84) the presents in the vents, as you come in (open:
+			# Pickles' just opened)
+			mode = "freecam"
+			Roles.test_owner_id = identity.id
+			Roles.test_owner_name_sha = "bossy".sha256_text()
+			player.pname = "BOSSY"
+			player.owned = PackedStringArray(["owner_badge"])
+			roles.refresh()
+			gifts.pretend = true
+			vents._load_hall()
+			vents.inside = true
+			if shot_view == "vents_gifts_open":
+				gifts.smack(gifts.boxes[1])
+				for t in range(26):
+					gifts.update(1.0 / 60.0, clock + t / 60.0)
+				gifts.set_process(false)
+			_look(Vents.HALL + Vector3(-1.0, 1.35, 0.75), Vents.HALL + Vector3(-1.75, 0.72, -2.0))
+		"tv_games", "tv_games_up", "tv_games_side":
+			# (build 84) playing on the vents' TV: --game=0 or 1, --screen=menu,
+			# count, play or over, --at=seconds into it, --two (up: just the TV;
+			# side: how it looks to someone else in there)
+			mode = "vrsim"
+			Roles.test_owner_id = identity.id
+			Roles.test_owner_name_sha = "bossy".sha256_text()
+			player.pname = "BOSSY"
+			player.owned = PackedStringArray(["owner_badge"])
+			roles.refresh()
+			player.visible = true
+			player.needs_spawn = false
+			player.head_local = Vector3(0, 1.6, 0)
+			player.head_basis_local = Basis.from_euler(Vector3(-0.16, 0, 0))
+			player.hands[0].local = player.head_local + Vector3(-0.115, -0.30, -0.36)
+			player.hands[1].local = player.head_local + Vector3(0.115, -0.30, -0.36)
+			for h in player.hands:
+				h.basis_local = Basis.from_euler(Vector3(0.45, 0, 0))
+			vents.enter()
+			player.yaw = 0.0
+			player.rig_basis = Basis.IDENTITY
+			player.rig_pos = Vents.HALL + Vector3(Vents.TV_X + 0.02, 1.25, 0.55) - player.head_local
+			player._update_head()
+			vents.set_item(Pad64.ITEM)
+			var tg_at := 12.0
+			var tg_game := 0
+			var tg_screen := "play"
+			for a in args:
+				if a.begins_with("--at="):
+					tg_at = float(a.substr(5))
+				elif a.begins_with("--game="):
+					tg_game = int(a.substr(7))
+				elif a.begins_with("--screen="):
+					tg_screen = a.substr(9)
+			seed(7)
+			var tg_two := "--two" in args
+			var tg_frame := func(st: Vector2, pa: bool) -> void:
+				clock += 1.0 / 60.0
+				tv_games.fake = {"stick": st, "a": pa, "b": false}
+				player.update_room(1.0 / 60.0, clock)
+				vents.update(1.0 / 60.0, clock)
+				tv_games.update(1.0 / 60.0, clock)
+				tv_games.heard[1] = clock
+			tg_frame.call(Vector2.ZERO, false)
+			tg_frame.call(Vector2.ZERO, true)
+			tv_games.game = tg_game
+			if tg_two:
+				tv_games.slots[1] = 1
+			for t in range(50):
+				tg_frame.call(Vector2.ZERO, false)
+			if tg_screen != "menu":
+				tg_frame.call(Vector2.ZERO, true)
+				var lazy := {"n": 0}
+				while tv_games.on and ((tg_screen == "count" and tv_games.gt < -1.4) or (tg_screen == "play" and tv_games.gt < tg_at and tv_games.screen != TVGames.OVER) or (tg_screen == "over" and tv_games.screen != TVGames.OVER)):
+					var rb := TVWorlds.robot(tv_games.world, tv_games.ps[0], tv_games.gt)
+					if tg_two and tv_games.gt >= 0.0:
+						var r2 := TVWorlds.robot(tv_games.world, tv_games.ps[1], tv_games.gt)
+						lazy["n"] = int(lazy["n"]) + 1
+						tv_games.world.sim(1, (r2[0] as Vector2) * 0.8, r2[1], 1.0 / 60.0, tv_games.gt, tv_games.ps[1])
+					if tg_screen == "over" and tv_games.gt > tg_at:
+						rb = [Vector2.ZERO, false]
+					tg_frame.call(rb[0], rb[1])
+				for t in range(50 if tg_screen == "over" else 1):
+					tg_frame.call(Vector2.ZERO if tg_screen == "over" else tv_games.fake["stick"], false)
+			tv_games.vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			mode = "freecam"
+			tv_games.set_process(false)
+			if shot_view == "tv_games_up":
+				_look(Vents.HALL + Vector3(Vents.TV_X, Vents.TV_Y, -0.96), Vents.HALL + Vector3(Vents.TV_X, Vents.TV_Y, -2.2))
+			elif shot_view == "tv_games_side":
+				_look(Vents.HALL + Vector3(Vents.TV_X - 2.6, 1.65, 1.5), Vents.HALL + Vector3(Vents.TV_X + 0.1, 1.15, -1.1))
+			else:
+				origin.transform = Transform3D.IDENTITY
+				camera.transform = Transform3D(player.head_basis_local, player.head)
 		"test_vent":
 			# the end of the vents: EXIT, and the Testing place vent left of it
 			mode = "freecam"
@@ -2892,6 +2981,50 @@ func _setup_shot() -> void:
 				sav.blink_at = 1e9
 				sav.update(0.016, 100.6)
 			_look(base2 + Vector3(0.55, 0.45, 2.6), base2 + Vector3(0.55, 0.25, 0.0))
+		"pad64", "pad64_back", "pad64_side":
+			# (build 84) Pickles' 64 CONTROLLER up close
+			mode = "freecam"
+			var pd := Pad64.new()
+			add_child(pd)
+			var pc := Vector3(0.5, ground_y(0.5, 15.2) + 1.2, 15.2)
+			pd.global_transform = Transform3D(Basis(Vector3.RIGHT, -0.35), pc)
+			if "--push" in args:
+				pd.push = Vector2(0.8, 0.5)
+				pd.a_down = true
+			pd.show_input()
+			match shot_view:
+				"pad64":
+					_look(pc + Vector3(0.0, 0.14, 0.34), pc + Vector3(0, -0.012, 0))
+				"pad64_side":
+					_look(pc + Vector3(-0.22, 0.10, 0.27), pc)
+				_:
+					_look(pc + Vector3(0.12, 0.05, -0.36), pc)
+		"gift_box", "gift_box_go":
+			# (build 84) FIN in his GIFT BOX (go: smacked, --at=seconds in)
+			mode = "freecam"
+			var g_at := 0.5
+			for a in args:
+				if a.begins_with("--at="):
+					g_at = float(a.substr(5))
+			var gh := Vector3(0.5, ground_y(0.5, 15.2) + 0.95, 15.2)
+			var gq := Quaternion(Vector3.UP, PI * 0.88)
+			var gb := Basis(gq)
+			var gav := RemoteAvatar.new()
+			add_child(gav)
+			gav.setup(level.meshes, fonts, level.phys, fx)
+			gav.set_role("", true, "OWNER", Roles.ROLE_INFO["OWNER"]["color"], true, true)
+			gav.set_profile("FIN", 0, GiftLooks.GIFT_BOX, "", false)
+			for t in range(6):
+				gav.push_pose(100.0 + t * 0.066, {"h": gh, "hq": gq, "l": gh + gb * Vector3(-0.42, -0.4, -0.1), "lq": gq,
+					"r": gh + gb * Vector3(0.42, -0.4, -0.1), "rq": gq})
+			gav.blink_at = 1e9
+			gav.update(0.016, 100.6)
+			var gn: GiftLooks.Hat = gav.cap_node
+			if shot_view == "gift_box_go":
+				gn.smack(sfx)
+			for t in range(int(g_at * 60.0)):
+				gn.step(1.0 / 60.0, 5.0 + t / 60.0)
+			_look(gh + Vector3(0.25, 0.45, 2.0), gh + Vector3(0, 0.22, 0))
 		"fin_avatar", "fin_avatar_cap":
 			# (build 82) FIN as everyone else sees him: the SHARK FIN (or his
 			# DEVELOPER cap) and the OWNER nametag

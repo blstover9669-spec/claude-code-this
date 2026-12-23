@@ -62,7 +62,9 @@ const SHARK_FIN := "sharkfin"
 const FIN_BLUE := Color("#8fb3c4")
 ## (build 82) everyone's special things on one SPECIAL BOARD: [id, name, color]
 const SPECIALS := [["pickles", "JAR OF PICKLES", Color("#7ed957")], ["banana", "THE BANANA", BANANA_YELLOW],
-	["banana_smile", "SMILING BANANA", BANANA_YELLOW], ["sharkfin", "SHARK FIN", FIN_BLUE]]
+	["banana_smile", "SMILING BANANA", BANANA_YELLOW], ["sharkfin", "SHARK FIN", FIN_BLUE],
+	# (build 84) from their Christmas presents: PICKLES', and FIN's
+	["pad64", "64 CONTROLLER", Color("#c5c8ce")], ["gift_box", "GIFT BOX", Color("#4dabf7")]]
 ## the owner's SIGNED IN board: rows a page, and its size
 const SI_ROWS := 8
 const SI_SIZE := Vector2(2.5, 1.55)
@@ -104,6 +106,12 @@ var tv_view: SubViewport
 var tv_cam: Camera3D
 var tv_screen: MeshInstance3D
 var tv_next := 0.0
+## (build 84) what it says over the TV, and is it the camera at the spawn
+## (or a game: TVGames)?
+var tv_label: Label3D
+var tv_live := true
+## the SPECIAL BOARD
+var special_board: Node3D
 ## no snow falling indoors (or underground): it's put back as it was outside
 var snow_hidden := false
 var snow_was := true
@@ -405,16 +413,10 @@ func _load_hall() -> void:
 	# for: Pickles' jar, spiritB's bananas, FIN's SHARK FIN; the owner (their
 	# own headsets) gets them all. Left of the MOD BOARD (between the two wall
 	# vents), or in its place without a mod rank.
-	var mine := special_ids()
-	if not mine.is_empty():
-		var n := mine.size()
-		var sb := _board(Vector3(-3.5 if mod else 0.0, 1.4, -hw + 0.02), "SPECIAL BOARD", Vector2(1.0, 0.3 + n * 0.2))
-		var by := (n - 1) * 0.1 - 0.05
-		for s in SPECIALS:
-			if mine.has(s[0]):
-				_btn(sb, s[0], s[1], Vector2(0, by), Vector2(0.78, 0.15), s[2])
-				by -= 0.2
+	_build_special(hw)
 	_build_tv(hw)
+	if main.gifts:
+		main.gifts.load_into(hall)
 	# (everything else in here is the mods')
 	if not mod:
 		_add_exit(hl)
@@ -457,6 +459,32 @@ func _load_hall() -> void:
 		_build_signed_in(hw)
 		_build_servers(hw)
 	_add_exit(hl)
+	_paint_buttons()
+
+
+func _build_special(hw: float) -> void:
+	var mine := special_ids()
+	if mine.is_empty():
+		return
+	var n := mine.size()
+	special_board = _board(Vector3(-3.5 if mod_ok() else 0.0, 1.4, -hw + 0.02), "SPECIAL BOARD", Vector2(1.0, 0.3 + n * 0.2))
+	var by := (n - 1) * 0.1 - 0.05
+	for s in SPECIALS:
+		if mine.has(s[0]):
+			_btn(special_board, s[0], s[1], Vector2(0, by), Vector2(0.78, 0.15), s[2])
+			by -= 0.2
+
+
+## (build 84) A present was opened: what was in it goes on the board.
+func rebuild_special() -> void:
+	if hall == null:
+		return
+	for s in SPECIALS:
+		buttons.erase(s[0])
+	if special_board != null and is_instance_valid(special_board):
+		special_board.queue_free()
+		special_board = null
+	_build_special(HALL_W * 0.5)
 	_paint_buttons()
 
 
@@ -507,15 +535,41 @@ func _build_tv(hw: float) -> void:
 	tv_screen.material_override = m
 	tv_screen.position = Vector3(TV_X, TV_Y, -hw + 0.092)
 	hall.add_child(tv_screen)
-	_label(hall, "LIVE: SPAWN", 0.0013, Vector3(TV_X, TV_Y + TV_SIZE.y * 0.5 + 0.14, -hw + 0.03), Color("#ff5a5a"))
+	tv_label = _label(hall, "LIVE: SPAWN", 0.0013, Vector3(TV_X, TV_Y + TV_SIZE.y * 0.5 + 0.14, -hw + 0.03), Color("#ff5a5a"))
 	tv_next = 0.0
+	tv_live = true
+
+
+## (build 84) The TV shows the spawn, or a game's picture.
+func show_live(live: bool, pic: Texture2D = null) -> void:
+	tv_live = live
+	if tv_screen != null and is_instance_valid(tv_screen):
+		(tv_screen.material_override as StandardMaterial3D).albedo_texture = tv_view.get_texture() if live else pic
+	tv_next = 0.0
+
+
+func _tv_words() -> void:
+	if tv_label == null or not is_instance_valid(tv_label):
+		return
+	var t := "LIVE: SPAWN"
+	var c := Color("#ff5a5a")
+	if not tv_live:
+		t = "NOW PLAYING"
+		c = Color("#c59bff")
+	elif main.tv_games != null and main.tv_games.near_tv():
+		t = "PRESS SPACE TO PLAY" if main.mode == "desktop" else "PRESS A TO PLAY"
+		c = Color("#8ce99a")
+	if tv_label.text != t:
+		tv_label.text = t
+		tv_label.modulate = c
 
 
 ## A new picture on the TV every so often.
 func _tv_step(now: float) -> void:
 	if tv_view == null or not is_instance_valid(tv_view):
 		return
-	if now >= tv_next:
+	_tv_words()
+	if now >= tv_next and tv_live:
 		tv_next = now + TV_EVERY
 		tv_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -525,6 +579,13 @@ func _tv_step(now: float) -> void:
 func _unload_hall() -> void:
 	if hall == null:
 		return
+	# (build 84) you stop playing on the TV, and the presents go with the room
+	if main.tv_games:
+		main.tv_games.hall_gone()
+	if main.gifts:
+		main.gifts.unload()
+	special_board = null
+	tv_label = null
 	hall.queue_free()
 	hall = null
 	si_board = null
@@ -555,6 +616,13 @@ func _paint_buttons() -> void:
 		var on: bool = player.hat == SHARK_FIN
 		(buttons[SHARK_FIN]["label"] as Label3D).text = "SHARK FIN" + (" (ON)" if on else "")
 		(buttons[SHARK_FIN]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if on else FIN_BLUE)
+	if buttons.has(Pad64.ITEM):
+		(buttons[Pad64.ITEM]["label"] as Label3D).text = "64 CONTROLLER" + (" (ON)" if item == Pad64.ITEM else "")
+		(buttons[Pad64.ITEM]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if item == Pad64.ITEM else Color("#c5c8ce"))
+	if buttons.has(GiftLooks.GIFT_BOX):
+		var worn: bool = player.hat == GiftLooks.GIFT_BOX
+		(buttons[GiftLooks.GIFT_BOX]["label"] as Label3D).text = "GIFT BOX" + (" (ON)" if worn else "")
+		(buttons[GiftLooks.GIFT_BOX]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if worn else Color("#4dabf7"))
 	if buttons.has("kickable"):
 		var kb: Dictionary = buttons["kickable"]
 		(kb["mesh"] as Node3D).visible = owner_rank()
@@ -990,11 +1058,25 @@ func set_item(id: String) -> void:
 		held = DeathLook.pickle_jar()
 	elif BANANAS.has(id):
 		held = DeathLook.banana(id)
+	elif id == Pad64.ITEM:
+		held = Pad64.new()
 	hammer_has_prev = false
 	if held:
 		player.hands[1].node.add_child(held)
 	_paint_buttons()
 	net.profile_changed()
+
+
+## (build 84) The 64 CONTROLLER in both your hands (on a computer: in front of
+## you).
+func _hold_pad(dt: float) -> void:
+	var l: Transform3D = player.hands[0].node.global_transform
+	var r: Transform3D = player.hands[1].node.global_transform
+	if main.mode == "desktop":
+		var c: Transform3D = main.camera.global_transform
+		l = c * Transform3D(Basis(Vector3.RIGHT, 0.35), Vector3(-0.12, -0.25, -0.48))
+		r = c * Transform3D(Basis(Vector3.RIGHT, 0.35), Vector3(0.12, -0.25, -0.48))
+	(held as Pad64).hold(l, r, dt)
 
 
 func press(id: String) -> void:
@@ -1018,6 +1100,18 @@ func press(id: String) -> void:
 		"banana", "banana_smile":
 			if spirit_ok():
 				set_item("" if item == id else id)
+		Pad64.ITEM:
+			# (build 84) Pickles' 64 CONTROLLER: in your hands, or put away
+			if pad_ok():
+				set_item("" if item == Pad64.ITEM else Pad64.ITEM)
+		GiftLooks.GIFT_BOX:
+			# (build 84) FIN's GIFT BOX: on your head, or off again
+			if gift_box_ok():
+				if not player.owned.has(GiftLooks.GIFT_BOX):
+					player.owned.append(GiftLooks.GIFT_BOX)
+				player.set_hat("" if player.hat == GiftLooks.GIFT_BOX else GiftLooks.GIFT_BOX)
+				main.save_shop()
+				_paint_buttons()
 		SHARK_FIN:
 			# (build 82) FIN's SHARK FIN: on your head (your hat), or off again
 			if fin_ok() and player.owned.has(SHARK_FIN):
@@ -1047,12 +1141,14 @@ func update(dt: float, now: float) -> void:
 		set_item("")
 	if BANANAS.has(item) and not spirit_ok():
 		set_item("")
+	if item == Pad64.ITEM and not pad_ok():
+		set_item("")
 	if not may:
 		if under:
 			pop_up()
 		if death:
 			set_death(false)
-		if item != "" and item != PICKLES and not BANANAS.has(item):
+		if item != "" and item != PICKLES and not BANANAS.has(item) and item != Pad64.ITEM:
 			set_item("")
 		# (V2.8.0: the Developer menu's GHOSTFUZZ is the developers' own)
 		if ghost_on and not (main.devmenu != null and main.devmenu.allowed()):
@@ -1063,7 +1159,10 @@ func update(dt: float, now: float) -> void:
 		and not (main.death_dream != null and main.death_dream.blocks_world())
 	if under:
 		_under_step()
-	_ghost_keys()
+	# (playing on the TV: the buttons and your hands are the game's)
+	var playing: bool = main.tv_games != null and main.tv_games.blocks()
+	if not playing:
+		_ghost_keys()
 	if ghost:
 		# (the game puts your arms back every frame)
 		for h in player.hands:
@@ -1073,8 +1172,11 @@ func update(dt: float, now: float) -> void:
 	if door.visible:
 		_poke_door(now)
 	if inside:
-		_poke_boards(now)
+		if not playing:
+			_poke_boards(now)
 		_tv_step(now)
+	if held is Pad64:
+		_hold_pad(dt)
 	if my_death:
 		DeathLook.animate(my_death, now)
 	if net.in_room() and (death or item != ""):
@@ -1494,6 +1596,18 @@ func fin_ok() -> bool:
 	return roles.main_owner() or is_fin() or free_pass()
 
 
+## (build 84) The 64 CONTROLLER: the owner (your own headsets) and Pickles,
+## nobody else, not even the NonSaver.
+func pad_ok() -> bool:
+	return roles.main_owner() or (is_pickles() and not free_pass())
+
+
+## (build 84) FIN's GIFT BOX: the owner (your own headsets) and FIN, like his
+## SHARK FIN.
+func gift_box_ok() -> bool:
+	return fin_ok()
+
+
 ## (build 82) What's yours on the SPECIAL BOARD (its button IDs, in order).
 func special_ids() -> Array:
 	var out := []
@@ -1503,6 +1617,11 @@ func special_ids() -> Array:
 		out.append_array(BANANAS.keys())
 	if fin_ok():
 		out.append(SHARK_FIN)
+	# (build 84) what was in your Christmas presents
+	if main.gifts:
+		for id in [Pad64.ITEM, GiftLooks.GIFT_BOX]:
+			if main.gifts.got(id):
+				out.append(id)
 	return out
 
 

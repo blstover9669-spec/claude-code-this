@@ -385,6 +385,11 @@ func _hand(i: int) -> Vector3:
 func _b_tap(now: float) -> void:
 	if not main.steamvr or main.mode != "vr":
 		return
+	if main.tv_games != null and main.tv_games.blocks():
+		# (build 84: B is the TV game's while you're playing one)
+		b_was = false
+		b_combo = true
+		return
 	var b := _button(1, &"by_button", "b")
 	if b and not b_was:
 		b_at = now

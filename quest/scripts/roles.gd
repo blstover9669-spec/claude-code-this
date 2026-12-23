@@ -113,8 +113,9 @@ const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec
 ## the DEVELOPER cap, but the OWNER nametag; and he wears only his own things:
 ## the SHARK FIN, that cap and that nametag (no other hats, no badges).
 const FIN_ID_SHA := "eb7c39c744bb8aad11df38d3bd89994fd405b52b7914d6618abe26351ad03ea2"
-## what FIN may wear: the SHARK FIN, the cap, the nametag
-const FIN_ITEMS := ["sharkfin", "role_hat", "nametag"]
+## what FIN may wear: the SHARK FIN, (build 84) the GIFT BOX from his Christmas
+## present, the cap, the nametag
+const FIN_ITEMS := ["sharkfin", "gift_box", "role_hat", "nametag"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -866,6 +867,10 @@ func keep_fin_things() -> void:
 		if player.badge_on:
 			player.set_badge_on(false)
 			changed = true
+	# (build 84) the GIFT BOX is FIN's and the owner's
+	if not may and player.hat == GiftLooks.GIFT_BOX:
+		player.set_hat("")
+		changed = true
 	if changed:
 		main.save_shop()
 

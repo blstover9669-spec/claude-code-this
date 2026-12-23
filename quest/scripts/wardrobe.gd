@@ -21,13 +21,13 @@ const CARD_H := 0.095
 const PILL_W := 0.125
 const PILL_H := 0.04
 ## everything in the shop, in order (cards that aren't available are hidden)
-const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin", "badge", "xmas_badge",
+const ITEMS := ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin", "gift_box", "badge", "xmas_badge",
 	"owner_badge", "og_badge", "role_badge", "nametag"]
 const NAMES := {"santa": "CHRISTMAS HAT", "candycane": "CANDY CANE", "xmas_badge": "CHRISTMAS BADGE", "owner_badge": "OWNER BADGE",
-	"og_badge": "OG BADGE", "role_badge": "ROLE BADGE", "nametag": "NAMETAG", "sharkfin": "SHARK FIN"}
+	"og_badge": "OG BADGE", "role_badge": "ROLE BADGE", "nametag": "NAMETAG", "sharkfin": "SHARK FIN", "gift_box": "GIFT BOX"}
 const FACE_BADGES := ["xmas_badge", "owner_badge", "og_badge", "role_badge"]
 ## COSMETICS has three tabs
-const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin"],
+const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin", "gift_box"],
 	"BADGES": ["badge", "xmas_badge", "owner_badge", "og_badge", "role_badge"], "NAMETAGS": ["nametag"]}
 ## the Terms of Service, shown once (and again whenever they change: bump this)
 const TOS_VERSION := 2
@@ -281,6 +281,11 @@ func _build_cosmetics_view() -> void:
 		elif id == "role_hat":
 			role_cap_stand = Node3D.new()
 			spin.add_child(role_cap_stand)
+		elif id == GiftLooks.GIFT_BOX:
+			var gb := GiftLooks.hat()
+			gb.scale = Vector3.ONE * 0.10
+			gb.position = Vector3(0, -0.022, 0)
+			spin.add_child(gb)
 		elif id == "nametag":
 			nametag_label = Label3D.new()
 			nametag_label.font = fonts["bold"]
@@ -369,7 +374,8 @@ func _available(id: String) -> bool:
 	if not only.is_empty() and not only.has(id):
 		return false
 	# (build 82) the SHARK FIN: FIN's and the owner's only
-	if id == Vents.SHARK_FIN:
+	# (build 84: and the GIFT BOX)
+	if id == Vents.SHARK_FIN or id == GiftLooks.GIFT_BOX:
 		return fin_hat_ok and player.owned.has(id)
 	if player.owned.has(id):
 		return true

@@ -434,6 +434,13 @@ func show_hat(id: String) -> void:
 				badge_font, true, BODY_LAYER)
 			body_mesh.add_child(role_cap_node)
 		return
+	if id == GiftLooks.GIFT_BOX:
+		# (build 84) FIN's GIFT BOX, from his Christmas present (only mirrors
+		# see it, so it's never in the way of your eyes)
+		hat_mesh.visible = false
+		role_cap_node = GiftLooks.hat(BODY_LAYER)
+		body_mesh.add_child(role_cap_node)
+		return
 	hat_mesh.visible = id != "" and hat_models.has("hatonly_" + id)
 	if hat_mesh.visible:
 		hat_mesh.mesh = hat_models["hatonly_" + id]

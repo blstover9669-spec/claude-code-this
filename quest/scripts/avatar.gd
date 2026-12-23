@@ -262,12 +262,18 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 	var cap_words := "DEVELOPER" if fin else Roles.badge_of(role)
 	var cap_col := Roles.DEV_COLOR if fin else role_color
 	var cap_key := ("%s|%s" % [cap_words, cap_col.to_html(false)]) if hat == "role_hat" and role != "" else ""
+	# (build 84) FIN's GIFT BOX (from his Christmas present)
+	if hat == GiftLooks.GIFT_BOX:
+		cap_key = hat
 	if cap_key != cap_id:
 		cap_id = cap_key
 		if cap_node:
 			cap_node.queue_free()
 			cap_node = null
-		if cap_key != "":
+		if cap_key == GiftLooks.GIFT_BOX:
+			cap_node = GiftLooks.hat()
+			body_mesh.add_child(cap_node)
+		elif cap_key != "":
 			cap_node = Badges.role_cap(cap_words, cap_col, badge_font, false)
 			body_mesh.add_child(cap_node)
 	var badge_key := badge + ("|" + role if badge == "role_badge" else "")
@@ -320,6 +326,8 @@ func set_vent_look(p_death: bool, p_item: String) -> void:
 			item_node = DeathLook.pickle_jar()
 		elif Vents.BANANAS.has(p_item):
 			item_node = DeathLook.banana(p_item)
+		elif p_item == Pad64.ITEM:
+			item_node = Pad64.new()
 		if item_node:
 			hands[1].add_child(item_node)
 
@@ -484,6 +492,8 @@ func _show_pose(pose: Dictionary, now: float) -> void:
 		var shoulder := body_c + out * 0.25 + Vector3(0, 0.02, 0)
 		# (the elbow bends down, out to the side, and a little back)
 		_arm(i, shoulder, hp, Vector3.DOWN + out * 0.6 - bb.z * 0.3)
+	if item_node is Pad64:
+		(item_node as Pad64).hold((hands[0] as Node3D).global_transform, (hands[1] as Node3D).global_transform)
 	if monk_on and monk:
 		monk.pose(head, Basis(pose["hq"] as Quaternion), pose["l"], pose["r"])
 	_talk_step(now)

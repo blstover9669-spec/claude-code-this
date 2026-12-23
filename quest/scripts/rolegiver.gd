@@ -566,10 +566,11 @@ func _make_ban_btn() -> Dictionary:
 	l.font = font
 	l.font_size = 64
 	l.modulate = Color.WHITE
-	l.outline_size = 8
+	l.outline_size = 6
 	l.outline_modulate = Color(0.3, 0, 0)
 	l.text = "BAN"
-	l.pixel_size = 0.00062
+	# (build 84) as big as the button takes: small, it read like "GAN"
+	l.pixel_size = GameUI.ROW_BTN.x * 0.86 / maxf(1.0, font.get_string_size("BAN", HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x)
 	l.position = Vector3(0, 0, 0.012)
 	mesh.add_child(l)
 	return {"mesh": mesh, "inside": [false, false], "cool": 0.0}

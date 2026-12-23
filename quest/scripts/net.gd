@@ -793,7 +793,7 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	# the SHARK FIN is his (and the owner's); and he wears only his own things
 	var fin_me: bool = Roles.is_fin_id(pid) or bool(ev.get("fn", p.get("fin_me", false)))
 	p["fin_me"] = fin_me
-	if p["hat"] == Vents.SHARK_FIN and not (fin_me or mine):
+	if p["hat"] in [Vents.SHARK_FIN, GiftLooks.GIFT_BOX] and not (fin_me or mine):
 		p["hat"] = ""
 	if fin_me and p["hat"] != "" and not p["hat"] in Roles.FIN_ITEMS:
 		p["hat"] = ""
@@ -813,7 +813,10 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	# (the owner's own headsets get both; DEVELOPERs neither)
 	var jar: bool = it == Vents.PICKLES and (mine or bool(p["pickles"]))
 	var banana: bool = Vents.BANANAS.has(it) and (mine or bool(p["spirit"]))
-	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana else ""
+	# (build 84) the 64 CONTROLLER: only Pickles' own ID and the owner's (their
+	# IDs were checked when they came in: nobody else can say it's theirs)
+	var pad: bool = it == Pad64.ITEM and pid != "" and (pid == Roles.pickles_id() or Roles.is_main_owner_id(pid))
+	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana or pad else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))
 	# (V2.1) they're the Monk
@@ -1359,6 +1362,13 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		if main.voice:
 			main.voice.hear(s, pkt)
 		return
+	if pkt[0] == TVGames.PKT:
+		# (build 84) someone playing on the vents' TV: on to everyone in there
+		if str(players[s].get("item", "")) == Pad64.ITEM and pkt.size() >= TVGames.HEAD and pkt.size() < 100:
+			pkt[1] = s
+			_tv_out(pkt, s)
+			main.tv_games.hear(s, pkt)
+		return
 	if pkt[0] == 1 and pkt.size() >= 2 + POSE_BYTES:
 		var p: Dictionary = players[s]
 		p["last_rx"] = now
@@ -1468,6 +1478,9 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 	if (pkt[0] == VoiceChat.PKT2 or pkt[0] == VoiceChat.PKT) and pkt.size() > 3:
 		if main.voice:
 			main.voice.hear(pkt[1], pkt)
+		return
+	if pkt[0] == TVGames.PKT and pkt.size() >= TVGames.HEAD:
+		main.tv_games.hear(pkt[1], pkt)
 		return
 	if pkt[0] == 2 and pkt.size() >= 2:
 		var count := pkt[1]
@@ -1623,6 +1636,31 @@ func _send_poses(now: float) -> void:
 		for w in watchers:
 			enet.set_target_peer(int(w))
 			enet.put_packet(b)
+
+
+## (build 84) What you're doing on the vents' TV, to everyone in there.
+func tv_send(pkt: PackedByteArray) -> void:
+	if test_mute or enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return
+	if mode == JOINED:
+		if watching:
+			return
+		enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+		enet.set_target_peer(1)
+		enet.put_packet(pkt)
+	elif mode == HOSTING:
+		_tv_out(pkt, 0)
+
+
+## Hosting: to everyone in the vents but whoever it's from.
+func _tv_out(pkt: PackedByteArray, from: int) -> void:
+	if test_mute:
+		return
+	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	for o in players:
+		if o != 0 and o != from and bool(players[o].get("vents", false)):
+			enet.set_target_peer(int(players[o]["peer"]))
+			enet.put_packet(pkt)
 
 
 # ================================================================== avatars
@@ -1817,7 +1855,9 @@ func profile_changed() -> void:
 		var ev := _profile_fields()
 		ev["t"] = "profile"
 		_send_event(1, ev)
-	elif mode == HOSTING:
+	elif mode == HOSTING and players.has(0):
+		# (build 84: not while the room's still opening: it takes you as you
+		# are when it's open)
 		players[0] = _me_entry().merged({"pose": players[0].get("pose", {})}, true)
 		_send_roster()
 

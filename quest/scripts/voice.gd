@@ -724,7 +724,8 @@ func _make_btn() -> Dictionary:
 	l.modulate = Color("#2a1640")
 	l.outline_size = 0
 	l.text = "MUTE"
-	l.pixel_size = 0.0005
+	# (build 84) bigger too, so MUTED just fits
+	l.pixel_size = GameUI.ROW_BTN.x * 0.88 / maxf(1.0, font.get_string_size("MUTED", HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x)
 	l.position = Vector3(0, 0, 0.012)
 	mesh.add_child(l)
 	return {"mesh": mesh, "label": l, "mat": mat, "inside": [false, false], "cool": 0.0}
