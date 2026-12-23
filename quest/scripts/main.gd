@@ -222,8 +222,8 @@ func _ready() -> void:
 		get_tree().create_timer(3.0).timeout.connect(real_gate.all_good)
 	elif real_failed:
 		get_tree().create_timer(3.0).timeout.connect(func() -> void: ui.toast("REAL SCRAMBLE couldn't start on this PC, so it's off", Color("#ffd43b"), true, 5.0))
-	if "--bake-mine" in args or "--bake-island" in args:
-		(mine_island if "--bake-mine" in args else next_map).bake()
+	if "--bake-mine" in args:
+		mine_island.bake()
 		get_tree().quit()
 		return
 	if "--selftest" in args:
@@ -2846,15 +2846,18 @@ func _setup_shot() -> void:
 					blink_t = -1.0
 					blink_mesh.visible = false
 					if qs == "island":
-						for i in range(60):
+						for i in range(200):
+							one.call()
+					elif qs == "isledrop":
+						for i in range(12):
 							one.call()
 					else:
 						# from outside, from above, over the edge, from the hill, below
 						mode = "freecam"
 						var c := NextMap.AT
-						var see: Array = {"isleside": [Vector3(38, 5, 34), Vector3(0, -5, 0)], "isletop": [Vector3(4, 62, 24), Vector3.ZERO],
-							"isleedge": [Vector3(19.5, 1.6, 3), Vector3(27, -3, 6)], "islehill": [Vector3(-9.5, 4.4, -8.5), Vector3(8, 0, 9)],
-							"isleunder": [Vector3(26, -15, 22), Vector3(0, -7, 0)], "islelow": [Vector3(6, 1.2, 9), Vector3(-9.5, 1.5, -8.5)]}[qs]
+						var see: Array = {"isleside": [Vector3(44, 9, 40), Vector3(0, -5, 0)], "isletop": [Vector3(4, 62, 24), Vector3.ZERO],
+							"isleedge": [Vector3(20.5, 1.8, 3), Vector3(28, -3, 8)], "isleunder": [Vector3(30, -20, 26), Vector3(0, -7, 0)],
+							"islelow": [Vector3(6, 1.2, 9), Vector3(-9.5, 1.0, -8.5)]}[qs]
 						_look(c + (see[0] as Vector3), c + (see[1] as Vector3))
 				else:
 					if want in ["blue", "title"] and xmas_end.phase == "white":

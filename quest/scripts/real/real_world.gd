@@ -284,32 +284,38 @@ func _elsewhere() -> bool:
 	return h.y > 130.0 or absf(h.x) > 260.0 or absf(h.z) > 260.0 or h.y < -600.0
 
 
-## (build 86) The island after the ending: the SHROOM MINE's real rock, earth
-## and grass, where isle() (NextMap.ISLE_FN) says; in two sizes, like the
-## Meadow's grass, so on something this big it never lines up with itself.
-const TWO_SIZES := """
-vec4 tri2(sampler2D t, vec3 p, vec3 q, vec3 w, float k) {
-	return mix(tri(t, p, w), tri(t, q, w), k);
-}
-vec4 tri2_n(sampler2D t, vec3 p, vec3 q, vec3 w, inout vec3 n, float k) {
-	vec3 n2 = n;
-	vec4 a = tri_n(t, p, w, n, 1.0);
-	vec4 b = tri_n(t, q, w, n2, 1.0);
-	n = normalize(mix(n, n2, k));
-	return mix(a, b, k);
-}
-"""
-
-
-func island_look(isle_fn: String) -> ShaderMaterial:
-	var c: String = RealLib.MINE.replace("//VARY", "//VARY" + isle_fn + TWO_SIZES)
-	for r in [["vec3 c0 = COLOR.rgb;", "vec3 c0 = isle(COLOR, wp).rgb;"], ["float dug = 1.0 - step(0.5, COLOR.a);", "float dug = 0.0;"],
-			["	float mid = n3(op * 0.37);", "	float mid = n3(op * 0.37);\n	vec3 q2 = vec3(op.x * 0.79 - op.z * 0.61, op.y, op.x * 0.61 + op.z * 0.79);\n	float alt = smoothstep(0.42, 0.58, n3(op * 0.17));"],
-			["tri_n(grass_n, op * 0.52, w, nn, 1.0)", "tri2_n(grass_n, op * 0.52, q2 * 0.31, w, nn, alt)"], ["tri(grass_a, op * 0.52, w)", "tri2(grass_a, op * 0.52, q2 * 0.31, w, alt)"],
-			["tri_n(rock_n, op * 0.40, w, nn, 1.0)", "tri2_n(rock_n, op * 0.40, q2 * 0.23, w, nn, alt)"], ["tri(rock_a, op * 0.40, w)", "tri2(rock_a, op * 0.40, q2 * 0.23, w, alt)"]]:
-		assert(c.contains(r[0]))
-		c = c.replace(r[0], r[1])
-	return RealLib.mat(c, {"rock": "cliff", "grass": "grass", "soil": "soil", "green": "green"})
+## (build 88) The Meadow once more with nothing on it, for the island after the
+## ending: its ground flat all over (no hill, no pond, no path, no trodden or
+## muddy spots), and its rock as it is.
+func bare_island() -> Array:
+	var out := []
+	for n in ["s0_ground", "s0_cliff"]:
+		var mi := MeshInstance3D.new()
+		var src: MeshInstance3D = meshes[n]
+		mi.mesh = src.mesh
+		mi.material_override = src.material_override
+		# (your shadow falls on it; its own would only draw lines on the grass)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if n == "s0_ground":
+			var arr := src.mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var c: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+			for i in range(v.size()):
+				if Vector2(v[i].x, v[i].z).length() < 23.2:
+					v[i].y = 0.02 * sin(v[i].x * 0.9 + sin(v[i].z * 0.6)) * sin(v[i].z * 0.8)
+					nn[i] = Vector3.UP
+					c[i] = Color(1.0, c[i].g * 0.6, 0.0, 0.0)
+				else:
+					c[i] = Color(c[i].r, c[i].g, 0.0, 0.0)
+			arr[Mesh.ARRAY_VERTEX] = v
+			arr[Mesh.ARRAY_NORMAL] = nn
+			arr[Mesh.ARRAY_COLOR] = c
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			mi.mesh = am
+		out.append(mi)
+	return out
 
 
 ## (build 86) On the island after the ending: never any snow there (it can

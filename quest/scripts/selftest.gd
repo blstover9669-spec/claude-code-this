@@ -718,7 +718,7 @@ func _season_check() -> Dictionary:
 	res["words_over_bar_under_title"] = et.title.position.y > EndTitle.LOAD_Y and EndTitle.LOAD_Y > EndTitle.BAR_Y
 	phase.call("title", 6.0)
 	var half_full: float = et.shown
-	var ready_early: bool = m.next_map.ground != null and m.next_map.shown != null and not m.next_map.shown.visible and not m.next_map.inside
+	var ready_early: bool = m.next_map.shown != null and not m.next_map.shown.visible and not m.next_map.inside
 	phase.call("title", 8.4)
 	res["bar_fills"] = half_full > 0.2 and half_full < 0.9 and et.shown == 1.0
 	until.call(999.0)
@@ -805,7 +805,11 @@ func _season_check() -> Dictionary:
 	for i in range(20):
 		P.update_desktop(DT, now, inp)
 		now += DT
-	# on the island: walk, and off its edge
+	# on the island: land, walk, and off its edge
+	for i in range(200):
+		P.update_desktop(DT, now, inp)
+		m.next_map.update(DT, now)
+		now += DT
 	var iw := P.head
 	inp["fwd"] = 1.0
 	for i in range(90):
@@ -813,7 +817,7 @@ func _season_check() -> Dictionary:
 		m.next_map.update(DT, now)
 		now += DT
 	var isle_walk := Vector2(P.head.x - iw.x, P.head.z - iw.z).length()
-	var isle_y: float = P.head.y - m.next_map.top_at(P.head.x, P.head.z)
+	var isle_y: float = P.head.y - NextMap.AT.y
 	var fell_was: int = m.next_map.falls
 	for i in range(3000):
 		P.update_desktop(DT, now, inp)
@@ -826,7 +830,7 @@ func _season_check() -> Dictionary:
 		P.update_desktop(DT, now, inp)
 		m.next_map.update(DT, now)
 		now += DT
-	var isle_back: bool = m.next_map.falls == fell_was + 1 and m.next_map.inside and P.head.distance_to(NextMap.AT) < 4.0
+	var isle_back: bool = m.next_map.falls == fell_was + 1 and m.next_map.inside and P.head.distance_to(P.spawn_point) < 3.0
 	res["keyboard_white_map"] = on_white
 	res["keyboard_title"] = in_title
 	res["keyboard"] = {"starts": ok, "flies": fly_far, "stands": dy > -1.0 and dy < 1.5, "walks_on_it": walked > 0.5 and walked < 6.0, "falls": dy2 < dy - 1.5,
@@ -884,78 +888,69 @@ func _season_check() -> Dictionary:
 	return res
 
 
-## (build 86) The island after the ending: solid, no holes in what you see,
-## what you see is where it's solid, nothing else there, falling off puts you
-## back on it, and rounds on the map don't count you in.
+## (build 88) The island after the ending: the map's own main island, as solid
+## as there, nothing on it, nothing else around, no looking through it from
+## below; falling off puts you back on it, and rounds on the map don't count
+## you in.
 func _island_check(ph: Phys) -> Dictionary:
 	var res := {}
 	var im: NextMap = m.next_map
 	var c := NextMap.AT
-	# you land on it and stay
-	for i in range(200):
+	# you drop onto it and stay
+	res["you_drop_in_m"] = snappedf(P.head.y - c.y, 0.1)
+	for i in range(300):
 		P.update_vr(DT, now)
 		im.update(DT, now)
 		now += DT
-	res["you_stand_on_it"] = P.head.distance_to(c) < 4.0 and P.head.y > c.y + 0.1 and P.head.y < c.y + 2.0
-	res["spawn_is_there"] = P.spawn_point.distance_to(c) < 4.0
-	# how big it is, and how it's joined up: every edge of every facet has
-	# exactly one other facet on it (a hole would leave one alone)
-	var lo := Vector3.INF
-	var hi := -Vector3.INF
-	var edges := {}
-	var ids := {}
-	var tris := 0
-	var far_off := 0.0
-	var off_sum := 0.0
-	var off_n := 0
-	var arr := (im.shown.mesh as ArrayMesh).surface_get_arrays(0)
+	res["you_stand_on_it"] = P.head.y > c.y + 0.1 and P.head.y < c.y + 2.0 and Vector2(P.head.x - c.x, P.head.z - c.z).length() < NextMap.SIDE + 22.0
+	res["spawn_is_there"] = P.spawn_point.distance_to(c + m.level.spawn) < 2.0
+	# the same triangles as the map's island, and the ring that closes it
+	var arr := ((im.shown.get_child(0) as MeshInstance3D).mesh as ArrayMesh).surface_get_arrays(0)
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var vn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-	var inside_out := 0
-	tris += v.size() / 3
-	for t in range(0, v.size(), 3):
-		var k := [0, 0, 0]
-		for j in range(3):
-			var p := v[t + j]
-			lo = lo.min(p)
-			hi = hi.max(p)
-			var key := Vector3i((p * 400.0).round())
-			if not ids.has(key):
-				ids[key] = ids.size()
-			k[j] = ids[key]
-		for j in range(3):
-			var e := Vector2i(k[j], k[(j + 1) % 3])
-			edges[e] = int(edges.get(e, 0)) + 1
-		# (seen from outside, and lit from there)
-		var fn := (v[t + 2] - v[t]).cross(v[t + 1] - v[t])
-		if fn.length() > 0.002 and fn.normalized().dot(vn[t]) < 0.7:
-			inside_out += 1
-		if t % 60 == 0:
-			var q := (v[t] + v[t + 1] + v[t + 2]) / 3.0 + c
-			var off := absf(ph.sdf(q.x, q.y, q.z, ph.gather(q.x, q.y, q.z, 1.0)))
-			far_off = maxf(far_off, off)
-			off_sum += off
-			off_n += 1
-	var alone := 0
-	for e: Vector2i in edges:
-		if e.x != e.y and int(edges[e]) != int(edges.get(Vector2i(e.y, e.x), 0)):
-			alone += 1
-	res["size_m"] = [snappedf(hi.x - lo.x, 0.1), snappedf(hi.y - lo.y, 0.1), snappedf(hi.z - lo.z, 0.1)]
-	res["big"] = hi.x - lo.x > 40.0 and hi.z - lo.z > 40.0 and hi.y - lo.y > 12.0
-	res["facets"] = tris
-	res["edges_alone"] = alone
-	res["no_holes"] = alone == 0 and tris > 5000
-	res["facets_inside_out"] = inside_out
-	res["none_inside_out"] = inside_out == 0
-	res["solid_where_you_see_it_cm"] = [snappedf(100.0 * off_sum / off_n, 0.1), snappedf(far_off * 100.0, 0.1)]
-	res["solid_where_you_see_it"] = far_off < 0.08 and off_sum / off_n < 0.02
-	res["solid_inside"] = ph.sdf(c.x, c.y - 2.0, c.z, ph.gather(c.x, c.y - 2.0, c.z, 1.0)) < -1.0
+	var same := v.size() > NextMap.CORNERS
+	var most := 0.0
+	var top := -INF
+	for i in range(NextMap.CORNERS):
+		same = same and v[i].is_equal_approx(m.level.solid_verts[i])
+		most = maxf(most, Vector2(v[i].x, v[i].z).length())
+		top = maxf(top, v[i].y)
+	res["same_as_on_the_map"] = same
+	res["wide_m"] = snappedf(most * 2.0, 0.1)
+	res["flat_and_bare"] = top < 0.05
+	res["one_piece_only"] = im.shown.get_child_count() == 1
+	# (from below, all around: rock everywhere, no sky in between)
+	var through := 0
+	for k in range(48):
+		var a := TAU * k / 48.0
+		var from := Vector3(cos(a) * 27.0, -9.0, sin(a) * 27.0)
+		var to_ := Vector3(cos(a) * 23.6, -2.0, sin(a) * 23.6)
+		var hit := false
+		for t in range(0, v.size(), 3):
+			if v[t].distance_squared_to(to_) > 36.0:
+				continue
+			if (v[t + 2] - v[t]).cross(v[t + 1] - v[t]).dot(to_ - from) < 0.0 and Geometry3D.ray_intersects_triangle(from, (to_ - from).normalized(), v[t], v[t + 1], v[t + 2]) != null:
+				hit = true
+				break
+		if not hit:
+			through += 1
+	res["see_through_from_below"] = through
+	res["closed_below"] = through == 0
+	# as solid as the map's: the same numbers all around it
+	var far_off := 0.0
+	var r2 := RandomNumberGenerator.new()
+	r2.seed = 5
+	for i in range(400):
+		var q := Vector3(r2.randf_range(-26, 26), r2.randf_range(-18, 3), r2.randf_range(-26, 26))
+		var there := ph.sdf(q.x + c.x, q.y + c.y, q.z + c.z, im.cols)
+		far_off = maxf(far_off, absf(there - minf(ph.sdf_one(0, q.x, q.y, q.z), ph.sdf_one(1, q.x, q.y, q.z))))
+	res["solid_like_on_the_map"] = far_off < 0.001 and im.cols.size() == 2
+	res["solid_inside"] = ph.sdf(c.x, c.y - 6.0, c.z, ph.gather(c.x, c.y - 6.0, c.z, 1.0)) < -1.0
 	# nothing else anywhere near it: every mesh, sprite and text in the game
 	var others := []
 	var box := AABB(c - Vector3(150, 150, 150), Vector3(300, 300, 300))
 	for n in m.find_children("*", "GeometryInstance3D", true, false):
 		var g := n as GeometryInstance3D
-		if not g.is_visible_in_tree() or g == im.shown or m.origin.is_ancestor_of(g) or P.is_ancestor_of(g) \
+		if not g.is_visible_in_tree() or im.shown.is_ancestor_of(g) or m.origin.is_ancestor_of(g) or P.is_ancestor_of(g) \
 				or m.fx.is_ancestor_of(g) or g == m.level.sky:
 			continue
 		if (g.global_transform * g.get_aabb()).intersects(box):
@@ -966,8 +961,8 @@ func _island_check(ph: Phys) -> Dictionary:
 	m.level.set_night(1.0)
 	res["no_fireflies_at_night"] = not m.level.fireflies.visible
 	m.level.set_night(0.0)
-	var code: String = (im.shown.material_override as ShaderMaterial).shader.code
-	res["its_own_look"] = code.contains("isle(COLOR") and code.contains("detailed(made.rgb") and not code.contains("wpos, true)") and not code.contains("snowy(")
+	var code: String = ((im.shown.get_child(0) as MeshInstance3D).material_override as ShaderMaterial).shader.code
+	res["green_no_snow_no_flowers"] = code.contains("detailed(COLOR.rgb") and not code.contains("wpos, true)") and not code.contains("snowy(")
 	# a round on the map below isn't yours, and its lava doesn't light you
 	m.game._rebuild_ents(true)
 	res["not_in_the_maps_rounds"] = not m.game.ents.has(P) and Game._away(P)
@@ -991,7 +986,7 @@ func _island_check(ph: Phys) -> Dictionary:
 		P.update_vr(DT, now)
 		im.update(DT, now)
 		now += DT
-	res["fall_off_and_youre_back"] = fell and im.falls == 1 and im.inside and P.head.distance_to(c) < 4.0
+	res["fall_off_and_youre_back"] = fell and im.falls == 1 and im.inside and P.head.distance_to(P.spawn_point) < 3.0
 	res["it_says_island"] = m.ui.toast_text.contains("Back to the island")
 	return res
 

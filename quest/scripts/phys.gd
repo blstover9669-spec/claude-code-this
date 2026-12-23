@@ -293,6 +293,28 @@ func add_grid(vt: VoxelTerrain, mat: String) -> int:
 	return i
 
 
+## (build 88) The same upright cylinder or (half) ellipsoid once more, moved by
+## that much (an island's top and its rock).
+func copy(i: int, by: Vector3) -> int:
+	assert(ctype[i] == CYL or ctype[i] == ELLIPSOID)
+	var k := count
+	count += 1
+	ctype.append(ctype[i])
+	cmat.append(cmat[i])
+	cslip.append(cslip[i])
+	cbounce.append(cbounce[i])
+	cx.append(cx[i] + by.x)
+	cy.append(cy[i] + by.y)
+	cz.append(cz[i] + by.z)
+	cbr.append(cbr[i])
+	for j in range(13):
+		cp.append(cp[i * 13 + j])
+	cneg.append(cneg[i])
+	crot.append(crot[i])
+	_tail_add(k)
+	return k
+
+
 ## Put any collider far out of the way (gone, for good or until moved back).
 func park(i: int) -> void:
 	cx[i] = 0.0

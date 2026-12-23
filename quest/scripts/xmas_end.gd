@@ -10,7 +10,7 @@ extends Node3D
 ## dark blue sky. On top of the big mushroom in the middle there's a swirl of
 ## glitchy blue particles (JoinBack): climb up and go in. Your screen turns
 ## blue, then black, and there's SHROOM SCRAMBLE with three of you and a
-## loading bar (EndTitle), which loads the next map (NextMap: only an island,
+## loading bar (EndTitle), which loads the next map (NextMap: the main island
 ## with nothing on it, for now). None of it is saved: the next start is the
 ## normal map without snow.
 ##
@@ -1052,7 +1052,7 @@ func _into_next() -> void:
 	level.env.fog_depth_begin = saved["fog"][0]
 	level.env.fog_depth_end = saved["fog"][1]
 	level.set_night(level.night)
-	main.next_map.enter(dir)
+	main.next_map.enter()
 	main.blink()
 	_finish()
 
