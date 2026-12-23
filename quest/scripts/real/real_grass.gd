@@ -7,6 +7,8 @@ extends Node3D
 ## only some are drawn, wider, so it still looks full.
 
 const CHUNK := 4.0
+## (build 89) the new map has its own (set before build())
+var file := "grass.bin"
 const KINDS := ["grass", "p1", "p2", "p3", "p4", "p5", "p6"]
 ## how far each kind is drawn
 const FAR := [46.0, 40.0, 16.0, 45.0, 22.0, 22.0, 12.0]
@@ -154,7 +156,7 @@ func build(plant_meshes: Dictionary, snowy: bool) -> void:
 
 ## (in the background) grass.bin into what the graphics card wants.
 func _read() -> void:
-	var b := FileAccess.get_file_as_bytes(RealLib.DIR + "grass.bin")
+	var b := FileAccess.get_file_as_bytes(RealLib.DIR + file)
 	var n := b.decode_u32(4)
 	var o := 8
 	for c in range(n):

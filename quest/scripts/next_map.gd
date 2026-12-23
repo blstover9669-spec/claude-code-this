@@ -18,6 +18,8 @@ const NEAR := 300.0
 var main
 var steps: Array = []
 var asked := false
+var at_once := false
+var real_asked := false
 var task := -1
 var parsed := {}
 var done_steps := 0
@@ -71,8 +73,12 @@ func step() -> bool:
 		done_steps = 0
 		return false
 	var t0 := Time.get_ticks_usec()
-	(steps.pop_front() as Callable).call()
+	var r = (steps[0] as Callable).call()
 	took.append((Time.get_ticks_usec() - t0) / 1000.0)
+	if r is bool and not r:
+		# (not done yet: the same again next time)
+		return false
+	steps.pop_front()
 	done_steps += 1
 	if steps.is_empty():
 		parsed = {}
@@ -81,9 +87,13 @@ func step() -> bool:
 	return false
 
 
+## Now, all of it. (REAL SCRAMBLE's own map comes a moment later: till it's
+## there you see the normal one.)
 func all_at_once() -> void:
+	at_once = true
 	while not step():
 		pass
+	at_once = false
 
 
 func _steps() -> Array:
@@ -119,5 +129,9 @@ func _steps() -> Array:
 	if main.devmenu:
 		out.append(func() -> void: main.devmenu.map_changed())
 	if main.real:
-		out.append(func() -> void: main.real.map_changed())
+		out.append(func() -> bool:
+			if not real_asked:
+				real_asked = true
+				main.real.change_map()
+			return at_once or not main.real.changing)
 	return out

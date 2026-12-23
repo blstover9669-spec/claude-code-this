@@ -139,6 +139,15 @@ static func letters(parent: Node3D, font: Font, parts: Array, wide: float, c: Ve
 static func bulbs(parent: Node3D, a: Vector3, b: Vector3, sag: float, n: int, r := 0.034) -> void:
 	var st := GiftLooks._st()
 	var gl := GiftLooks._st()
+	bulbs_into(st, gl, a, b, sag, n, r)
+	_put(parent, st, _mat())
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	_put(parent, gl, m)
+
+
+static func bulbs_into(st: SurfaceTool, gl: SurfaceTool, a: Vector3, b: Vector3, sag: float, n: int, r: float) -> void:
 	var was := a
 	for i in range(1, n * 2 + 1):
 		var t := i / (n * 2.0)
@@ -149,11 +158,6 @@ static func bulbs(parent: Node3D, a: Vector3, b: Vector3, sag: float, n: int, r 
 			GiftLooks.add(st, GiftLooks.can(0.014, 0.03, 6), GiftLooks.at(p - Vector3(0, 0.018, 0)), DARK)
 			GiftLooks.add(gl, GiftLooks.ball(r, 8), GiftLooks.at(p - Vector3(0, 0.032 + r, 0)), BULBS[(i / 2) % BULBS.size()])
 		was = p
-	_put(parent, st, _mat())
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	_put(parent, gl, m)
 
 
 ## The scoreboard's: two tall mushrooms, a round plank behind it, the name on

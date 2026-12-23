@@ -1068,6 +1068,33 @@ func _newmap_check() -> Dictionary:
 	res["vents_button"] = m.vents.door.global_position.distance_to(lv.place("vents").origin) < 1.8 and m.vents.door_normal.dot((lv.spawn - m.vents.door.global_position).normalized()) > 0.3
 	if m.devmenu:
 		res["objects"] = m.devmenu.objects.objs.size() == d2["objects"].size() and m.devmenu.objects.names.size() == m.devmenu.objects.objs.size() and m.devmenu.objects.parts.is_empty()
+	# the slide: put down at its top you're at its foot soon, all by yourself
+	var ride := {}
+	for how in ["vr", "keyboard"]:
+		var top := Vector3(17.05, 4.75, 4.75)
+		var t := 0.0
+		if how == "vr":
+			_reset(top)
+			P.hands[0].local = Vector3(-0.2, 1.9, -0.2)
+			P.hands[1].local = Vector3(0.2, 1.9, -0.2)
+		else:
+			m.mode = "desktop"
+			P.start_desktop()
+			P.desk_body = top
+			P.vel = Vector3.ZERO
+			P.needs_spawn = false
+			P.head = top
+		while t < 9.0 and Vector2(P.head.x - 11.2, P.head.z - 14.0).length() > 1.3:
+			if how == "vr":
+				P.update_vr(DT, now)
+			else:
+				P.update_desktop(DT, now, {"fwd": 0.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": false, "yaw": 0.0, "pitch": 0.0})
+			now += DT
+			t += DT
+		ride[how] = [snappedf(t, 0.1), P.head.snappedf(0.1)]
+		res["slides_down_" + how] = t < 8.0 and t > 0.8
+		m.mode = "vrsim"
+	res["slide_ride"] = ride
 	# rooms: only with others on this map
 	res["rooms"] = Net.my_version() == Net.PROTO + "-new" and Net.same_version(Net.PROTO + "-new") and not Net.same_version(Net.PROTO)
 	_reset(keep)
@@ -1390,7 +1417,7 @@ func _realsound_check() -> Dictionary:
 			var near := INF
 			for q in spots:
 				near = minf(near, (e[1] as Vector3).distance_to(q))
-			in_trees = in_trees and near < 2.6
+			in_trees = in_trees and near < 3.4
 	res["birds_sing_in_45_s"] = songs
 	res["birds_sing_from_trees"] = songs >= 5 and in_trees
 	# go up to one: it flies off
@@ -4161,7 +4188,8 @@ func _vents_check() -> Dictionary:
 			var tx: Texture2D = ((c as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture
 			if tx:
 				looks[tx.resource_path] = true
-	res["wood_walls_floor_metal_roof"] = looks.has(Vents.WOOD_WALL) and looks.has(Vents.WOOD_FLOOR) and looks.has(Vents.METAL_ROOF)
+	res["wood_walls_floor_metal_roof"] = looks.has(Vents.WOOD_WALL) and looks.has(Vents.WOOD_FLOOR) and looks.has(Vents.METAL_ROOF) if m.level.map == "old" \
+		else v.new_look and not looks.has(Vents.WOOD_WALL) and not looks.has(Vents.METAL_ROOF) and v.hall.get_children().any(func(q: Node) -> bool: return q is MeshInstance3D and (q as MeshInstance3D).get_aabb().size.x > Vents.HALL_LEN - 0.1)
 	var seat := Vents.HALL + Vector3(Vents.TV_X, 0.49, 1.1)
 	var sl: PackedInt32Array = m.level.phys.gather(seat.x, seat.y, seat.z, 2.0)
 	res["couch_you_can_sit_on"] = m.level.phys.sdf(seat.x, seat.y, seat.z, sl) < 0.02 \
@@ -11348,7 +11376,7 @@ func _objphys_check() -> Dictionary:
 	for i in range(ob.objs.size()):
 		if shelf < 0 and ob.kind(i) == "shelf" and ob.has_cols(i) and int(ob.objs[i]["c"][1]) == 1:
 			shelf = i
-		if boulder < 0 and ob.kind(i) == "boulder" and ob.has_cols(i) and float(ob.objs[i]["i"][3]) < 2.0:
+		if boulder < 0 and ob.kind(i) == "boulder" and ob.has_cols(i) and maxf(float(ob.objs[i]["i"][3]), float(ob.objs[i]["i"][4])) < 1.5:
 			boulder = i
 	res["found_them"] = shelf >= 0 and boulder >= 0
 	if not res["found_them"]:

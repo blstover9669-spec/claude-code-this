@@ -109,9 +109,7 @@ func build(p_world) -> void:
 		h.bus = "RealSfx"
 		h.pitch_scale = 0.8
 		hands.append(h)
-	for n in world.meshes:
-		if String(n).get_slice("_", 1) == "leaf" and (String(n).begins_with("o") or String(n).begins_with("s")):
-			crowns.append(world.meshes[n])
+	_find_crowns()
 	for i in range(TREES):
 		var p := _spot("wind_leaf%d" % (i % 3), 3.0, 70.0)
 		trees.append({"p": p, "c": null, "k": 0.0})
@@ -444,6 +442,27 @@ func _closed_in(dt: float) -> void:
 
 func _crown(c: MeshInstance3D) -> AABB:
 	return c.global_transform * c.get_aabb()
+
+
+func _find_crowns() -> void:
+	crowns.clear()
+	for n in world.meshes:
+		if String(n).get_slice("_", 1).begins_with("leaf") and (String(n).begins_with("o") or String(n).begins_with("s")):
+			crowns.append(world.meshes[n])
+
+
+## (build 89) Another map: other trees, and the pond is somewhere else.
+func new_trees() -> void:
+	_find_crowns()
+	for t in trees:
+		t["c"] = null
+		t["k"] = 0.0
+	for q in singers:
+		(q["p"] as AudioStreamPlayer3D).stop()
+		q["c"] = null
+		q["left"] = 0
+	pond.position = RealWater.AT + Vector3(0, 0.05, 0)
+	frogs.position = RealWater.AT + Vector3(1.7, 0.1, 1.2)
 
 
 ## The nearest trees rustle, each when the gust gets to it.

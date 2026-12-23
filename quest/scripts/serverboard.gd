@@ -265,7 +265,7 @@ func refresh() -> void:
 			var mode_txt: String = r["mode"] + (" (playing)" if str(r.get("st", "")) != "" else "")
 			var lab := "%s  ·  %s  ·  %d/%d" % [r["name"], mode_txt, r["n"], r["max"]]
 			if not Net.same_version(r["v"]):
-				lab += "  ·  other map" if str(r["v"]).trim_suffix("-new") == Net.PROTO else "  ·  other version"
+				lab += "  ·  other map" if Net.other_map(r["v"]) else "  ·  other version"
 			elif full:
 				lab += "  ·  FULL"
 			buttons["r%d" % i]["label"].text = lab

@@ -1203,7 +1203,7 @@ func _build() -> void:
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
 	_christmas_badge()
-	print("Shroom Scramble started on %s, Christmas season %s" % [headset if headset != "" else (("a computer in SteamVR" if xr_on else "a computer") if pc else "the web"), "on" if xmas else "off"])
+	print("Shroom Scramble started on %s, the %s map, Christmas season %s" % [headset if headset != "" else (("a computer in SteamVR" if xr_on else "a computer") if pc else "the web"), level.map, "on" if xmas else "off"])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 
@@ -2242,9 +2242,9 @@ func _setup_shot() -> void:
 			net.fake_online = true
 			net.stun_then = ""
 			net.nat = "ok"
-			net.rooms = {"a1": {"name": "PIP's room", "mode": "TAG", "n": 3, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false},
-				"b2": {"name": "MOSS's room", "mode": "LAVA RISE", "n": 5, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false},
-				"c3": {"name": "ZUZU's room", "mode": "SWORD FIGHT", "n": 8, "max": 8, "v": Net.PROTO, "at": 1e9, "private": false}}
+			net.rooms = {"a1": {"name": "PIP's room", "mode": "TAG", "n": 3, "max": 8, "v": Net.my_version(), "at": 1e9, "private": false},
+				"b2": {"name": "MOSS's room", "mode": "LAVA RISE", "n": 5, "max": 8, "v": Net.my_version(), "at": 1e9, "private": false},
+				"c3": {"name": "ZUZU's room", "mode": "SWORD FIGHT", "n": 8, "max": 8, "v": Net.my_version(), "at": 1e9, "private": false}}
 			server_board.refresh()
 			# the PlayFab line at the bottom (here: PlayFab said no)
 			playfab.state = "failed"
@@ -2925,6 +2925,9 @@ func _setup_shot() -> void:
 						one.call()
 					while xmas_end.active:
 						one.call()
+						if real and real.changing:
+							# (REAL SCRAMBLE's own map takes real frames to load)
+							await get_tree().process_frame
 					blink_t = -1.0
 					dark_t = -1.0
 					blink_mesh.visible = false
@@ -2986,8 +2989,8 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			roles.is_owner = true
 			var t_now: float = net._now() + 9999.0
-			net.rooms = {"a1": {"name": "PIP's room", "mode": "TAG", "st": "playing", "n": 3, "max": 8, "v": Net.PROTO, "at": t_now, "private": false},
-				"b2": {"name": "MOSS's room", "mode": "HORROR", "st": "", "n": 2, "max": 8, "v": Net.PROTO, "at": t_now, "private": true},
+			net.rooms = {"a1": {"name": "PIP's room", "mode": "TAG", "st": "playing", "n": 3, "max": 8, "v": Net.my_version(), "at": t_now, "private": false},
+				"b2": {"name": "MOSS's room", "mode": "HORROR", "st": "", "n": 2, "max": 8, "v": Net.my_version(), "at": t_now, "private": true},
 				"c3": {"name": "NIB's room", "mode": "LAVA RISE", "st": "", "n": 1, "max": 8, "v": "1.8.0", "at": t_now, "private": false}}
 			vents._load_hall()
 			vents.update(0.016, 1.0)

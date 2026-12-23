@@ -685,6 +685,80 @@ void fragment() {
 }
 """
 
+## (build 89) painted wood, cloth, brass: its own color (UV2.x red, COLOR.gb),
+## how shiny in UV2.y, worn a little
+const PAINT := """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
+uniform float bounce_k = 1.0;
+//LIB
+//SNOW
+//VARY
+void fragment() {
+	vec3 c = vec3(UV2.x, COLOR.g, COLOR.b);
+	float a = n3(op * 0.9);
+	float b = n3(op * vec3(7.0, 7.0, 7.0));
+	float f = n3(op * 31.0);
+	c *= 0.74 + 0.34 * a + 0.20 * b;
+	// rubbed off here and there
+	float worn = smoothstep(0.70, 0.86, b * 0.6 + a * 0.5);
+	c = mix(c, vec3(0.36, 0.27, 0.18) * (0.6 + 0.6 * f), worn * 0.45 * step(UV2.y, 0.5));
+	vec3 fg = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 nn = bump(fg, n3g(op * 9.0) * 0.10 + n3g(op * 31.0) * 0.14 * UV2.y, 1.0);
+	float r = clamp(UV2.y + (b - 0.5) * 0.18, 0.12, 1.0);
+	float v = COLOR.r;
+	float s = snow_on(normalize(wn), wp, v);
+	snowed(c, nn, r, wp, VERTEX, s);
+	ALBEDO = c;
+	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+	ROUGHNESS = r;
+	SPECULAR = 0.45;
+	AO = v;
+	AO_LIGHT_AFFECT = 0.25;
+	EMISSION = bounced(c, nn, v) * bounce_k;
+}
+"""
+
+## (build 89) the new map's running water: a stream (UV2.x 0), a waterfall
+## (1), the end of the stream falling into the sky (2). UV: across it, meters
+## along it.
+const RUNNING := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specular_schlick_ggx;
+//LIB
+varying float kind;
+varying vec3 wt;
+varying vec3 wb;
+varying vec3 wn;
+void vertex() {
+	kind = UV2.x;
+	wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	wt = normalize(cross(vec3(0.0, 0.0, 1.0) + wn.yzx * 0.01, wn));
+	wb = cross(wn, wt);
+}
+void fragment() {
+	float fall = step(0.5, kind);
+	vec3 q = vec3(UV.x * mix(1.1, 1.7, fall), UV.y * mix(0.55, 0.16, fall) - TIME * mix(0.42, 0.85, fall), 0.37 + fall * 0.21);
+	float a = n3(q);
+	float b = n3(q * vec3(2.6, 2.2, 1.0) + vec3(0.3, -TIME * 0.21, 0.4));
+	float c = n3(q * vec3(6.1, 3.0, 1.0) + vec3(0.7, -TIME * 0.55, 0.1));
+	float edge = min(UV.x, 1.0 - UV.x) * 2.0;
+	float streak = a * 0.45 + b * 0.35 + c * 0.20;
+	// white where it falls, breaks and rubs along the stones
+	float foam = smoothstep(mix(0.62, 0.40, fall), mix(0.78, 0.66, fall), streak + (1.0 - smoothstep(0.0, 0.30, edge)) * 0.16);
+	vec3 g = n3g(q) * 0.5 + n3g(q * vec3(2.6, 2.2, 1.0) + vec3(0.3, -TIME * 0.21, 0.4)) * 0.6 + n3g(q * vec3(6.1, 3.0, 1.0)) * 0.3;
+	vec3 fg = normalize((INV_VIEW_MATRIX * vec4(FRONT_FACING ? NORMAL : -NORMAL, 0.0)).xyz);
+	vec3 nn = normalize(fg - (wt * g.x + wb * g.y) * mix(0.32, 0.55, fall));
+	float gone = step(1.5, kind) * smoothstep(3.0, 14.5, UV.y);
+	ALBEDO = mix(vec3(0.020, 0.055, 0.060), vec3(0.80, 0.86, 0.88), foam);
+	ROUGHNESS = mix(0.05, 0.55, foam);
+	SPECULAR = 0.5;
+	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+	BACKLIGHT = vec3(0.30, 0.38, 0.40) * fall * foam;
+	ALPHA = clamp(mix(0.52, 0.42, fall) + foam * 0.5, 0.0, 0.96) * smoothstep(0.0, 0.14, edge) * (1.0 - gone);
+}
+"""
+
 ## little mushrooms that glow in the dark (some really do)
 const GLOW := """
 shader_type spatial;
@@ -926,6 +1000,7 @@ render_mode cull_disabled, diffuse_lambert_wrap, specular_schlick_ggx, world_ver
 uniform sampler2D leaf_a : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D leaf_n : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float snow_k = 1.0;
+uniform vec4 bloom = vec4(0.0);
 //LIB
 //WIND
 varying vec3 sn;
@@ -970,6 +1045,9 @@ void fragment() {
 	// every branch its own green, a few turning
 	float hue = COLOR.g;
 	c *= mix(vec3(0.66, 0.80, 0.52), vec3(1.16, 1.10, 0.78), hue);
+	// (the new map's blossoms, and trees in autumn colors)
+	vec3 petal = bloom.rgb * mix(vec3(0.72, 0.60, 0.72), vec3(1.15, 1.12, 1.08), hue) * (0.42 + 2.3 * lum(a.rgb));
+	c = mix(c, petal, bloom.a);
 	c *= 0.80 + 0.36 * n3(wp * 0.07);
 	float v = COLOR.r * mix(0.55, 1.0, n.b);
 	float s = real_snow * snow_k * smoothstep(0.28, 0.62, g.y + nt.y * 0.10 + (n3(wp * 0.9) - 0.5) * 0.9 + (a.r - 0.3) * 0.4 - (1.0 - COLOR.r) * 0.35);
@@ -980,7 +1058,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
 	ROUGHNESS = mix(0.58, 0.78, s);
 	SPECULAR = 0.22 * COLOR.r;
-	BACKLIGHT = c * vec3(1.05, 1.15, 0.45) * mix(0.95, 0.35, s) * mix(0.35, 1.0, COLOR.r);
+	BACKLIGHT = c * mix(vec3(1.05, 1.15, 0.45), vec3(1.05, 0.75, 0.80), bloom.a) * mix(0.95, 0.35, s) * mix(0.35, 1.0, COLOR.r);
 	AO = v;
 	AO_LIGHT_AFFECT = 0.45;
 	EMISSION = bounced(c, nn, COLOR.r) * 0.55;
@@ -1162,5 +1240,11 @@ static func map_mats() -> Dictionary:
 		"petal": mat(PETAL),
 		"metal": mat(METAL),
 		"leaf": mat(LEAF, {"leaf": "leaves"}),
+		"leafp": mat(LEAF, {"leaf": "leaves"}, {"bloom": Vector4(0.86, 0.20, 0.42, 0.94)}),
+		"leafg": mat(LEAF, {"leaf": "leaves"}, {"bloom": Vector4(0.80, 0.42, 0.07, 0.85)}),
+		"leaft": mat(LEAF, {"leaf": "leaves"}, {"bloom": Vector4(0.10, 0.52, 0.44, 0.85)}),
+		"running": mat(RUNNING),
+		"paint": mat(PAINT),
+		"wall": mat(PAINT, {}, {"bounce_k": 0.45}),
 		"plant": mat(LEAF, {"leaf": "plants"}, {"snow_k": 0.7}),
 	}

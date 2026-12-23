@@ -881,7 +881,8 @@ func update_vr(dt: float, now: float) -> void:
 				_bounce(phys.rs_n, phys.rs_impact * 0.8, now, head)
 				bounced = true
 			elif phys.rs_ground:
-				var f := maxf(0.0, 1.0 - 9.0 * dt)
+				# (build 89: hardly anything stops you on the new map's slide)
+				var f := maxf(0.0, 1.0 - (0.25 if phys.cmat[phys.rs_ground_col] == "slide" else 9.0) * dt)
 				vel.x *= f
 				vel.z *= f
 				if phys.rs_impact > 2.5 and now - last_land > 0.3:
@@ -1160,6 +1161,8 @@ var desk_was_room := false
 var desk_freeze := false
 ## an owner panel is open: hold the left hand so it shows in front of you
 var desk_panel := false
+## (build 89) on the new map's slide
+var desk_sliding := false
 ## where the hands are drawn (resting hands are drawn bobbing but kept tucked in,
 ## so only a click's reach presses or touches things)
 var desk_show: Array = [Vector3.ZERO, Vector3.ZERO]
@@ -1248,6 +1251,11 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 	var accel := (38.0 if grounded else 9.0) * dt
 	var ax := wx * top - vel.x
 	var az := wz * top - vel.z
+	if grounded and desk_sliding:
+		# (on the slide: down you go, you can only steer a little)
+		accel = 5.0 * dt
+		ax = wx * 6.0 if fwd != 0.0 or strafe != 0.0 else 0.0
+		az = wz * 6.0 if fwd != 0.0 or strafe != 0.0 else 0.0
 	var al := sqrt(ax * ax + az * az)
 	if al > accel:
 		ax *= accel / al
@@ -1274,6 +1282,7 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 		var c := phys.rs_col
 		if phys.rs_ground:
 			desk_ground_t = now
+			desk_sliding = phys.cmat[phys.rs_ground_col] == "slide"
 		if absf(phys.rs_n.y) < 0.5:
 			desk_wall = true
 			desk_wall_n = phys.rs_n

@@ -17,6 +17,8 @@ const MIN_STEP := 0.003
 const MATS := {
 	"grass": [0.0, 0.0], "wood": [0.0, 0.0], "stone": [0.0, 0.0], "cap": [0.0, 0.0],
 	"shroom": [0.0, 1.0], "crystal": [0.8, 0.0], "leaf": [0.0, 0.0], "cloud": [0.0, 0.0],
+	# (build 89) the new map's slide
+	"slide": [0.97, 0.0],
 }
 
 var count := 0

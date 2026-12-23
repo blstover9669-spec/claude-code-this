@@ -5,6 +5,8 @@ extends Node3D
 ## you can play with people who don't have it.
 
 const MAP := "res://data/real/map.scn"
+## (build 89) the new map's (tools/real/make_map.py --new)
+const MAP_NEW := "res://data/real/map2.scn"
 
 var main
 var level: Level
@@ -62,54 +64,18 @@ func build() -> void:
 	await get_tree().process_frame
 	mats = RealLib.map_mats()
 	step.call(0.35, "the trees")
-	ResourceLoader.load_threaded_request(MAP)
-	var pr := []
-	while true:
-		var st := ResourceLoader.load_threaded_get_status(MAP, pr)
-		if st != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			break
-		progress = 0.35 + 0.35 * float(pr[0])
-		await get_tree().process_frame
-	var scn: PackedScene = ResourceLoader.load_threaded_get(MAP)
-	var map := scn.instantiate()
-	add_child(map)
-	map_root = map
-	for mi: MeshInstance3D in map.get_children():
-		var n := String(mi.name)
-		var bits := n.split("_")
-		if n.begins_with("p") or n.begins_with("q"):
-			# (one of each small plant: the grass puts them everywhere; a fish)
-			small[bits[0]] = mi.mesh
-			mi.queue_free()
-			continue
-		mi.material_override = mats[bits[1]]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		if bits[1] == "leaf" or bits[1] == "plant" or bits[1] == "gill":
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
-		if bits[1] in ["leaf", "plant"]:
-			mi.extra_cull_margin = 0.6
-		meshes[n] = mi
-		if n.begins_with("o"):
-			var i := int(bits[0].substr(1))
-			if not objects.has(i):
-				objects[i] = []
-			objects[i].append(mi)
+	await _load_map(0.35, 0.35)
 	step.call(0.75, "every blade of grass")
-	grass = RealGrass.new()
-	add_child(grass)
-	if not "--nograss" in OS.get_cmdline_user_args():
-		await grass.build(small, snowy)
-	print("REAL grass: ", grass.count)
+	await _grow_grass()
 	step.call(0.92, "the pond and its fish")
 	await get_tree().process_frame
-	water = RealWater.new()
-	add_child(water)
-	water.build(small["q1"], level.phys, snowy)
+	_fill_pond()
 	step.call(0.96, "the clouds")
 	await get_tree().process_frame
 	clouds = RealClouds.new()
 	add_child(clouds)
 	clouds.build(level)
+	_light_lamps()
 	_mine_look()
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 	# lava lights everything from underneath
@@ -143,6 +109,130 @@ func build() -> void:
 	step.call(1.0, "ready")
 	ready_now = true
 	_test_args()
+
+
+## The map itself, out of its file.
+func _load_map(from: float, share: float) -> void:
+	var file := MAP_NEW if level.map == "new" else MAP
+	ResourceLoader.load_threaded_request(file)
+	var pr := []
+	while true:
+		var st := ResourceLoader.load_threaded_get_status(file, pr)
+		if st != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			break
+		if share > 0.0:
+			progress = from + share * float(pr[0])
+		await get_tree().process_frame
+	var scn: PackedScene = ResourceLoader.load_threaded_get(file)
+	var map := scn.instantiate()
+	map.visible = shown or not ready_now
+	add_child(map)
+	map_root = map
+	for mi: MeshInstance3D in map.get_children():
+		var n := String(mi.name)
+		var bits := n.split("_")
+		if n.begins_with("p") or n.begins_with("q"):
+			# (one of each small plant: the grass puts them everywhere; a fish)
+			small[bits[0]] = mi.mesh
+			mi.queue_free()
+			continue
+		mi.material_override = mats[bits[1]]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var leafy := bits[1].begins_with("leaf")
+		if leafy or bits[1] == "plant" or bits[1] == "gill":
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		if leafy or bits[1] == "plant":
+			mi.extra_cull_margin = 0.6
+		meshes[n] = mi
+		if n.begins_with("o"):
+			var i := int(bits[0].substr(1))
+			if not objects.has(i):
+				objects[i] = []
+			objects[i].append(mi)
+
+
+func _grow_grass() -> void:
+	grass = RealGrass.new()
+	grass.file = "grass2.bin" if level.map == "new" else "grass.bin"
+	add_child(grass)
+	if not "--nograss" in OS.get_cmdline_user_args():
+		await grass.build(small, snowy)
+	print("REAL grass: ", grass.count)
+
+
+func _fill_pond() -> void:
+	RealWater.AT = RealWater.NEW_AT if level.map == "new" else RealWater.OLD_AT
+	water = RealWater.new()
+	add_child(water)
+	water.build(small["q1"], level.phys, snowy)
+
+
+## (build 89) The new map's lamps and its campfire really shine.
+var lamps: Array = []
+
+
+func _light_lamps() -> void:
+	for l in lamps:
+		(l[0] as Node).queue_free()
+	lamps = []
+	if level.map != "new":
+		return
+	for q in level.data["places"].get("lamps", []):
+		lamps.append([_lamp(Vector3(q[0], q[1], q[2]), Color(1.0, 0.72, 0.40) if float(q[3]) < 0.5 else Color(0.45, 0.85, 1.0), float(q[5])), 2.4 * float(q[4]), 0.0])
+	for f in level.data.get("fires", []):
+		lamps.append([_lamp(Vector3(f[0], float(f[1]) + 0.55, f[2]), Color(1.0, 0.45, 0.14), 8.0), 2.2, 1.0])
+
+
+func _lamp(at: Vector3, color: Color, reach: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.omni_range = reach
+	l.omni_attenuation = 1.3
+	l.light_specular = 0.4
+	l.shadow_enabled = false
+	add_child(l)
+	l.global_position = at
+	return l
+
+
+## (build 89) The ending brings the new map (NextMap): this one's real one in
+## place of the old one's, loaded while you see something else. Until it's
+## all there everything's the normal way.
+var changing := false
+
+
+func change_map() -> void:
+	changing = true
+	if shown:
+		show_real(false)
+	for n in [map_root, grass, water, clouds, ropes]:
+		if n:
+			(n as Node).queue_free()
+	map_root = null
+	meshes.clear()
+	objects.clear()
+	moved.clear()
+	small.clear()
+	level.phys.bowl = PackedFloat64Array()
+	main.ropes.real = null
+	await _load_map(0.0, 0.0)
+	await _grow_grass()
+	_fill_pond()
+	await get_tree().process_frame
+	clouds = RealClouds.new()
+	add_child(clouds)
+	clouds.build(level)
+	_light_lamps()
+	ropes = RealRopes.new()
+	add_child(ropes)
+	ropes.build(main.ropes, wind_now, mats["rope"])
+	sound.new_trees()
+	for n in [grass, water, clouds, ropes, map_root]:
+		(n as Node3D).visible = false
+	ropes.set_on(false)
+	water.set_deep(false)
+	changing = false
+	print("REAL: the new map")
 
 
 ## (test pictures) --noshadow, --nossao, --time= (seconds since sunrise)
@@ -258,6 +348,12 @@ func show_real(on: bool) -> void:
 	level.lava.material_override = lava_mat if on else lava_plain
 	if not on:
 		lava_light.visible = false
+	# (the stream and the waterfall: real water)
+	var running := level.get_node_or_null("world_flow") as MeshInstance3D
+	if running:
+		running.material_override = mats["running"] if on else level.flow_mat
+	for l in lamps:
+		(l[0] as Node3D).visible = on
 	level.sun.visible = not on
 	level.sky_fill.visible = not on
 	level.ground_fill.visible = not on
@@ -274,59 +370,14 @@ func show_real(on: bool) -> void:
 ## world, dreams, HORROR...): everything's the normal way there.
 func _elsewhere() -> bool:
 	var m = main
-	if m.xmas_end and m.xmas_end.world_off:
+	if changing or (m.xmas_end and m.xmas_end.world_off):
 		return true
 	if m.hollow.active or m.death_dream.owns_sky() or (m.horror and m.horror.owns_sky()):
 		return true
-	if m.mode == "freecam" or m.mode == "attract" or (m.next_map and m.next_map.inside):
+	if m.mode == "freecam" or m.mode == "attract":
 		return false
 	var h: Vector3 = m.player.head
 	return h.y > 130.0 or absf(h.x) > 260.0 or absf(h.z) > 260.0 or h.y < -600.0
-
-
-## (build 88) The Meadow once more with nothing on it, for the island after the
-## ending: its ground flat all over (no hill, no pond, no path, no trodden or
-## muddy spots), and its rock as it is.
-func bare_island() -> Array:
-	var out := []
-	for n in ["s0_ground", "s0_cliff"]:
-		var mi := MeshInstance3D.new()
-		var src: MeshInstance3D = meshes[n]
-		mi.mesh = src.mesh
-		mi.material_override = src.material_override
-		# (your shadow falls on it; its own would only draw lines on the grass)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if n == "s0_ground":
-			var arr := src.mesh.surface_get_arrays(0)
-			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-			var c: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-			for i in range(v.size()):
-				if Vector2(v[i].x, v[i].z).length() < 23.2:
-					v[i].y = 0.02 * sin(v[i].x * 0.9 + sin(v[i].z * 0.6)) * sin(v[i].z * 0.8)
-					nn[i] = Vector3.UP
-					c[i] = Color(1.0, c[i].g * 0.6, 0.0, 0.0)
-				else:
-					c[i] = Color(c[i].r, c[i].g, 0.0, 0.0)
-			arr[Mesh.ARRAY_VERTEX] = v
-			arr[Mesh.ARRAY_NORMAL] = nn
-			arr[Mesh.ARRAY_COLOR] = c
-			var am := ArrayMesh.new()
-			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-			mi.mesh = am
-		out.append(mi)
-	return out
-
-
-## (build 86) On the island after the ending: never any snow there (it can
-## still be on the map, when the owner tries the ending out), and no trees
-## around, so only the wind's to be heard. And back.
-func on_island(on: bool) -> void:
-	var s := snowy and not on
-	RenderingServer.global_shader_parameter_set("real_snow", 1.0 if s else 0.0)
-	sky.snowy = s
-	sound.snowy = s
-	sound.bare = on
 
 
 ## (build 84) The Christmas season just ended: the snow melts off everything,
@@ -495,6 +546,8 @@ func update(dt: float, cam: Vector3) -> void:
 		show_real(not there)
 	# (your look and everyone's is the real one everywhere)
 	fuzz.update(dt, cam, sky.night)
+	if changing:
+		return
 	sound.update(dt, cam, shown and main.loaded)
 	eat.update(dt)
 	if not shown:
@@ -546,6 +599,11 @@ func update(dt: float, cam: Vector3) -> void:
 	lava_light.light_energy = level.lava_k * (1.5 + 0.10 * sin(clock * 2.1) + 0.06 * sin(clock * 5.3))
 	level.fireflies.visible = n > 0.05 and not snowy and not level.bare
 	(level.fireflies.material_override as ShaderMaterial).set_shader_parameter("night", n)
+	# the lamps: brighter at night; the fire flickers
+	for l in lamps:
+		var li: OmniLight3D = l[0]
+		var k: float = 1.0 if float(l[2]) < 0.5 else 0.82 + 0.13 * sin(clock * 9.1) + 0.10 * sin(clock * 14.7 + 1.3) + 0.06 * sin(clock * 23.0)
+		li.light_energy = float(l[1]) * (1.0 if float(l[2]) < 0.5 else lerpf(0.55, 1.0, n)) * k
 
 
 ## The Developer menu moved, turned, sized or deleted something: the real one

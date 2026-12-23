@@ -334,6 +334,9 @@ static func _couch(at: Vector3, face: Vector3, w: float, frame: Material, soft: 
 ## wooden walls and floor, a metal roof with vents and lights, the MOD BOARD in
 ## the middle of the back wall, the TV right of it with two couches in front,
 ## EXIT at one end and the UNDERGROUND vent at the other.
+var new_look := false
+
+
 func _load_hall() -> void:
 	if hall != null:
 		return
@@ -372,28 +375,34 @@ func _load_hall() -> void:
 	parts += _couch(Vector3(TV_X - 1.75, 0, 0.0), Vector3(1, 0, 0), 1.8, frame, soft)
 	var ph: Phys = main.level.phys
 	var first := hall_cols.is_empty()
+	# (build 89) on the new map the same room looks like a cellar (NewLounge)
+	new_look = main.level.map == "new"
 	for i in range(parts.size()):
 		var pt: Array = parts[i]
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = pt[1]
-		mi.mesh = bm
-		mi.material_override = pt[2]
-		mi.position = pt[0]
-		hall.add_child(mi)
+		if not new_look or pt[2] == black:
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = pt[1]
+			mi.mesh = bm
+			mi.material_override = pt[2]
+			mi.position = pt[0]
+			hall.add_child(mi)
 		# the walls and things: made the first time, put back every time after
 		if first:
 			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, pt[3]))
 		else:
 			ph.set_box(hall_cols[i], HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY)
 	# a rug under the couches
-	var rug := MeshInstance3D.new()
-	var rm := BoxMesh.new()
-	rm.size = Vector3(3.9, 0.012, 2.9)
-	rug.mesh = rm
-	rug.material_override = Level.lambert(Color("#7a3443"))
-	rug.position = Vector3(TV_X - 0.35, 0.006, 0.15)
-	hall.add_child(rug)
+	if new_look:
+		NewLounge.build(hall)
+	else:
+		var rug := MeshInstance3D.new()
+		var rm := BoxMesh.new()
+		rm.size = Vector3(3.9, 0.012, 2.9)
+		rug.mesh = rm
+		rug.material_override = Level.lambert(Color("#7a3443"))
+		rug.position = Vector3(TV_X - 0.35, 0.006, 0.15)
+		hall.add_child(rug)
 	# vents in the walls and the roof, lights in the roof, orange strips along the top
 	var glow := Level.unshaded(DeathLook.EMBER)
 	var lamp := Level.unshaded(Color("#fff1d6"))
@@ -403,7 +412,7 @@ func _load_hall() -> void:
 			v.position = Vector3(x, 1.55, side * (hw - 0.005))
 			v.basis = Basis.looking_at(Vector3(0, 0, side), Vector3.UP)
 			hall.add_child(v)
-	for x in [-4.5, -1.5, 1.5, 4.5]:
+	for x in ([] if new_look else [-4.5, -1.5, 1.5, 4.5]):
 		var c := _vent_quad(Vector2(0.6, 0.6))
 		c.position = Vector3(x, HALL_H - 0.005, 0.9)
 		c.basis = Basis(Vector3.RIGHT, PI * 0.5)
@@ -415,7 +424,7 @@ func _load_hall() -> void:
 		l.material_override = lamp
 		l.position = Vector3(x, HALL_H - 0.015, -0.9)
 		hall.add_child(l)
-	for side in [-1.0, 1.0]:
+	for side in ([] if new_look else [-1.0, 1.0]):
 		var strip := MeshInstance3D.new()
 		var sm := BoxMesh.new()
 		sm.size = Vector3(HALL_LEN - 0.2, 0.04, 0.04)
@@ -662,6 +671,9 @@ func _board(pos: Vector3, title: String, size: Vector2) -> Node3D:
 	var b := Node3D.new()
 	hall.add_child(b)
 	b.position = pos
+	if new_look:
+		NewLounge.frame(b, size)
+		b.position.z -= signf(pos.z) * 0.03
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(size.x, size.y, 0.03)
@@ -1432,7 +1444,7 @@ func _paint_servers() -> void:
 		_sv_text(str(r["name"]), 0.00085, -0.86, y + 0.02, white)
 		var sub := "%s  ·  %d/%d%s" % [str(r["mode"]), int(r["n"]), int(r["max"]), "  ·  playing" if str(r["st"]) != "" else ""]
 		if not Net.same_version(r["v"]):
-			sub += "  ·  other version"
+			sub += "  ·  other map" if Net.other_map(r["v"]) else "  ·  other version"
 		_sv_text(sub, 0.00062, -0.86, y - 0.035, dim)
 		_sv_text("PRIVATE" if priv else "PUBLIC", 0.0007, 0.18, y, Color("#ffa94d") if priv else Color("#74c0fc"))
 		_btn(sv_rows, "sv_watch:" + id, "WATCH", Vector2(0.7, y), Vector2(0.3, 0.1), Color("#7bed9f"))

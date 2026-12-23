@@ -6,6 +6,9 @@ has it (recipe.json, from dump_recipe.mjs), close to its collisions, so it
 climbs the same. Writes <out>.bin/.json, which build_map.gd turns into Godot
 meshes.
 Usage: python3 tools/real/make_map.py <out> [--fast]
+       python3 tools/real/make_map.py <out> --new <dir> [--fast]
+(build 89) --new: the new map (recipe2.json and what tools/map2/run.sh left in
+<dir>); its own things are in new_things.py.
 """
 import json
 import os
@@ -21,8 +24,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 Q = os.path.join(HERE, "../../quest/data/")
 OUT = sys.argv[1]
 FAST = "--fast" in sys.argv
-R = json.load(open(HERE + "/recipe.json"))
-LV = json.load(open(Q + "level.json"))
+NEW = sys.argv[sys.argv.index("--new") + 1] if "--new" in sys.argv else os.environ.get("REAL_NEW", "")
+R = json.load(open(HERE + ("/recipe2.json" if NEW else "/recipe.json")))
+LV = json.load(open(Q + ("level2.json" if NEW else "level.json")))
 PL = json.load(open(HERE + "/plants.json"))
 CALLS = R["calls"]
 T0 = time.time()
@@ -96,7 +100,7 @@ def vnoise(x, y, z):
 
 # --------------------------------------------------------- the ground's shape
 POND = next(e["a"] for e in CALLS if e["f"] == "pond")          # x z gy rx rz
-HILL = next(e["a"] for e in CALLS if e["f"] == "hill")          # x z gy rx ry rz
+HILL = next((e["a"] for e in CALLS if e["f"] == "hill"), None)  # x z gy rx ry rz
 PLAZA = next(e["a"] for e in CALLS if e["f"] == "plaza")        # cx cz gy R
 STONES = np.array([e["a"][:5] for e in CALLS if e["f"] == "flatStone"])
 ## the pond's bed is part of a big round bowl: a ball of BOWL_R rolled along x
@@ -104,6 +108,15 @@ STONES = np.array([e["a"][:5] for e in CALLS if e["f"] == "flatStone"])
 ## shape out of the collisions)
 BOWL_R, BOWL_H, BOWL_L, WATER_Y = 4.0, 3.15, 0.6, -0.10
 TREES = [e["a"] for e in CALLS if e["f"] == "tree"]
+## (the new map) floors on the ground: the house's, and inside the great tree;
+## the stream over it
+FLOORS = []
+STREAM = None
+if NEW:
+    TREES = TREES + [[e["a"][0], e["a"][1], e["a"][2], 12.6, 2.6, 6.5] for e in CALLS if e["f"] == "greatTree"]
+    FLOORS = [(e["a"][0], e["a"][1], 5.75 if e["f"] == "house" else 1.95) for e in CALLS if e["f"] in ("house", "greatTree")]
+    q = np.array([[-13.4, -7.0], [-15.6, -4.4], [-18.6, -3.2], [-21.6, -3.6], [-24.0, -4.3]])
+    STREAM = np.concatenate([q[k] + (q[k + 1] - q[k]) * np.linspace(0, 1, 12)[:, None] for k in range(len(q) - 1)])
 
 
 def pond_y(x, z):
@@ -122,6 +135,12 @@ def ground_y(x, z, reg=0, detail=True):
     if detail:
         y = y + 0.022 * fbm(p * 0.45, 3) + 0.008 * perlin(p * 2.6)
     if reg == 0:
+        for fx, fz, fr in FLOORS:
+            y = y - 0.09 * smooth(fr, fr - 0.25, np.hypot(x - fx, z - fz))
+        if STREAM is not None:
+            from scipy.spatial import cKDTree
+            y = y - 0.10 * smooth(0.95, 0.45, cKDTree(STREAM).query(np.stack([np.ravel(x), np.ravel(z)], 1))[0].reshape(np.shape(x)))
+    if reg == 0 and HILL is not None:
         u, v = (x - HILL[0]) / HILL[3], (z - HILL[1]) / HILL[5]
         qq = 1 - u * u - v * v
         hy = HILL[2] + HILL[4] * 1.01 * np.sqrt(np.maximum(qq, 0)) + np.where(qq > 0, 0.03 * fbm(p * 0.9, 3), -0.5)
@@ -129,6 +148,7 @@ def ground_y(x, z, reg=0, detail=True):
         k = 0.10
         hh = np.clip(0.5 + 0.5 * (hy - y) / k, 0, 1)
         y = np.where(qq > -0.1, y + (hy - y) * hh + k * hh * (1 - hh), y)
+    if reg == 0:
         py = pond_y(x, z)
         k = 0.05
         hh = np.clip(0.5 - 0.5 * (py - y) / k, 0, 1)
@@ -152,6 +172,10 @@ def ground_paint(x, z, reg):
         path = np.maximum(path, 0.85 * (1 - smooth(0.30, 0.75, dd + 0.35 * n2)))
         py = pond_y(x, z)
         wet = 1 - smooth(-0.02, 0.22, py + 0.10 * n2)
+        for fx, fz, fr in FLOORS:
+            path = np.maximum(path, 1 - smooth(fr - 0.1, fr + 0.25, np.hypot(x - fx, z - fz)))
+        if STREAM is not None:
+            wet = np.maximum(wet, 1 - smooth(0.55, 1.05, cKDTree(STREAM).query(np.stack([x, z], 1))[0] + 0.2 * n2))
     # bare earth and old leaves round the trees' feet
     for t in TREES:
         if np.hypot(t[0] - REG[reg][0], t[1] - REG[reg][1]) > REG[reg][2] + 1:
@@ -304,8 +328,12 @@ def ell_dist(p, c, r):
     return np.where(k1 > 1e-6, k0 * (k0 - 1) / np.maximum(k1, 1e-6), -np.min(r))
 
 
-def leaves(balls, key, rng, dens, size, base_y, top_y, mat="leaf", holes=True):
+LEAF = "leaf"       # which leaves the next tree gets (the new map has pink ones)
+
+
+def leaves(balls, key, rng, dens, size, base_y, top_y, mat=None, holes=True):
     """Leafy branches over a tree's balls of leaves (each a bent card)."""
+    mat = mat or LEAF
     Cs = np.array([b[0] for b in balls])
     Rs = np.array([b[1] for b in balls])
     out = []
@@ -650,14 +678,16 @@ def flush_gills():
 
 def wart_patches(tx, y, tz, r, hh, key, rng, sp):
     """The white scraps on a fly agaric's cap (small and few on pink ones)."""
-    n = int((34 + 16 * r * r) if sp == 1.0 else (14 + 6 * r * r))
+    # (a roof's worth of cap: fewer, bigger ones)
+    big = r > 5
+    n = 95 if big else int((34 + 16 * r * r) if sp == 1.0 else (14 + 6 * r * r))
     done = []
     D, I0 = icosphere(1 if r < 1.7 else 2)
     for k in range(n * 3):
         ph = np.arccos(rng.uniform(0.10, 1.0))
         th = rng.uniform(0, 2 * np.pi)
         d = np.array([np.sin(ph) * np.cos(th), np.cos(ph), np.sin(ph) * np.sin(th)])
-        s = (0.028 + 0.075 * rng.random() ** 1.6) * min(1.9, 0.55 + r * 0.42) * (1.15 - 0.45 * np.sin(ph)) * (0.75 if sp == 3.0 else 1.0)
+        s = (0.028 + 0.075 * rng.random() ** 1.6) * min(1.9, 0.55 + r * 0.42) * (1.15 - 0.45 * np.sin(ph)) * (0.75 if sp == 3.0 else 1.0) * (4.6 if big else 1.0)
         c = d * [r, hh, r]
         if any(np.linalg.norm(c - q) < (s + t) * 0.95 for q, t in done):
             continue
@@ -1174,6 +1204,10 @@ def giant_flower(a, key, rng):
 
 # ==================================================================== build
 def build():
+    global LEAF
+    if NEW:
+        import new_things
+        new_things.load(sys.modules[__name__], NEW)
     regs = 0
     n_leaf = 0
     fars = -1
@@ -1189,6 +1223,9 @@ def build():
                 island(a[0], a[1], a[2], a[3], a[4], -1, "f%d" % fars, True)
             continue
         key = ("f%d" % fars) if not solid else None
+        LEAF = {"pink": "leafp", "gold": "leafg", "teal": "leaft"}.get(e.get("pal"), "leaf")
+        if NEW and new_things.make(i, key, rng):
+            continue
         if f == "hangingRoot":
             if not solid:
                 hanging_root(a, key, rng)
@@ -1211,16 +1248,17 @@ def build():
         elif f == "stump":
             stump(a, place(a[0], a[1]), rng, i)
         elif f == "lookoutTower":
-            lookout(a, "s0", rng)
+            here = place(a[0], a[1])
+            lookout(a, here, rng)
             for s in subs(i):
                 if s["f"] == "ladder":
-                    ladder(s["a"], "s0", rng)
+                    ladder(s["a"], here, rng)
         elif f == "flatStone":
-            flagstone(a, "s0", rng)
+            flagstone(a, place(a[0], a[2]), rng)
         elif f == "crystalPiece":
             crystal(a, place(a[0], a[2]), rng)
         elif f == "giantFlower":
-            giant_flower(a, "s0", rng)
+            giant_flower(a, place(a[0], a[1]), rng)
         elif f == "tinyShroom":
             x, y, z, s, colr, glow = a
             if glow:
@@ -1235,7 +1273,7 @@ def build():
     # the practice block: squared timbers stacked crosswise
     rng = np.random.default_rng(77)
     B = rot_y(0.35)
-    for lay in range(6):
+    for lay in range(0 if NEW else 6):
         cross = lay % 2
         Bk = B if not cross else rot_y(0.35 + np.pi / 2)
         for k in range(5):
@@ -1517,7 +1555,7 @@ def sky_seen(meshes, rays):
     global _RT
     import multiprocessing as mp
     import trimesh
-    solid = [m for n, m in meshes.items() if n.split("_")[1] not in ("leaf", "plant", "metal", "rope", "fish")]
+    solid = [m for n, m in meshes.items() if n.split("_")[1] [:4] not in ("leaf", "plan", "meta", "rope", "fish")]
     P = np.concatenate([m["p"] for m in solid])
     off = np.cumsum([0] + [len(m["p"]) for m in solid])[:-1]
     I = np.concatenate([m["i"].astype(np.int64) + o for m, o in zip(solid, off)])
@@ -1525,7 +1563,7 @@ def sky_seen(meshes, rays):
     _RT = trimesh.ray.ray_pyembree.RayMeshIntersector(trimesh.Trimesh(P, I, process=False, validate=False))
     _RT.intersects_any(np.zeros((1, 3)), np.array([[0, 1.0, 0]]))
     # (leaves and small plants have theirs already)
-    names = [n for n in meshes if n.split("_")[1] not in ("leaf", "metal", "plant", "fish")]
+    names = [n for n in meshes if n.split("_")[1] [:4] not in ("leaf", "meta", "plan", "fish")]
     jobs, where = [], []
     for name in names:
         m = meshes[name]

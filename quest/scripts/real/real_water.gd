@@ -5,7 +5,10 @@ extends Node3D
 ## ripples), as deep as it looks, with fish that swim about and flee from you.
 ## At Christmas there's ice round the edge.
 
-const AT := Vector3(-14.6, 0.0, 0.4)
+static var AT := Vector3(-14.6, 0.0, 0.4)
+## (build 89) where the pond is on the old map, and on the new one
+const OLD_AT := Vector3(-14.6, 0.0, 0.4)
+const NEW_AT := Vector3(-11.4, 0.0, -8.3)
 const WATER_Y := -0.10
 ## its bed: a ball this big rolled along x (tools/real/make_map.py has the same)
 const BOWL_R := 4.0

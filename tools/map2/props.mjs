@@ -235,6 +235,7 @@ export const hangLamp = logged('hangLamp', (ctx, x, y, z, len, tint = 0, s = 1) 
   const by = y - len;
   ctx.B.add('solid', prep(new THREE.ConeGeometry(0.2 * s, 0.14 * s, 8), MQ(x, by + 0.02, z), NEW.beam));
   ctx.B.add('glow', prep(new THREE.IcosahedronGeometry(0.15 * s, 1), MQ(x, by - 0.13 * s, z), tint ? PAL.lantern2 : PAL.lantern1));
+  if (ctx.solid) (ctx.places.lamps ||= []).push([x, by - 0.13 * s, z, tint ? 1 : 0, s, 7.5]);
 });
 
 // -------------------------------------------------------- the mushroom house
@@ -426,6 +427,7 @@ export const greatTree = logged('greatTree', (ctx, x, z, gy, gates = { low: [], 
     { const q = m.at(a + 1.7, 0, inn - 0.1); ctx.B.add('glow', prep(new THREE.SphereGeometry(1, 9, 4, 0, Math.PI * 2, 0, Math.PI / 2), MQ(q[0], gy + h + 0.6, q[2], null, 0.2, 0.15, 0.2), i % 2 ? PAL.lantern2 : PAL.lantern1)); }
   }
   objEnd(ctx, ob);
+  if (ctx.solid) (ctx.places.lamps ||= []).push([x, gy + 2.7, z, 0, 0.7, 3.6], [x, gy + 6.3, z, 1, 0.6, 3.6], [x, gy + 10.0, z, 0, 0.7, 3.8]);
   // decks round it, and shelf steps up to the first on the outside
   ringDeck(ctx, x, gy + 5.0, z, 2.55, 4.7, 0.2, 5.1, [[4.25, 0.2], [5.1, 0.35], [0.2, 0.2], ...gates.low.map((a) => [a, 0.2])]);
   ringDeck(ctx, x, gy + 9.2, z, 2.4, 4.2, 3.2, 6.6, [[3.2, 0.35], [6.6, 0.3], ...gates.high.map((a) => [a, 0.22])]);

@@ -22,10 +22,17 @@ errors() {
 timeout 14 unshare -n "$GODOT" --headless --path . -- --flat --xmas > "$D/start.txt" 2>&1
 errors "$D/start.txt" "it starts with errors"
 grep -a -q "Shroom Scramble started" "$D/start.txt" || { echo "check_apk: BROKEN: it doesn't start"; tail -5 "$D/start.txt"; exit 1; }
+# once the season's over it starts on the new map
+P="$D/home/godot/app_userdata/Shroom Scramble"; mkdir -p "$P"
+printf '[season]\n\ngone=2026\n\n[tutorial]\n\ndone=true\nversion=99\n' > "$P/profile.cfg"
+timeout 14 unshare -n "$GODOT" --headless --path . -- --flat > "$D/new.txt" 2>&1
+errors "$D/new.txt" "it starts with errors on the new map"
+grep -a -q "Shroom Scramble started.*the new map" "$D/new.txt" || { echo "check_apk: BROKEN: it doesn't start on the new map"; grep -a "started" "$D/new.txt"; tail -5 "$D/new.txt"; exit 1; }
+rm -rf "$P"
 if command -v xvfb-run > /dev/null; then
   timeout 80 xvfb-run -a -s "-screen 0 1280x720x24" unshare -n "$GODOT" --path . --resolution 960x540 -- --xmas --view=xmas_end --shot="$D/p.png" --ats=t2,new > "$D/end.txt" 2>&1
   errors "$D/end.txt" "the ending has errors"
   grep -a -q "Loaded: the new map" "$D/end.txt" && [ -s "$D/p_new.png" ] || { echo "check_apk: BROKEN: the ending never gets to the new map"; tail -5 "$D/end.txt"; exit 1; }
   [ -n "$PIC" ] && cp "$D/p_new.png" "$PIC"
 fi
-echo "check_apk: OK: starts, and plays the ending down to the new map, out of the APK's own files, no errors"
+echo "check_apk: OK: starts, starts on the new map after the season, and plays the ending down to it, out of the APK's own files, no errors"

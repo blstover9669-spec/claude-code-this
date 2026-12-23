@@ -425,7 +425,7 @@ func join_room(id: String) -> void:
 	if mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
 	if not same_version(rooms[id]["v"]):
-		_say("That room has a different version of the game")
+		_say(why_not(rooms[id]["v"]))
 		return
 	if int(rooms[id]["n"]) >= int(rooms[id]["max"]):
 		_say("That room is full")
@@ -441,7 +441,7 @@ func watch_room(id: String) -> void:
 	if not main.roles.owner_things() or mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
 	if not same_version(rooms[id]["v"]):
-		_say("That room has a different version of the game")
+		_say(why_not(rooms[id]["v"]))
 		return
 	watching = true
 	mode = JOINING
@@ -838,6 +838,16 @@ static func same_version(v) -> bool:
 	return typeof(v) == TYPE_STRING and v == my_version()
 
 
+## (build 89) The same game, only one of you hasn't been through the Christmas
+## ending yet?
+static func other_map(v) -> bool:
+	return str(v).trim_suffix("-new") == PROTO and not same_version(v)
+
+
+static func why_not(v) -> String:
+	return "That room is on the other map" if other_map(v) else "That room has a different version of the game"
+
+
 ## Pickles or spiritB (no mod rank) in the vents for their board (or in the
 ## Testing place, through the vents): hidden from the world like the mods, but
 ## only while their head is really in that room.
@@ -891,7 +901,7 @@ func _on_join_request(msg: Dictionary) -> void:
 	if from == "":
 		return
 	if not same_version(msg.get("v", "")):
-		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": "That room has a different version of the game"})
+		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": why_not(msg.get("v", ""))})
 		return
 	var rejoin := _slot_of_id(from) >= 0
 	if players.size() >= MAX_PLAYERS and not rejoin and not bool(msg.get("w", false)):

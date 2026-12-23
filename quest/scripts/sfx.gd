@@ -237,6 +237,8 @@ func _r() -> float:
 func tap(mat: String, s: float, at: Vector3) -> void:
 	if on_tap.is_valid():
 		on_tap.call(at, s)
+	if mat == "slide":
+		mat = "wood"
 	if _is_real():
 		if enabled:
 			real.tap(mat, s, at)
