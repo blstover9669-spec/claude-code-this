@@ -610,6 +610,8 @@ func update(dt: float, _now: float) -> void:
 	dt = minf(dt, 0.1)
 	if t + dt > hold_at:
 		dt = 0.0
+	if int(t * 2.0) != int((t + dt) * 2.0) and "--endlog" in OS.get_cmdline_user_args():
+		print("ending at %.1f s, %d frames a second" % [t + dt, Engine.get_frames_per_second()])
 	t += dt
 	ball.global_position = main.camera.global_position
 	if t < FLY_AT:

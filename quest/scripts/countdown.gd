@@ -78,6 +78,12 @@ var on_zero: Callable
 func setup(p_main) -> void:
 	main = p_main
 	player = main.player
+	if OS.has_feature("editor"):
+		# (tests here, never in the game you download: it ends in this many
+		# seconds)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--endin="):
+				fake_end = main.identity.now_unix() + float(a.substr(8))
 	was_left = left()
 	own_was = was_left
 	over = was_left <= 0.0
