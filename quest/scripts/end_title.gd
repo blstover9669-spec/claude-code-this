@@ -57,9 +57,11 @@ void fragment() {
 const FLOOR_LOOK := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, fog_disabled;
+uniform float lin = 0.0;
 void fragment() {
 	float d = length(UV * 2.0 - 1.0);
-	ALBEDO = mix(vec3(0.10, 0.26, 0.85), vec3(0.01, 0.03, 0.14), smoothstep(0.0, 0.9, d));
+	vec3 c = mix(vec3(0.10, 0.26, 0.85), vec3(0.01, 0.03, 0.14), smoothstep(0.0, 0.9, d));
+	ALBEDO = mix(c, pow(c, vec3(2.2)), lin);
 	ALPHA = (1.0 - smoothstep(0.75, 1.0, d)) * 0.95;
 }
 """
@@ -97,7 +99,9 @@ func setup(p_main, at: Vector3, face: Vector3) -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(6.4, 6.4)
 	f.mesh = pm
-	f.material_override = XmasEnd._shader(FLOOR_LOOK)
+	var fm := XmasEnd._shader(FLOOR_LOOK)
+	fm.set_shader_parameter("lin", XmasEnd.lin())
+	f.material_override = fm
 	f.position = Vector3(0, FLOOR_Y, YOU_Z)
 	add_child(f)
 	for i in range(3):

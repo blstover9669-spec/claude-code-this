@@ -62,12 +62,15 @@ const SOUNDS := ["end_rise", "end_warp", "end_glitch0", "end_glitch1", "end_glit
 const WHITE_LOOK := """
 shader_type spatial;
 render_mode unshaded, cull_back;
+// (REAL SCRAMBLE's engine works with light, not with screen colors)
+uniform float lin = 0.0;
 varying vec3 wn;
 void vertex() { wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz; }
 void fragment() {
 	vec3 n = normalize(wn);
 	float s = 0.56 + 0.30 * (n.y * 0.5 + 0.5) + 0.16 * (dot(n, normalize(vec3(0.55, 0.15, 0.75))) * 0.5 + 0.5);
-	ALBEDO = mix(vec3(0.40, 0.49, 0.78), vec3(1.0), smoothstep(0.58, 0.96, s));
+	vec3 c = mix(vec3(0.40, 0.49, 0.78), vec3(1.0), smoothstep(0.58, 0.96, s));
+	ALBEDO = mix(c, pow(c, vec3(2.2)) * 0.92, lin);
 }
 """
 
@@ -386,6 +389,11 @@ func _sound(n: String, db: float) -> void:
 	p.finished.connect(p.queue_free)
 	if main.sfx.enabled:
 		p.play()
+
+
+## 1 in the engine that works with light (REAL SCRAMBLE's), 0 in the usual one.
+static func lin() -> float:
+	return 0.0 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
 
 
 static func _shader(code: String) -> ShaderMaterial:
@@ -891,6 +899,7 @@ func _into_white() -> void:
 	player.phys_only = PackedInt32Array()
 	player.room_mode = false
 	player.pinned = false
+	saved["fog"] = [level.env.fog_depth_begin, level.env.fog_depth_end]
 	_paint_white()
 	portal = JoinBack.new()
 	add_child(portal)
@@ -920,6 +929,7 @@ func mushroom_top() -> Vector3:
 ## on it. No shrmonks, nothing glows, nothing can be pressed.
 func _paint_white() -> void:
 	var w := _shader(WHITE_LOOK)
+	w.set_shader_parameter("lin", lin())
 	for e in eaten:
 		var mi := e[0] as MeshInstance3D
 		mi.transform = e[3]
@@ -1035,6 +1045,8 @@ func _into_next() -> void:
 	player.needs_spawn = false
 	if main.mode == "desktop":
 		player.desk_was_room = false
+	level.env.fog_depth_begin = saved["fog"][0]
+	level.env.fog_depth_end = saved["fog"][1]
 	level.set_night(level.night)
 	main.next_map.enter(dir)
 	main.blink()

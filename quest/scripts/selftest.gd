@@ -578,6 +578,7 @@ func _season_check() -> Dictionary:
 		cd.fake_left = 11.5 - i
 		cd.update(DT, now)
 	res["beeps_the_last_10"] = cd.beeps == 10
+	var fog_was := [m.level.env.fog_depth_begin, m.level.env.fog_depth_end]
 	# from inside the wardrobe: it lets you out and it starts
 	m.wardrobe.enter(false)
 	res["in_the_wardrobe"] = m.wardrobe.active
@@ -739,6 +740,7 @@ func _season_check() -> Dictionary:
 		and (m.ui.board_mesh as MeshInstance3D).material_override != null and (m.ui.board_mesh as MeshInstance3D).material_override.get_class() != "" \
 		and not ((m.ui.board_mesh as MeshInstance3D).material_override is ShaderMaterial and ((m.ui.board_mesh as MeshInstance3D).material_override as ShaderMaterial).shader.code == XmasEnd.WHITE_LOOK) \
 		and m.bots[0].active
+	res["fog_as_it_was"] = fog_was == [m.level.env.fog_depth_begin, m.level.env.fog_depth_end]
 	res["no_more_snow"] = not m.xmas and not m.level.xmas and m.level.snowfall == null and not m.wardrobe.xmas and not m.ui.xmas \
 		and not (m.level.world_mat as ShaderMaterial).shader.code.contains("snowy") and (m.level.get_node("world_solid") as MeshInstance3D).material_override == m.level.world_mat \
 		and float(m.level.water_mat.get_shader_parameter("ice")) == 0.0

@@ -44,6 +44,7 @@ static func holds(p: Vector3) -> bool:
 func enter(turn := Vector3(0, 0, -1)) -> void:
 	_build()
 	inside = true
+	print("Loaded: the test room")
 	# (friends don't land inside each other)
 	var slot: int = main.net.my_slot if main.net.in_room() else -1
 	var off := Vector3.ZERO if slot < 0 else Vector3(cos(TAU * slot / 8.0), 0, sin(TAU * slot / 8.0)) * 1.6
