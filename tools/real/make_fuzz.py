@@ -268,7 +268,7 @@ finish_paw(paw, pads, claws, (-0.075, -0.115, -0.085), (0.065, 0.105, 0.085), 0.
 
 
 def bpaw(p):
-    """A shrmonk's bigger paw: the palm faces down, the fingers point to +Z."""
+    """A shrmonk's bigger paw: the palm faces down, the fingers point to +Z (three, like everyone's)."""
     d = ell(p, (0, 0.004, -0.008), (0.078, 0.052, 0.074))
     for i in range(3):
         x = -0.050 + i * 0.050
@@ -276,8 +276,6 @@ def bpaw(p):
         a, b, c = (x, 0.004, 0.030), (x * 1.06, 0.002, 0.072 + L), (x * 1.10, -0.026, 0.094 + L)
         f = smin(cap(p, a, b, 0.0265, 0.0235), cap(p, b, c, 0.0235, 0.0195), 0.008)
         d = smin(d, f, 0.014)
-    t = smin(cap(p, (-0.062, 0.004, -0.004), (-0.088, 0.0, 0.030), 0.024, 0.021), cap(p, (-0.088, 0.0, 0.030), (-0.088, -0.012, 0.054), 0.021, 0.017), 0.008)
-    d = smin(d, t, 0.016)
     return smin(d, bpads(p), 0.005)
 
 
@@ -287,7 +285,7 @@ def bpads(p):
         x = -0.050 + i * 0.050
         L = 0.012 - abs(i - 1) * 0.004
         d = np.minimum(d, ell(p, (x * 1.10, -0.043, 0.093 + L), (0.0145, 0.0095, 0.0155)))
-    return np.minimum(d, ell(p, (-0.088, -0.028, 0.052), (0.0125, 0.0085, 0.0135)))
+    return d
 
 
 def bclaws(p):

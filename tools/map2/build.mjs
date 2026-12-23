@@ -15,6 +15,15 @@ const W = new PhysWorld(), B = new WX.Builder();
 B.parts.flow = []; B.vcount.flow = 0;
 const ctx = { W, B, rng: WX.mulberry32(20261225), perches: [], regions: [], solid: true, objs: [], hills: [], bare: [], fires: [], signs: [], places: {} };
 logger(ctx);
+const made = []; // (for the check: which line of the builders made each piece)
+if (process.env.CHECK) {
+  const add = B.add.bind(B);
+  B.add = (name, g) => {
+    const from = B.vcount[name]; add(name, g);
+    const at = new Error().stack.split('\n').slice(2).map((l) => (l.match(/(props|world_x|layout|build)\.mjs:(\d+)/) || []).slice(1).join(':')).filter(Boolean);
+    made.push({ name, from, n: B.vcount[name] - from, at, solid: ctx.solid, of: ctx.stack.map((e) => e.f) });
+  };
+}
 layout(ctx);
 
 // grass and flowers
@@ -54,7 +63,7 @@ const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const sun = new THREE.Vector3(-0.62, 0.42, 0.66).normalize();
 const level = {
   map: 'new',
-  colliders: W.colliders.map((c) => ({ t: c.type, m: c.mat.name, tag: c.tag, c: [c.cx, c.cy, c.cz].map(r5), br: r5(c.br), p: Array.from(c.p).map(r5) })),
+  colliders: W.colliders.map((c) => ({ t: c.type, m: c.mat.name, tag: c.tag, c: [c.cx, c.cy, c.cz].map(r5), br: r5(c.br), p: Array.from(c.p).map(r5), ...(c.turned ? { r: 1 } : {}) })),
   nodes: nav.nodes.map((n) => [r5(n.x), r5(n.y), r5(n.z), r5(n.r), n.kind, n.region, n.good ? 1 : 0]),
   edges: nav.nodes.map((n) => n.edges.map((e) => [e.to, e.jump ? 1 : 0, r5(e.cost)])),
   spawn: ctx.places.spawn, sunDir: sun.toArray(),
@@ -90,6 +99,14 @@ for (const [name, list] of Object.entries(B.parts)) {
   for (const b of [Pp, N, C]) { chunks.push(Buffer.from(b.buffer)); off += b.byteLength; }
 }
 fs.writeFileSync('raw.bin', Buffer.concat(chunks));
+
+// (CHECK=1) is what you see what's solid?
+if (process.env.CHECK) {
+  const { check } = await import('./check.mjs');
+  const at = {}; let k = 0;
+  for (const h of head) { const b = chunks[k * 3]; at[h.name] = new Float32Array(b.buffer, b.byteOffset, h.n * 3); k++; }
+  check(ctx, W, at, made, grass0);
+}
 
 // which texture every triangle gets in the SteamVR copy (tools/make_textures.py
 // makes them): from what it's part of, and its color

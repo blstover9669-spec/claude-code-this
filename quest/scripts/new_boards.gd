@@ -202,6 +202,64 @@ static func scoreboard(parent: Node3D, phys: Phys, font: Font, at: Transform3D, 
 		var top := c.y + bs.y * 0.5 + 0.12
 		cols.append(phys.add_capsule(at * Vector3(s * (bs.x * 0.5 + 0.24), 0.0, 0.17), at * Vector3(s * (bs.x * 0.5 + 0.24), top, 0.17), 0.085, "cap"))
 		cols.append(phys.add_ellipsoid(at * Vector3(s * (bs.x * 0.5 + 0.24), top, 0.17), Vector3(0.33, 0.24, 0.33), "cap", 1.0))
+	# (build 90) and the plank with the name, and the two little mushrooms
+	cols.append(phys.add_box(at * Vector3(0, c.y + bs.y * 0.5 + 0.33, 0.115), Vector3(1.0, 0.18, 0.085), at.basis, "wood"))
+	for s in [-1.0, 1.0]:
+		_shroom_solid(phys, cols, at, Vector3(s * (bs.x * 0.5 + 0.47), 0.36, 0.36), 0.15, 0.035)
+	return cols
+
+
+## A mushroom (shroom()) that's solid: its stem and its cap. (cap: where its cap starts.)
+static func _shroom_solid(phys: Phys, cols: PackedInt32Array, at: Transform3D, cap: Vector3, r: float, stem: float) -> void:
+	cols.append(phys.add_capsule(at * Vector3(cap.x, 0.0, cap.z), at * cap, stem * 1.15, "cap"))
+	cols.append(phys.add_ellipsoid(at * cap, Vector3(r, r * 0.72, r), "cap", 1.0))
+
+
+## (build 90) What of the SERVERS board is solid: the board, its legs, the
+## violet cap on top with the aerial, the little mushrooms. (at: the board's.)
+static func servers_solid(phys: Phys, at: Transform3D) -> PackedInt32Array:
+	var cols := PackedInt32Array()
+	var w := ServerBoard.W
+	var h := ServerBoard.H
+	var y := ServerBoard.FACE_Y
+	cols.append(phys.add_box(at * Vector3(0, y, -0.06), Vector3(w * 0.5 + 0.15, h * 0.5 + 0.15, 0.05), at.basis, "wood"))
+	for s in [-1.0, 1.0]:
+		var foot := y - h * 0.5
+		cols.append(phys.add_capsule(at * Vector3(s * w * 0.36, 0.06, -0.06), at * Vector3(s * w * 0.36, foot, -0.06), 0.105, "cap"))
+		_shroom_solid(phys, cols, at, Vector3(s * (w * 0.5 + 0.28), 0.42 if s > 0 else 0.3, 0.12), 0.17 if s > 0 else 0.13, 0.04)
+	var top := y + h * 0.5 + 0.13
+	cols.append(phys.add_ellipsoid(at * Vector3(0, top - 0.02, -0.02), Vector3(w * 0.5 + 0.265, 0.445, 0.345), "cap", 1.0, at.basis))
+	cols.append(phys.add_capsule(at * Vector3(0.62, top + 0.2, -0.02), at * Vector3(0.62, top + 0.62, -0.02), 0.03, "stone"))
+	cols.append(phys.add_sphere(at * Vector3(0.62, top + 0.62, -0.02), 0.05, "stone"))
+	return cols
+
+
+## (build 90) What of the mirror's arch is solid: slices as wide as the arch is
+## there, and the mushrooms on top. (at: the glass's middle.) The first one has
+## the glass on its front.
+static func mirror_solid(phys: Phys, at: Transform3D, half: Vector2, drop: float) -> PackedInt32Array:
+	var cols := PackedInt32Array()
+	var arch := minf(half.x, half.y * 0.6)
+	var b := 0.15
+	var side := half.y - arch
+	var ys := [-half.y - drop, side + 0.05]
+	for a in [0.42, 0.72, 0.98, 1.24, PI * 0.5]:
+		ys.append(side + sin(a) * (arch + b))
+	for i in range(ys.size() - 1):
+		var y0: float = ys[i]
+		var y1: float = ys[i + 1]
+		var wide := half.x + b
+		if i > 0:
+			wide *= sqrt(maxf(0.0, 1.0 - pow(((y0 + y1) * 0.5 - side) / (arch + b), 2.0)))
+		cols.append(phys.add_box(at * Vector3(0, (y0 + y1) * 0.5, -0.04), Vector3(wide, (y1 - y0) * 0.5, 0.05), at.basis, "wood", 0.01))
+	# (the frame stands out a little from the glass)
+	for s in [-1.0, 1.0]:
+		cols.append(phys.add_box(at * Vector3(s * (half.x + 0.065), (side - half.y - b) * 0.5, 0.025), Vector3(0.085, (side + half.y + b) * 0.5, 0.035), at.basis, "wood", 0.01))
+	for q in [[-0.16, 0.10], [0.02, 0.14], [0.19, 0.085]]:
+		var r: float = q[1]
+		var y := half.y + b - 0.02
+		cols.append(phys.add_capsule(at * Vector3(q[0], y - 0.05, 0), at * Vector3(q[0], y + r, 0), r * 0.27, "cap"))
+		cols.append(phys.add_ellipsoid(at * Vector3(q[0], y + r, 0), Vector3(r, r * 0.8, r), "cap", 1.0))
 	return cols
 
 

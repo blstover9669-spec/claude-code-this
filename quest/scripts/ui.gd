@@ -264,6 +264,7 @@ func _console(data: Dictionary) -> void:
 		frame = Node3D.new()
 		add_child(frame)
 		console_cols = NewBoards.scoreboard(frame, player.phys, font_bold, wall, console_cols)
+		player.phys.settle(console_cols)
 	var board := MeshInstance3D.new()
 	var bq := QuadMesh.new()
 	bq.size = BOARD_SIZE

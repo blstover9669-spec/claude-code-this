@@ -1671,12 +1671,13 @@ func set_online(on: bool) -> void:
 ## The mirror by the spawn (again when the map changes): on the old map it
 ## stands on wooden feet, on the new one it's a big arch on the house's wall.
 const NEW_MIRROR := Vector2(1.7, 2.3)
-var mirror_col := -1
+var mirror_cols := PackedInt32Array()
 
 
 func _place_mirror() -> void:
 	if spawn_mirror:
-		level.phys.park(mirror_col)
+		for i in mirror_cols:
+			level.phys.park(i)
 		spawn_mirror.queue_free()
 	spawn_mirror = Mirror.new()
 	level.add_child(spawn_mirror)
@@ -1685,14 +1686,16 @@ func _place_mirror() -> void:
 		var low := 0.22
 		spawn_mirror.transform = level.place("mirror") * Transform3D(Basis.IDENTITY, Vector3(0, low + NEW_MIRROR.y * 0.5, 0.1))
 		spawn_mirror.setup(NEW_MIRROR, WOOD, true)
-		mirror_col = spawn_mirror.add_collider(level.phys, low)
+		mirror_cols = NewBoards.mirror_solid(level.phys, spawn_mirror.global_transform, NEW_MIRROR * 0.5, low)
+		spawn_mirror.collider = mirror_cols[0]
 	else:
 		spawn_mirror.transform = Transform3D(Basis(Vector3.UP, MIRROR_YAW), MIRROR_POS)
 		spawn_mirror.setup(MIRROR_SIZE, WOOD, true)
 		var drop := MIRROR_POS.y - MIRROR_SIZE.y * 0.5
 		spawn_mirror.add_feet(drop, WOOD)
-		mirror_col = spawn_mirror.add_collider(level.phys, drop)
-	level.nav.block_colliders(level.phys, PackedInt32Array([mirror_col]))
+		mirror_cols = PackedInt32Array([spawn_mirror.add_collider(level.phys, drop)])
+	level.phys.settle(mirror_cols)
+	level.nav.block_colliders(level.phys, mirror_cols)
 
 
 ## The SERVERS board stands right of the spawn, past the mirror, turned to
@@ -1743,17 +1746,17 @@ func _board_colliders() -> void:
 	var bt := server_board.global_transform
 	var b := bt.basis.orthonormalized()
 	var cols := PackedInt32Array()
-	cols.append(level.phys.add_box(bt * Vector3(0, ServerBoard.FACE_Y, -0.06),
-		Vector3(ServerBoard.W * 0.5 + (0.15 if server_board.new_look else 0.05), ServerBoard.H * 0.5 + (0.15 if server_board.new_look else 0.05), 0.05), b, "wood"))
-	var post_h := (ServerBoard.FACE_Y + ServerBoard.H * 0.5 + 0.15) * 0.5
-	for sx in [-1.0, 1.0]:
-		if server_board.new_look:
-			var h := ServerBoard.FACE_Y - ServerBoard.H * 0.5
-			cols.append(level.phys.add_box(bt * Vector3(sx * ServerBoard.W * 0.36, h * 0.5, -0.06), Vector3(0.09, h * 0.5, 0.09), b, "cap"))
-		else:
+	if server_board.new_look:
+		cols = NewBoards.servers_solid(level.phys, Transform3D(b, bt.origin))
+	else:
+		cols.append(level.phys.add_box(bt * Vector3(0, ServerBoard.FACE_Y, -0.06),
+			Vector3(ServerBoard.W * 0.5 + 0.05, ServerBoard.H * 0.5 + 0.05, 0.05), b, "wood"))
+		var post_h := (ServerBoard.FACE_Y + ServerBoard.H * 0.5 + 0.15) * 0.5
+		for sx in [-1.0, 1.0]:
 			cols.append(level.phys.add_box(bt * Vector3(sx * (ServerBoard.W * 0.5 + 0.08), post_h, -0.05),
 				Vector3(0.06, post_h, 0.06), b, "wood"))
 	board_cols = cols
+	level.phys.settle(cols)
 	level.nav.block_colliders(level.phys, cols)
 
 
@@ -1942,6 +1945,9 @@ func _setup_shot() -> void:
 					else:
 						ca = v
 			_look(cf, ca)
+			if "--night" in args:
+				night_lock = 1.0
+				level.set_night(1.0)
 		"dream":
 			mode = "vrsim"
 			player.visible = true

@@ -99,6 +99,38 @@ static func stone(st: SurfaceTool, c: Vector3, w: float, h: float, out: Vector3,
 		GiftLooks.tri(st, c + out * 0.05, top[i], top[(i + 1) % 8], color, out)
 
 
+const LAMPS := [-3.9, -0.1, 3.3]
+## the mushrooms in the corners: x, z, how high, how big, their color
+const SHROOMS := [[-5.55, -1.82, 0.52, 0.24, NewBoards.RED], [-5.20, -1.95, 0.30, 0.15, Color("#ffb347")], [-5.60, 1.84, 0.44, 0.21, NewBoards.VIOLET],
+	[5.62, 1.84, 0.50, 0.23, NewBoards.RED], [5.25, 1.97, 0.27, 0.13, Color("#7bdff2")], [5.66, -1.93, 0.26, 0.12, Color("#ffb347")]]
+
+
+## (build 90) What's solid here besides the room itself (Vents has that): the
+## beams, the lamps, the mushrooms. [middle, size, no look of its own, what it
+## sounds like, turned, how round]
+static func solids() -> Array:
+	var out := []
+	var hw := W * 0.5
+	var box := func(c: Vector3, size: Vector3, mat := "wood", turn := Basis.IDENTITY, round := 0.02) -> void: out.append([c, size, null, mat, turn, round])
+	for x: float in RIBS:
+		for s in [-1.0, 1.0]:
+			box.call(Vector3(x, H * 0.5, s * (hw - 0.05)), Vector3(0.17, H, 0.10))
+			box.call(Vector3(x, H - 0.35, s * (hw - 0.35)), Vector3(0.11, 0.76, 0.10), "wood", Basis(Vector3.RIGHT, s * -PI * 0.25))
+		box.call(Vector3(x, H - 0.075, 0), Vector3(0.17, 0.15, W))
+	for s in [-1.0, 1.0]:
+		box.call(Vector3(0, H - 0.05, s * (hw - 0.05)), Vector3(L, 0.10, 0.10))
+	for x: float in LAMPS:
+		box.call(Vector3(x, H - 0.41, 0.1), Vector3(0.44, 0.16, 0.44), "cap", Basis.IDENTITY, 0.075)
+		box.call(Vector3(x, H - 0.54, 0.1), Vector3(0.18, 0.18, 0.18), "cap", Basis.IDENTITY, 0.08)
+	# (the pot on the table)
+	box.call(Vector3(Vents.TV_X + 0.30, 0.55, -0.26), Vector3(0.15, 0.28, 0.15), "cap", Basis.IDENTITY, 0.05)
+	for q in SHROOMS + [[Vents.TV_X - 0.80, -hw + 0.20, 0.74, 0.12]]:
+		var r: float = q[3]
+		box.call(Vector3(q[0], float(q[2]) * 0.5, q[1]), Vector3(r * 0.6, q[2], r * 0.6), "cap", Basis.IDENTITY, r * 0.25)
+		box.call(Vector3(q[0], float(q[2]) + r * 0.30, q[1]), Vector3(r * 1.86, r * 0.74, r * 1.86), "cap", Basis.IDENTITY, r * 0.33)
+	return out
+
+
 ## All of it but the boards, the vents and the TV's picture.
 static func build(hall: Node3D) -> void:
 	var st := GiftLooks._st()
@@ -172,7 +204,7 @@ static func build(hall: Node3D) -> void:
 		root(st, [Vector3(x, H + 0.02, s * (hw - 0.75)), Vector3(x + go * 0.12, H - 0.07, s * (hw - 0.45)), Vector3(x + go * 0.35, H - 0.10, s * (hw - 0.16)), Vector3(x + go * 0.55, H - 0.10 - down * 0.5, s * (hw - 0.05)), Vector3(x + go * 0.62, H - 0.14 - down, s * (hw - 0.03))], 0.055, 0.012, ROOT)
 		root(st, [Vector3(x + go * 0.12, H - 0.05, s * (hw - 0.5)), Vector3(x - go * 0.05, H - 0.16, s * (hw - 0.62)), Vector3(x - go * 0.02, H - 0.34, s * (hw - 0.66))], 0.026, 0.006, ROOT.lightened(0.08))
 	# lamps
-	for x in [-3.9, -0.1, 3.3]:
+	for x: float in LAMPS:
 		GiftLooks.add(st, GiftLooks.can(0.008, 0.36, 5), GiftLooks.at(Vector3(x, H - 0.18, 0.1)), NewBoards.DARK)
 		GiftLooks.add(st, NewBoards.dome(0.24, 0.20, 18), GiftLooks.at(Vector3(x, H - 0.46, 0.1)), NewBoards.RED if absf(x) < 1.0 else NewBoards.VIOLET)
 		GiftLooks.add(st, GiftLooks.can(0.236, 0.02, 18), GiftLooks.at(Vector3(x, H - 0.465, 0.1)), Color("#f0cfae"))
@@ -207,7 +239,7 @@ static func build(hall: Node3D) -> void:
 	NewBoards.plate(st, Vents.TV_SIZE.x + 0.34, Vents.TV_SIZE.y + 0.34, 0.06, Vector3(Vents.TV_X, Vents.TV_Y, -hw + 0.03), 0.14, NewBoards.WOOD)
 	NewBoards.plate(st, Vents.TV_SIZE.x + 0.22, Vents.TV_SIZE.y + 0.22, 0.02, Vector3(Vents.TV_X, Vents.TV_Y, -hw + 0.065), 0.09, NewBoards.DARK)
 	# mushrooms in the corners, some of them glowing
-	for q in [[-5.55, -1.82, 0.52, 0.24, NewBoards.RED], [-5.20, -1.95, 0.30, 0.15, Color("#ffb347")], [-5.60, 1.84, 0.44, 0.21, NewBoards.VIOLET], [5.62, 1.84, 0.50, 0.23, NewBoards.RED], [5.25, 1.97, 0.27, 0.13, Color("#7bdff2")], [5.66, -1.93, 0.26, 0.12, Color("#ffb347")]]:
+	for q in SHROOMS:
 		NewBoards.shroom(st, q[0], q[1], q[2], q[3], q[4], float(q[3]) * 0.26, 6)
 	for q in [[-5.72, -1.45, 0.16], [-5.05, 1.98, 0.13], [-4.90, 1.90, 0.10], [5.70, 1.42, 0.14], [1.32, -2.02, 0.12], [-1.48, 2.02, 0.13]]:
 		var p := Vector3(q[0], q[2], q[1])

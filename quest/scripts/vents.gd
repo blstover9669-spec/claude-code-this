@@ -374,12 +374,14 @@ func _load_hall() -> void:
 	parts += _couch(Vector3(TV_X, 0, 1.25), Vector3(0, 0, -1), 2.2, frame, soft)
 	parts += _couch(Vector3(TV_X - 1.75, 0, 0.0), Vector3(1, 0, 0), 1.8, frame, soft)
 	var ph: Phys = main.level.phys
-	var first := hall_cols.is_empty()
 	# (build 89) on the new map the same room looks like a cellar (NewLounge)
 	new_look = main.level.map == "new"
+	if new_look:
+		# (build 90: its beams, lamps and mushrooms are solid too)
+		parts += NewLounge.solids()
 	for i in range(parts.size()):
 		var pt: Array = parts[i]
-		if not new_look or pt[2] == black:
+		if (not new_look or pt[2] == black) and pt[2] != null:
 			var mi := MeshInstance3D.new()
 			var bm := BoxMesh.new()
 			bm.size = pt[1]
@@ -388,10 +390,12 @@ func _load_hall() -> void:
 			mi.position = pt[0]
 			hall.add_child(mi)
 		# the walls and things: made the first time, put back every time after
-		if first:
-			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY, pt[3]))
+		var turn: Basis = pt[4] if pt.size() > 4 else Basis.IDENTITY
+		var round: float = pt[5] if pt.size() > 5 else 0.02
+		if i >= hall_cols.size():
+			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, turn, pt[3], round))
 		else:
-			ph.set_box(hall_cols[i], HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, Basis.IDENTITY)
+			ph.set_box(hall_cols[i], HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, turn, round)
 	# a rug under the couches
 	if new_look:
 		NewLounge.build(hall)

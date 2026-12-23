@@ -616,12 +616,15 @@ func _build_bridge() -> void:
 	for sx in [-1.0, 1.0]:
 		for z in [-length * 0.5, length * 0.5]:
 			_box(deck, Vector3(0.1, 0.9, 0.1), Vector3(sx * 0.8, 0.45, z), dark)
+			# (build 90: the posts and the ropes are solid too, like the sign)
+			cols.append(main.level.phys.add_box(deck.global_transform * Vector3(sx * 0.8, 0.45, z), Vector3(0.05, 0.45, 0.05), basis, "wood"))
 		var rail := CylinderMesh.new()
 		rail.top_radius = 0.025
 		rail.bottom_radius = 0.025
 		rail.height = length
 		rail.radial_segments = 6
 		_mesh(deck, rail, Vector3(sx * 0.8, 0.8, 0), rope, Basis(Vector3.RIGHT, PI * 0.5))
+		cols.append(main.level.phys.add_capsule(deck.global_transform * Vector3(sx * 0.8, 0.8, -length * 0.5), deck.global_transform * Vector3(sx * 0.8, 0.8, length * 0.5), 0.03, "wood"))
 
 
 ## (V2.5.2) The bridge and the island's top on the shrmonks' map, so they can
@@ -693,6 +696,9 @@ func _build_sign() -> void:
 	var wood := Level.lambert(Color("#8a5a33"))
 	_box(sign, Vector3(0.1, 1.2, 0.1), Vector3(0, 0.6, 0), wood)
 	_box(sign, Vector3(1.5, 0.9, 0.06), Vector3(0, 1.55, 0), Level.lambert(Color("#2a1d16")))
+	cols.append(main.level.phys.add_box(sign.global_transform * Vector3(0, 0.6, 0), Vector3(0.05, 0.6, 0.05), sign.global_basis, "wood"))
+	cols.append(main.level.phys.add_box(sign.global_transform * Vector3(0, 1.55, 0), Vector3(0.75, 0.45, 0.035), sign.global_basis, "wood"))
+	main.level.phys.settle(cols)
 	var lines := [["SHROOM MINE", 0.0024, Color("#ffd166"), 0.3], ["Iron 1   Gold 6   Emerald 10", 0.0011, Color("#fff7ec"), 0.12],
 		["Diamond 20   Shroom ore 50", 0.0011, Color("#fff7ec"), 0.0], ["Swing a pickaxe at the ground to dig!", 0.0009, Color("#cbb8f0"), -0.14],
 		["Pile all 6 pickaxes: PickProfessor!", 0.0009, Color("#7bdff2"), -0.28]]

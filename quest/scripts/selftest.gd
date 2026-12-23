@@ -988,6 +988,59 @@ func _seasonmiss_check() -> Dictionary:
 ## (build 89) The new map, however you got onto it (from the start, or in the
 ## middle of a game): what's solid, the bots' paths, the boards, the shrooms,
 ## the pickaxe, the ropes, and which rooms you can join.
+## (build 90) Is what you see what's solid? Points all over everything under
+## `root` (the boards, the mirror, the vents room), and how far each is from
+## something solid. {"seen": m2, "off": m2 of it that a hand goes into further
+## than `most`, "worst": [m, where, whose]}. (The map itself is checked where
+## it's made: CHECK=1 tools/map2/run.sh.) below, above: only
+## what's between these heights.
+func _how_solid(root: Node, most := 0.09, below := INF, above := -INF) -> Dictionary:
+	var ph: Phys = m.level.phys
+	var seen := 0.0
+	var off := 0.0
+	var worst := [0.0, Vector3.ZERO, ""]
+	var list := {}
+	var todo: Array[Node] = [root]
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 90
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		if (n is Node3D and not (n as Node3D).visible) or n is Label3D:
+			continue
+		todo.append_array(n.get_children())
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var f := mi.mesh.get_faces()
+		var xf := mi.global_transform
+		for t in range(0, f.size() - 2, 3):
+			var a: Vector3 = xf * f[t]
+			var b: Vector3 = xf * f[t + 1]
+			var c: Vector3 = xf * f[t + 2]
+			var area := (b - a).cross(c - a).length() * 0.5
+			var k := maxi(1 if rnd.randf() < area / 0.0015 else 0, mini(40, roundi(area / 0.01)))
+			for i in range(k):
+				var u := rnd.randf()
+				var v := rnd.randf()
+				if u + v > 1.0:
+					u = 1.0 - u
+					v = 1.0 - v
+				var q := a + (b - a) * u + (c - a) * v
+				if q.y > below or q.y < above:
+					continue
+				var d := ph.sdf(q.x, q.y, q.z, ph.gather(q.x, q.y, q.z, 1.2))
+				var w := area / k
+				seen += w
+				if d > most:
+					off += w
+					var key := "%s" % (q - (root as Node3D).global_position).round()
+					var was: Array = list.get(key, [0.0, 0.0, Vector3.ZERO])
+					list[key] = [was[0] + w, maxf(was[1], d), q if d > float(was[1]) else was[2]]
+					if d > float(worst[0]):
+						worst = [snappedf(d, 0.01), q, key]
+	return {"seen": snappedf(seen, 0.1), "off": snappedf(off, 0.01), "worst": worst, "list": list}
+
+
 func _newmap_check() -> Dictionary:
 	var res := {}
 	var lv: Level = m.level
@@ -1043,6 +1096,17 @@ func _newmap_check() -> Dictionary:
 	_steps(1.5, func(_t): pass)
 	res["stands_m"] = snappedf(P.head.y, 0.01)
 	res["stands_in_the_house"] = P.head.y > 0.3 and P.head.y < 2.0 and Vector2(P.head.x - lv.spawn.x, P.head.z - lv.spawn.z).length() < 0.6
+	# (build 90) ...and as solid as they look, like everything in the vents room
+	for w in [["scoreboard", m.ui.frame], ["scoreboard_buttons", m.ui.panel], ["servers", m.server_board], ["mirror", m.spawn_mirror], ["mine", m.mine_island]]:
+		# (not the roots under the mine)
+		var how := _how_solid(w[1], 0.09, INF, -4.0)
+		res["solid_" + str(w[0])] = float(how["off"]) < 0.02
+		res["solidity_" + str(w[0])] = how
+	var tl := {}
+	for i in ph.tail:
+		var kk := "%d,%d,%d" % [roundi(ph.cx[i] / 20.0) * 20, roundi(ph.cy[i] / 20.0) * 20, roundi(ph.cz[i] / 20.0) * 20]
+		tl[kk] = int(tl.get(kk, 0)) + 1
+	res["looked_at_every_time"] = [ph.tail.size(), tl]
 	# the boards and the mirror on its walls, seen from the spawn
 	var ui: GameUI = m.ui
 	var facing := func(n: Node3D) -> bool: return n.global_basis.z.normalized().dot((lv.spawn - n.global_position).normalized()) > 0.35
@@ -4192,6 +4256,12 @@ func _vents_check() -> Dictionary:
 				looks[tx.resource_path] = true
 	res["wood_walls_floor_metal_roof"] = looks.has(Vents.WOOD_WALL) and looks.has(Vents.WOOD_FLOOR) and looks.has(Vents.METAL_ROOF) if m.level.map == "old" \
 		else v.new_look and not looks.has(Vents.WOOD_WALL) and not looks.has(Vents.METAL_ROOF) and v.hall.get_children().any(func(q: Node) -> bool: return q is MeshInstance3D and (q as MeshInstance3D).get_aabb().size.x > Vents.HALL_LEN - 0.1)
+	if m.level.map == "new":
+		# (build 90) as solid as it looks (but for the roots and the strings of
+		# lights up at the ceiling)
+		var how := _how_solid(v.hall, 0.10, Vents.HALL.y + 2.42)
+		res["solid_all_over"] = float(how["off"]) < 0.06
+		res["solidity"] = how
 	var seat := Vents.HALL + Vector3(Vents.TV_X, 0.49, 1.1)
 	var sl: PackedInt32Array = m.level.phys.gather(seat.x, seat.y, seat.z, 2.0)
 	res["couch_you_can_sit_on"] = m.level.phys.sdf(seat.x, seat.y, seat.z, sl) < 0.02 \
@@ -6400,6 +6470,9 @@ func _fuzz_check() -> Dictionary:
 		return not n.get_children().any(func(c): return c is MeshInstance3D and (c as MeshInstance3D).mesh == ms["player_thumb"])
 	res["three_fingers_no_thumb"] = no_thumb.call(av.hands[0]) and no_thumb.call(av.hands[1]) and no_thumb.call(P.hands[0].node) \
 		and no_thumb.call(P.hands[1].node) and (av.hands[0].get_child(0) as MeshInstance3D).mesh == ms["player_mitt_l"]
+	# (build 90) the shrmonks too: with a thumb on one side they had four
+	var bh := (ms["bot_hand"] as ArrayMesh).get_aabb()
+	res["bots_three_fingers"] = absf(bh.position.x + bh.end.x) < 0.004
 	var hd := Vector3(0, 1.4, 0)
 	for k in range(4):
 		av.push_pose(100.0 + k * 0.05, {"h": hd, "hq": Quaternion.IDENTITY, "l": hd + Vector3(-0.3, -0.35, -0.2),

@@ -93,6 +93,8 @@ func load_level(level: Dictionary) -> void:
 		var p: Array = c["p"]
 		for k in range(13):
 			cp[i * 13 + k] = float(p[k]) if k < p.size() else 0.0
+		# (build 90) an ellipsoid that's turned (a petal, a leaf)
+		crot[i] = int(c.get("r", 0))
 	_build_grid()
 
 
@@ -115,8 +117,27 @@ var _seen_k := 0
 var tail := PackedInt32Array()
 
 
+## (build 90) ...and the ones that stay where they are for good (the boards, the
+## mirror): filed in the grid like the map's own, so a search somewhere else
+## doesn't have to look at them.
+var settled := {}
+
+
+func settle(list: PackedInt32Array) -> void:
+	if grid_n == 0:
+		return
+	if _seen.size() < count:
+		_seen.resize(count)
+	for i in list:
+		if i < grid_n or (i >= more_a and i < more_b) or settled.has(i):
+			continue
+		_tail_drop(i)
+		settled[i] = true
+		_file(i)
+
+
 func _tail_add(i: int) -> void:
-	if i < grid_n or grid_n == 0 or (i >= more_a and i < more_b):
+	if i < grid_n or grid_n == 0 or (i >= more_a and i < more_b) or settled.has(i):
 		return
 	var at := tail.bsearch(i)
 	if at < tail.size() and tail[at] == i:
@@ -164,7 +185,7 @@ func switch_level(level: Dictionary, keep: int) -> int:
 		for j in range(13):
 			cp.append(float(p[j]) if j < p.size() else 0.0)
 		cneg.append(0)
-		crot.append(0)
+		crot.append(int(c.get("r", 0)))
 	count = more_b
 	var was := tail
 	_build_grid(keep)
@@ -181,25 +202,35 @@ func _build_grid(first := -1) -> void:
 	if first >= 0:
 		list = range(first) + range(more_a, more_b)
 	for i in list:
-		var r := cbr[i]
-		var y0 := floori((cy[i] - r) / CELL)
-		var y1 := floori((cy[i] + r) / CELL)
-		for gx in range(floori((cx[i] - r) / CELL), floori((cx[i] + r) / CELL) + 1):
-			for gz in range(floori((cz[i] - r) / CELL), floori((cz[i] + r) / CELL) + 1):
-				var key := Vector2i(gx, gz)
-				var lst: PackedInt32Array = grid.get(key, PackedInt32Array())
-				lst.append(i)
-				grid[key] = lst
-				# (build 89) in layers too, for small searches: the new map
-				# has tall things made of many pieces
-				var col := ((gx + 512) << 20) + ((gz + 512) << 10) + 512
-				for gy in range(y0, y1 + 1):
-					var l2: PackedInt32Array = layers.get(col + gy, PackedInt32Array())
-					l2.append(i)
-					layers[col + gy] = l2
+		_file(i)
+	for i in settled.keys():
+		# (the old map's boards are gone, the new one's are still to come)
+		if cy[i] > -4000.0:
+			_file(i)
+		else:
+			settled.erase(i)
 	_seen.resize(count)
 	_seen.fill(0)
 	tail = PackedInt32Array()
+
+
+func _file(i: int) -> void:
+	var r := cbr[i]
+	var y0 := floori((cy[i] - r) / CELL)
+	var y1 := floori((cy[i] + r) / CELL)
+	for gx in range(floori((cx[i] - r) / CELL), floori((cx[i] + r) / CELL) + 1):
+		for gz in range(floori((cz[i] - r) / CELL), floori((cz[i] + r) / CELL) + 1):
+			var key := Vector2i(gx, gz)
+			var lst: PackedInt32Array = grid.get(key, PackedInt32Array())
+			lst.append(i)
+			grid[key] = lst
+			# (build 89) in layers too, for small searches: the new map
+			# has tall things made of many pieces
+			var col := ((gx + 512) << 20) + ((gz + 512) << 10) + 512
+			for gy in range(y0, y1 + 1):
+				var l2: PackedInt32Array = layers.get(col + gy, PackedInt32Array())
+				l2.append(i)
+				layers[col + gy] = l2
 
 
 func sdf_one(i: int, x: float, y: float, z: float) -> float:
@@ -312,7 +343,8 @@ func add_box(center: Vector3, half: Vector3, basis: Basis, mat: String, round :=
 
 ## A (half) ellipsoid added at runtime (the tutorial's bouncy cap): cut 1 keeps
 ## only its top half, -1 its bottom half.
-func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0) -> int:
+## (build 90: turned: its own directions, if it isn't upright along x and z)
+func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0, turned := Basis.IDENTITY) -> int:
 	var i := count
 	count += 1
 	ctype.append(ELLIPSOID)
@@ -324,10 +356,11 @@ func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0) -> int:
 	cy.append(c.y)
 	cz.append(c.z)
 	cbr.append(maxf(r.x, maxf(r.y, r.z)))
-	for v in [r.x, r.y, r.z, cut, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]:
+	var b := turned.orthonormalized()
+	for v in [r.x, r.y, r.z, cut, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]:
 		cp.append(v)
 	cneg.append(0)
-	crot.append(0)
+	crot.append(0 if b.is_equal_approx(Basis.IDENTITY) else 1)
 	_tail_add(i)
 	return i
 
@@ -534,9 +567,40 @@ func normal_at(i: int, x: float, y: float, z: float) -> Vector3:
 	return Vector3(nx / l, ny / l, nz / l)
 
 
+## (build 90) Out of these, only the ones a ball this big can touch on its way
+## from o along d (the map has many small solid pieces now: most of what's
+## near you isn't in your hand's way, and doesn't need to be looked at at every
+## step of the way).
+func in_the_way(lst: PackedInt32Array, o: Vector3, d: Vector3, r: float) -> PackedInt32Array:
+	var ox := o.x
+	var oy := o.y
+	var oz := o.z
+	var dx := d.x
+	var dy := d.y
+	var dz := d.z
+	var inv := 1.0 / maxf(dx * dx + dy * dy + dz * dz, 1e-12)
+	var out := PackedInt32Array()
+	for i in lst:
+		var ex := cx[i] - ox
+		var ey := cy[i] - oy
+		var ez := cz[i] - oz
+		var s := clampf((ex * dx + ey * dy + ez * dz) * inv, 0.0, 1.0)
+		ex -= dx * s
+		ey -= dy * s
+		ez -= dz * s
+		var rr := cbr[i] + r
+		if ex * ex + ey * ey + ez * ez < rr * rr or cneg[i] == 1:
+			out.append(i)
+	return out
+
+
 ## Sweep a sphere from o to t. Touching only counts when moving into a
 ## surface, so a resting sphere can lift off. On hit: res_pos/res_n/res_col.
 func sphere_cast(lst: PackedInt32Array, o: Vector3, t: Vector3, r: float) -> bool:
+	if lst.size() > 7:
+		lst = in_the_way(lst, o, t - o, r + 0.02)
+		if lst.is_empty():
+			return false
 	var dx := t.x - o.x
 	var dy := t.y - o.y
 	var dz := t.z - o.z
@@ -592,6 +656,9 @@ func _finish(px: float, py: float, pz: float, d: float, n: Vector3) -> bool:
 ## Push a sphere out of the world. With use_vel, removes the velocity going
 ## into surfaces and records the biggest impact. Results in rs_*.
 func resolve_sphere(lst: PackedInt32Array, p: Vector3, r: float, vel: Vector3, use_vel: bool) -> bool:
+	if lst.size() > 7:
+		# (it's never pushed further than this)
+		lst = in_the_way(lst, p, Vector3.ZERO, r + 0.6)
 	var hit := false
 	rs_ground = false
 	rs_impact = 0.0

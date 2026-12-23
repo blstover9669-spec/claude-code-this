@@ -129,7 +129,8 @@ static func thumb() -> ArrayMesh:
 	return st.commit()
 
 
-## A shrmonk's paw (bigger, and its fingers point the way it faces: +Z).
+## A shrmonk's paw (bigger, and its fingers point the way it faces: +Z). Three
+## fingers like yours (build 90: no thumb, that made it four).
 static func bot_hand() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -138,7 +139,6 @@ static func bot_hand() -> ArrayMesh:
 	for i in range(3):
 		var x := -0.052 + i * 0.052
 		_capsule(st, Vector3(x, -0.02, 0.04), Vector3(x * 1.08, -0.05, 0.094), 0.026, w)
-	_ellipsoid(st, Vector3(-0.08, 0.02, 0.03), Vector3(0.03, 0.03, 0.038), 10, 8, w)
 	return st.commit()
 
 
