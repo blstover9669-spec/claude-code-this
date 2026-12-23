@@ -25,9 +25,11 @@ extends Node3D
 ## taken out of it into a mesh of its own, and its colliders are swapped for
 ## copies that go wherever it goes.
 
-const NAMES := {"mushroom": "Mushroom", "tree": "Tree", "boulder": "Boulder", "deck": "Deck", "shelf": "Shelf step"}
+const NAMES := {"mushroom": "Mushroom", "tree": "Tree", "boulder": "Boulder", "deck": "Deck", "shelf": "Shelf step",
+	"house": "Mushroom house", "log": "Hollow log", "ship": "Shroomship", "geode": "Geode"}
 ## an object with no collisions of its own, given some: a box of this
-const MATS := {"mushroom": "cap", "tree": "wood", "boulder": "stone", "deck": "wood", "shelf": "wood"}
+const MATS := {"mushroom": "cap", "tree": "wood", "boulder": "stone", "deck": "wood", "shelf": "wood",
+	"house": "wood", "log": "wood", "ship": "wood", "geode": "stone"}
 const G := 9.8
 ## how far the pointer picks
 const REACH := 40.0

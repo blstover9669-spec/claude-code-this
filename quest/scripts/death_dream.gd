@@ -510,6 +510,7 @@ func _broken_look(on: bool) -> void:
 	if on == broken_on:
 		return
 	broken_on = on
+	level.dead_extras(on)
 	var env: Environment = level.env
 	if on:
 		saved = {"fog_begin": env.fog_depth_begin, "fog_end": env.fog_depth_end, "sky": level.sky.visible,

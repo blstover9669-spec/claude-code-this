@@ -127,7 +127,7 @@ export function ringWall(ctx, m, o) {
   if (!ctx.solid) return;
   const ca = divide(o.colSeg || 0.45), zones = o.zones || [lv[0], lv[k]];
   for (let i = 0; i < ca.length - 1; i++) {
-    const am = (ca[i] + ca[i + 1]) / 2, half = (ca[i + 1] - ca[i]) / 2;
+    const am = (ca[i] + ca[i + 1]) / 2, half = (ca[i + 1] - ca[i]) / 2, stack = [];
     for (let z = 0; z < zones.length - 1; z++) {
       let parts = [[zones[z], zones[z + 1]]];
       for (const q of open) {
@@ -136,8 +136,14 @@ export function ringWall(ctx, m, o) {
         if (Math.abs(d) >= q.w) continue;
         parts = parts.flatMap(([p0, p1]) => (q.y1 <= p0 || q.y0 >= p1 ? [[p0, p1]] : [[p0, q.y0], [q.y1, p1]].filter(([u, w]) => w - u > 0.02)));
       }
-      for (const [p0, p1] of parts) ringBox(ctx, m, am, half, (p0 + p1) / 2, (p1 - p0) / 2, o.inn((p0 + p1) / 2), o.out((p0 + p1) / 2), o.mat || MAT.wood);
+      for (const [p0, p1] of parts) {
+        // (as few pieces as it takes: one on top of the other that's just as thick is one)
+        const r0 = o.inn((p0 + p1) / 2), r1 = o.out((p0 + p1) / 2), was = stack[stack.length - 1];
+        if (was && Math.abs(was[1] - p0) < 1e-3 && Math.abs(was[2] - r0) < 0.14 && Math.abs(was[3] - r1) < 0.14) was[1] = p1;
+        else stack.push([p0, p1, r0, r1]);
+      }
     }
+    for (const [p0, p1] of stack) ringBox(ctx, m, am, half, (p0 + p1) / 2, (p1 - p0) / 2, o.inn((p0 + p1) / 2), o.out((p0 + p1) / 2), o.mat || MAT.wood);
   }
   for (const q of open.filter((p) => p.arch)) {
     for (const sgn of [-1, 1]) for (const [t0, t1] of [[0.62, 0.86], [0.86, 1]]) {
@@ -150,7 +156,8 @@ export function ringWall(ctx, m, o) {
 /** One flat solid piece of something round. */
 export function ringBox(ctx, m, a, half, y, hy, r0, r1, mat, round = 0.02) {
   const e = m.out(a), s = m.side(a), rm = (r0 + r1) / 2;
-  const q = new THREE.Quaternion().setFromRotationMatrix(I4().makeBasis(new V(-s[0], -s[1], -s[2]), new V(...m.axis), new V(...e)));
+  // (across it: whichever way round makes it a rotation and not a mirror)
+  const ax = new V(...m.axis), out3 = new V(...e), q = new THREE.Quaternion().setFromRotationMatrix(I4().makeBasis(ax.clone().cross(out3).normalize(), ax, out3));
   const c = m.at(a, y, rm);
   ctx.W.addBox(c[0], c[1], c[2], rm * Math.tan(half) + 0.01, hy, (r1 - r0) / 2, q, mat, round);
 }
@@ -363,15 +370,23 @@ export const ringDeck = logged('ringDeck', (ctx, x, y, z, r0, r1, a0, a1, gaps =
     }
     // a strut down to the trunk
     const o = m.at(am, y - 0.24, r1 - 0.35), t = m.at(am, y - 1.35, r0 - 0.05);
-    beam(ctx, o, t, 0.08);
+    beam(ctx, o, t, 0.08, beamPaint, false);
     if (i % 2 === 0) { const p = m.at(am, y, (r0 + r1) / 2 + 0.1); perch(ctx, p[0], y, p[2], (r1 - r0) * 0.3); }
   }
   const isGap = (a) => gaps.some(([g, w]) => { let d = Math.abs(a - g) % (Math.PI * 2); if (d > Math.PI) d = Math.PI * 2 - d; return d < w; });
   const N = n * 2;
   for (let i = 0; i <= N; i++) {
     const a = a0 + ((a1 - a0) * i) / N;
-    if (!isGap(a)) { const p = m.at(a, y - 0.05, r1 - 0.07); beam(ctx, p, [p[0], y + 0.62, p[2]], 0.04, plankPaint(0.3)); }
-    if (i < N && !isGap(a) && !isGap(a + (a1 - a0) / N)) beam(ctx, m.at(a, y + 0.62, r1 - 0.07), m.at(a + (a1 - a0) / N, y + 0.62, r1 - 0.07), 0.05);
+    if (!isGap(a)) { const p = m.at(a, y - 0.05, r1 - 0.07); beam(ctx, p, [p[0], y + 0.62, p[2]], 0.04, plankPaint(0.3), isGap(a - (a1 - a0) / N) || isGap(a + (a1 - a0) / N)); }
+    if (i < N && !isGap(a) && !isGap(a + (a1 - a0) / N)) beam(ctx, m.at(a, y + 0.62, r1 - 0.07), m.at(a + (a1 - a0) / N, y + 0.62, r1 - 0.07), 0.05, beamPaint, false);
+  }
+  // (solid: the rail, in pieces twice as long)
+  if (ctx.solid) for (let i = 0; i < N;) {
+    const f = (k) => a0 + ((a1 - a0) * k) / N;
+    if (isGap(f(i)) || isGap(f(i + 1))) { i++; continue; }
+    const e = i + 2 <= N && !isGap(f(i + 2)) ? i + 2 : i + 1, p = m.at(f(i), y + 0.62, r1 - 0.09), q = m.at(f(e), y + 0.62, r1 - 0.09);
+    ctx.W.addCapsule(...p, ...q, 0.055, MAT.wood);
+    i = e;
   }
 });
 
@@ -469,12 +484,12 @@ export const bridge = logged('bridge', (ctx, a, b, w = 0.62, sag = 0.4) => {
     if (ctx.solid) ctx.W.addBox(mid[0], mid[1] - 0.05, mid[2], w, 0.05, len / 2 + 0.03, q, MAT.wood, 0.02);
     for (const s of [-1, 1]) {
       const r0 = at(i / k, s * (w + 0.02), 0.82 - 0.12 * Math.sin((Math.PI * i) / k)), r1 = at((i + 1) / k, s * (w + 0.02), 0.82 - 0.12 * Math.sin((Math.PI * (i + 1)) / k));
-      if (ctx.solid) ctx.W.addCapsule(...r0, ...r1, 0.045, MAT.wood);
+      if (ctx.solid && (i % 2 === 0)) { const e = Math.min(k, i + 2); ctx.W.addCapsule(...r0, ...at(e / k, s * (w + 0.02), 0.82 - 0.12 * Math.sin((Math.PI * e) / k)), 0.045, MAT.wood); }
       capsuleVisual(ctx, ...r0, ...r1, 0.035, PAL.rope, 5);
       const f = at(i / k, s * (w + 0.0), -0.03);
       if (i > 0) capsuleVisual(ctx, ...f, ...r0, 0.018, PAL.rope, 4);
     }
-    if (i > 0) perch(ctx, ...at(i / k), 0.35);
+    if (i > 0) perch(ctx, ...at(i / k, 0, 0.04), 0.35);
   }
   for (const t of [0, 1]) for (const s of [-1, 1]) { const p = at(t, s * (w + 0.03)); beam(ctx, [p[0], p[1] - 0.3, p[2]], [p[0], p[1] + 0.95, p[2]], 0.07); }
 });
@@ -734,8 +749,17 @@ export const ship = logged('ship', (ctx, x, y, z) => {
     if (ctx.solid) ctx.W.addCapsule(...a, ...b, 0.07, MAT.wood);
     capsuleVisual(ctx, ...a, ...b, 0.05, PAL.rope, 6);
   }
-  // a rope ladder from the bow up over the cap's edge
-  WX.ladder(ctx, x, by + 0.35, z - bR - 0.06, new V(0, 0, -1), y + 0.35);
+  // a rope ladder from the bow up over the cap's edge, with two round landings
+  // to rest on (they hang on ropes from the cap)
+  { const was = ctx.solid; ctx.solid = false; WX.ladder(ctx, x, by + 0.35, z - bR - 0.06, new V(0, 0, -1), y + 0.35); ctx.solid = was; }
+  if (ctx.solid) ctx.W.addBox(x, (by + y) / 2 + 0.35, z - bR - 0.1, 0.27, (by - y) / 2, 0.05, new THREE.Quaternion(), MAT.wood, 0.03);
+  for (const [ny, r, nx0] of [[y + 4.3, 0.8, x - 1.1], [y + 8.3, 0.8, x + 1.1]]) {
+    const nz0 = z - bR - 0.42 - r;
+    if (ctx.solid) ctx.W.addCylinder(nx0, ny - 0.07, nz0, r, 0.07, MAT.wood, 0.03);
+    ctx.B.add('solid', prep(new THREE.CylinderGeometry(r, r * 0.94, 0.14, 16), MQ(nx0, ny - 0.07, nz0), (px, py, pz, nx, ny2, nz, out) => { const k = Math.floor((px - x + 2) / 0.27); out.copy(PAL.plank).lerp(PAL.plank2, ny2 > 0.5 ? 0.15 + 0.35 * WX.phash(k * 2.1, 0.3, 1.7) : 0.6); vary(out, px, py, pz, 0.04); }));
+    for (const a of [-0.9, 0.9, 2.2, -2.2]) { const p = [nx0 + Math.sin(a) * r * 0.9, ny, nz0 + Math.cos(a) * r * 0.9]; capsuleVisual(ctx, ...p, nx0 + Math.sin(a) * 1.3, by - 0.02, z - bR + 0.45, 0.022, PAL.rope, 4); }
+    perch(ctx, nx0, ny, nz0, 0.4);
+  }
   hangLamp(ctx, x, by - 2.1, z, 1.4, 0, 1.6);
   objEnd(ctx, ob);
   for (const [px, pz, py] of [[0, -4.2, y + 0.1], [0, -1.6, y], [0.4, 1.0, y], [0, 3.0, y], [0, 5.9, y + st]]) perch(ctx, x + px, py, z + pz, 0.5);

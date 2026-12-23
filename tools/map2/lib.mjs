@@ -21,6 +21,19 @@ for (let i = 0; i < lines.length; i++) {
   if (open && lines[i] === '}') { lines[i] = '} finally { ctx.log1(__e); } }'; open = false; }
 }
 s = lines.join('\n').replace("./physics.js", "./physics.mjs");
+// (thin ones, ropes and rungs, without the round ends nobody can see: a fifth
+// of the triangles)
+{
+  const m = s.match(/function capsuleVisual\(ctx, ([^)]*)\) \{ const __e = ctx\.log0\('capsuleVisual', arguments\); try \{/);
+  if (!m) throw new Error('world.js changed: capsuleVisual');
+  const [ax, ay, az, bx, by, bz, r, col, seg] = m[1].split(',').map((v) => v.split('=')[0].trim());
+  s = s.replace(m[0], `${m[0]}
+  if (${r} < 0.05) {
+    const len = Math.hypot(${bx} - ${ax}, ${by} - ${ay}, ${bz} - ${az});
+    ctx.B.add('solid', prep(new THREE.CylinderGeometry(${r}, ${r}, len + ${r}, Math.max(4, Math.min(5, ${seg} || 5)), 1, true), MQ((${ax} + ${bx}) / 2, (${ay} + ${by}) / 2, (${az} + ${bz}) / 2, quatAlong(${bx} - ${ax}, ${by} - ${ay}, ${bz} - ${az})), ${col}));
+    return;
+  }`);
+}
 s += `\nexport { ${FNS.join(', ')}, vary, MQ, quatY, quatEuler, quatAlong, prep, discGeometry, Builder, lumpyFn, barkFn, latheGeo, triGeo, groundAt, perch, objBegin, objEnd, barkPaint, leafPaint, leafPaint2 };\n`;
 fs.writeFileSync('world_x.mjs', s);
 fs.writeFileSync('physics.mjs', fs.readFileSync(path.join(SRC, 'physics.js'), 'utf8')

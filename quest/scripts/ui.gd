@@ -10,9 +10,10 @@ const LB_BUTTON := {"id": "board", "x": 0.0, "y": -0.47, "w": 1.0, "h": 0.22, "z
 const PLANK := Vector3(1.24, 0.36, 0.07)
 ## (build 89) the new map's console: where its board and its desk are (from the
 ## spot on the wall behind them), and its buttons
-const NEW_BOARD := Transform3D(Basis.IDENTITY, Vector3(0, 2.02, 0.085))
-const NEW_PANEL := Vector3(0, 0.66, 0.66)
-const NEW_TILT := -0.62
+## (a fuzz's eyes are 0.75 m over the floor)
+const NEW_BOARD := Transform3D(Basis.IDENTITY, Vector3(0, 1.66, 0.085))
+const NEW_PANEL := Vector3(0, 0.42, 0.62)
+const NEW_TILT := -0.9
 const NEW_BUTTONS := [
 	{"id": "prev", "x": -0.86, "y": 0.27, "w": 0.52, "h": 0.28, "z": 0.1, "color": "#ffa94d"},
 	{"id": "start", "x": 0.0, "y": 0.27, "w": 1.0, "h": 0.32, "z": 0.1, "color": "#51cf66"},

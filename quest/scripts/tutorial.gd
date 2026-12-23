@@ -1267,9 +1267,12 @@ func _start_car() -> void:
 	player.vel = Vector3.ZERO
 	_pin(car_pos + Vector3(0, CAR_HEAD, 0))
 	# out of the front, then on to just over the middle of the spawn
-	var sp: Vector3 = main.level.spawn
+	var sp: Vector3 = main.level.drop_spot()
 	var out := Vector3(at.x, at.y, ROOM.z + FRONT_Z - 4.0)
 	path = [at, out, Vector3(sp.x, at.y, sp.z + 22.0), Vector3(sp.x, main.ground_y(sp.x, sp.z) + DROP_ABOVE, sp.z)]
+	if main.level.map == "new":
+		# (build 89: over the mushroom house, then straight down in front of it)
+		path.insert(3, Vector3(sp.x, 18.0, sp.z + 1.5))
 	path_len = 0.0
 	for i in range(1, path.size()):
 		path_len += (path[i] as Vector3).distance_to(path[i - 1])

@@ -102,6 +102,7 @@ func _steps() -> Array:
 				(b as Bot).place_at(lv.nav.random_good()),
 		func() -> void:
 			main.ui._console(lv.data)
+			lv.nav.block_colliders(lv.phys, main.ui.console_cols)
 			main.ui.labels_dirty = true
 			main.ui.dirty = true,
 		func() -> void:

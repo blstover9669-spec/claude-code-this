@@ -1003,6 +1003,8 @@ func _build() -> void:
 	ui = GameUI.new()
 	add_child(ui)
 	ui.setup(level.data, game, player, sfx, fonts)
+	if level.map == "new":
+		level.nav.block_colliders(level.phys, ui.console_cols)
 	wardrobe = Wardrobe.new()
 	add_child(wardrobe)
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
@@ -3258,7 +3260,7 @@ func _setup_shot() -> void:
 			if tf.size() == 6:
 				_look(tsp + Vector3(tf[0], tf[1], tf[2]), tsp + Vector3(tf[3], tf[4], tf[5]))
 			else:
-				_look(tsp + Vents.TV_CAM_FROM, tsp + Vents.TV_CAM_AT)
+				_look(tsp + (Vents.TV_NEW_FROM if level.map == "new" else Vents.TV_CAM_FROM), tsp + (Vents.TV_NEW_AT if level.map == "new" else Vents.TV_CAM_AT))
 		"death", "death_face", "death_scythe":
 			# DEATH: ribs, huge tentacles, orange sparks (and a scythe)
 			mode = "freecam"

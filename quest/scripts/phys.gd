@@ -102,6 +102,9 @@ func load_level(level: Dictionary) -> void:
 ## found is still checked exactly, so nothing is ever missed.
 const CELL := 4.0
 var grid := {}
+var layers := {}
+## searches up to this big go by layers
+const SMALL := 3.0
 var grid_n := 0
 var _seen := PackedInt32Array()
 var _seen_k := 0
@@ -170,18 +173,28 @@ func switch_level(level: Dictionary, keep: int) -> int:
 
 func _build_grid(first := -1) -> void:
 	grid = {}
+	layers = {}
 	grid_n = count if first < 0 else first
 	var list := range(count)
 	if first >= 0:
 		list = range(first) + range(more_a, more_b)
 	for i in list:
 		var r := cbr[i]
+		var y0 := floori((cy[i] - r) / CELL)
+		var y1 := floori((cy[i] + r) / CELL)
 		for gx in range(floori((cx[i] - r) / CELL), floori((cx[i] + r) / CELL) + 1):
 			for gz in range(floori((cz[i] - r) / CELL), floori((cz[i] + r) / CELL) + 1):
 				var key := Vector2i(gx, gz)
 				var lst: PackedInt32Array = grid.get(key, PackedInt32Array())
 				lst.append(i)
 				grid[key] = lst
+				# (build 89) in layers too, for small searches: the new map
+				# has tall things made of many pieces
+				var col := ((gx + 512) << 20) + ((gz + 512) << 10) + 512
+				for gy in range(y0, y1 + 1):
+					var l2: PackedInt32Array = layers.get(col + gy, PackedInt32Array())
+					l2.append(i)
+					layers[col + gy] = l2
 	_seen.resize(count)
 	_seen.fill(0)
 	tail = PackedInt32Array()
@@ -440,17 +453,34 @@ func gather(x: float, y: float, z: float, radius: float) -> PackedInt32Array:
 				out.append(i)
 		return out
 	_seen_k += 1
-	for gx in range(x0, x1 + 1):
-		for gz in range(z0, z1 + 1):
-			var lst = grid.get(Vector2i(gx, gz))
-			if lst == null:
-				continue
-			for i in lst:
-				if _seen[i] == _seen_k:
+	if radius <= SMALL and absf(x) < 1600.0 and absf(y) < 1600.0 and absf(z) < 1600.0:
+		var y0 := floori((y - radius) / CELL)
+		var y1 := floori((y + radius) / CELL)
+		for gx in range(x0, x1 + 1):
+			for gz in range(z0, z1 + 1):
+				var col := ((gx + 512) << 20) + ((gz + 512) << 10) + 512
+				for key in range(col + y0, col + y1 + 1):
+					var lst = layers.get(key)
+					if lst == null:
+						continue
+					for i in lst:
+						if _seen[i] == _seen_k:
+							continue
+						_seen[i] = _seen_k
+						if _near(i, x, y, z, radius):
+							out.append(i)
+	else:
+		for gx in range(x0, x1 + 1):
+			for gz in range(z0, z1 + 1):
+				var lst = grid.get(Vector2i(gx, gz))
+				if lst == null:
 					continue
-				_seen[i] = _seen_k
-				if _near(i, x, y, z, radius):
-					out.append(i)
+				for i in lst:
+					if _seen[i] == _seen_k:
+						continue
+					_seen[i] = _seen_k
+					if _near(i, x, y, z, radius):
+						out.append(i)
 	out.sort()
 	for i in tail:
 		if _near(i, x, y, z, radius):

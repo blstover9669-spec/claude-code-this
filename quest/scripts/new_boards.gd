@@ -183,9 +183,9 @@ static func scoreboard(parent: Node3D, phys: Phys, font: Font, at: Transform3D, 
 		var leg := CylinderMesh.new()
 		leg.top_radius = 0.16
 		leg.bottom_radius = 0.23
-		leg.height = 0.62
+		leg.height = 0.34
 		leg.radial_segments = 11
-		GiftLooks.add(st, leg, GiftLooks.at(Vector3(s * 0.86, 0.30, 0.52)), STEM)
+		GiftLooks.add(st, leg, GiftLooks.at(Vector3(s * 0.86, 0.17, 0.50)), STEM)
 	_put(root, st, _mat())
 	letters(root, font, [["SHROOM", Color("#ffb347")], ["SCRAMBLE", Color("#7bdff2")]], 1.72, Vector3(0, c.y + bs.y * 0.5 + 0.33, 0.14))
 	bulbs(root, Vector3(-bs.x * 0.5 - 0.1, c.y + bs.y * 0.5 + 0.12, 0.2), Vector3(-1.0, c.y + bs.y * 0.5 + 0.36, 0.13), 0.05, 2)
@@ -194,7 +194,7 @@ static func scoreboard(parent: Node3D, phys: Phys, font: Font, at: Transform3D, 
 	cols.append(phys.add_box(at * Vector3(0, c.y + 0.05, 0.04), Vector3(bs.x * 0.5 + 0.16, bs.y * 0.5 + 0.2, 0.04), at.basis, "wood"))
 	cols.append(phys.add_box(at * (pc + pb * Vector3(0, -0.02, 0.0)), Vector3(1.30, 0.52, 0.07), at.basis * pb, "wood"))
 	for s in [-1.0, 1.0]:
-		cols.append(phys.add_capsule(at * Vector3(s * 0.86, 0.1, 0.52), at * Vector3(s * 0.86, 0.5, 0.52), 0.19, "cap"))
+		cols.append(phys.add_capsule(at * Vector3(s * 0.86, 0.1, 0.50), at * Vector3(s * 0.86, 0.22, 0.50), 0.19, "cap"))
 		var top := c.y + bs.y * 0.5 + 0.12
 		cols.append(phys.add_capsule(at * Vector3(s * (bs.x * 0.5 + 0.24), 0.0, 0.17), at * Vector3(s * (bs.x * 0.5 + 0.24), top, 0.17), 0.085, "cap"))
 		cols.append(phys.add_ellipsoid(at * Vector3(s * (bs.x * 0.5 + 0.24), top, 0.17), Vector3(0.33, 0.24, 0.33), "cap", 1.0))

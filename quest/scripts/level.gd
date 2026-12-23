@@ -296,6 +296,8 @@ const FLOW_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 uniform float night = 0.0;
+// (the ERROR world: it stands still, dark and gray)
+uniform float dead = 0.0;
 varying float kind;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) {
@@ -308,7 +310,7 @@ void vertex() { kind = UV2.x; }
 void fragment() {
 	float fall = step(0.5, kind);
 	float speed = mix(1.1, 4.2, fall);
-	vec2 p = vec2(UV.x * mix(3.0, 7.0, fall), UV.y * mix(1.6, 0.55, fall) - TIME * speed * mix(1.6, 0.55, fall));
+	vec2 p = vec2(UV.x * mix(3.0, 7.0, fall), UV.y * mix(1.6, 0.55, fall) - TIME * (1.0 - dead) * speed * mix(1.6, 0.55, fall));
 	float a = n2(p) * 0.6 + n2(p * vec2(2.3, 2.1) + 7.7) * 0.4;
 	float edge = min(UV.x, 1.0 - UV.x) * 2.0;
 	vec3 deep = vec3(0.10, 0.42, 0.66);
@@ -317,6 +319,7 @@ void fragment() {
 	float foam = smoothstep(0.64, 0.80, a + (1.0 - smoothstep(0.0, 0.35, edge)) * 0.22 + fall * 0.08);
 	c = mix(c, vec3(0.93, 0.98, 1.0), foam * mix(0.55, 0.85, fall));
 	c *= mix(1.0, 0.32, night);
+	c = mix(c, vec3(dot(c, vec3(0.08, 0.14, 0.05))) + vec3(0.012, 0.0, 0.0), dead);
 	float gone = step(1.5, kind) * smoothstep(3.0, 14.5, UV.y);
 	ALBEDO = c;
 	ALPHA = mix(0.78, 0.86, fall) * smoothstep(0.0, 0.10, edge) * (1.0 - gone);
@@ -496,6 +499,12 @@ func _load_meshes() -> void:
 ## way it faces.
 func place(n: String) -> Transform3D:
 	return spot(data, n)
+
+
+## Where the tutorial's elevator lets you out: over the spawn, or in front of
+## the house if that has a roof over it.
+func drop_spot() -> Vector3:
+	return place("drop").origin if map == "new" else spawn
 
 
 static func spot(d: Dictionary, n: String) -> Transform3D:
@@ -912,6 +921,17 @@ void fragment() {
 """
 
 
+var fires: Array = []
+
+
+## The ERROR world: the campfire's out, and the streams stand still.
+func dead_extras(on: bool) -> void:
+	for f in fires:
+		(f as Node3D).visible = not on
+	if flow_mat:
+		flow_mat.set_shader_parameter("dead", 1.0 if on else 0.0)
+
+
 func _new_map_extras() -> void:
 	var sh := Shader.new()
 	sh.code = FIRE_SHADER
@@ -934,6 +954,7 @@ func _new_map_extras() -> void:
 		mi.position = Vector3(f[0], f[1], f[2])
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+		fires.append(mi)
 	var font: Font = null
 	for s in data.get("signs", []):
 		if font == null:
@@ -1244,6 +1265,7 @@ func set_error_world(on: bool) -> void:
 	sea_mat.albedo_color = Color.BLACK
 	fireflies.visible = false
 	lava.visible = false
+	dead_extras(true)
 
 
 func set_night(n: float) -> void:

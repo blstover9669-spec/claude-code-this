@@ -46,6 +46,9 @@ spots.forEach(([x, y, z], i) => {
 const nav = new Nav(W);
 nav.build(ctx.regions, ctx.perches);
 
+// (every solid box has to be turned by a real rotation)
+for (const [i, c] of W.colliders.entries()) if (c.type === 1) for (const k of [4, 7, 10]) if (Math.abs(Math.hypot(c.p[k], c.p[k + 1], c.p[k + 2]) - 1) > 1e-3) throw new Error(`collider ${i} is squashed`);
+
 // ---------------------------------------------------------------- writing it
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const sun = new THREE.Vector3(-0.62, 0.42, 0.66).normalize();
@@ -87,6 +90,53 @@ for (const [name, list] of Object.entries(B.parts)) {
   for (const b of [Pp, N, C]) { chunks.push(Buffer.from(b.buffer)); off += b.byteLength; }
 }
 fs.writeFileSync('raw.bin', Buffer.concat(chunks));
+
+// which texture every triangle gets in the SteamVR copy (tools/make_textures.py
+// makes them): from what it's part of, and its color
+const TEX = { grass: 0, leaves: 1, bark: 2, dirt: 3, planks: 4, stone: 5, cobble: 6, sand: 7, cap: 8, stem: 9, none: 15 };
+{
+  const total = head[0].n / 3, own = new Int32Array(total).fill(-1), cls = new Uint8Array(total);
+  ctx.calls.forEach((e, i) => { for (let t = e.s[0] / 3; t < (e.s[0] + e.s[1]) / 3; t++) own[t] = i; });
+  const P0 = new Float32Array(chunks[0].buffer), N0 = new Float32Array(chunks[1].buffer), C0 = new Float32Array(chunks[2].buffer), count = {};
+  const H = ctx.places.house, T = ctx.places.tree;
+  for (let t = 0; t < total; t++) {
+    const k = t * 9, avg = (A, j) => (A[k + j] + A[k + 3 + j] + A[k + 6 + j]) / 3;
+    const [r, g, b] = [avg(C0, 0), avg(C0, 1), avg(C0, 2)], x = avg(P0, 0), y = avg(P0, 1), z = avg(P0, 2), ny = avg(N0, 1);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = Math.max(mx - mn, 1e-6), v = mx, s = mx > 0 ? (mx - mn) / mx : 0;
+    const hue = (mx - mn < 1e-6 ? 0 : mx === r ? (((g - b) / d) % 6 + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+    const green = hue >= 60 && hue <= 170 && s > 0.3, brown = hue >= 5 && hue <= 45 && s >= 0.4, pale = s < 0.45 && v > 0.5;
+    // (a rope or a round piece of wood: like what it's a piece of)
+    let o = own[t];
+    if (o >= 0 && ctx.calls[o].f === 'capsuleVisual') { const d0 = ctx.calls[o].d; let q = o; while (q > 0 && ctx.calls[q].d >= d0) q--; o = ctx.calls[q].d < d0 ? q : o; }
+    const f = o < 0 ? 'grass' : ctx.calls[o].f;
+    let c = 'none';
+    switch (f) {
+      case 'leafBlob': case 'vine': c = 'leaves'; break;
+      case 'branch': case 'hangingRoot': c = 'bark'; break;
+      case 'tree': c = green ? 'leaves' : 'bark'; break;
+      case 'boulder': case 'rimRocks': case 'geode': case 'banks': c = green ? 'grass' : 'stone'; break;
+      case 'plaza': case 'pathStones': case 'flatStone': c = green ? 'grass' : 'cobble'; break;
+      case 'mushroom': case 'tinyShroom': case 'shelfSteps': case 'lamp': case 'lantern': case 'hangLamp': c = s >= 0.6 && !(brown && v < 0.3) ? 'cap' : 'stem'; break;
+      case 'deck': case 'ringDeck': case 'dock': case 'bridge': case 'ladder': case 'lookoutTower': case 'signpost': case 'logPost': c = green ? 'grass' : s >= 0.6 && !brown ? 'cap' : 'planks'; break;
+      case 'stump': case 'log': case 'hollowLog': c = green ? 'grass' : v > 0.42 ? 'planks' : 'bark'; break;
+      case 'campfire': c = brown && s > 0.5 ? 'bark' : 'stone'; break;
+      case 'island': case 'hill': case 'grass': c = green ? 'grass' : f === 'grass' ? 'none' : brown && v < 0.32 ? 'dirt' : brown ? 'dirt' : 'stone'; break;
+      case 'pond': c = green ? 'grass' : pale && hue < 60 ? 'sand' : 'stone'; break;
+      case 'giantFlower': c = green ? 'leaves' : 'none'; break;
+      case 'house': {
+        const rr = Math.hypot(x - H[0], z - H[2]);
+        c = y > 3.4 ? (s >= 0.5 && !(brown && v < 0.45) && (hue < 25 || hue > 300) ? 'cap' : pale ? 'stem' : 'planks') : y < 0.12 && ny > 0.9 && rr < 2.6 ? 'none' : s >= 0.6 && !brown ? 'cap' : pale || (s < 0.5 && v > 0.42) ? 'sand' : 'planks';
+        break;
+      }
+      case 'greatTree': c = green ? 'leaves' : hue > 300 || (y < 0.1 && ny > 0.9) ? 'none' : Math.hypot(x - T[0], z - T[2]) < 1.86 ? (Math.abs(ny) > 0.5 && v > 0.5 ? 'cap' : 'planks') : 'bark'; break;
+      case 'ship': c = s >= 0.5 && hue > 200 && hue < 320 ? 'cap' : pale && y > 7 ? 'stem' : hue > 36 && hue < 55 && s > 0.6 ? 'none' : s < 0.3 ? 'none' : 'planks'; break;
+      default: c = 'none';
+    }
+    cls[t] = TEX[c]; count[c] = (count[c] || 0) + 1;
+  }
+  fs.writeFileSync('raw_cls.bin', cls);
+  console.log('textures:', Object.entries(count).sort((a, b) => b[1] - a[1]).map(([a, b]) => `${a} ${b}`).join(', '));
+}
 fs.writeFileSync('raw.json', JSON.stringify(head));
 fs.writeFileSync(path.join(REAL, 'recipe2.json'), JSON.stringify({ calls: ctx.calls.map((e) => (e.f === 'flow' ? { ...e, a: [e.a[0], null, e.a[2]] } : e)), spots, bare: ctx.bare, hills: ctx.hills, regions: ctx.regions, grass: grass0, places: ctx.places }));
 const bad = nav.nodes.filter((n) => !n.good);

@@ -42,6 +42,9 @@ func apply(level: Level) -> void:
 		var sn := int(o["s"][1])
 		var c0 := int(o["c"][0])
 		var cn := int(o["c"][1])
+		if not k in ["tree", "mushroom", "deck", "shelf", "boulder"] or (k == "tree" and float(info[4]) > 2.0):
+			# (build 89: the house, the great tree, the ship: still standing)
+			continue
 		# its colliders go far away; simple ones matching the wreck replace them
 		for ci in range(c0, c0 + cn):
 			ph.cx[ci] += 20000.0

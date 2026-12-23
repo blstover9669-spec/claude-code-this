@@ -61,6 +61,7 @@ export function layout(ctx) {
   // mushrooms, rocks and stumps in between
   mushroom(ctx, 8.6, -2.2, 0, 2.3, 1.6, 0.75, 'red'); mushroom(ctx, 6.9, 1.2, 0, 1.2, 1.2, 0.55, 'violet');
   mushroom(ctx, 19.8, -4.6, 0, 3.6, 1.6, 0.75, 'violet'); mushroom(ctx, -5.2, -15.4, 0, 2.6, 1.5, 0.7, 'tan'); mushroom(ctx, -3.0, -18.8, 0, 4.6, 1.7, 0.8, 'red');
+  mushroom(ctx, 8.9, 19.9, 0, 3.3, 1.6, 0.8, 'violet'); shelfSteps(ctx, 8.9, 19.9, 0, 0.62, 0.5, [[1.15, 5.4], [2.3, 4.2]]); // (up onto the house's roof)
   mushroom(ctx, 9.8, 8.6, 0, 0.9, 1.45, 0.62, 'bouncy'); mushroom(ctx, -7.4, 1.9, 0, 0.9, 1.5, 0.65, 'bouncy'); mushroom(ctx, 2.8, -20.4, 0, 1.0, 1.5, 0.65, 'bouncy'); mushroom(ctx, 20.2, 8.4, 0, 1.1, 1.5, 0.65, 'bouncy');
   boulder(ctx, 14.8, 0.5, -5.2, 1.2, 1.1, 1.1); boulder(ctx, 4.4, 0.4, -15.6, 1.1, 0.95, 1.0); boulder(ctx, 20.4, 0.3, 1.2, 1.0, 0.9, 1.1); boulder(ctx, -21.6, 0.3, 0.2, 1.0, 0.85, 1.0); boulder(ctx, 15.2, 0.3, 16.4, 1.1, 0.9, 1.0);
   stump(ctx, 14.2, 13.0, 0, 0.8, 0.6); stump(ctx, -6.2, -20.6, 0, 0.9, 0.9); log(ctx, 17.8, 0.4, -12.6, 21.0, 0.4, -9.2, 0.42);
@@ -139,7 +140,7 @@ export function layout(ctx) {
   // what stands on the house's walls: [x, y, z, which way it faces] (on the
   // floor; the game knows how high each hangs)
   const wall = (a, r = 5.02) => [H[0] + r * Math.sin(a), 0, H[1] - r * Math.cos(a), -a];
-  Object.assign(ctx.places, { board: wall(-1.12, 4.86), servers: wall(0.82, 4.92), mirror: wall(1.42, 4.9), vents: wall(-2.5), pick: [1.9, 0.035, 9.3], tower: [-5.2, 2.5, 46.6] });
+  Object.assign(ctx.places, { board: wall(-1.12, 4.86), servers: wall(0.82, 4.92), mirror: wall(1.42, 4.9), vents: wall(-2.5), pick: [1.9, 0.035, 9.3], drop: [0, 0.03, 4.4], tower: [-5.2, 2.5, 46.6] });
   // ropes to swing on: where they hang, how long
   ctx.places.ropes = [[2.06, 8.05, -0.51, 5.6], [-2.97, 7.45, -10.0, 5.2], [14.7, 7.95, -12.3, 5.5], [20.0, 7.25, 3.25, 4.7], [5.5, 8.75, -16.6, 6.2]];
   ctx.places.spawn = [0, 1.5, 16.9];

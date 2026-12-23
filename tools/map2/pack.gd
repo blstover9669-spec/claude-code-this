@@ -7,6 +7,9 @@ func _init() -> void:
 	var dir: String = OS.get_cmdline_user_args()[0]
 	var head: Array = JSON.parse_string(FileAccess.get_file_as_string(dir + "/raw.json"))
 	var bytes := FileAccess.get_file_as_bytes(dir + "/raw.bin")
+	# (which texture, in how see-through the color is: only the SteamVR copy's
+	# look reads that)
+	var cls := FileAccess.get_file_as_bytes(dir + "/raw_cls.bin")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://data/map2"))
 	for h in head:
 		var n := int(h["n"])
@@ -20,6 +23,7 @@ func _init() -> void:
 		var uv := PackedVector2Array()
 		var uv2 := PackedVector2Array()
 		var water := String(h["name"]) == "flow"
+		var solid := String(h["name"]) == "solid"
 		for i in range(n):
 			var j := i * 3
 			v.append(Vector3(p[j], p[j + 1], p[j + 2]))
@@ -29,7 +33,7 @@ func _init() -> void:
 				uv.append(Vector2(c[j], c[j + 1]))
 				uv2.append(Vector2(c[j + 2], 0.0))
 			else:
-				cc.append(Color(c[j], c[j + 1], c[j + 2]))
+				cc.append(Color(c[j], c[j + 1], c[j + 2], 0.5 + (float(mini(cls[i / 3], 15)) + 0.5) / 64.0 if solid else 1.0))
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = v

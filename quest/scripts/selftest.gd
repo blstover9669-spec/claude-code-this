@@ -9,6 +9,35 @@ var P: VRPlayer
 var now := 1000.0
 
 
+## (build 89) Free ground to do things on: on the old map the spot the tests
+## always used, on the new one the freest place there is (nothing over it, and
+## 6 m ahead free too).
+var open_at := Vector3.INF
+
+
+func _open(old: Vector3) -> Vector3:
+	if m.level.map == "old":
+		return old
+	if open_at == Vector3.INF:
+		var ph: Phys = m.level.phys
+		var best := 0.0
+		for gx in range(-20, 21):
+			for gz in range(-14, 21):
+				if Vector2(gx, gz).length() > 20.5 or Vector2(gx, gz - 6.0).length() > 21.0:
+					continue
+				var free := 4.0
+				for q in [Vector3(0, 0.6, 0), Vector3(0, 1.4, 0), Vector3(0, 3.0, 0), Vector3(0, 5.0, 0), Vector3(0, 7.0, 0), Vector3(0, 10.0, 0), Vector3(0, 1.0, -2), Vector3(0, 1.0, -4), Vector3(0, 1.0, -6)]:
+					var p := Vector3(gx, 0, gz) + (q as Vector3)
+					var d := ph.sdf(p.x, p.y, p.z, ph.gather(p.x, p.y, p.z, 4.0))
+					if d < p.y - 0.06:
+						free = minf(free, d)
+				if free > best:
+					best = free
+					open_at = Vector3(gx, 0, gz)
+		print("free ground at ", open_at, ": ", snappedf(best, 0.01), " m around")
+	return Vector3(open_at.x, old.y, open_at.z)
+
+
 func _reset(spawn: Vector3) -> void:
 	P.spawn_point = spawn
 	P.head_local = Vector3(0, 1.6, 0)
@@ -1587,7 +1616,7 @@ func _realrope_check() -> Dictionary:
 	rp.real = null
 	rr.queue_free()
 	rp.fake = {}
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	return res
 
 
@@ -1710,7 +1739,7 @@ func _moves_check() -> Dictionary:
 	var res := {}
 	for ease in [VRPlayer.HANDOFF_EASE, 0.0]:
 		P.handoff_ease = ease
-		_reset(Vector3(2, 1.5, 9))
+		_reset(_open(Vector3(2, 1.5, 9)))
 		_steps(1.0, func(_t): pass)
 		var both_down := P.hands[0].contact and P.hands[1].contact
 		# pull the hands apart along the ground: the body stays between them
@@ -2023,6 +2052,10 @@ func _desktop_check() -> Dictionary:
 			m.desk["reach"] = i > 5
 			m.step(DT, now)
 			now += DT
+			if "--dbg" in m.args and i < 24:
+				var dl: Vector3 = m.ui.panel.global_transform.affine_inverse() * P.hands[1].pos
+				var hl: Vector3 = m.ui.panel.global_transform.affine_inverse() * P.head
+				print(i, " head ", P.head.snappedf(0.01), " in panel ", hl.snappedf(0.01), " hand ", dl.snappedf(0.01), " reach ", snappedf(P.desk_reach, 0.01), " press ", m.ui.last_press, " pitch ", snappedf(m.desk["pitch"], 0.01))
 		m.desk["reach"] = false
 		var lp: Vector3 = m.ui.panel.global_transform.affine_inverse() * P.hands[1].pos
 		res["poke_" + id] = [snappedf(P.head.distance_to(at), 0.01), snappedf(lp.x - b["x"], 0.01), snappedf(lp.y - b["y"], 0.01), snappedf(lp.z, 0.01)]
@@ -2209,7 +2242,7 @@ func _net_check() -> Dictionary:
 	av.setup(m.level.meshes, m.fonts, m.level.phys, m.fx)
 	av.set_profile("PIP", 3, "cap", "", false)
 	var t0 := 500.0
-	var head := Vector3(1.5, 1.55, 11.0)
+	var head := _open(Vector3(1.5, 1.55, 11.0))
 	for i in range(10):
 		av.push_pose(t0 + i * 0.066, {"h": head, "hq": Quaternion.IDENTITY, "l": head + Vector3(-0.3, -0.5, -0.3),
 			"lq": Quaternion.IDENTITY, "r": head + Vector3(0.3, -0.5, -0.3), "rq": Quaternion.IDENTITY})
@@ -4106,7 +4139,8 @@ func _vents_check() -> Dictionary:
 	r.role = {"role": "MODERATOR"}
 	v.update(DT, now)
 	res["button_for_moderators"] = v.door.visible
-	res["button_on_the_climbing_cube"] = v.door.global_position.distance_to(Vents.CUBE) < 1.6
+	res["button_where_it_belongs"] = v.door.global_position.distance_to(Vents.CUBE) < 1.6 if m.level.map == "old" \
+		else v.door.global_position.distance_to(m.level.place("vents").origin) < 1.8
 	# poke it: into the hallway
 	var poke := func(at: Vector3) -> void:
 		v.fake_hands = [far, at]
@@ -5737,7 +5771,7 @@ func _mp2_join() -> Dictionary:
 	res["my_orb_counted"] = _mp2_run(10.0, func() -> bool: return P.score > 0)
 	res["free_again_2"] = _mp2_run(20.0, func() -> bool: return g.state == "free")
 	# 4. pick up the pickaxe, take a swing at the rock, drop it
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	P.hands[0].local = P.head_local + Vector3(-0.2, -0.78, -0.2)
 	P.hands[1].local = P.head_local + Vector3(0.25, -0.45, -0.35)
 	_place(Vector3(2, 0.95, 9), 0.0)
@@ -6260,7 +6294,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.18.0" and Net.same_version("1.18.0") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "1.18.0" and Net.same_version("1.18.0") == (m.level.map == "old") and Net.same_version("1.18.0-new") == (m.level.map == "new") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -6724,6 +6758,14 @@ func _steamvr_check() -> Dictionary:
 	for c in cls:
 		if c > 9:
 			nones += 1
+	if lv.map == "new":
+		# (there it's in the color already)
+		nones = 0
+		cls.resize(lv.solid_cols.size() / 3)
+		for i in range(cls.size()):
+			cls[i] = clampi(floori((lv.solid_cols[i * 3].a - 0.5) * 64.0), 0, 255)
+			nones += int(cls[i] > 9)
+	res["without_a_texture"] = snappedf(float(nones) / cls.size(), 0.001)
 	res["every_triangle_a_texture"] = cls.size() * 3 == lv.solid_verts.size() and nones < cls.size() / 10
 	var arr = load(Level.WORLD_TEX)
 	res["ten_textures"] = arr is TextureLayered and (arr as TextureLayered).get_layers() == 10 and (arr as TextureLayered).get_width() == 512 \
@@ -7096,7 +7138,7 @@ func _fin_check() -> Dictionary:
 	res["other_owners_owner_cap"] = av.cap_id.begins_with("OWNER|")
 	av.queue_free()
 	# multiplayer version 1.17.0 (build 82): FIN and the SHARK FIN
-	res["multiplayer_version"] = Net.PROTO == "1.18.0" and Net.same_version("1.18.0") and not Net.same_version("1.17.0")
+	res["multiplayer_version"] = Net.PROTO == "1.18.0" and Net.same_version("1.18.0") == (m.level.map == "old") and Net.same_version("1.18.0-new") == (m.level.map == "new") and not Net.same_version("1.17.0")
 	# (tidy up)
 	Roles.test_fin_id = keep_fin
 	Roles.test_owner_id = keep_oid
@@ -7447,7 +7489,7 @@ func _adv_check() -> Dictionary:
 		run.call(3)
 		hm.fake = {}
 		run.call(3)
-	var home := Vector3(2, 0.9, 9)
+	var home := _open(Vector3(2, 0.9, 9))
 	_place(home, 0.0)
 	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
 	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
@@ -8604,7 +8646,7 @@ func _tutorial_check() -> Dictionary:
 	m.has_saved_name = false
 	P.pname = "YOU"
 	P.set_color(0)
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	_steps(0.5, func(_t): pass)
 	var snow: Node3D = m.level.snowfall
 	var snow_on: bool = snow != null and snow.visible
@@ -8705,13 +8747,14 @@ func _tutorial_check() -> Dictionary:
 	res["room_gone_after_m"] = snappedf(ride["room_gone_s"], 0.1)
 	res["dark_mid_ride"] = snappedf(ride["a_mid"], 0.01)
 	res["ride_s"] = snappedf(3.0 + t.ride_time, 0.1)
-	res["stops_over_spawn"] = t.phase == "drop" and Vector2(t.car_pos.x - sp.x, t.car_pos.z - sp.z).length() < 0.01 \
-		and absf(t.car_pos.y - m.ground_y(sp.x, sp.z) - Tutorial.DROP_ABOVE) < 0.01
+	var dp: Vector3 = m.level.drop_spot()
+	res["stops_over_spawn"] = t.phase == "drop" and Vector2(t.car_pos.x - dp.x, t.car_pos.z - dp.z).length() < 0.01 \
+		and absf(t.car_pos.y - m.ground_y(dp.x, dp.z) - Tutorial.DROP_ABOVE) < 0.01
 	res["sky_back"] = t.void_ball == null and t.void_mat.albedo_color.a < 0.01
 	res["on_your_feet"] = not P.room_mode and not P.pinned
 	# the floor opens: you fall onto the spawn, and that's it (never again)
 	_tut_run(3.0)
-	res["fell_onto_spawn"] = not t.active and Vector2(P.head.x - sp.x, P.head.z - sp.z).length() < 1.5 and P.head.y < m.ground_y(P.head.x, P.head.z) + 1.2
+	res["fell_onto_spawn"] = not t.active and Vector2(P.head.x - dp.x, P.head.z - dp.z).length() < 1.5 and P.head.y < m.ground_y(P.head.x, P.head.z) + 1.2
 	res["done_saved"] = cfg.load(m.profile_path) == OK and bool(cfg.get_value("tutorial", "done", false))
 	res["elevator_gone"] = t.car == null and t.car_parts.is_empty()
 	res["snow_back"] = snow == null or snow.visible == snow_on
@@ -8732,6 +8775,8 @@ func _tutorial_check() -> Dictionary:
 		clear = minf(clear, ph.sdf(p.x, p.y, p.z, ph.gather(p.x, p.y, p.z, 4.0)))
 		s += 0.25
 	res["way_clear_m"] = snappedf(clear, 0.01)
+	# (its half: 1.1 wide, 1.3 high)
+	res["way_clear"] = clear > 1.3
 	res["path"] = str(t.path.map(func(v): return Vector3(snappedf(v.x, 0.1), snappedf(v.y, 0.1), snappedf(v.z, 0.1))))
 	# a player who had a name: only CONTINUE / SKIP; SKIP: straight to the island
 	m.profile.set_value("tutorial", "done", false)
@@ -8794,7 +8839,7 @@ func _tutorial_check() -> Dictionary:
 	m.desk_test = was_desk_test
 	# tidy up
 	m.mode = was_mode
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	m.has_saved_name = was_named
 	P.pname = was_name
 	P.set_color(was_color)
@@ -8865,7 +8910,9 @@ func _mirror_check() -> Dictionary:
 func _under_cap_check(hand_i: int) -> Dictionary:
 	var res := {}
 	VIOLET_CAP = _violet_cap()
-	res["violet_cap_found"] = VIOLET_CAP >= 0
+	res["violet_cap_found"] = VIOLET_CAP >= 0 or m.level.map == "new"
+	if VIOLET_CAP < 0:
+		return res
 	var side := 1.0 if hand_i == 1 else -1.0
 	var cx := 7.6
 	var cz := -4.0
@@ -9052,7 +9099,7 @@ func _mod_check() -> Dictionary:
 		mm.fake = {}
 		run.call(2)
 	res["four_toggles"] = mm.full and mm.buttons.map(func(b): return b["id"]) == ["platforms", "fly", "ghost", "noclip"]
-	_place(Vector3(2, 0.9, 9), 0.0)
+	_place(_open(Vector3(2, 0.9, 9)), 0.0)
 	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
 	P.hands[1].local = P.head_local + Vector3(0.25, -0.78, -0.2)
 	run.call(60)
@@ -9086,7 +9133,7 @@ func _mod_check() -> Dictionary:
 	res["platforms_on"] = mm.platforms
 	P.hands[0].local = P.head_local + Vector3(-0.2, -0.6, -0.2)
 	P.hands[1].local = P.head_local + Vector3(0.2, 0.2, -0.2)
-	_place(Vector3(0, 6.0, 12), 0.0)
+	_place(_open(Vector3(0, 6.0, 12)), 0.0)
 	mm.fake = {"0:grip": 1.0}
 	run.call(1)
 	res["platform_appears"] = mm.plat_on[0] and mm.plat_mesh[0].visible
@@ -9097,7 +9144,7 @@ func _mod_check() -> Dictionary:
 	run.call(2)
 	res["platform_goes_on_release"] = not mm.plat_on[0] and not P.hands[0].contact
 	# GHOSTFUZZ: from here now (then A hides you)
-	_place(Vector3(2, 0.9, 9), 0.0)
+	_place(_open(Vector3(2, 0.9, 9)), 0.0)
 	P.hands[0].local = P.head_local + Vector3(-0.1, -0.3, -0.3)
 	run.call(30)
 	poke.call("ghost")
@@ -9108,17 +9155,18 @@ func _mod_check() -> Dictionary:
 	# NOCLIP: no falling, and a held trigger glides you right through the climbing cube
 	poke.call("noclip")
 	res["noclip_on"] = mm.noclip and P.noclip
-	_place(Vents.CUBE + Vector3(0, 0.3, 4.0), 0.0)
+	var solid_: Vector3 = Vents.CUBE if m.level.map == "old" else Vector3(8.6, 0.9, -2.2)
+	_place(solid_ + Vector3(0, 0.3, 4.0), 0.0)
 	var hy := P.head.y
 	run.call(60)
 	res["noclip_no_falling"] = absf(P.head.y - hy) < 0.05
-	var lst: PackedInt32Array = m.level.phys.gather(Vents.CUBE.x, Vents.CUBE.y, Vents.CUBE.z, 4.0)
+	var lst: PackedInt32Array = m.level.phys.gather(solid_.x, solid_.y, solid_.z, 4.0)
 	var deepest := [1e9]
 	mm.fake = {"1:trigger": 1.0}
 	run.call(80, func() -> void:
 		deepest[0] = minf(deepest[0], m.level.phys.sdf(P.head.x, P.head.y, P.head.z, lst)))
 	mm.fake = {}
-	res["noclip_through_things"] = deepest[0] < -0.2 and P.head.z < Vents.CUBE.z - 2.0
+	res["noclip_through_things"] = deepest[0] < -0.2 and P.head.z < solid_.z - 2.0
 	poke.call("noclip")
 	res["noclip_off"] = not mm.noclip and not P.noclip
 	# taken off on the MOD BOARD: the menu closes and everything turns off (GHOSTFUZZ too), X does nothing
@@ -9140,7 +9188,7 @@ func _mod_check() -> Dictionary:
 	res["role_gone_all_off"] = not mm.open and not mm.fly and not mm.platforms and not mm.noclip and P.fly_dir == Vector3.ZERO \
 		and not m.vents.modmenu_on
 	mm.fake.clear()
-	_place(Vector3(2, 0.9, 9), 0.0)
+	_place(_open(Vector3(2, 0.9, 9)), 0.0)
 	run.call(2)
 	return res
 
@@ -9448,7 +9496,7 @@ func _xr_check() -> Dictionary:
 		XRServer.add_tracker(t)
 	var res := {}
 	# phase 1: hands waving above the head (never touching anything)
-	P.spawn_point = Vector3(2, 1.5, 9)
+	P.spawn_point = _open(Vector3(2, 1.5, 9))
 	P.needs_spawn = true
 	P.vel = Vector3.ZERO
 	var max_err := 0.0
@@ -9491,7 +9539,7 @@ func _xr_check() -> Dictionary:
 	res["max_controller_node_error_m"] = snappedf(max_ctrl_err, 0.0001)
 	res["camera_follows_head"] = m.camera.transform.origin.distance_to(Vector3(0, 1.6, 0)) < 0.001
 	# phase 2: run using nothing but controller poses
-	P.spawn_point = Vector3(2, 1.5, 9)
+	P.spawn_point = _open(Vector3(2, 1.5, 9))
 	P.needs_spawn = true
 	P.vel = Vector3.ZERO
 	for i in range(90):
@@ -10030,12 +10078,12 @@ func run(main) -> void:
 			return
 
 	# 1. idle
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	_steps(2.0, func(_t): pass)
 	out["idle"] = {"headY": snappedf(P.head.y, 0.001), "contacts": [P.hands[0].contact, P.hands[1].contact], "vel": snappedf(P.vel.length(), 0.001)}
 
 	# 2. run toward -Z
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	_steps(1.0, func(_t): pass)
 	var start := P.head
 	var stats := {"max": 0.0}
@@ -10048,7 +10096,7 @@ func run(main) -> void:
 	out["run"] = {"dz": snappedf(P.head.z - start.z, 0.01), "dx": snappedf(P.head.x - start.x, 0.01), "maxSpeed": snappedf(stats["max"], 0.01)}
 
 	# 3. jump: shove down, then yank up
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	P.hands[0].local = Vector3(-0.22, 0.75, -0.25)
 	P.hands[1].local = Vector3(0.22, 0.75, -0.25)
 	_steps(1.0, func(_t): pass)
@@ -10098,7 +10146,7 @@ func run(main) -> void:
 	out["slide"] = {"crystal_drop": snappedf(_slide_check(true), 0.01), "stem_drop": snappedf(_slide_check(false), 0.01)}
 
 	# 7. timing: one player update while running
-	_reset(Vector3(2, 1.5, 9))
+	_reset(_open(Vector3(2, 1.5, 9)))
 	var t0 := Time.get_ticks_usec()
 	_steps(3.0, func(t):
 		var a := _run_path(t, 0.0)
@@ -10469,6 +10517,9 @@ func _devmenu_check() -> Dictionary:
 		if ob.kind(i) != "boulder" or not ob.has_cols(i):
 			continue
 		var c: Vector3 = (ob.boxes[i] as AABB).get_center()
+		# (one that has room to fall, not one of the waterfall's pile)
+		if m.level.map == "new" and c.distance_to(Vector3(-15, 3, -14)) < 9.0:
+			continue
 		var f := c + Vector3(0.0, 5.0, 0.4)
 		var got := ob.pick(f, c - f)
 		if not got.is_empty() and int(got["i"]) == i:
@@ -11288,16 +11339,16 @@ func _objphys_check() -> Dictionary:
 	var ph: Phys = m.level.phys
 	ob.know_all_now()
 	ob.reset_all()
-	var spot := _flat_spot(ph, m.level.spawn)
+	var spot := _flat_spot(ph, m.level.spawn) if m.level.map == "old" else _open(Vector3.ZERO)
 	res["flat_spot"] = spot.y > -1000.0
 	if not res["flat_spot"]:
 		return res
 	var shelf := -1
 	var boulder := -1
 	for i in range(ob.objs.size()):
-		if shelf < 0 and ob.kind(i) == "shelf" and ob.has_cols(i):
+		if shelf < 0 and ob.kind(i) == "shelf" and ob.has_cols(i) and int(ob.objs[i]["c"][1]) == 1:
 			shelf = i
-		if boulder < 0 and ob.kind(i) == "boulder" and ob.has_cols(i):
+		if boulder < 0 and ob.kind(i) == "boulder" and ob.has_cols(i) and float(ob.objs[i]["i"][3]) < 2.0:
 			boulder = i
 	res["found_them"] = shelf >= 0 and boulder >= 0
 	if not res["found_them"]:

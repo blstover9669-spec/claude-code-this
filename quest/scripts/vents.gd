@@ -24,6 +24,9 @@ const TV_EVERY := 0.12
 ## the camera at the spawn: behind it and up, looking over it at the boards
 const TV_CAM_FROM := Vector3(4.5, 3.2, 5.5)
 const TV_CAM_AT := Vector3(-0.5, 0.8, -3.0)
+## (build 89: up in the mushroom house, over the door side of the spawn)
+const TV_NEW_FROM := Vector3(2.2, 1.95, 2.4)
+const TV_NEW_AT := Vector3(-0.9, -0.7, -3.6)
 const VENT := 0.6
 ## the Testing place's vent: this far left of EXIT (on the same end wall)
 const TEST_Z := 1.2
@@ -536,7 +539,10 @@ func _build_tv(hw: float) -> void:
 	tv_cam.cull_mask = Mirror.ALL_LAYERS & ~Mirror.EYES_ONLY & ~Mirror.BODY_LAYER
 	tv_view.add_child(tv_cam)
 	var sp: Vector3 = main.level.spawn
-	tv_cam.look_at_from_position(sp + TV_CAM_FROM, sp + TV_CAM_AT, Vector3.UP)
+	if main.level.map == "new":
+		tv_cam.look_at_from_position(sp + TV_NEW_FROM, sp + TV_NEW_AT, Vector3.UP)
+	else:
+		tv_cam.look_at_from_position(sp + TV_CAM_FROM, sp + TV_CAM_AT, Vector3.UP)
 	tv_cam.current = true
 	tv_screen = MeshInstance3D.new()
 	var q := QuadMesh.new()
