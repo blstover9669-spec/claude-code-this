@@ -28,6 +28,12 @@ printf '[season]\n\ngone=2026\n\n[tutorial]\n\ndone=true\nversion=99\n' > "$P/pr
 timeout 14 unshare -n "$GODOT" --headless --path . -- --flat > "$D/new.txt" 2>&1
 errors "$D/new.txt" "it starts with errors on the new map"
 grep -a -q "Shroom Scramble started.*the new map" "$D/new.txt" || { echo "check_apk: BROKEN: it doesn't start on the new map"; grep -a "started" "$D/new.txt"; tail -5 "$D/new.txt"; exit 1; }
+# (build 90) with a headset it opens with the ending's loading screen: that,
+# and the lamps' light it reads meanwhile
+[ -s data/map2/light.bin ] || { echo "check_apk: BROKEN: the new map's lamps have no light (data/map2/light.bin)"; exit 1; }
+timeout 20 unshare -n "$GODOT" --headless --path . -- --flat --view=loading > "$D/load.txt" 2>&1
+errors "$D/load.txt" "the loading screen has errors"
+grep -a -q "^Loaded in" "$D/load.txt" || { echo "check_apk: BROKEN: the loading screen never ends"; tail -5 "$D/load.txt"; exit 1; }
 rm -rf "$P"
 if command -v xvfb-run > /dev/null; then
   timeout 80 xvfb-run -a -s "-screen 0 1280x720x24" unshare -n "$GODOT" --path . --resolution 960x540 -- --xmas --view=xmas_end --shot="$D/p.png" --ats=t2,new > "$D/end.txt" 2>&1
@@ -35,4 +41,4 @@ if command -v xvfb-run > /dev/null; then
   grep -a -q "Loaded: the new map" "$D/end.txt" && [ -s "$D/p_new.png" ] || { echo "check_apk: BROKEN: the ending never gets to the new map"; tail -5 "$D/end.txt"; exit 1; }
   [ -n "$PIC" ] && cp "$D/p_new.png" "$PIC"
 fi
-echo "check_apk: OK: starts, starts on the new map after the season, and plays the ending down to it, out of the APK's own files, no errors"
+echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), and plays the ending down to it, out of the APK's own files, no errors"

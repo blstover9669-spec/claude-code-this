@@ -30,6 +30,8 @@ var veil_mat: StandardMaterial3D
 var out := -1.0
 var frames := 0
 var began := 0
+## since when the headset knows where it is
+var knows := 0.0
 
 
 func setup_start(p_main, p_look: Dictionary) -> void:
@@ -149,8 +151,10 @@ func start_step(dt: float) -> void:
 	t += dt
 	clock += dt
 	# (the headset may only know where it is a moment later)
+	if cam.transform.is_equal_approx(Transform3D.IDENTITY):
+		knows = clock
 	var off := absf(angle_difference(cam.global_rotation.y, global_rotation.y))
-	_follow(1.0 if clock < 0.4 else (minf(1.0, dt * 3.0) if off > 0.75 else 0.0))
+	_follow(1.0 if clock - knows < 0.4 else (minf(1.0, dt * 3.0) if off > 0.75 else 0.0))
 	if seen >= 0.0:
 		seen += dt
 	var see := smoothstep(0.0, SEE_TIME, seen)

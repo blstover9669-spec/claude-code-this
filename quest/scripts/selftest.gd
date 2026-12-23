@@ -1039,6 +1039,19 @@ func _startload_check() -> Dictionary:
 		await m.get_tree().process_frame
 	await m.get_tree().process_frame
 	res["nothing_left"] = not is_instance_valid(st) and not is_instance_valid(veil)
+	# not when the game's running and only opens again: the circle then
+	if not m.loaded:
+		m.loaded = true
+	var was_title = m.start_title
+	m.start_title = null
+	m._show_loading(false)
+	res["not_while_playing"] = m.start_title == null and m.loading != null and cam.cull_mask == mask
+	if m.loading:
+		m.loading.queue_free()
+	m.loading = null
+	m.loading_spin = null
+	m.loading_mats.clear()
+	m.start_title = was_title
 	m.level.visible = true
 	cam.cull_mask = mask
 	# the two small lines on the SERVERS board don't touch, or its rim

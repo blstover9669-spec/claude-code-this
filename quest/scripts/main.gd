@@ -865,7 +865,8 @@ func _load_ahead() -> Array:
 
 ## While the level loads: a spinning circle in the dark with LOADING above it.
 func _show_loading(for_real := false) -> void:
-	if not for_real and on_new_map():
+	# (not when the game closes to open again, like REAL SCRAMBLE's switch)
+	if not for_real and not loaded and on_new_map():
 		start_title = StartTitle.new()
 		add_child(start_title)
 		start_title.setup_start(self, _last_look())
@@ -1574,6 +1575,10 @@ func _vr_probe() -> void:
 
 
 func _on_recentered() -> void:
+	if not loaded:
+		# (still loading: there's no player yet)
+		XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true)
+		return
 	# keep the player's head where it was in the world after a recenter
 	last_head = player.head
 	keep_head = true
