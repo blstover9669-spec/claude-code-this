@@ -98,6 +98,13 @@ func setup(p_main, at: Vector3, face: Vector3) -> void:
 	_title()
 	_bar()
 	_shell()
+	_floor()
+	for i in range(3):
+		_you(i)
+	main.sfx._play2d("end_title", 0.9)
+
+
+func _floor() -> void:
 	var f := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(6.4, 6.4)
@@ -107,9 +114,25 @@ func setup(p_main, at: Vector3, face: Vector3) -> void:
 	f.material_override = fm
 	f.position = Vector3(0, FLOOR_Y, YOU_Z)
 	add_child(f)
-	for i in range(3):
-		_you(i)
-	main.sfx._play2d("end_title", 0.9)
+
+
+## (StartTitle has its own of these) where your eyes are, how you look, a
+## pickaxe, the sound and crumbs of a bite
+func _watch() -> Vector3:
+	return player.head
+
+
+func _me() -> Dictionary:
+	return main.net._me_entry()
+
+
+func _pick() -> Node3D:
+	return main.mining._build_pick()
+
+
+func _munch(mouth: Vector3) -> void:
+	main.sfx._play3d("end_munch", mouth, 0.9, randf_range(0.92, 1.08))
+	main.fx.burst(mouth, Color("#ffd9b0"), 6, 0.7, 0.4)
 
 
 func finished() -> bool:
@@ -218,7 +241,7 @@ func _you(i: int) -> void:
 	var a := RemoteAvatar.new()
 	add_child(a)
 	a.setup(main.level.meshes, main.fonts, main.level.phys, main.fx)
-	var me: Dictionary = main.net._me_entry()
+	var me := _me()
 	a.set_role("", true, str(me["role"]), Color(str(me["rc"])), false, bool(me["fin"]))
 	a.set_profile("", int(me["color"]), str(me["hat"]), str(me["badge"]), bool(me["black"]))
 	a.set_vent_look(bool(me["death"]), "")
@@ -229,7 +252,7 @@ func _you(i: int) -> void:
 	if main.real != null and main.real.get("fuzz") != null:
 		main.real.fuzz.dress_avatar(a)
 	if i == 0:
-		a.hands[1].add_child(main.mining._build_pick())
+		a.hands[1].add_child(_pick())
 	elif i == 2:
 		# (in the hand on the outside, clear of the loading bar)
 		a.hands[0].add_child(Level.make_sword())
@@ -294,7 +317,7 @@ func _pose_you(i: int, now: float) -> void:
 	var bob := sin(t * 1.9 + i * 1.7) * 0.012
 	var mid := global_transform * Vector3(YOU_X[i], YOU_Y + bob, YOU_Z + (0.12 if i == 1 else 0.0))
 	# they look at you
-	var to := player.head - mid
+	var to := _watch() - mid
 	to.y *= 0.45
 	var hb := Basis.looking_at(to.normalized() if to.length() > 0.1 else b.z, Vector3.UP)
 	var head := mid + hb * Vector3(0, 0.08, -0.3)
@@ -345,8 +368,7 @@ func _eat(a: RemoteAvatar, mid: Vector3, hb: Basis, fb: Basis, rest: Vector3, no
 			had += 1
 	if t > SEE_AT and had > bites:
 		bites = had
-		main.sfx._play3d("end_munch", mouth, 0.9, randf_range(0.92, 1.08))
-		main.fx.burst(mouth, Color("#ffd9b0"), 6, 0.7, 0.4)
+		_munch(mouth)
 	# chewing after every bite
 	for q in BITES:
 		var c := m - float(q)

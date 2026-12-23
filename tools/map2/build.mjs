@@ -8,12 +8,13 @@ import { PhysWorld } from './physics.mjs';
 import { Nav } from './nav.mjs';
 import { logger } from './lib.mjs';
 import { layout } from './layout.mjs';
+import { bakeLight } from './light.mjs';
 
 const t0 = performance.now();
 const DATA = path.join(process.env.SRC, '../quest/data'), REAL = path.join(process.env.SRC, '../tools/real');
 const W = new PhysWorld(), B = new WX.Builder();
 B.parts.flow = []; B.vcount.flow = 0;
-const ctx = { W, B, rng: WX.mulberry32(20261225), perches: [], regions: [], solid: true, objs: [], hills: [], bare: [], fires: [], signs: [], places: {} };
+const ctx = { W, B, rng: WX.mulberry32(20261225), perches: [], regions: [], solid: true, objs: [], hills: [], bare: [], fires: [], signs: [], lights: [], places: {} };
 logger(ctx);
 const made = []; // (for the check: which line of the builders made each piece)
 if (process.env.CHECK) {
@@ -70,6 +71,8 @@ const level = {
   objects: ctx.objs.map((o) => ({ k: o.k, i: o.i.map(r5), s: o.s, c: o.c })),
   places: ctx.places, fires: ctx.fires, signs: ctx.signs,
 };
+const light = bakeLight(ctx, W);
+level.light = { at: light.at, cell: light.cell, n: light.n };
 fs.writeFileSync(path.join(DATA, 'level2.json'), JSON.stringify(level));
 
 const head = [], chunks = [];
@@ -155,6 +158,8 @@ const TEX = { grass: 0, leaves: 1, bark: 2, dirt: 3, planks: 4, stone: 5, cobble
   console.log('textures:', Object.entries(count).sort((a, b) => b[1] - a[1]).map(([a, b]) => `${a} ${b}`).join(', '));
 }
 fs.writeFileSync('raw.json', JSON.stringify(head));
+fs.writeFileSync('raw_light.bin', Buffer.from(light.data.buffer));
+fs.writeFileSync('raw_light.json', JSON.stringify(level.light));
 fs.writeFileSync(path.join(REAL, 'recipe2.json'), JSON.stringify({ calls: ctx.calls.map((e) => (e.f === 'flow' ? { ...e, a: [e.a[0], null, e.a[2]] } : e)), spots, bare: ctx.bare, hills: ctx.hills, regions: ctx.regions, grass: grass0, places: ctx.places }));
 const bad = nav.nodes.filter((n) => !n.good);
 console.log(`triangles: ${head.map((h) => `${h.name} ${h.n / 3}`).join(', ')}`);

@@ -22,6 +22,8 @@ var at_once := false
 var real_asked := false
 var task := -1
 var parsed := {}
+## (build 90) where its lamps' light falls
+var lamp_pics: Array[Image] = []
 var done_steps := 0
 var all_steps := 1
 ## (self-test) how long each step took (ms)
@@ -49,6 +51,7 @@ func prepare() -> void:
 
 func _read() -> void:
 	parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/level2.json"))
+	lamp_pics = Level.read_lamps(parsed)
 
 
 ## 0 to 1
@@ -82,6 +85,7 @@ func step() -> bool:
 	done_steps += 1
 	if steps.is_empty():
 		parsed = {}
+		lamp_pics = []
 		print("Loaded: the new map")
 		return true
 	return false
@@ -107,7 +111,7 @@ func _steps() -> Array:
 		func() -> void:
 			# (all at once: the bots must never look for a spot of the old
 			# map's on the new one's list)
-			lv.switch_map("new", parsed)
+			lv.switch_map("new", parsed, lamp_pics)
 			main.mine_island._add_nav()
 			for b in main.bots:
 				(b as Bot).new_map()

@@ -48,4 +48,11 @@ func _init() -> void:
 		var path := "res://data/map2/%s.res" % h["name"]
 		var err := ResourceSaver.save(am, path, ResourceSaver.FLAG_COMPRESS)
 		print("%s: %d triangles, %d KB (%s)" % [path, n / 3, FileAccess.get_file_as_bytes(path).size() / 1024, error_string(err)])
+	# (build 90) where the lamps' light falls (Level.read_lamps reads it)
+	var lb := FileAccess.get_file_as_bytes(dir + "/raw_light.bin")
+	var lp := "res://data/map2/light.bin"
+	var lf := FileAccess.open_compressed(lp, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	lf.store_buffer(lb)
+	lf.close()
+	print("%s: %d KB" % [lp, FileAccess.get_file_as_bytes(lp).size() / 1024])
 	quit()

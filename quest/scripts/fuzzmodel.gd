@@ -267,9 +267,11 @@ static func _ellipsoid(st: SurfaceTool, c: Vector3, r: Vector3, segs: int, rings
 			var q01: Array = pts[j][i + 1]
 			var q10: Array = pts[j + 1][i]
 			var q11: Array = pts[j + 1][i + 1]
-			if j > 0:
-				_tri(st, [q00[0], q10[0], q11[0]], [q00[1], q10[1], q11[1]], [col, col, col], c)
+			# (at the very bottom and the very top one of the two is only a line.
+			# Build 90: they were the wrong way round, so both ends had a hole)
 			if j < rings - 1:
+				_tri(st, [q00[0], q10[0], q11[0]], [q00[1], q10[1], q11[1]], [col, col, col], c)
+			if j > 0:
 				_tri(st, [q00[0], q11[0], q01[0]], [q00[1], q11[1], q01[1]], [col, col, col], c)
 
 

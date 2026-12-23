@@ -470,6 +470,9 @@ def make(i, key, rng):
         ship(i, ob, rng)
     elif f == "geode":
         geode(i, ob, rng)
+    elif f == "cave":
+        # (build 90) the tunnel the waterfall comes out of, its floor
+        stones(SOLID[own(i)], ob, rng, 0.17, 0.04, 0.25)
     elif f == "hollowLog":
         hollow_log(i, ob, rng)
     elif f in ("ringDeck", "bridge", "dock", "signpost"):

@@ -574,6 +574,7 @@ func _dark_sky() -> void:
 	level.sun.light_energy = 0.55
 	level.sky_fill.light_energy = 0.04
 	level.ground_fill.light_energy = 0.0
+	Level.set_lamps(0.0)
 	level.sea_mat.albedo_color = Color.BLACK
 	level.fireflies.visible = false
 	level.lava.visible = false

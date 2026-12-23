@@ -29,6 +29,10 @@ export function leaves(ctx, name, fn) {
   try { return fn(); } finally { PAL.leaf1.copy(was[0]); PAL.leaf2.copy(was[1]); PAL.leaf3.copy(was[2]); ctx.palName = pn; }
 }
 
+/** Something that gives light at night: where, what color (0 warm, 1 cyan, 2 pink, 3 fire), how strong, how far, how much of it goes up (a shade keeps it down). */
+export const LIGHT = [[1.0, 0.62, 0.27], [0.22, 0.74, 1.0], [0.95, 0.36, 1.0], [1.0, 0.45, 0.14]];
+export const shine = (ctx, x, y, z, c, strength, range, up = 1) => { if (ctx.solid) ctx.lights.push([x, y, z, ...LIGHT[c], strength, range, 0.3, up]); };
+
 const logged = (name, fn) => (ctx, ...a) => {
   const e = ctx.log0(name, [ctx, ...a]);
   try { return fn(ctx, ...a); } finally { ctx.log1(e); }
@@ -261,6 +265,7 @@ export const lamp = logged('lamp', (ctx, x, z, gy, h = 2.2, tint = 0) => {
   if (ctx.solid) ctx.W.addCapsule(x, gy - 0.1, z, x, gy + h, z, 0.07, MAT.cap);
   capsuleVisual(ctx, x, gy - 0.1, z, x, gy + h, z, 0.065, (px, py, pz, nx, ny, nz, out) => { out.copy(PAL.stem).lerp(PAL.stem2, 0.5 + 0.4 * nx); }, 7);
   if (ctx.solid) ctx.W.addEllipsoid(x, gy + h, z, 0.36, 0.26, 0.36, MAT.cap, 1);
+  shine(ctx, x, gy + h - 0.1, z, tint ? 1 : 0, 2.6, 7.5);
   ctx.B.add('glow', prep(new THREE.SphereGeometry(1, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2), MQ(x, gy + h, z, null, 0.36, 0.26, 0.36), tint ? PAL.lantern2 : PAL.lantern1));
   ctx.B.add('glow', prep(new THREE.CircleGeometry(0.35, 14), MQ(x, gy + h, z, quatEuler(Math.PI / 2, 0, 0)), PAL.spot));
 });
@@ -273,6 +278,7 @@ export const hangLamp = logged('hangLamp', (ctx, x, y, z, len, tint = 0, s = 1) 
   ctx.B.add('glow', prep(new THREE.IcosahedronGeometry(0.15 * s, 1), MQ(x, by - 0.13 * s, z), tint ? PAL.lantern2 : PAL.lantern1));
   if (ctx.solid) {
     (ctx.places.lamps ||= []).push([x, by - 0.13 * s, z, tint ? 1 : 0, s, 7.5]);
+    shine(ctx, x, by - 0.16 * s, z, tint ? 1 : 0, 2.7 * s, 9.0, 0.3);
     ctx.W.addSphere(x, by - 0.13 * s, z, 0.15 * s, MAT.cap);
     ctx.W.addCylinder(x, by, z, 0.17 * s, 0.05 * s, MAT.wood, 0.03);
     ctx.W.addCapsule(x, by, z, x, y, z, 0.02, MAT.wood);
@@ -301,7 +307,7 @@ export const house = logged('house', (ctx, x, z, gy) => {
   const wy0 = gy + 1.05, wy1 = gy + 2.35;
   const prof = [[gy - 0.25, r + thick + 0.5], [gy, r + thick + 0.5], [gy + 0.35, r + thick + 0.19], [gy + 0.95, r + thick], [gy + wall, r + thick]], flare = along1(prof);
   ringWall(ctx, m, {
-    levels: [gy - 0.25, gy, gy + 0.17, gy + 0.35, gy + 0.65, gy + 0.95, gy + 1.7, gy + 2.35, gy + 3.0, gy + wall], out: flare, inn: () => r, seg: 0.13, mat: MAT.cap, colSeg: 0.27, prof,
+    levels: [gy - 0.25, gy, gy + 0.17, gy + 0.35, gy + 0.75, gy + 0.95, gy + 1.7, gy + 2.35, gy + 3.0, gy + wall], out: flare, inn: () => r, seg: 0.13, mat: MAT.cap, colSeg: 0.27, prof,
     open: [{ a: 0, w: door, y0: gy - 0.26, y1: gy + doorH, arch: 1.15 }, ...win.map(([a, w]) => ({ a, w, y0: wy0, y1: wy1, arch: 0.5 }))],
     paint: (px, py, pz, nx, ny, nz, out) => {
       const a = Math.atan2(px - x, z - pz);
@@ -472,7 +478,7 @@ export const greatTree = logged('greatTree', (ctx, x, z, gy, gates = { low: [], 
     if (ctx.solid) ctx.W.addCylinder(p[0], gy + h, p[2], 0.5, 0.08, MAT.cap, 0.05);
     ctx.B.add('solid', prep(new THREE.CylinderGeometry(0.5, 0.4, 0.17, 12), MQ(p[0], gy + h, p[2]), (px, py, pz, nx, ny, nz, o) => { o.copy(PAL.capTan).multiplyScalar(ny > 0.5 ? 1 : 0.72); vary(o, px, py, pz, 0.05); }));
     perch(ctx, p[0], gy + h + 0.08, p[2], 0.25);
-    { const q = m.at(a + 1.7, 0, inn - 0.1); ctx.B.add('glow', prep(new THREE.SphereGeometry(1, 9, 4, 0, Math.PI * 2, 0, Math.PI / 2), MQ(q[0], gy + h + 0.6, q[2], null, 0.2, 0.15, 0.2), i % 2 ? PAL.lantern2 : PAL.lantern1)); if (ctx.solid) ctx.W.addEllipsoid(q[0], gy + h + 0.6, q[2], 0.2, 0.15, 0.2, MAT.cap, 1); }
+    { const q = m.at(a + 1.7, 0, inn - 0.1); ctx.B.add('glow', prep(new THREE.SphereGeometry(1, 9, 4, 0, Math.PI * 2, 0, Math.PI / 2), MQ(q[0], gy + h + 0.6, q[2], null, 0.2, 0.15, 0.2), i % 2 ? PAL.lantern2 : PAL.lantern1)); if (ctx.solid) ctx.W.addEllipsoid(q[0], gy + h + 0.6, q[2], 0.2, 0.15, 0.2, MAT.cap, 1); const e = m.at(a + 1.7, 0, inn - 0.45); shine(ctx, e[0], gy + h + 0.7, e[2], i % 2, 0.9, 4.0); }
   }
   objEnd(ctx, ob);
   if (ctx.solid) (ctx.places.lamps ||= []).push([x, gy + 2.7, z, 0, 0.7, 3.6], [x, gy + 6.3, z, 1, 0.6, 3.6], [x, gy + 10.0, z, 0, 0.7, 3.8]);
@@ -713,6 +719,7 @@ export const campfire = logged('campfire', (ctx, x, z, gy) => {
   }
   if (ctx.solid) ctx.W.addEllipsoid(x, gy, z, 0.5, 0.62, 0.5, MAT.wood, 1);
   ctx.fires.push([x, gy + 0.1, z, 1.0]);
+  shine(ctx, x, gy + 0.95, z, 3, 3.6, 10.0);
   for (let i = 0; i < 4; i++) {
     const a = 0.5 + i * 1.45, d = 2.35, cx = x + Math.cos(a) * d, cz = z + Math.sin(a) * d, tx = -Math.sin(a) * 0.72, tz = Math.cos(a) * 0.72;
     WX.log(ctx, cx - tx, gy + 0.24, cz - tz, cx + tx, gy + 0.24, cz + tz, 0.27, 0);
@@ -911,6 +918,7 @@ export const geode = logged('geode', (ctx, x, z, gy) => {
     if (Math.abs(((a + 1.35 + Math.PI) % (Math.PI * 2)) - Math.PI) < 0.55 && y < gy + 2.4) continue;
     const p = m.at(a, y, r), e = m.out(a), h = 0.55 + ((i * 0.37) % 1) * 0.7, q = quatAlong(-e[0], 0.55, -e[2]);
     const u = new V(0, 1, 0).applyQuaternion(q), w = 0.12 + ((i * 0.53) % 1) * 0.07;
+    if (i % 2 === 0) shine(ctx, p[0] + u.x * h * 0.8 - e[0] * 0.25, p[1] + u.y * h * 0.8, p[2] + u.z * h * 0.8 - e[2] * 0.25, i % 3 ? 1 : 2, 0.6, 3.6);
     if (ctx.solid) { ctx.W.addCapsule(...p, p[0] + u.x * h * 0.45, p[1] + u.y * h * 0.45, p[2] + u.z * h * 0.45, w * 0.62, MAT.crystal); ctx.W.addCapsule(p[0] + u.x * h * 0.5, p[1] + u.y * h * 0.5, p[2] + u.z * h * 0.5, p[0] + u.x * h * 0.85, p[1] + u.y * h * 0.85, p[2] + u.z * h * 0.85, w * 0.32, MAT.crystal); }
     ctx.B.add('glow', prep(new THREE.CylinderGeometry(w * 0.2, w, h, 5), MQ(p[0] + u.x * h * 0.4, p[1] + u.y * h * 0.4, p[2] + u.z * h * 0.4, q), (px, py, pz, nx, ny, nz, out) => { out.copy(i % 3 ? PAL.crystal2 : PAL.crystal1).multiplyScalar(0.78 + 0.3 * Math.abs(nx)); }));
   }

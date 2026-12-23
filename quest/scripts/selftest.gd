@@ -988,6 +988,68 @@ func _seasonmiss_check() -> Dictionary:
 ## (build 89) The new map, however you got onto it (from the start, or in the
 ## middle of a game): what's solid, the bots' paths, the boards, the shrooms,
 ## the pickaxe, the ropes, and which rooms you can join.
+## (build 90) The game's start after the Christmas ending: the ending's loading
+## screen, with you on it three times; only it is seen, and at its end the
+## camera sees the game again and nothing of it's left.
+func _startload_check() -> Dictionary:
+	var res := {}
+	var cam: Camera3D = m.camera
+	var mask := cam.cull_mask
+	var look: Dictionary = m._last_look()
+	res["knows_your_look"] = ["color", "hat", "badge", "black", "role", "rc", "fin", "death", "mk"].all(func(k: String) -> bool: return look.has(k))
+	look["hat"] = "santa"
+	var st := StartTitle.new()
+	m.add_child(st)
+	st.setup_start(m, look)
+	m.level.visible = false
+	res["only_it_is_seen"] = cam.cull_mask == StartTitle.ONLY and cam.environment != null
+	for i in range(5):
+		st.start_step(0.02)
+	res["title_and_bar_at_once"] = st.title.visible and st.bar.visible and st.yous.is_empty() and st.shell.visible
+	st.show_you()
+	st.goal = 0.5
+	var t0 := Time.get_ticks_msec()
+	while st.shown < 0.499 and Time.get_ticks_msec() - t0 < 4000:
+		st.start_step(0.02)
+		await m.get_tree().process_frame
+	res["three_of_you"] = st.yous.size() == 3 and st.yous.all(func(a: RemoteAvatar) -> bool: return a.hat_mesh.visible and not a.name_tag.visible)
+	res["a_pickaxe_a_sword_a_mushroom"] = st.yous[0].hands[1].get_child_count() > st.yous[1].hands[1].get_child_count() and st.yous[2].hands[0].get_child_count() > st.yous[1].hands[0].get_child_count() and st.shroom != null
+	res["bar_as_far_as_it_is"] = absf(st.shown - 0.5) < 0.01
+	var others := func(n: Node, me: Callable) -> bool:
+		if n is VisualInstance3D and (n as VisualInstance3D).layers != StartTitle.ONLY:
+			return true
+		return n.get_children().any(func(c: Node) -> bool: return me.call(c, me))
+	res["all_on_its_layer"] = not others.call(st, others)
+	var done := [false]
+	var end := func() -> void:
+		await st.finish()
+		done[0] = true
+	end.call()
+	t0 = Time.get_ticks_msec()
+	while not done[0] and Time.get_ticks_msec() - t0 < 9000:
+		st.start_step(0.02)
+		await m.get_tree().process_frame
+	res["ends"] = done[0]
+	res["black_when_it_ends"] = is_instance_valid(st) and st.veil.visible and st.veil_mat.albedo_color.a > 0.99
+	res["the_game_is_seen_again"] = cam.cull_mask == mask and cam.environment == null and m.level.visible
+	var veil: Node = st.veil
+	t0 = Time.get_ticks_msec()
+	while is_instance_valid(st) and not st.is_queued_for_deletion() and Time.get_ticks_msec() - t0 < 5000:
+		st.start_step(0.05)
+		await m.get_tree().process_frame
+	await m.get_tree().process_frame
+	res["nothing_left"] = not is_instance_valid(st) and not is_instance_valid(veil)
+	m.level.visible = true
+	cam.cull_mask = mask
+	# the two small lines on the SERVERS board don't touch, or its rim
+	if m.server_board.new_look:
+		var b: ServerBoard = m.server_board
+		var h := 64.0 * ServerBoard.SMALL
+		res["servers_lines_apart"] = b.net_label.position.y - b.pf_label.position.y > h * 1.15 and b.pf_label.position.y - h * 0.5 > -ServerBoard.H * 0.5 + 0.05 \
+			and float(b.buttons["host"]["y"]) - float(b.buttons["host"]["h"]) * 0.5 > b.net_label.position.y + h * 0.5
+	return res
+
+
 ## (build 90) Is what you see what's solid? Points all over everything under
 ## `root` (the boards, the mirror, the vents room), and how far each is from
 ## something solid. {"seen": m2, "off": m2 of it that a hand goes into further
@@ -6473,6 +6535,34 @@ func _fuzz_check() -> Dictionary:
 	# (build 90) the shrmonks too: with a thumb on one side they had four
 	var bh := (ms["bot_hand"] as ArrayMesh).get_aabb()
 	res["bots_three_fingers"] = absf(bh.position.x + bh.end.x) < 0.004
+	# (build 90) no holes in them: every edge has a triangle on both its sides
+	var open_edges := {}
+	for n in ["bot_hand", "player_mitt_l", "player_mitt_r", "player_thumb"]:
+		var pts: PackedVector3Array = (ms[n] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var idx = (ms[n] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		var edges := {}
+		var count := (idx as PackedInt32Array).size() if idx != null else pts.size()
+		for i in range(0, count - 2, 3):
+			var tri := []
+			for k in range(3):
+				var v: Vector3 = pts[idx[i + k]] if idx != null else pts[i + k]
+				tri.append(Vector3i((v * 20000.0).round()))
+			if tri[0] == tri[1] or tri[1] == tri[2] or tri[0] == tri[2]:
+				continue
+			for k in range(3):
+				var a: Vector3i = tri[k]
+				var b: Vector3i = tri[(k + 1) % 3]
+				edges[[a, b]] = int(edges.get([a, b], 0)) + 1
+				edges[[b, a]] = int(edges.get([b, a], 0)) - 1
+		var bad := 0
+		for q in edges:
+			if edges[q] != 0:
+				bad += 1
+		if bad > 0:
+			open_edges[n] = bad
+	res["no_holes_in_hands"] = open_edges.is_empty()
+	if not open_edges.is_empty():
+		res["open_edges"] = open_edges
 	var hd := Vector3(0, 1.4, 0)
 	for k in range(4):
 		av.push_pose(100.0 + k * 0.05, {"h": hd, "hq": Quaternion.IDENTITY, "l": hd + Vector3(-0.3, -0.35, -0.2),
@@ -10153,7 +10243,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,

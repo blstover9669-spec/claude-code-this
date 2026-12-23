@@ -237,6 +237,23 @@ vec3 detailed(vec3 c, vec3 wn, vec3 wp, bool flowers) {
 	return c;
 }
 """
+## (build 90) The lamps shine at night: where their light falls on the new map
+## is a little 3D picture (tools/map2/light.mjs works it out, with shadows), and
+## all it takes is looking it up: real lights would be far too much for a
+## Quest. (Looked up a bit in front of a wall, so what's behind it stays dark.)
+const LAMP_FN := """
+uniform sampler3D lamps : filter_linear, repeat_disable;
+uniform vec3 lamps_at = vec3(0.0);
+uniform vec3 lamps_size = vec3(1.0);
+uniform float lamps_on = 0.0;
+vec3 lamp_light(vec3 c, vec3 wn, vec3 wp) {
+	if (lamps_on <= 0.0) {
+		return vec3(0.0);
+	}
+	vec3 q = texture(lamps, (wp + wn * 0.35 - lamps_at) / lamps_size).rgb;
+	return c * q * q * 2.0 * lamps_on;
+}
+"""
 const WORLD_SHADER := """
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
@@ -250,8 +267,109 @@ void vertex() {
 void fragment() {
 	ALBEDO = detailed(COLOR.rgb, normalize(wnorm), wpos, true);
 	ROUGHNESS = 1.0;
+	EMISSION = lamp_light(ALBEDO, normalize(wnorm), wpos);
 }
 """
+## (build 90) things built by the game that the lamps shine on (the boards'
+## frames): their own colors, plain light
+const LIT_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+varying vec3 wpos;
+varying vec3 wnorm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+%s
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 1.0;
+	EMISSION = lamp_light(ALBEDO, normalize(wnorm), wpos);
+}
+"""
+## where the lamps' light is, how much they shine now (0 by day), and every
+## look they shine on
+static var lamps_tex: Texture3D = null
+static var lamps_box := AABB(Vector3.ZERO, Vector3.ONE)
+static var lamps_k := 0.0
+static var lamp_mats: Array = []
+static var lit_mat: ShaderMaterial = null
+
+
+## This look is lit by the lamps from now on.
+static func under_lamps(m: ShaderMaterial) -> ShaderMaterial:
+	lamp_mats.append(weakref(m))
+	_tell_lamps(m)
+	return m
+
+
+static func _tell_lamps(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("lamps", lamps_tex)
+	m.set_shader_parameter("lamps_at", lamps_box.position)
+	m.set_shader_parameter("lamps_size", lamps_box.size)
+	m.set_shader_parameter("lamps_on", lamps_k if lamps_tex else 0.0)
+
+
+static func set_lamps(k: float) -> void:
+	lamps_k = k
+	for w in lamp_mats:
+		var m = (w as WeakRef).get_ref()
+		if m != null:
+			(m as ShaderMaterial).set_shader_parameter("lamps_on", k if lamps_tex else 0.0)
+
+
+## The look of the boards' frames (one for all of them).
+static func lit() -> ShaderMaterial:
+	if lit_mat == null:
+		lit_mat = ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = LIT_SHADER % LAMP_FN
+		lit_mat.shader = sh
+		under_lamps(lit_mat)
+	return lit_mat
+
+
+## The map's lamps' light, as pictures one behind the other (this part can be
+## done in the background).
+static func read_lamps(p_data: Dictionary) -> Array[Image]:
+	var out: Array[Image] = []
+	if not p_data.has("light"):
+		return out
+	var n: Array = p_data["light"]["n"]
+	var w := int(n[0])
+	var h := int(n[1])
+	var one := w * h * 4
+	var f := FileAccess.open_compressed(NEW_MAP + "light.bin", FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if f == null:
+		return out
+	for z in range(int(n[2])):
+		var b := f.get_buffer(one)
+		if b.size() != one:
+			return []
+		out.append(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, b))
+	return out
+
+
+## The map's lamps (none on the old map).
+func _find_lamps(pics: Array[Image] = []) -> void:
+	lamps_tex = null
+	if map == "new" and data.has("light"):
+		if pics.is_empty():
+			pics = read_lamps(data)
+		if not pics.is_empty():
+			var t := ImageTexture3D.new()
+			if t.create(Image.FORMAT_RGBA8, pics[0].get_width(), pics[0].get_height(), pics.size(), false, pics) == OK:
+				lamps_tex = t
+				var at: Array = data["light"]["at"]
+				lamps_box = AABB(Vector3(at[0], at[1], at[2]), Vector3(pics[0].get_width(), pics[0].get_height(), pics.size()) * float(data["light"]["cell"]))
+	var there := []
+	for w in lamp_mats:
+		var m = (w as WeakRef).get_ref()
+		if m != null:
+			there.append(w)
+			_tell_lamps(m)
+	lamp_mats = there
 var detail_tex: Texture2D
 var world_mat: ShaderMaterial
 ## (SteamVR copy) the map has its textures (set before build()), they're on,
@@ -415,21 +533,55 @@ var load_ms := 0
 
 func build() -> void:
 	var t0 := Time.get_ticks_msec()
-	Net.on_new = map == "new"
-	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/level.json" if map == "old" else "res://data/level2.json"))
-	phys.load_level(data)
-	nav.load_level(data)
-	var sp: Array = data["spawn"]
-	spawn = Vector3(sp[0], sp[1], sp[2])
-	var sd: Array = data["sunDir"]
-	sun_dir = Vector3(sd[0], sd[1], sd[2]).normalized()
-	_load_meshes()
-	_build_christmas_meshes()
-	# (build 82) FIN's SHARK FIN (from his model, already in the body's space)
-	meshes["hatonly_" + Vents.SHARK_FIN] = load(SHARK_FIN_MESH)
-	_build_static()
-	_build_environment()
+	for s in build_steps():
+		(s as Callable).call()
 	load_ms = Time.get_ticks_msec() - t0
+
+
+## (build 90) The map's list and its lamps' light: can be read in the
+## background, before build().
+var read := {}
+var read_pics: Array[Image] = []
+
+
+func read_ahead() -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/level.json" if map == "old" else "res://data/level2.json"))
+	read_pics = read_lamps(d)
+	read = d
+
+
+## The looks (fuzzes, hats and all): the start's loading screen has you on it.
+func load_looks() -> void:
+	if meshes.is_empty():
+		_load_meshes()
+		_build_christmas_meshes()
+		# (build 82) FIN's SHARK FIN (from his model, already in the body's space)
+		meshes["hatonly_" + Vents.SHARK_FIN] = load(SHARK_FIN_MESH)
+
+
+## The map, a piece at a time.
+func build_steps() -> Array:
+	return [
+		func() -> void:
+			Net.on_new = map == "new"
+			if read.is_empty():
+				read_ahead()
+			data = read
+			read = {}
+			phys.load_level(data),
+		func() -> void:
+			nav.load_level(data)
+			var sp: Array = data["spawn"]
+			spawn = Vector3(sp[0], sp[1], sp[2])
+			var sd: Array = data["sunDir"]
+			sun_dir = Vector3(sd[0], sd[1], sd[2]).normalized(),
+		load_looks,
+		func() -> void:
+			if map == "new":
+				_load_new_map(),
+		_build_static,
+		_build_environment,
+	]
 
 
 func _load_meshes() -> void:
@@ -485,8 +637,6 @@ func _load_meshes() -> void:
 			solid_cols = cols
 		elif String(h["name"]).begins_with("hat_"):
 			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
-	if map == "new":
-		_load_new_map()
 	# V2.0: the new fuzz (body, eyes, mouth, paws, arms with elbows) over the
 	# old web models (the old "mouth" stays: it's not used for the fuzz any more)
 	var fm := FuzzModel.meshes()
@@ -540,7 +690,7 @@ const KEEP := 2
 var col_shift := 0
 
 
-func switch_map(to: String, p_data: Dictionary) -> void:
+func switch_map(to: String, p_data: Dictionary, lamp_pics: Array[Image] = []) -> void:
 	var was_hard := hard_on
 	set_hard(true)
 	map = to
@@ -552,6 +702,7 @@ func switch_map(to: String, p_data: Dictionary) -> void:
 		o["c"][0] = _col(int(o["c"][0]))
 	var sp: Array = data["spawn"]
 	spawn = Vector3(sp[0], sp[1], sp[2])
+	_find_lamps(lamp_pics)
 	_new_map_extras()
 	hard_cols = PackedInt32Array()
 	hard_nodes = PackedInt32Array()
@@ -808,12 +959,13 @@ func set_shadows(on: bool) -> void:
 func _plain_look() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	var wsh := Shader.new()
-	wsh.code = WORLD_SHADER % DETAIL_FN
+	wsh.code = WORLD_SHADER % (DETAIL_FN + LAMP_FN)
 	if textured:
 		wsh.code = with_textures(wsh.code, "ALBEDO = detailed(COLOR.rgb, normalize(wnorm), wpos, true);",
 			"ALBEDO = detailed(textured(COLOR.rgb, COLOR.a, normalize(wnorm), wpos), normalize(wnorm), wpos, true);")
 	m.shader = wsh
 	m.set_shader_parameter("detail", detail_tex)
+	under_lamps(m)
 	if textured:
 		add_tex_mat(m)
 	return m
@@ -869,6 +1021,8 @@ func _static_nodes() -> void:
 
 func _build_static() -> void:
 	detail_tex = load(DETAIL_PIC)
+	_find_lamps(read_pics)
+	read_pics = []
 	world_mat = _plain_look()
 	var solid: Material = world_mat
 	glow_mat = ShaderMaterial.new()
@@ -1270,6 +1424,7 @@ func set_error_world(on: bool) -> void:
 	fireflies.visible = false
 	lava.visible = false
 	dead_extras(true)
+	set_lamps(0.0)
 
 
 func set_night(n: float) -> void:
@@ -1285,6 +1440,7 @@ func set_night(n: float) -> void:
 	sky_fill.light_energy = lerpf(0.45, 0.15, k)
 	sky_mat.set_shader_parameter("night", k)
 	glow_mat.set_shader_parameter("glow", k * 1.9)
+	set_lamps(k)
 	cloud_mat.emission = Color8(0x6a, 0x5a, 0x78).lerp(Color8(0x26, 0x28, 0x4a), k)
 	if flow_mat:
 		flow_mat.set_shader_parameter("night", k)

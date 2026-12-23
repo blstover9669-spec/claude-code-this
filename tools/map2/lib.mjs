@@ -63,6 +63,7 @@ const FIT = [
   ["    ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 1), MQ(sx, gy + 0.04, sz, quatY(a), sr * 1.3, sr * 0.55, sr)", "    if (ctx.solid) ctx.W.addEllipsoid(sx, gy + 0.04, sz, sr * 1.27, sr * 0.54, sr * 0.98, MAT.stone, 0, quatY(a));\n    ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 1), MQ(sx, gy + 0.04, sz, quatY(a), sr * 1.3, sr * 0.55, sr)"],
   // crystals: their points
   ['  if (ctx.solid) ctx.W.addBox(cx, cy, cz, w, h / 2, w, q, MAT.crystal, 0.02);\n', `  if (ctx.solid) {
+    if (h > 0.6) ctx.lights.push([cx, cy, cz, ...(tint === 1 ? [0.95, 0.36, 1.0] : [0.22, 0.74, 1.0]), 0.5 + 0.4 * Math.min(h, 4), 2.8 + 1.2 * Math.min(h, 4), w * 1.5]);
     ctx.W.addBox(cx, cy, cz, w, h / 2, w, q, MAT.crystal, 0.02);
     for (const [u, r] of [[0.4, 0.82], [1.0, 0.56], [1.6, 0.31]]) { const o = h / 2 + w * u; ctx.W.addBox(cx + axis.x * o, cy + axis.y * o, cz + axis.z * o, w * r, w * 0.42, w * r, q, MAT.crystal, 0.01); }
   }
@@ -71,7 +72,7 @@ const FIT = [
   ['    const lx = x + Math.cos(la) * 0.55, lz = z + Math.sin(la) * 0.55;\n', '    const lx = x + Math.cos(la) * 0.55, lz = z + Math.sin(la) * 0.55;\n    if (ctx.solid) { const lq = quatEuler(0, -la, s * 0.45); ctx.W.addBox(lx, ly, lz, 0.53, 0.045, 0.12, lq, MAT.leaf, 0.04); ctx.W.addBox(lx, ly, lz, 0.33, 0.045, 0.21, lq, MAT.leaf, 0.04); }\n'],
   ['if (ctx.solid) ctx.W.addEllipsoid(px, py, pz, 0.6, 0.07, 0.6, MAT.leaf, 0);', 'if (ctx.solid) { ctx.W.addBox(px, py, pz, 0.54, 0.055, 0.17, pq, MAT.leaf, 0.05); ctx.W.addBox(px, py, pz, 0.34, 0.06, 0.28, pq, MAT.leaf, 0.05); }'], // (boxes: a flat ellipsoid's distance is only a guess, it felt bigger)
   // glowing little mushrooms
-  ['  const stemH = 0.35 * s;\n', '  const stemH = 0.35 * s;\n  if (ctx.solid) { ctx.W.addCapsule(x, gy, z, x, gy + stemH, z, 0.045 * s, MAT.cap); ctx.W.addEllipsoid(x, gy + stemH, z, 0.16 * s, 0.13 * s, 0.16 * s, MAT.cap, 1); }\n'],
+  ['  const stemH = 0.35 * s;\n', '  const stemH = 0.35 * s;\n  if (ctx.solid) { ctx.lights.push([x, gy + stemH + 0.22 * s, z, ...(tint ? [0.22, 0.74, 1.0] : [1.0, 0.62, 0.27]), 0.55 * s, 3.4]); ctx.W.addCapsule(x, gy, z, x, gy + stemH, z, 0.045 * s, MAT.cap); ctx.W.addEllipsoid(x, gy + stemH, z, 0.16 * s, 0.13 * s, 0.16 * s, MAT.cap, 1); }\n'],
   // clouds: the puffs round them
   ['    add(x + Math.cos(a) * r * 0.76, y - ry * 0.3 + ctx.rng() * ry * 0.3, z + Math.sin(a) * r * 0.76, s, s * 0.72, s);', '    const py = y - ry * 0.3 + ctx.rng() * ry * 0.3;\n    if (ctx.solid) ctx.W.addEllipsoid(x + Math.cos(a) * r * 0.76, py, z + Math.sin(a) * r * 0.76, s * 0.985, s * 0.71, s * 0.985, MAT.cloud, 0);\n    add(x + Math.cos(a) * r * 0.76, py, z + Math.sin(a) * r * 0.76, s, s * 0.72, s);'],
   ['    add(x + Math.cos(a) * r * 0.72, y - ry * 0.35, z + Math.sin(a) * r * 0.72, s, s * 0.7, s);', '    ctx.W.addEllipsoid(x + Math.cos(a) * r * 0.72, y - ry * 0.35, z + Math.sin(a) * r * 0.72, s * 0.985, s * 0.69, s * 0.985, MAT.cloud, 0).tag = \'hardcloud\';\n    add(x + Math.cos(a) * r * 0.72, y - ry * 0.35, z + Math.sin(a) * r * 0.72, s, s * 0.7, s);'],

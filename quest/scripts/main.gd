@@ -215,6 +215,8 @@ func _ready() -> void:
 		for i in range(4):
 			await get_tree().process_frame
 	await _build()
+	if start_title and not (_is_shot() and "--view=loading" in args):
+		await start_title.finish()
 	loaded = true
 	if loading:
 		loading_fade = 0.0
@@ -790,8 +792,84 @@ func end_christmas() -> void:
 		real.end_christmas()
 
 
+## (build 90) After the Christmas ending the game opens with the ending's
+## loading screen (StartTitle). (REAL SCRAMBLE keeps its own.)
+var start_title: StartTitle
+
+
+## How you looked last time (kept in the profile), for the three of you.
+func _last_look() -> Dictionary:
+	var cf := ConfigFile.new()
+	cf.load(profile_path)
+	var me = cf.get_value("look", "me", {})
+	var out := {"color": int(cf.get_value("player", "color", 0)), "hat": str(cf.get_value("shop", "hat", "")), "badge": str(cf.get_value("shop", "face_badge", "")),
+		"black": bool(cf.get_value("shop", "badge", false)) and bool(cf.get_value("shop", "badge_on", false)), "role": "", "rc": "ffffff", "fin": false, "death": false, "mk": false}
+	if me is Dictionary:
+		for k in ["role", "rc", "fin", "death", "mk"]:
+			if (me as Dictionary).has(k):
+				out[k] = me[k]
+	return out
+
+
+## (every few seconds) What of it isn't in the profile already.
+var look_at := 0.0
+
+
+func _keep_look(now: float) -> void:
+	if now < look_at or net == null or shot_path != "":
+		return
+	look_at = now + 5.0
+	var e := net._me_entry()
+	var me := {}
+	for k in ["role", "rc", "fin", "death", "mk"]:
+		me[k] = e[k]
+	if profile.get_value("look", "me", {}) != me:
+		profile.set_value("look", "me", me)
+		profile.save(profile_path)
+
+
+## (build 90) A bit of the loading is done: the bar goes on, and what's on the
+## loading screen gets to move.
+func _so_far(k: float) -> void:
+	if start_title:
+		start_title.goal = k
+		await get_tree().process_frame
+
+
+## The slow part, in the background while the loading screen moves: the
+## sounds, the map's pieces and its list.
+func _load_ahead() -> Array:
+	var paths := PackedStringArray()
+	for n in Sfx.NAMES:
+		paths.append("res://data/sfx/%s.ogg" % n)
+	paths.append("res://data/sfx/main_music.ogg")
+	if level.map == "new":
+		for n in NextMap.FILES:
+			paths.append(Level.NEW_MAP + n + ".res")
+	paths.append(Level.DETAIL_PIC)
+	for p in paths:
+		ResourceLoader.load_threaded_request(p)
+	var task := WorkerThreadPool.add_task(level.read_ahead)
+	var kept := []
+	for i in range(paths.size()):
+		while ResourceLoader.load_threaded_get_status(paths[i]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		if ResourceLoader.load_threaded_get_status(paths[i]) == ResourceLoader.THREAD_LOAD_LOADED:
+			kept.append(ResourceLoader.load_threaded_get(paths[i]))
+		start_title.goal = 0.05 + 0.35 * float(i + 1) / paths.size()
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	return kept
+
+
 ## While the level loads: a spinning circle in the dark with LOADING above it.
 func _show_loading(for_real := false) -> void:
+	if not for_real and on_new_map():
+		start_title = StartTitle.new()
+		add_child(start_title)
+		start_title.setup_start(self, _last_look())
+		return
 	loading = Node3D.new()
 	camera.add_child(loading)
 	var mk := func(c: Color) -> StandardMaterial3D:
@@ -927,11 +1005,26 @@ func _build() -> void:
 	# (the SteamVR copy) every part of the map gets its own texture (the
 	# STEAMVR tab turns them off)
 	level.textured = steamvr
-	level.build()
+	var kept := []
+	if start_title:
+		level.visible = false
+		level.load_looks()
+		await get_tree().process_frame
+		start_title.show_you()
+		await get_tree().process_frame
+		kept = await _load_ahead()
+		var at := 0.40
+		for s in level.build_steps():
+			(s as Callable).call()
+			at += 0.04
+			await _so_far(at)
+	else:
+		level.build()
 	await get_tree().process_frame
 	sfx = Sfx.new()
 	add_child(sfx)
 	sfx.setup()
+	await _so_far(0.66)
 	fx = FX.new()
 	add_child(fx)
 	fx.setup()
@@ -995,6 +1088,7 @@ func _build() -> void:
 		ml.layers = Mirror.BODY_LAYER
 		b.add_child(ml)
 		mirror_tags.append([ml, b])
+		await _so_far(0.68 + 0.02 * i)
 
 	await get_tree().process_frame
 	game = Game.new()
@@ -1005,9 +1099,11 @@ func _build() -> void:
 	ui.setup(level.data, game, player, sfx, fonts)
 	if level.map == "new":
 		level.nav.block_colliders(level.phys, ui.console_cols)
+	await _so_far(0.83)
 	wardrobe = Wardrobe.new()
 	add_child(wardrobe)
 	wardrobe.setup(player, sfx, ui, fonts, save_profile)
+	await _so_far(0.85)
 	wardrobe.on_exit = _on_room_exit
 	wardrobe.on_shop_save = save_shop
 	wardrobe.on_tos_agreed = _tos_agreed
@@ -1023,6 +1119,7 @@ func _build() -> void:
 	ropes = Ropes.new()
 	level.add_child(ropes)
 	ropes.setup(player, level.phys, sfx)
+	await _so_far(0.86)
 	hollow = Hollow.new()
 	add_child(hollow)
 	hollow.setup(self)
@@ -1065,7 +1162,9 @@ func _build() -> void:
 	net = Net.new()
 	add_child(net)
 	net.setup(self)
+	await _so_far(0.88)
 	_make_board()
+	await _so_far(0.89)
 	# rounds, bots and the shared world online
 	netgame = NetGame.new()
 	netgame.setup(self)
@@ -1120,15 +1219,19 @@ func _build() -> void:
 	tutorial = Tutorial.new()
 	add_child(tutorial)
 	tutorial.setup(self)
+	await _so_far(0.91)
 	mine_island = MineIsland.new()
 	add_child(mine_island)
 	mine_island.setup(self)
+	await _so_far(0.94)
 	horror = Horror.new()
 	add_child(horror)
 	horror.setup(self)
 	# (the mine's ground gets its look while the loading screen is still up)
 	while mine_island.terrain.busy():
 		mine_island.terrain.pump(30000)
+		if start_title:
+			start_title.goal = minf(0.98, start_title.goal + 0.004)
 		await get_tree().process_frame
 	death_dream = DeathDream.new()
 	add_child(death_dream)
@@ -1852,10 +1955,16 @@ func _process(delta: float) -> void:
 	var dt := clampf(delta, 1.0 / 240.0, 1.0 / 20.0)
 	if loading:
 		_loading_tick(dt)
+	if start_title:
+		if is_instance_valid(start_title) and not start_title.is_queued_for_deletion():
+			start_title.start_step(dt)
+		else:
+			start_title = null
 	if not loaded:
 		return
 	clock += dt
 	step(dt, clock)
+	_keep_look(clock)
 	if shot_path != "":
 		_shot_tick()
 
@@ -2048,6 +2157,10 @@ func _setup_shot() -> void:
 		"loading":
 			# keep the loading screen up (no fade) for the picture
 			loading_fade = -1.0
+			for a in args:
+				if a.begins_with("--at=") and start_title:
+					# (build 90: the new one, this far)
+					start_title.goal = float(a.substr(5))
 			mode = "freecam"
 			_look(Vector3(0, 1.6, 30), Vector3(0, 1.6, 20))
 			if loading_spin:
@@ -2068,6 +2181,18 @@ func _setup_shot() -> void:
 		"map":
 			mode = "freecam"
 			_look(Vector3(-20.0, 55.0, 80.0), Vector3(-2.0, 0.0, 0.0))
+		"bot_hand":
+			# (build 90) a shrmonk's paw next to yours: three fingers each
+			mode = "freecam"
+			level.set_night(0.0)
+			var hm := Level.lambert(Color("#4dabf7"))
+			for q in [["bot_hand", Vector3(-0.16, 30.0, 0), Basis(Vector3.RIGHT, 0.35)], ["player_mitt_r", Vector3(0.14, 30.0, 0), Basis(Vector3.UP, 0.9)]]:
+				var mi := MeshInstance3D.new()
+				mi.mesh = level.meshes[q[0]]
+				mi.material_override = hm
+				add_child(mi)
+				mi.global_transform = Transform3D(q[2], q[1])
+			_look(Vector3(0.0, 30.16, 0.52), Vector3(0, 29.98, 0))
 		"bots", "bots_close":
 			mode = "freecam"
 			game.mode_idx = 0

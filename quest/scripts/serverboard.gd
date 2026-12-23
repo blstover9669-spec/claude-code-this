@@ -13,6 +13,8 @@ const BTN_D := 0.05
 const ROWS := 4
 const ROW_Y := [0.24, 0.1, -0.04, -0.18]
 const BOTTOM_Y := -0.45
+## the two small lines at the bottom of the new look
+const SMALL := 0.00072
 const INK := Color("#2a1640")
 const KEYS := [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["DEL", "0", "OK"]]
 
@@ -79,8 +81,11 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	status_label.width = 1400
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	net_label = _label(face, "", 0.00085, Vector3(0, -H * 0.5 + 0.08, 0.005), Color("#9f8cc9"))
-	pf_label = _label(face, "", 0.00085, Vector3(0, -H * 0.5 + 0.03, 0.005), PlayFab.YELLOW)
+	# (build 90: on the new board the two small lines at the bottom lay on top of
+	# each other and on its rim: a bit smaller, further apart, the buttons higher)
+	var low := BOTTOM_Y + (0.05 if new_look else 0.0)
+	net_label = _label(face, "", SMALL if new_look else 0.00085, Vector3(0, -0.512 if new_look else -H * 0.5 + 0.08, 0.005), Color("#b9a8e0") if new_look else Color("#9f8cc9"))
+	pf_label = _label(face, "", SMALL if new_look else 0.00085, Vector3(0, -0.572 if new_look else -H * 0.5 + 0.03, 0.005), PlayFab.YELLOW)
 	info_label = _label(face, "", 0.0021, Vector3(0, 0.03, 0.005), Color("#cbb8f0"))
 	info_label.width = 700
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -91,13 +96,13 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 			var k: String = KEYS[r][c]
 			var col := Color("#51cf66") if k == "OK" else (Color("#ff9f43") if k == "DEL" else Color("#f1e8ff"))
 			_button("k" + k, k, Vector3((c - 1) * 0.36, 0.27 - r * 0.14, 0), Vector2(0.32, 0.12), col)
-	_button("host", "HOST", Vector3(-0.6, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#51cf66"))
-	_button("private", "PRIVATE", Vector3(-0.2, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#c59bff"))
-	_button("code", "CODE", Vector3(0.2, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd166"))
-	_button("back", "BACK", Vector3(0.2, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd166"))
-	_button("leave", "LEAVE", Vector3(0.6, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ff6b6b"))
+	_button("host", "HOST", Vector3(-0.6, low, 0), Vector2(0.36, 0.14), Color("#51cf66"))
+	_button("private", "PRIVATE", Vector3(-0.2, low, 0), Vector2(0.36, 0.14), Color("#c59bff"))
+	_button("code", "CODE", Vector3(0.2, low, 0), Vector2(0.36, 0.14), Color("#ffd166"))
+	_button("back", "BACK", Vector3(0.2, low, 0), Vector2(0.36, 0.14), Color("#ffd166"))
+	_button("leave", "LEAVE", Vector3(0.6, low, 0), Vector2(0.36, 0.14), Color("#ff6b6b"))
 	# the owner can always unban themselves
-	_button("unban", "UNBAN", Vector3(0, BOTTOM_Y, 0), Vector2(0.36, 0.14), Color("#ffd43b"))
+	_button("unban", "UNBAN", Vector3(0, low, 0), Vector2(0.36, 0.14), Color("#ffd43b"))
 	_button("voice", "VOICE ON", Vector3(0.72, H * 0.5 - 0.075, 0), Vector2(0.24, 0.09), Color("#51cf66"))
 	net.changed.connect(refresh)
 	net.rooms_changed.connect(refresh)
@@ -285,7 +290,7 @@ func show_playfab() -> void:
 	pf_label.text = playfab.board_text()
 	pf_label.modulate = playfab.board_color()
 	var tw := font.get_string_size(pf_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pf_label.font_size).x
-	pf_label.pixel_size = minf(0.00085, (W - 0.12) / maxf(tw, 1.0))
+	pf_label.pixel_size = minf(SMALL if new_look else 0.00085, (W - (0.2 if new_look else 0.12)) / maxf(tw, 1.0))
 
 
 func update(dt: float, now: float) -> void:

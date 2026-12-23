@@ -8,7 +8,7 @@ extends Node3D
 static var AT := Vector3(-14.6, 0.0, 0.4)
 ## (build 89) where the pond is on the old map, and on the new one
 const OLD_AT := Vector3(-14.6, 0.0, 0.4)
-const NEW_AT := Vector3(-11.4, 0.0, -8.3)
+const NEW_AT := Vector3(-11.9, 0.0, -8.9)
 const WATER_Y := -0.10
 ## its bed: a ball this big rolled along x (tools/real/make_map.py has the same)
 const BOWL_R := 4.0

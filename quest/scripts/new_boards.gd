@@ -18,8 +18,9 @@ const SPOT := Color("#fffaf2")
 const BULBS := [Color("#ffd43b"), Color("#ff8787"), Color("#74c0fc"), Color("#8ce99a"), Color("#e599f7")]
 
 
-static func _mat() -> StandardMaterial3D:
-	return Level.lambert(Color.WHITE, true)
+static func _mat() -> Material:
+	# (build 90: the house's lamps shine on them)
+	return Level.lit()
 
 
 static func _put(parent: Node3D, st: SurfaceTool, m: Material) -> MeshInstance3D:
