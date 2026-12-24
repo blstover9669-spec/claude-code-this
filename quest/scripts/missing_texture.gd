@@ -26,6 +26,9 @@ static var _flat: ImageTexture
 static var gone := {}
 ## (tests, pictures) files to pretend aren't there
 static var pretend: Array = []
+## The copy with no textures at all (export feature "notextures"): none of the
+## files are in it, and ShroomCraft's blocks do without their pictures too.
+static var none: bool = OS.has_feature("notextures") or "--notextures" in OS.get_cmdline_user_args()
 
 
 ## The picture itself.
@@ -66,7 +69,7 @@ static func tile() -> ImageTexture:
 
 
 static func _load(path: String) -> Resource:
-	var r: Resource = load(path) if ResourceLoader.exists(path) and not path.get_file().get_basename() in pretend else null
+	var r: Resource = load(path) if not none and ResourceLoader.exists(path) and not path.get_file().get_basename() in pretend else null
 	if r == null and not gone.has(path):
 		gone[path] = true
 		print("Missing texture: " + path.get_file())

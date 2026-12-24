@@ -557,6 +557,7 @@ func _make_panel() -> void:
 	pic_mat.shader = sh
 	pic_mat.set_shader_parameter("tiles", craft.mat.get_shader_parameter("tiles"))
 	pic_mat.set_shader_parameter("missing", MissingTexture.tile())
+	pic_mat.set_shader_parameter("none", MissingTexture.none)
 	pic_mat.render_priority = 96
 	for i in range(SLOTS):
 		var at := Vector3((i % ROW - (ROW - 1) * 0.5) * SLOT_GAP, 0.042 - (i / ROW) * SLOT_GAP, 0.0)

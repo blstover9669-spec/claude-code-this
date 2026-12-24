@@ -30,6 +30,8 @@ shader_type spatial;
 render_mode unshaded, shadows_disabled, fog_disabled;
 uniform sampler2DArray tiles : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D missing : source_color, filter_linear_mipmap, repeat_enable;
+// (the copy with no textures)
+uniform bool none = false;
 // what the sky gives now, and what's far away turns into
 uniform vec3 sky_light = vec3(1.0);
 uniform vec2 far_at = vec2(26.0, 45.0);
@@ -56,15 +58,16 @@ void fragment() {
 	// (no two blocks next to each other are the same)
 	vec2 cell = floor(uv);
 	vec2 r = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 4375.85);
-	if (r.x > 0.5 && pic != 7) { uv.x = -uv.x; dx.x = -dx.x; dy.x = -dy.x; }
-	if (r.y > 0.5 && pic != 1 && pic != 7) { uv.y = -uv.y; dx.y = -dx.y; dy.y = -dy.y; }
+	bool gone = pic == 7 || none;
+	if (r.x > 0.5 && !gone) { uv.x = -uv.x; dx.x = -dx.x; dy.x = -dy.x; }
+	if (r.y > 0.5 && pic != 1 && !gone) { uv.y = -uv.y; dx.y = -dx.y; dy.y = -dy.y; }
 	// (sharp pixels, but smooth right on their edges: no flicker in a headset)
 	vec2 px = uv * 16.0;
 	vec2 seam = floor(px + 0.5);
 	vec2 wide = max((abs(dx) + abs(dy)) * 16.0, vec2(1e-4));
 	px = seam + clamp((px - seam) / wide, vec2(-0.5), vec2(0.5));
 	vec3 c = textureGrad(tiles, vec3(px / 16.0, float(min(pic, 6))), dx, dy).rgb;
-	if (pic == 7) {
+	if (gone) {
 		// (a block this game has no picture for; not in a mirror on any side)
 		vec2 way = side == 0 || side == 3 || side == 4 ? vec2(1.0) : vec2(-1.0, 1.0);
 		c = textureGrad(missing, uv * way, dx * way, dy * way).rgb;
@@ -301,6 +304,7 @@ func _make_look() -> void:
 	mat.shader = sh
 	mat.set_shader_parameter("tiles", tiles())
 	mat.set_shader_parameter("missing", MissingTexture.tile())
+	mat.set_shader_parameter("none", MissingTexture.none)
 	var far := SEE * BlockWorld.CS * BlockWorld.B
 	mat.set_shader_parameter("far_at", Vector2(far * 0.52, far * 0.94))
 	sky_mat = ShaderMaterial.new()

@@ -9165,6 +9165,11 @@ func _missing_check() -> Dictionary:
 	res["every_texture_of_the_game"] = plain and gone.all(func(t) -> bool: return t == MissingTexture.tile()) and logo.texture == MissingTexture.wide() \
 		and on_card != null and on_card.albedo_texture == MissingTexture.tile()
 	MissingTexture.pretend = []
+	# the copy with no textures at all: all of them (this game: none of that)
+	res["normal_copy"] = not MissingTexture.none and m.shroomcraft != null
+	MissingTexture.none = true
+	res["none_at_all"] = MissingTexture.of("res://data/vent.jpg") == MissingTexture.tile() and MissingTexture.layers_of(Level.WORLD_TEX).get_layers() == 1
+	MissingTexture.none = false
 	logo.free()
 	card.free()
 	# nobody loads a texture past it (looked up in the game's own code)

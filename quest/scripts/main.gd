@@ -866,7 +866,9 @@ func _load_ahead() -> Array:
 	if level.map == "new":
 		for n in NextMap.FILES:
 			paths.append(Level.NEW_MAP + n + ".res")
-	paths.append(Level.DETAIL_PIC)
+	# (a texture that's gone isn't waited for: MISSING TEXTURE shows for it)
+	if ResourceLoader.exists(Level.DETAIL_PIC) and not MissingTexture.none:
+		paths.append(Level.DETAIL_PIC)
 	for p in paths:
 		ResourceLoader.load_threaded_request(p)
 	var task := WorkerThreadPool.add_task(level.read_ahead)
