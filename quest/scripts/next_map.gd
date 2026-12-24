@@ -9,7 +9,7 @@ extends Node
 ## prepare(): loads what it can in the background; step(): one bit of it, true
 ## when it's all done.
 
-const FILES := ["solid", "glow", "cloud", "hardcloud", "water", "flow"]
+const FILES := ["solid", "glow", "cloud", "hardcloud", "water", "flow", "bed"]
 ## (builds 86 to 88) the bare island the ending went to: someone with one of
 ## those can still be in your room, over there
 const OLD_ISLAND := Vector3(0, 620, -1700)

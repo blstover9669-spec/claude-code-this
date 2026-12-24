@@ -7,14 +7,14 @@ import * as WX from './world_x.mjs';
 import { PhysWorld } from './physics.mjs';
 import { Nav } from './nav.mjs';
 import { logger } from './lib.mjs';
-import { layout, POOL } from './layout.mjs';
-import { outside } from './dig.mjs';
+import { layout, WATER } from './layout.mjs';
+import { bed } from './dig.mjs';
 import { bakeLight } from './light.mjs';
 
 const t0 = performance.now();
 const DATA = path.join(process.env.SRC, '../quest/data'), REAL = path.join(process.env.SRC, '../tools/real');
 const W = new PhysWorld(), B = new WX.Builder();
-B.parts.flow = []; B.vcount.flow = 0;
+B.parts.flow = []; B.vcount.flow = 0; B.parts.bed = []; B.vcount.bed = 0;
 const ctx = { W, B, rng: WX.mulberry32(20261225), perches: [], regions: [], solid: true, objs: [], hills: [], bare: [], fires: [], signs: [], lights: [], places: {} };
 logger(ctx);
 const made = []; // (for the check: which line of the builders made each piece)
@@ -26,7 +26,7 @@ if (process.env.CHECK) {
     made.push({ name, from, n: B.vcount[name] - from, at, solid: ctx.solid, of: ctx.stack.map((e) => e.f) });
   };
 }
-ctx.pool = POOL;
+ctx.water = WATER;
 layout(ctx);
 
 // grass and flowers
@@ -38,7 +38,7 @@ const clear = (x, y, z, r) => {
 for (const reg of ctx.regions) {
   for (let i = 0; i < Math.round(reg.r * reg.r * 1.6); i++) {
     const a = ctx.rng() * Math.PI * 2, d = Math.sqrt(ctx.rng()) * (reg.r - 0.6), x = reg.cx + Math.cos(a) * d, z = reg.cz + Math.sin(a) * d;
-    if (ctx.bare.some(([bx, bz, br]) => Math.hypot(x - bx, z - bz) < br) || (reg.y === 0 && outside(POOL, x, z) < 0.42)) continue;
+    if (ctx.bare.some(([bx, bz, br]) => Math.hypot(x - bx, z - bz) < br) || (reg.y === 0 && WATER.dry(x, z) < 0.25)) continue;
     const gy = WX.groundAt(ctx, x, z) ?? reg.y;
     if (clear(x, gy + 0.1, z, 0.12)) spots.push([x, gy, z]);
   }
@@ -55,7 +55,7 @@ spots.forEach(([x, y, z], i) => {
 });
 
 // the bots' paths
-const nav = new Nav(W); nav.pool = POOL;
+const nav = new Nav(W); nav.water = WATER;
 nav.build(ctx.regions, ctx.perches);
 
 // (every solid box has to be turned by a real rotation)
@@ -143,7 +143,7 @@ const TEX = { grass: 0, leaves: 1, bark: 2, dirt: 3, planks: 4, stone: 5, cobble
       case 'stump': case 'log': case 'hollowLog': c = green ? 'grass' : v > 0.42 ? 'planks' : 'bark'; break;
       case 'campfire': c = brown && s > 0.5 ? 'bark' : 'stone'; break;
       case 'island': case 'hill': case 'grass': c = green ? 'grass' : f === 'grass' ? 'none' : brown && v < 0.32 ? 'dirt' : brown ? 'dirt' : 'stone'; break;
-      case 'pool': c = green ? 'grass' : pale && hue < 60 ? 'sand' : 'stone'; break;
+      case 'water': c = green ? 'grass' : pale && hue < 60 ? 'sand' : 'stone'; break;
       case 'giantFlower': c = green ? 'leaves' : 'none'; break;
       case 'house': {
         const rr = Math.hypot(x - H[0], z - H[2]);
@@ -160,9 +160,15 @@ const TEX = { grass: 0, leaves: 1, bark: 2, dirt: 3, planks: 4, stone: 5, cobble
   console.log('textures:', Object.entries(count).sort((a, b) => b[1] - a[1]).map(([a, b]) => `${a} ${b}`).join(', '));
 }
 fs.writeFileSync('raw.json', JSON.stringify(head));
+fs.writeFileSync('raw_water.bin', Buffer.from(ctx.waterData.pic.buffer));
+// (REAL SCRAMBLE's: the same bed in small pieces)
+{ const b = bed(WATER, 0.15, 95); fs.writeFileSync('raw_bed.bin', Buffer.from(new Float32Array(b.tris.flat(2)).buffer)); fs.writeFileSync('raw_bed_edge.json', JSON.stringify(b.loop)); }
+fs.writeFileSync('raw_water.json', JSON.stringify(ctx.waterData.size));
+fs.mkdirSync(path.join(DATA, 'map2'), { recursive: true });
+fs.writeFileSync(path.join(DATA, 'map2/stream.bin'), Buffer.from(ctx.waterData.grid.buffer));
 fs.writeFileSync('raw_light.bin', Buffer.from(light.data.buffer));
 fs.writeFileSync('raw_light.json', JSON.stringify(level.light));
-fs.writeFileSync(path.join(REAL, 'recipe2.json'), JSON.stringify({ calls: ctx.calls.map((e) => (e.f === 'flow' ? { ...e, a: [e.a[0], null, e.a[2]] } : e)), spots, bare: ctx.bare, hills: ctx.hills, regions: ctx.regions, pool: POOL, grass: grass0, places: ctx.places }));
+fs.writeFileSync(path.join(REAL, 'recipe2.json'), JSON.stringify({ calls: ctx.calls.map((e) => (e.f === 'flow' ? { ...e, a: [e.a[0], null, e.a[2]] } : e)), spots, bare: ctx.bare, hills: ctx.hills, regions: ctx.regions, pool: WATER.ball, stream: { line: WATER.line, half: WATER.half, stop: WATER.stop, last: WATER.last }, grass: grass0, places: ctx.places }));
 const bad = nav.nodes.filter((n) => !n.good);
 console.log(`triangles: ${head.map((h) => `${h.name} ${h.n / 3}`).join(', ')}`);
 console.log(`colliders ${W.colliders.length}, objects ${ctx.objs.length}, grass ${spots.length}, spots for bots ${nav.nodes.length} (${bad.length} out of reach), ways ${nav.edgeCount}`);

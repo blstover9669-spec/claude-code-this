@@ -6,7 +6,7 @@ extends Node3D
 ## At Christmas there's ice round the edge.
 
 static var AT := Vector3(-14.6, 0.0, 0.4)
-const WATER_Y := -0.10
+static var WATER_Y := -0.10
 ## its bed: a ball rolled along x (Pool.PLACES says what the numbers are;
 ## tools/real/make_map.py has the same): the old map's pond is a shallow one in
 ## this look, the new map's is the pool you swim in everywhere (build 93)
@@ -21,7 +21,15 @@ const RINGS := 8
 
 const WATER := """
 shader_type spatial;
+//MAPPED
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, shadows_disabled, depth_draw_always;
+#ifdef MAPPED
+// (build 94, the new map: see Pool) how deep, how far along the stream and
+// across it, how far from the shore; where that picture is; how fast it runs
+uniform sampler2D map : filter_linear, repeat_disable;
+uniform vec4 map_at = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float speed = 1.7;
+#endif
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec4 rings[8];
@@ -52,6 +60,24 @@ void fragment() {
 	// little waves, more of them in a gust
 	vec2 sl = n3g(vec3(wp.xz * 0.42 - d * t * 0.075, t * 0.035)).xy * (0.035 + 0.13 * g);
 	sl += n3g(vec3(wp.xz * 1.7 - d * t * 0.33, t * 0.09 + 0.3)).xy * (0.012 + 0.13 * g);
+	float foam = 0.0;
+#ifdef MAPPED
+	vec4 m = texture(map, (wp.xz - map_at.xy) / map_at.zw);
+	e = 1.0 - clamp(m.a, 0.0, 2.33) / 2.33;
+	fz = ice * smoothstep(0.56, 0.66, e + (n3(vec3(wp.xz * 0.23, 0.2)) - 0.5) * 0.9 + (n3(vec3(wp.xz * 1.1, 0.7)) - 0.5) * 0.22);
+	// the stream: everything on it moves along with it, white where it's
+	// shallow and where it rubs along the stones
+	float run = smoothstep(0.0, 1.6, m.g) * (1.0 - smoothstep(1.0, 1.9, abs(m.b)));
+	if (run > 0.01) {
+		vec2 p = vec2(m.b, m.g - t * speed);
+		vec3 q1 = vec3(p * vec2(0.62, 0.24), t * 0.035);
+		vec3 q2 = vec3(p * vec2(1.7, 0.66), t * 0.06 + 0.3);
+		vec3 q3 = vec3(p * vec2(4.3, 1.9), t * 0.09 + 0.7);
+		sl = mix(sl, n3g(q1).xy * 0.16 + n3g(q2).xy * 0.17 + n3g(q3).xy * 0.09, run);
+		float streak = n3(q1) * 0.45 + n3(q2) * 0.35 + n3(q3) * 0.20;
+		foam = run * smoothstep(0.62, 0.90, streak + (1.0 - smoothstep(0.0, 0.35, m.a)) * 0.08 + (1.0 - smoothstep(0.05, 0.50, m.r)) * 0.15) * 0.92;
+	}
+#endif
 	// rings from hands, fish and falling things
 	for (int i = 0; i < 8; i++) {
 		if (rings[i].w > 0.0) {
@@ -110,6 +136,10 @@ void fragment() {
 		NORMAL = normalize(mix(vn, normalize(flat_n + (VIEW_MATRIX * vec4(n3g(vec3(wp.xz * 1.6, 0.3)) * 0.10, 0.0)).xyz), fz));
 		AO = 1.0;
 		ALPHA = max(edge, fz);
+		ALBEDO = mix(ALBEDO, vec3(0.80, 0.86, 0.88), foam);
+		EMISSION *= 1.0 - foam;
+		ROUGHNESS = mix(ROUGHNESS, 0.55, foam);
+		ALPHA = max(ALPHA, foam);
 	}
 }
 """
@@ -199,6 +229,7 @@ static func at_map(map: String) -> void:
 	BOWL_L = p[2]
 	BOWL_R = p[3]
 	BOWL_H = p[4]
+	WATER_Y = -0.10 if map == "old" else Pool.TOP
 	RIM = sqrt(BOWL_R * BOWL_R - (BOWL_H - WATER_Y) * (BOWL_H - WATER_Y))
 
 
@@ -208,12 +239,17 @@ func build(fish_mesh: Mesh, p_level, snow: bool) -> void:
 	clear_water = level.map != "old"
 	rng.seed = 77
 	rings.resize(RINGS)
-	mat = RealLib.mat(WATER, {}, {"at": AT, "ice": 1.0 if snow else 0.0, "size": Vector2(BOWL_L, RIM), "murkier": 0.30 if clear_water else 1.0,
+	mat = RealLib.mat(WATER.replace("//MAPPED", "#define MAPPED") if clear_water else WATER, {}, {"at": AT, "ice": 1.0 if snow else 0.0, "size": Vector2(BOWL_L, RIM), "murkier": 0.30 if clear_water else 1.0,
 		"murk_col": Vector3(0.012, 0.046, 0.054) if clear_water else Vector3(0.016, 0.034, 0.018)})
 	mat.render_priority = -1
+	if clear_water:
+		mat.set_shader_parameter("map", ImageTexture.create_from_image(load(Pool.MAP_FILE)))
+		mat.set_shader_parameter("map_at", Pool.pic_at)
+		mat.set_shader_parameter("speed", Pool.speed)
 	var mi := MeshInstance3D.new()
 	mi.name = "Water"
-	mi.mesh = _surface()
+	# (the new map's: the pool and the stream in one piece, like the normal one)
+	mi.mesh = _surface() if not clear_water else level.meshes["world_water"]
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.layers = 1 | (1 << 11)
@@ -239,7 +275,7 @@ func build(fish_mesh: Mesh, p_level, snow: bool) -> void:
 ## swim in it the same way.
 func set_deep(on: bool) -> void:
 	if on:
-		Pool.put([AT.x, AT.z, BOWL_L, BOWL_R, BOWL_H], WATER_Y)
+		Pool.put([AT.x, AT.z, BOWL_L, BOWL_R, BOWL_H], WATER_Y, level.data["places"]["stream"] if clear_water else {})
 		Pool.dig(level.phys)
 	else:
 		level.set_pool(true)
@@ -252,7 +288,7 @@ static func bed(x: float, z: float) -> float:
 
 
 static func in_pond(p: Vector3) -> bool:
-	return p.y < WATER_Y and p.y > BOWL_H - BOWL_R - 0.4 and bed(p.x, p.z) < WATER_Y
+	return Pool.has(p)
 
 
 ## Your eyes are under (or out again): green and murky, you can't see far.
@@ -312,7 +348,7 @@ func _surface() -> ArrayMesh:
 
 
 func _make_fish(mesh: Mesh) -> void:
-	fish_mat = RealLib.mat(FISH_SHADER, {"fish": "fish"})
+	fish_mat = RealLib.mat(FISH_SHADER, {"fish": "fish"}, {"water_y": WATER_Y})
 	fish_mm = MultiMesh.new()
 	fish_mm.transform_format = MultiMesh.TRANSFORM_3D
 	fish_mm.use_custom_data = true
@@ -451,7 +487,7 @@ func update(dt: float, light: Vector3, movers: Dictionary, cam: Vector3) -> void
 		if was.has(k):
 			var o: Vector3 = was[k]
 			var sp := (p - o).length() / maxf(dt, 0.001)
-			if bed(p.x, p.z) < WATER_Y and sp < 40.0:
+			if (bed(p.x, p.z) < WATER_Y or Pool.over(p.x, p.z)) and sp < 40.0:
 				if (o.y - WATER_Y) * (p.y - WATER_Y) < 0.0 and sp > 0.35:
 					splash(p, sp * 0.5)
 				elif absf(p.y - WATER_Y) < 0.09 and sp > 0.25 and rng.randf() < dt * 7.0:

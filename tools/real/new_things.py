@@ -493,6 +493,10 @@ def make(i, key, rng):
         ropes(i, here, rng)
     elif f == "banks":
         stones(SOLID[own(i)], here, rng, 0.09, 0.02, 0.8)
+    elif f == "water":
+        # (build 94) the stones all along the pool and the stream
+        idx = own(i)
+        stones(SOLID[idx[CLS[idx] == STONE]], here, rng, 0.09, 0.02, 0.8)
     elif f == "lamp":
         lamp(i, here, rng)
     elif f == "logPost":

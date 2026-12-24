@@ -111,6 +111,7 @@ BOWL_R, BOWL_H, BOWL_L, WATER_Y = 4.0, 3.15, 0.6, -0.10
 ## its sides are too steep for the ground's grid, so it's a piece of its own
 if NEW:
     BOWL_L, BOWL_R, BOWL_H = POND[2:5]
+    WATER_Y = 0.05
 RIM = np.sqrt(BOWL_R ** 2 - BOWL_H ** 2)
 TREES = [e["a"] for e in CALLS if e["f"] == "tree"]
 ## (the new map) floors on the ground: the house's, and inside the great tree;
@@ -120,8 +121,32 @@ STREAM = None
 if NEW:
     TREES = TREES + [[e["a"][0], e["a"][1], e["a"][2], 12.6, 2.6, 6.5] for e in CALLS if e["f"] == "greatTree"]
     FLOORS = [(e["a"][0], e["a"][1], 5.75 if e["f"] == "house" else 1.95) for e in CALLS if e["f"] in ("house", "greatTree")]
-    q = np.array([[-13.95, -6.1], [-15.6, -4.4], [-18.6, -3.2], [-21.6, -3.6], [-24.0, -4.3]])
-    STREAM = np.concatenate([q[k] + (q[k + 1] - q[k]) * np.linspace(0, 1, 12)[:, None] for k in range(len(q) - 1)])
+    # (build 94) the stream you swim in: its trench, every 2 cm of its middle
+    # line (x, z, how far along, how deep), and where it's only a thin film on
+    # its way over the island's edge (tools/map2/dig.mjs)
+    from scipy.spatial import cKDTree
+    ST = R["stream"]
+    LINE = np.array(ST["line"])
+    fine = lambda L: np.stack([np.interp(np.linspace(0, len(L) - 1, len(L) * 13), np.arange(len(L)), L[:, k]) for k in range(4)], 1)
+    STREAM, FILM = fine(LINE[:ST["last"] + 1]), fine(LINE[ST["last"] - 1:])
+    STREAM_T, FILM_T = cKDTree(STREAM[:, :2]), cKDTree(FILM[:, :2])
+
+
+def xz_(x, z):
+    return np.stack([np.ravel(x), np.ravel(z)], 1)
+
+
+def pool_out(x, z):
+    """(the new map) How far outside the holes of the water a spot is."""
+    q = np.hypot(np.maximum(np.abs(x - POND[0]) - BOWL_L, 0), z - POND[1]) - RIM
+    return np.minimum(q, STREAM_T.query(xz_(x, z))[0].reshape(np.shape(x)) - ST["half"])
+
+
+def pool_dry(x, z):
+    """...and outside the water (it goes a bit further, and over the edge)."""
+    d, k = FILM_T.query(xz_(x, z))
+    t = np.clip((FILM[k, 2] - ST["stop"]) / (LINE[-1, 2] - ST["stop"]), 0, 1)
+    return np.minimum(pool_out(x, z) - 0.17, (d - (ST["half"] + 0.17) * (1 - t) - 0.62 * t).reshape(np.shape(x)))
 
 
 def pond_y(x, z):
@@ -130,7 +155,12 @@ def pond_y(x, z):
     q = np.hypot(dx, z - POND[1])
     if NEW:
         # (outside it: how far away the edge is, as if the ground went up from it)
-        return np.where(q < RIM, BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)), np.minimum(0.35 * (q - RIM), 9.0) + np.where(q > RIM + 2.5, 9.0, 0.0))
+        d, k = STREAM_T.query(xz_(x, z))
+        d, dp = d.reshape(np.shape(x)), STREAM[k, 3].reshape(np.shape(x))
+        r = (ST["half"] ** 2 + dp ** 2) / (2 * dp)
+        bed = np.minimum(np.where(q < RIM, BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)), 0.0), np.where(d < ST["half"], r - dp - np.sqrt(np.maximum(r * r - d * d, 0.0)), 0.0))
+        o = np.minimum(pool_out(x, z), pool_dry(x, z) + 0.17)
+        return np.where(bed < 0, bed, 0.35 * np.maximum(o, 0.0) + np.where(o > 2.5, 9.0, 0.0))
     q = q + 0.10 * perlin(np.stack([x * 0.9, np.full_like(x, 3.3), z * 0.9], -1))
     return BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)) + np.where(q > BOWL_R, 9.0, 0.0)
 
@@ -145,9 +175,6 @@ def ground_y(x, z, reg=0, detail=True):
     if reg == 0:
         for fx, fz, fr in FLOORS:
             y = y - 0.09 * smooth(fr, fr - 0.25, np.hypot(x - fx, z - fz))
-        if STREAM is not None:
-            from scipy.spatial import cKDTree
-            y = y - 0.10 * smooth(0.95, 0.45, cKDTree(STREAM).query(np.stack([np.ravel(x), np.ravel(z)], 1))[0].reshape(np.shape(x)))
     if reg == 0 and HILL is not None:
         u, v = (x - HILL[0]) / HILL[3], (z - HILL[1]) / HILL[5]
         qq = 1 - u * u - v * v
@@ -182,8 +209,6 @@ def ground_paint(x, z, reg):
         wet = 1 - smooth(-0.02, 0.22, py + 0.10 * n2)
         for fx, fz, fr in FLOORS:
             path = np.maximum(path, 1 - smooth(fr - 0.1, fr + 0.25, np.hypot(x - fx, z - fz)))
-        if STREAM is not None:
-            wet = np.maximum(wet, 1 - smooth(0.55, 1.05, cKDTree(STREAM).query(np.stack([x, z], 1))[0] + 0.2 * n2))
     # bare earth and old leaves round the trees' feet
     for t in TREES:
         if np.hypot(t[0] - REG[reg][0], t[1] - REG[reg][1]) > REG[reg][2] + 1:
@@ -223,62 +248,48 @@ def classic_under(D):
 
 
 def dig_pool(P, I):
-    """(build 93) The ground with the pool's hole: what's over it goes, and the
-    corners next to it come to its edge."""
-    x, z = P[:, 0] - POND[0], P[:, 2] - POND[1]
-    ax = np.sign(x) * np.minimum(np.abs(x), BOWL_L)
-    dx, dz = x - ax, z
-    q = np.hypot(dx, dz)
-    inn = q < RIM
+    """(builds 93, 94) The ground with the water's holes: what's over them goes,
+    and the corners next to them come to their edge (the bed's own edge)."""
+    from scipy.spatial import cKDTree
+    E = np.array(json.load(open(NEW + "/raw_bed_edge.json")))
+    # (inside: a line from there to the side crosses the edge an odd number of times)
+    a, b = E, np.roll(E, -1, axis=0)
+    inn = np.zeros(len(P), bool)
+    for u, v in zip(a, b):
+        k = (u[1] > P[:, 2]) != (v[1] > P[:, 2])
+        inn[k] ^= P[k, 0] < (v[0] - u[0]) * (P[k, 2] - u[1]) / (v[1] - u[1]) + u[0]
     I = I[~inn[I].all(1)]
     near = np.zeros(len(P), bool)
     near[np.unique(I)] = True
     k = near & inn
-    f = RIM / np.maximum(q[k], 1e-6)
+    F = np.concatenate([E[a] + (E[(a + 1) % len(E)] - E[a]) * np.linspace(0, 1, 20, endpoint=False)[:, None] for a in range(len(E))])
     P = P.copy()
-    P[k, 0] = POND[0] + ax[k] + dx[k] * f
-    P[k, 2] = POND[1] + dz[k] * f
+    P[np.ix_(np.nonzero(k)[0], [0, 2])] = F[cKDTree(F).query(P[k][:, [0, 2]])[1]]
     a = np.linalg.norm(np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]), axis=1)
     return P, I[a > 1e-9]
 
 
 def pool_bed(key):
-    """The pool's bed: rock and mud at the sides, pebbles and sand below."""
-    n, rows = 190, 46
-    a0 = np.arccos(BOWL_H / BOWL_R)
-    f = np.concatenate([[a0 + 0.012], np.linspace(a0, 0.0, rows)])
-    per = np.linspace(0, 1, n, endpoint=False)
-    F, U = np.meshgrid(f, per, indexing="ij")
-    # round the edge: half the right end, the front, the left end, the back
-    ang = U * 2 * np.pi
-    sg = np.sign(np.cos(ang) + 1e-12)
-    w = BOWL_R * np.sin(F)
-    # (the straight parts get their share of the corners)
-    st = np.clip(np.cos(ang) / 0.22, -1, 1)
-    X = st * BOWL_L + np.cos(ang) * w
-    Z = np.sin(ang) * w
-    Y = BOWL_H - BOWL_R * np.cos(F)
-    P = np.stack([POND[0] + X, Y, POND[1] + Z], -1).reshape(-1, 3)
-    mid = np.stack([POND[0] + np.clip(P[:, 0] - POND[0], -BOWL_L, BOWL_L), np.full(len(P), BOWL_H), np.full(len(P), POND[1])], 1)
-    out = norm(P - mid)
-    P = mid + out * BOWL_R
-    row = np.repeat(np.arange(len(f)), n)
-    deep = smooth(0.0, 0.5, -P[:, 1])
-    P = P + out * ((0.030 * fbm(P * 1.6 + 3, 3) + 0.012 * perlin(P * 6.0)) * deep)[:, None]
-    P[row == 0, 1] = 0.012
-    a = (np.arange(len(f) - 1)[:, None] * n + np.arange(n)[None]).reshape(-1)
-    b = (np.arange(len(f) - 1)[:, None] * n + (np.arange(n) + 1)[None] % n).reshape(-1)
-    I = np.concatenate([np.stack([a, b, b + n], 1), np.stack([a, b + n, a + n], 1)])
-    I = I[np.linalg.norm(np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]), axis=1) > 1e-9]
-    g = P[I].mean(1)
-    m = np.stack([POND[0] + np.clip(g[:, 0] - POND[0], -BOWL_L, BOWL_L), np.full(len(g), BOWL_H), np.full(len(g), POND[1])], 1)
-    flip = np.einsum("ij,ij->i", face_normals(P, I), m - g) < 0
-    I[flip] = I[flip][:, ::-1]
+    """The bed of the pool and the stream (tools/map2/dig.mjs made it): rock and
+    mud at the sides, pebbles and sand below."""
+    T = np.fromfile(NEW + "/raw_bed.bin", np.float32).reshape(-1, 3).astype(np.float64)
+    P, I = np.unique(np.round(T, 5), axis=0, return_inverse=True)
+    I = I.reshape(-1, 3)
+    N = smooth_normals(P, I)
+    if N[P[:, 1].argmin(), 1] < 0:
+        I = I[:, ::-1].copy()
+        N = -N
+    edge = P[:, 1] > -1e-4
+    deep = smooth(0.0, 0.45, -P[:, 1])
+    P = P - N * ((0.030 * fbm(P * 1.6 + 3, 3) + 0.012 * perlin(P * 6.0)) * deep)[:, None]
+    # (its edge lies on the ground)
+    P[edge, 1] = ground_y(P[edge, 0], P[edge, 2], 0) + 0.008
     # (the pictures go down the sides instead of stretching)
-    s = BOWL_R * np.arccos(np.clip((BOWL_H - P[:, 1]) / BOWL_R, -1, 1))
-    h = np.stack([P[:, 0] - mid[:, 0], P[:, 2] - mid[:, 2]], 1)
-    h = h / np.maximum(np.linalg.norm(h, axis=1), 1e-6)[:, None]
-    UV = np.stack([mid[:, 0], mid[:, 2]], 1) + h * s[:, None]
+    # (as long as the way down the round side really is)
+    h = -N[:, [0, 2]] / np.maximum(np.linalg.norm(N[:, [0, 2]], axis=1), 1e-3)[:, None]
+    an = np.arccos(np.clip(N[:, 1], -1, 1))
+    R0 = np.where(np.hypot(np.maximum(np.abs(P[:, 0] - POND[0]) - BOWL_L, 0), P[:, 2] - POND[1]) < RIM + 0.05, BOWL_R, ST["half"])
+    UV = P[:, [0, 2]] + h * (R0 * (an - np.sin(an)))[:, None]
     n2 = fbm(P * 1.1, 3)
     put(key, "ground", dict(p=P, n=smooth_normals(P, I), uv=UV, i=I), g=0.0, b=np.clip(0.3 * smooth(0.1, 0.4, n2), 0, 1), a=np.ones(len(P)))
 
@@ -1372,20 +1383,26 @@ def pond_things():
     while a < 2 * np.pi:
         r = 0.10 + 0.26 * rng.random() ** 1.6
         px, pz = ring(a, rng.uniform(-0.05, 0.28))
-        if not (1.55 < a < 2.9 and rng.random() < 0.6) and not (NEW and np.hypot(px - STREAM[0, 0], pz - STREAM[0, 1]) < 0.85):
+        # (the new map: they're the normal map's own, see new_things)
+        if not NEW and not (1.55 < a < 2.9 and rng.random() < 0.6):
             gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
             stone_bit(px, gy + r * 0.18, pz, r, "s0", rng, 0.62, 2, moss=0.8)
         a += (r * 1.5 + rng.uniform(0.0, 0.16)) / (wl + 0.4)
     for _ in range(90):
         an, k = rng.uniform(0, 2 * np.pi), rng.uniform(-1.9, 0.5)
         if NEW:
-            # (down on the sand, and some round the edge)
-            k = rng.uniform(0.05, 0.6) if _ % 3 == 0 else -wl + np.sqrt(rng.random()) * wl * 0.62
+            # (down on the sand, of the stream too)
+            k = -wl + np.sqrt(rng.random()) * wl * 0.62
         px, pz = ring(an, k)
+        if NEW and _ % 2:
+            q = STREAM[rng.integers(0, len(STREAM))]
+            px, pz = q[0] + rng.uniform(-0.5, 0.5), q[1] + rng.uniform(-0.5, 0.5)
         r = 0.02 + 0.06 * rng.random() ** 2
         gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
-        if NEW and k < 0:
+        if NEW:
             gy = float(pond_y(np.array([px]), np.array([pz]))[0])
+            if gy > -0.05:
+                continue
         stone_bit(px, gy + r * 0.25, pz, r, "s0", rng, 0.7, 1, moss=0.2)
     # lily pads: notched discs lying on the water, two with a flower
     pads = []
@@ -1432,7 +1449,14 @@ def pond_things():
     # reeds and cattails along one side
     for k in range(46):
         an = 2.2 + rng.normal(0, 0.55)
-        px, pz = ring(an, rng.uniform(-0.45, 0.22) if not NEW else rng.uniform(0.12, 0.62))
+        px, pz = ring(an, rng.uniform(-0.45, 0.22))
+        if NEW:
+            # (on the bank, behind the stones, in two clumps)
+            while True:
+                q, u, w = ([-15.35, -7.05] if k % 9 < 5 else [-12.75, -4.6]), rng.uniform(0, 6.283), 0.95 * np.sqrt(rng.random())
+                px, pz = q[0] + np.cos(u) * w, q[1] + np.sin(u) * w
+                if 0.30 < float(pool_dry(np.array([px]), np.array([pz]))[0]) < 1.0:
+                    break
         gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
         h = rng.uniform(0.75, 1.45)
         ln = norm(np.array([rng.normal(0, 0.16), 1.0, rng.normal(0, 0.16)]))

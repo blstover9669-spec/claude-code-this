@@ -1348,7 +1348,7 @@ func _desk_swim(dt: float, inp: Dictionary) -> bool:
 	vel = Pool.carry(vel, eyes, in_water, dt)
 	if wish != Vector3.ZERO:
 		var speed2 := (3.4 if bool(inp["sprint"]) else 2.4) * speed_mult * mod_boost * food_mult
-		var more := wish * speed2 - vel
+		var more := wish * speed2 + Pool.flow(eyes) - vel
 		if absf(wish.y) < 0.05:
 			more.y = 0.0
 		vel += more.limit_length(11.0 * dt)

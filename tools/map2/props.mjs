@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import * as WX from './world_x.mjs';
 import { MAT } from './physics.mjs';
-import { EDGE, edge, outside } from './dig.mjs';
+import { contour } from './dig.mjs';
 
 const { PAL, prep, MQ, quatY, quatEuler, quatAlong, triGeo, vnoise, vary, lumpyFn, barkFn, barkPaint, capsuleVisual, logPost, perch, objBegin, objEnd, leafBlob, tinyShroom, vine } = WX;
 const V = THREE.Vector3;
@@ -19,6 +19,7 @@ export const NEW = {
   gold1: col(0xffb545), gold2: col(0xe58a2f), gold3: col(0xffe08a),
   teal1: col(0x54c9a6), teal2: col(0x2f9a86), teal3: col(0xa4ecc8),
   slide1: col(0xff7a4d), slide2: col(0xffc857), hull1: col(0xb0744a), hull2: col(0x7e4d30), lilac: col(0xc9b2f2), trim: col(0xffcf6b), cloth: col(0xfff1dc),
+  sand1: col(0xfbeed8), sand2: col(0xdfc9a0), rockDeep: col(0x6d6594), earth: col(0x7a5234),
   flame1: col(0xffd45e), flame2: col(0xff7b2e), ember: col(0xff4d1f), glass: col(0xbfeaff),
 };
 
@@ -648,32 +649,47 @@ export const flow = logged('flow', (ctx, pts, w, kind) => {
 });
 
 /**
- * (build 93) The pool you can swim in: the water's top, the stones round it
- * (none where the stream runs out: gap), water lilies at its sides, reeds.
- * The hole and its bed: dig.mjs, quest/scripts/pool.gd.
+ * (builds 93, 94) The water you can swim in, the pool and the stream: its top in
+ * one piece, its bed, the stones all along it, water lilies at the pool's
+ * sides, reeds on the bank. The holes: dig.mjs.
  */
-export const pool = logged('pool', (ctx, p, gap) => {
-  const [x, z] = p, top = 0.05, rng = ctx.rng, tri = [], rim = [0, 0.3, 0.62, 0.85, 1];
-  // the water
-  const out = edge(p, 0, 0.17), at = (i, k) => { const [ex, ez] = out[i % EDGE], sx = x + Math.sign(ex - x) * p[2]; return [sx + (ex - sx) * rim[k], top, z + (ez - z) * rim[k]]; };
-  for (let i = 0; i < EDGE; i++) for (let k = 0; k < 4; k++) { const a = at(i, k), b = at(i + 1, k), c = at(i + 1, k + 1), d = at(i, k + 1); for (const t of [[a, b, c], [a, c, d]]) if (area(t) > 1e-5) tri.push(up(t)); }
-  ctx.B.add('water', prep(triGeo(tri), I4(), (px, py, pz, nx, ny, nz, c) => { c.copy(PAL.water2).lerp(PAL.water1, clamp(1 + outside(p, px, pz) / 2.6, 0, 1)); }));
-  // the stones
-  const line = edge(p, 0, 0), L = [0]; for (let i = 0; i < EDGE; i++) L.push(L[i] + Math.hypot(line[(i + 1) % EDGE][0] - line[i][0], line[(i + 1) % EDGE][1] - line[i][1]));
-  for (let s = 0; s < L[EDGE] - 0.25;) {
-    const r = 0.2 + rng() * 0.15, i = L.findIndex((v) => v > s) - 1, t = (s - L[i]) / (L[i + 1] - L[i]), a = line[i], b = line[(i + 1) % EDGE];
-    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), o = 0.17 + rng() * 0.1, sx = a[0] + dx * t + (dz / l) * o, sz = a[1] + dz * t - (dx / l) * o, turn = quatY(-Math.atan2(dz, dx) + (rng() - 0.5) * 0.5);
+export const water = logged('water', (ctx) => {
+  const w = ctx.water, rng = ctx.rng, [x, z, roll, R, H] = w.ball, rim = Math.sqrt(R * R - H * H), top = 0.05;
+  const line = contour((px, pz) => w.dry(px, pz), [w.box[0], x + roll + R + 1, z - R - 1, Math.max(w.box[3], z + R + 1)], 0.2);
+  // the water's top
+  const L = line.map(([a, b]) => new THREE.Vector2(a, b)); if (THREE.ShapeUtils.isClockWise(L)) L.reverse();
+  ctx.B.add('water', prep(triGeo(THREE.ShapeUtils.triangulateShape(L, []).map((t) => up(t.map((i) => [L[i].x, top, L[i].y])))), I4(), PAL.water1));
+  // the bed: earth at the top, rock, sand at the bottom
+  // (and a narrow rim under the ground all round, so nothing shines through between them)
+  const P0 = ctx.bed.loop, rimTri = P0.flatMap((a, i) => {
+    const b = P0[(i + 1) % P0.length], far = ([u, v]) => { const e = 0.02, gx = w.out(u + e, v) - w.out(u - e, v), gz = w.out(u, v + e) - w.out(u, v - e), l = Math.hypot(gx, gz) || 1; return [u + (gx / l) * 0.05, -0.012, v + (gz / l) * 0.05]; }, A = [a[0], 0, a[1]], B = [b[0], 0, b[1]];
+    return [up([A, B, far(b)]), up([A, far(b), far(a)])];
+  });
+  ctx.B.add('bed', prep(triGeo([...ctx.bed.tris.map(([a, b, c]) => [a, c, b]), ...rimTri]), I4(), (px, py, pz, nx, ny, nz, c) => {
+    const n = vnoise(px * 1.7, py * 1.7, pz * 1.7), m = vnoise(px * 0.9 + 4, py * 0.9 + 7, pz * 0.9 + 1), e = 1e-3, g = [w.hollow(px + e, py, pz) - w.hollow(px - e, py, pz), w.hollow(px, py + e, pz) - w.hollow(px, py - e, pz), w.hollow(px, py, pz + e) - w.hollow(px, py, pz - e)], flat = g[1] / Math.hypot(...g);
+    if (flat + (vnoise(px * 1.1 + 1, 5, pz * 1.1 + 8) - 0.5) * 0.22 > 0.68) c.copy(NEW.sand1).lerp(NEW.sand2, clamp(n * 1.5 - 0.25, 0, 1));
+    else { c.copy(PAL.rock1).lerp(NEW.rockDeep, clamp(n * 1.4 - 0.2, 0, 1)); if (m > 0.62 && flat > 0.2) c.lerp(PAL.moss, 0.7); }
+    const k = clamp((py + 0.10 + (n - 0.5) * 0.12) / 0.24 + 1, 0, 1); c.lerp(NEW.earth, k * k * (3 - 2 * k) * (flat > 0.8 ? 0.35 : 1));
+  }));
+  // the stones, one after the other all along it (not where it runs over the edge)
+  const S = [0]; for (let i = 0; i < line.length; i++) { const a = line[i], b = line[(i + 1) % line.length]; S.push(S[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  const end = w.line[w.line.length - 1];
+  for (let s = 0, i = 0; s < S[line.length] - 0.25;) {
+    const r = 0.2 + rng() * 0.15; while (S[i + 1] <= s) i++;
+    const t = (s - S[i]) / (S[i + 1] - S[i]), a = line[i], b = line[(i + 1) % line.length], dx = b[0] - a[0], dz = b[1] - a[1], px = a[0] + dx * t, pz = a[1] + dz * t, e = 0.05;
+    let ox = w.dry(px + e, pz) - w.dry(px - e, pz), oz = w.dry(px, pz + e) - w.dry(px, pz - e); const l = Math.hypot(ox, oz) || 1, o = (rng() - 0.3) * 0.1; ox /= l; oz /= l;
+    const sx = px + ox * o, sz = pz + oz * o, turn = quatY(-Math.atan2(dz, dx) + (rng() - 0.5) * 0.5);
     s += r * 1.75 + 0.05 + rng() * 0.08;
-    if (Math.hypot(sx - gap[0], sz - gap[1]) < gap[2]) continue;
+    if (Math.hypot(sx, sz) > 23.75 || Math.hypot(sx - end[0], sz - end[1]) < 0.55) continue;
     if (ctx.solid) ctx.W.addEllipsoid(sx, 0.04, sz, r * 1.27, r * 0.58, r * 0.98, MAT.stone, 0, turn);
-    ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 1), MQ(sx, 0.04, sz, turn, r * 1.3, r * 0.59, r), (px, py, pz, nx, ny, nz, c) => {
-      c.copy(PAL.rock1).lerp(PAL.rock2, vnoise(px * 3, py * 3, pz * 3) * 0.7).multiplyScalar(0.85 + 0.15 * ny);
-      if (ny > 0.7 && vnoise(px * 4, 1, pz * 4) > 0.55) c.lerp(PAL.moss, 0.7);
+    ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 1), MQ(sx, 0.04, sz, turn, r * 1.3, r * 0.59, r), (qx, qy, qz, nx, ny, nz, c) => {
+      c.copy(PAL.rock1).lerp(PAL.rock2, vnoise(qx * 3, qy * 3, qz * 3) * 0.7).multiplyScalar(0.85 + 0.15 * ny);
+      if (ny > 0.7 && vnoise(qx * 4, 1, qz * 4) > 0.55) c.lerp(PAL.moss, 0.7);
     }));
   }
-  // water lilies: near the sides, out of your way (you see them from below too)
+  // water lilies: near the pool's sides, out of your way (you see them from below too)
   for (const [an, inn, flower] of [[0.35, 0.55, 1], [0.62, 0.95, 0], [1.15, 0.5, 0], [2.95, 0.5, 1], [3.3, 0.9, 0], [5.55, 0.55, 0], [5.95, 0.6, 1]]) {
-    const r = Math.sqrt(p[3] ** 2 - p[4] ** 2) - inn, px = x + Math.sign(Math.cos(an)) * p[2] + Math.cos(an) * r, pz = z + Math.sin(an) * r, pr = 0.27 + rng() * 0.14, cut = rng() * Math.PI * 2;
+    const r = rim - inn, px = x + Math.sign(Math.cos(an)) * roll + Math.cos(an) * r, pz = z + Math.sin(an) * r, pr = 0.27 + rng() * 0.14, cut = rng() * Math.PI * 2;
     for (const s of [1, -1]) ctx.B.add('solid', prep(new THREE.CircleGeometry(pr, 10, s > 0 ? cut + 0.5 : Math.PI * 2 - cut - 0.5 - (Math.PI * 2 - 0.9), Math.PI * 2 - 0.9), MQ(px, 0.066 + s * 0.004, pz, quatEuler((-s * Math.PI) / 2, 0, 0)), (qx, qy, qz, nx, ny, nz, c) => {
       c.copy(PAL.leaf1).lerp(PAL.leaf2, vnoise(qx * 6, 1, qz * 6) * 0.6); if (s < 0) c.multiplyScalar(0.62);
     }));
@@ -681,15 +697,25 @@ export const pool = logged('pool', (ctx, p, gap) => {
     for (let k = 0; k < 6; k++) { const pa = (k / 6) * Math.PI * 2; ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 0), MQ(px + Math.cos(pa) * 0.08, 0.13, pz + Math.sin(pa) * 0.08, quatY(-pa), 0.1, 0.035, 0.05), PAL.petalPink)); }
     ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(0.045, 0), MQ(px, 0.16, pz), PAL.flowerMid));
   }
-  // reeds and cattails on the stream's side
-  for (let i = 0; i < 16; i++) {
-    const an = 1.95 + (rng() - 0.5) * 0.75, r = Math.sqrt(p[3] ** 2 - p[4] ** 2) + 0.42 + rng() * 0.3, h = 0.7 + rng() * 0.6, lean = (rng() - 0.5) * 0.25;
-    const px = x + Math.sign(Math.cos(an)) * p[2] + Math.cos(an) * r, pz = z + Math.sin(an) * r;
-    ctx.B.add('solid', prep(new THREE.CylinderGeometry(0.012, 0.02, h, 3, 1, true), MQ(px, h / 2, pz, quatEuler(lean, 0, lean * 0.6)), PAL.leaf2));
+  // reeds and cattails: on the bank behind the stones, in two clumps
+  for (let i = 0, tries = 0; i < 18 && tries < 900; tries++) {
+    const [cx, cz] = i < 10 ? [-15.35, -7.05] : [-12.75, -4.6], a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * 0.95, px = cx + Math.cos(a) * d, pz = cz + Math.sin(a) * d, o = w.dry(px, pz);
+    if (o < 0.34 || o > 1.0) continue;
+    const h = 0.7 + rng() * 0.6, lean = (rng() - 0.5) * 0.25;
+    ctx.B.add('solid', prep(new THREE.CylinderGeometry(0.012, 0.02, h + 0.1, 3, 1, true), MQ(px, h / 2 - 0.05, pz, quatEuler(lean, 0, lean * 0.6)), PAL.leaf2));
     if (i % 2 === 0) ctx.B.add('solid', prep(new THREE.CapsuleGeometry(0.035, 0.14, 2, 5), MQ(px + lean * h * 0.6, h, pz - lean * h * 0.4), PAL.bark2));
+    i++;
   }
+  // for the game: the trench as numbers to look up (how far from its middle
+  // line, the round shape there), and a little picture of the water: how deep,
+  // how far along the stream and across, how far from the shore
+  const c = 0.2, gx = Math.ceil((w.box[1] - w.box[0]) / c) + 1, gz = Math.ceil((w.box[3] - w.box[2]) / c) + 1, grid = new Float32Array(gx * gz * 3);
+  for (let k = 0; k < gz; k++) for (let i = 0; i < gx; i++) { const q = w.near(w.box[0] + i * c, w.box[2] + k * c); grid.set([q.d, ...w.shape(q.deep)], (k * gx + i) * 3); }
+  const p = 0.1, bx = [Math.min(...line.map((q) => q[0])) - 0.3, Math.min(...line.map((q) => q[1])) - 0.3], nx = Math.ceil((Math.max(...line.map((q) => q[0])) + 0.3 - bx[0]) / p), nz = Math.ceil((Math.max(...line.map((q) => q[1])) + 0.3 - bx[1]) / p), pic = new Float32Array(nx * nz * 4);
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { const px = bx[0] + (i + 0.5) * p, pz = bx[1] + (k + 0.5) * p, q = w.near(px, pz, 0, w.line.length - 1); pic.set([w.depth(px, pz), q.s, q.u, -w.dry(px, pz)], (k * nx + i) * 4); }
+  ctx.waterData = { grid, pic, size: [nx, nz] };
+  ctx.places.stream = { line: w.line.map((q) => q.map((v) => Math.round(v * 1e4) / 1e4)), last: w.last, half: w.half, speed: w.speed, stop: w.stop, grid: [w.box[0], w.box[2], c, gx, gz], pic: [bx[0], bx[1], nx * p, nz * p] };
 });
-const area = ([a, b, c]) => new V(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new V(c[0] - a[0], c[1] - a[1], c[2] - a[2])).length() / 2;
 /** A flat triangle, the right way up. */
 const up = ([a, b, c]) => ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0 ? [a, b, c] : [a, c, b]);
 

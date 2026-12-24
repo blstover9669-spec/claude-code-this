@@ -48,6 +48,12 @@ func _init() -> void:
 		var path := "res://data/map2/%s.res" % h["name"]
 		var err := ResourceSaver.save(am, path, ResourceSaver.FLAG_COMPRESS)
 		print("%s: %d triangles, %d KB (%s)" % [path, n / 3, FileAccess.get_file_as_bytes(path).size() / 1024, error_string(err)])
+	# (build 94) the water's little picture (Pool: how deep it is, how far along
+	# the stream and across it, how far from the shore)
+	var ws: Array = JSON.parse_string(FileAccess.get_file_as_string(dir + "/raw_water.json"))
+	var wi := Image.create_from_data(int(ws[0]), int(ws[1]), false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(dir + "/raw_water.bin"))
+	wi.convert(Image.FORMAT_RGBAH)
+	print("res://data/map2/water_map.res: %s (%s)" % [wi.get_size(), error_string(ResourceSaver.save(wi, "res://data/map2/water_map.res", ResourceSaver.FLAG_COMPRESS))])
 	# (build 90) where the lamps' light falls (Level.read_lamps reads it)
 	var lb := FileAccess.get_file_as_bytes(dir + "/raw_light.bin")
 	var lp := "res://data/map2/light.bin"

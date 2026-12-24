@@ -57,8 +57,8 @@ const FIT = [
   // stumps: their roots; the lookout: every post of its rail
   ['      capsuleVisual(ctx, x + ca * r * 0.7, gy + Math.min(0.5, h * 0.5), z + sa * r * 0.7, x + ca * (r + 0.55), gy - 0.1, z + sa * (r + 0.55), r * 0.2,', '      ctx.W.addCapsule(x + ca * r * 0.7, gy + Math.min(0.5, h * 0.5), z + sa * r * 0.7, x + ca * (r + 0.55), gy - 0.1, z + sa * (r + 0.55), r * 0.2, MAT.wood);\n      capsuleVisual(ctx, x + ca * r * 0.7, gy + Math.min(0.5, h * 0.5), z + sa * r * 0.7, x + ca * (r + 0.55), gy - 0.1, z + sa * (r + 0.55), r * 0.2,'],
   ['if (ctx.solid && (i === 0 || i === 5)) ctx.W.addBox(bx, gy + H + 0.29', 'if (ctx.solid) ctx.W.addBox(bx, gy + H + 0.29'],
-  // (build 93) the main island's top has the pool's hole in it
-  ["B.add('solid', prep(discGeometry(R, Math.max(4, Math.round(R / 1.6)), segs, ctx.rng), MQ(cx, topY, cz), grass));", "B.add('solid', holed(ctx, prep(discGeometry(R, Math.max(4, Math.round(R / 1.6)), segs, ctx.rng), MQ(cx, topY, cz), grass), grass, cx, topY, cz));"],
+  // (build 93) the main island's top has the water's holes in it
+  ["B.add('solid', prep(discGeometry(R, Math.max(4, Math.round(R / 1.6)), segs, ctx.rng), MQ(cx, topY, cz), grass));", "B.add('solid', holed(ctx, prep(discGeometry(R, Math.max(4, Math.round(R / 1.6)), segs, ctx.rng), MQ(cx, topY, cz), grass), grass, cx, topY, cz));\n  if (ctx.solid) B.add('solid', prep(new THREE.RingGeometry(R - 0.07, R + 0.005, segs * 2, 1), MQ(cx, topY - 0.003, cz, quatEuler(-Math.PI / 2, 0, 0)), grass)); // (no thin gap at the edge)"],
   // islands: the grass over the edge hangs closer
   ['new THREE.CylinderGeometry(R + 0.005, R + 0.15, 0.3, segs * 2, 1, true)', 'new THREE.CylinderGeometry(R + 0.005, R + 0.06, 0.3, segs * 2, 1, true)'],
   // the pond: the stones round it
@@ -83,11 +83,12 @@ for (const [a, b] of FIT) {
   if (s.split(a).length !== 2) throw new Error('world.js changed: ' + s.split(a).length + ' x ' + a.slice(0, 90));
   s = s.split(a).join(b);
 }
-s = `import { dig } from './dig.mjs';\n` + s + `
-/** The main island's flat ground with the pool's hole in it. */
+s = `import { dig, bed } from './dig.mjs';\n` + s + `
+/** The main island's flat ground with the water's holes in it. */
 function holed(ctx, g, paint, cx, topY, cz) {
-  if (!ctx.pool || cx !== 0 || cz !== 0 || !ctx.solid) return g;
-  const pos = g.attributes.position.array, { gone, ring } = dig(pos, ctx.pool), out = new Set(gone), p = [];
+  if (!ctx.water || cx !== 0 || cz !== 0 || !ctx.solid) return g;
+  ctx.bed = bed(ctx.water);
+  const pos = g.attributes.position.array, { gone, ring } = dig(pos, ctx.water, ctx.bed.loop), out = new Set(gone), p = [];
   for (let t = 0; t < pos.length / 9; t++) if (!out.has(t)) p.push(...pos.slice(t * 9, t * 9 + 9));
   for (const f of ring) for (const [x, z] of [f[0], f[2], f[1]]) p.push(x, topY, z);
   const h = new THREE.BufferGeometry();
@@ -112,29 +113,38 @@ fs.writeFileSync('physics.mjs', fs.readFileSync(path.join(SRC, 'physics.js'), 'u
       c.p[10] = 2 * (a * d + b * w); c.p[11] = 2 * (b * d - a * w); c.p[12] = 1 - 2 * (a * a + b * b);
     }`));
 if (fs.readFileSync('physics.mjs', 'utf8').split('turned').length !== 3) throw new Error('physics.js changed');
-// (build 93) the pool's hole: out of the main island's top and its underside
+// (build 93) the water's holes: out of the main island's top and its underside
 {
   let p = fs.readFileSync('physics.mjs', 'utf8');
   for (const [a, b] of [
-    ['      return (m < 0 ? m : 0) + Math.sqrt(ma * ma + mb * mb) - p[2];', '      const d = (m < 0 ? m : 0) + Math.sqrt(ma * ma + mb * mb) - p[2];\n      return c.pool ? Math.max(d, hollow(c.pool, x, y, z)) : d;'],
-    ['      else if (p[3] < 0) { if (dy > d) d = dy; }    // keep the lower half (bowl)\n', '      else if (p[3] < 0) { if (dy > d) d = dy; }    // keep the lower half (bowl)\n      if (c.pool) d = Math.max(d, hollow(c.pool, x, y, z));\n'],
+    ['      return (m < 0 ? m : 0) + Math.sqrt(ma * ma + mb * mb) - p[2];', '      const d = (m < 0 ? m : 0) + Math.sqrt(ma * ma + mb * mb) - p[2];\n      return c.water ? Math.max(d, c.water.hollow(x, y, z)) : d;'],
+    ['      else if (p[3] < 0) { if (dy > d) d = dy; }    // keep the lower half (bowl)\n', '      else if (p[3] < 0) { if (dy > d) d = dy; }    // keep the lower half (bowl)\n      if (c.water) d = Math.max(d, c.water.hollow(x, y, z));\n'],
   ]) {
     if (p.split(a).length !== 2) throw new Error('physics.js changed: ' + a);
     p = p.split(a).join(b);
   }
-  fs.writeFileSync('physics.mjs', "import { hollow } from './dig.mjs';\n" + p);
+  fs.writeFileSync('physics.mjs', p);
 }
 {
-  // (build 93: the bots' ways go round the pool)
+  // (build 93: the bots' ways go round the pool; through the stream they can
+  // swim, but that's slower)
   let p = fs.readFileSync(path.join(SRC, 'nav.js'), 'utf8').replace("./physics.js", "./physics.mjs");
   for (const [a, b] of [
-    ['          const y = reg.y + BOT_R + 0.03;\n', '          const y = reg.y + BOT_R + 0.03;\n          if (this.pool && ri === 0 && outside(this.pool, gx, gz) < 0.6) continue;\n'],
+    ['          const y = reg.y + BOT_R + 0.03;\n', '          const y = reg.y + BOT_R + 0.03;\n          if (this.water && ri === 0 && this.water.out(gx, gz) < 0.6) continue;\n'],
     ['            if (phys.segmentClear(near, a.x, a.y + 0.05, a.z, b.x, b.y + 0.05, b.z, BOT_R * 0.85)) {', '            if (!this.wet(a, b) && phys.segmentClear(near, a.x, a.y + 0.05, a.z, b.x, b.y + 0.05, b.z, BOT_R * 0.85)) {'],
+    ["              a.edges.push({ from: i, to: j, jump: false, cost: dxz / 4.5 });", "              a.edges.push({ from: i, to: j, jump: false, cost: dxz / 4.5 + this.swim(a, b) });"],
     ['  addNode(x, y, z, r, kind, region) {', `  /** Does the way from a to b go over the pool? */
   wet(a, b) {
-    if (!this.pool || a.region !== 0) return false;
-    for (let k = 0; k <= 12; k++) if (outside(this.pool, a.x + ((b.x - a.x) * k) / 12, a.z + ((b.z - a.z) * k) / 12) < 0.45) return true;
+    if (!this.water || a.region !== 0) return false;
+    for (let k = 0; k <= 12; k++) if (this.water.pool(a.x + ((b.x - a.x) * k) / 12, a.z + ((b.z - a.z) * k) / 12) < 0.45) return true;
     return false;
+  }
+
+  /** ...through the stream? That takes longer. */
+  swim(a, b) {
+    if (!this.water || a.region !== 0) return 0;
+    for (let k = 0; k <= 12; k++) if (this.water.out(a.x + ((b.x - a.x) * k) / 12, a.z + ((b.z - a.z) * k) / 12) < 0) return 1.6;
+    return 0;
   }
 
   addNode(x, y, z, r, kind, region) {`],
@@ -142,7 +152,7 @@ if (fs.readFileSync('physics.mjs', 'utf8').split('turned').length !== 3) throw n
     if (p.split(a).length !== 2) throw new Error('nav.js changed: ' + a);
     p = p.split(a).join(b);
   }
-  fs.writeFileSync('nav.mjs', "import { outside } from './dig.mjs';\n" + p);
+  fs.writeFileSync('nav.mjs', p);
 }
 
 /** Writes down what's built (what, where, which corners and colliders). */

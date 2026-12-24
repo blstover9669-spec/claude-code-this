@@ -649,7 +649,7 @@ func _dig_old_pond(verts: PackedVector3Array, norms: PackedVector3Array, cols: P
 ## (build 93) The pool's water and the hole it's in (off: flat ground, like it
 ## was: the ending's white map).
 func set_pool(there: bool) -> void:
-	Pool.put(Pool.PLACES[map] if there else [])
+	Pool.put(Pool.PLACES[map] if there else [], Pool.TOP, data["places"]["stream"] if map == "new" else {})
 	Pool.dig(phys)
 	pool.tell()
 
@@ -689,7 +689,6 @@ func _keep_solid() -> void:
 func switch_meshes(ready: Dictionary) -> void:
 	for n in ready:
 		meshes[n] = ready[n]
-	meshes["world_bed"] = Pool.bed_mesh(Pool.PLACES["new"])
 	_keep_solid()
 	_static_nodes()
 
@@ -1147,7 +1146,8 @@ func _build_static() -> void:
 	cloud_mat = cloud
 	pool.setup(self)
 	water_mat = pool.water
-	meshes["world_bed"] = Pool.bed_mesh(Pool.PLACES[map])
+	if map == "old":
+		meshes["world_bed"] = Pool.bed_mesh(Pool.PLACES[map])
 	flow_mat = ShaderMaterial.new()
 	var flsh := Shader.new()
 	flsh.code = FLOW_SHADER

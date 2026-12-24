@@ -46,6 +46,17 @@ var grids := {}
 var bowl_i := -1
 var bowl_j := -1
 var bowl := PackedFloat64Array()
+## (build 94) ...and the stream's trench, out of the top: spots canal_c apart,
+## canal_w in a row, the first at canal_x, canal_z, the last ones past canal_x2,
+## canal_z2: how far each is from its middle line, and the ball its round shape
+## there is a part of (how big, how high its middle is). None: empty.
+var canal := PackedVector3Array()
+var canal_x := 0.0
+var canal_z := 0.0
+var canal_x2 := 0.0
+var canal_z2 := 0.0
+var canal_c := 0.2
+var canal_w := 0
 
 var hit_col := -1
 # sphere_cast results
@@ -289,7 +300,12 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 			var wx := x - clampf(x, bowl[0], bowl[1])
 			var wy := y - bowl[2]
 			var wz := z - bowl[3]
-			return maxf(minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2], bowl[4] - sqrt(wx * wx + wy * wy + wz * wz))
+			var top := maxf(minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2], bowl[4] - sqrt(wx * wx + wy * wy + wz * wz))
+			if canal_w > 0 and y < 1.5 and x > canal_x and z > canal_z and x < canal_x2 and z < canal_z2:
+				var q := canal_at(x, z)
+				var h := y - q.z
+				return maxf(top, q.y - sqrt(q.x * q.x + h * h))
+			return top
 		return minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2]
 	elif t == GRID:
 		return (grids[i] as VoxelTerrain).sample(x, y, z)
@@ -325,6 +341,17 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 		var wz := z - bowl[3]
 		d = maxf(d, bowl[4] - sqrt(wx * wx + wy * wy + wz * wz))
 	return d
+
+
+## The stream's trench at a spot inside its grid (between its four nearest ones).
+func canal_at(x: float, z: float) -> Vector3:
+	var fx := (x - canal_x) / canal_c
+	var fz := (z - canal_z) / canal_c
+	var i := int(fx)
+	var k := int(fz)
+	var o := k * canal_w + i
+	fx -= i
+	return canal[o].lerp(canal[o + 1], fx).lerp(canal[o + canal_w].lerp(canal[o + canal_w + 1], fx), fz - k)
 
 
 ## Add an oriented box at runtime (e.g. props built in Godot, like the mirror).

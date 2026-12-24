@@ -810,6 +810,8 @@ func _paddle(dt: float, now: float) -> void:
 			pos += vel * dt
 			body_pos = pos
 			return
+	# (build 94: the stream takes it along)
+	want += Pool.flow(pos) * 0.8
 	var acc := 8.0 * dt
 	var a := Vector2(want.x - vel.x, want.z - vel.z).limit_length(acc)
 	vel.x += a.x
@@ -997,7 +999,8 @@ func _animate(dt: float, now: float) -> void:
 	shadow.global_position = Vector3(pos.x, shadow_y, pos.z)
 	var sc := clampf(1.2 - (pos.y - shadow_y) * 0.12, 0.3, 1.0)
 	shadow.scale = Vector3(sc, 1, sc)
-	shadow.visible = visible and shadow_y > -50.0
+	# (build 94: none on the bottom of the water)
+	shadow.visible = visible and shadow_y > -50.0 and not (shadow_y < -0.05 and Pool.over(pos.x, pos.z))
 
 
 ## Keep bots from stacking on top of each other.

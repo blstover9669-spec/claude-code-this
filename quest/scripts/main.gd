@@ -2226,6 +2226,12 @@ func _setup_shot() -> void:
 			var dive := "--under" in args
 			var eye := Vector3(Pool.mid.x + 1.7, Pool.top + 0.16, Pool.mid.y + 1.0) if not dive else Vector3(Pool.mid.x + 1.9, -1.35, Pool.mid.y + 0.6)
 			var there := Vector3(Pool.mid.x - 0.5, Pool.top - 0.02, Pool.mid.y - 0.6) if not dive else Vector3(Pool.mid.x - 0.3, -0.95, Pool.mid.y - 0.5)
+			if "--river" in args and Pool.stream:
+				# (build 94) in the stream, on the way to the bridge
+				var r0 := Pool.line[6]
+				var r1 := Pool.line[11]
+				eye = Vector3(r0.x, eye.y if not dive else -0.42, r0.y)
+				there = Vector3(r1.x, Pool.top - 0.02 if not dive else -0.40, r1.y)
 			var look9 := Basis.looking_at((there + Vector3(0, 0.25 if not dive else 0.10, 0)) - eye, Vector3.UP)
 			player.head_local = Vector3(0, 1.6, 0)
 			bots[0].set_active(true)

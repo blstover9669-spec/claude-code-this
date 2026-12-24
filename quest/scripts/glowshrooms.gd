@@ -203,7 +203,7 @@ func _mushroom(col: Color) -> Node3D:
 func _plant(s: Dictionary, spot: int) -> void:
 	var p := nav.pos(spot)
 	s["spot"] = spot
-	s["pos"] = Vector3(p.x + randf_range(-0.6, 0.6), p.y - 0.38, p.z + randf_range(-0.6, 0.6))
+	s["pos"] = _dry(p, randf_range(-0.6, 0.6), randf_range(-0.6, 0.6))
 	s["alive"] = true
 	s["node"].visible = true
 	s["node"].global_position = s["pos"]
@@ -617,8 +617,15 @@ func scatter(from_seed: int) -> void:
 		var at := rnd.randi() % spots.size()
 		_plant(shrooms[k], spots[at])
 		var p := nav.pos(spots[at])
-		shrooms[k]["pos"] = Vector3(p.x + rnd.randf_range(-0.6, 0.6), p.y - 0.38, p.z + rnd.randf_range(-0.6, 0.6))
+		shrooms[k]["pos"] = _dry(p, rnd.randf_range(-0.6, 0.6), rnd.randf_range(-0.6, 0.6))
 		spots.remove_at(at)
+
+
+## (build 94) Round that spot, but never in the water.
+func _dry(p: Vector3, x: float, z: float) -> Vector3:
+	if Pool.over(p.x + x, p.z + z, 0.35):
+		return Vector3(p.x, p.y - 0.38, p.z)
+	return Vector3(p.x + x, p.y - 0.38, p.z + z)
 
 
 func _random_ground() -> int:

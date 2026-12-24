@@ -155,6 +155,9 @@ func _swim_check() -> Dictionary:
 		var a := i / 40.0 * TAU
 		var x := c.x + signf(cos(a)) * Pool.roll + cos(a) * (Pool.rim + 0.9)
 		var z := c.y + sin(a) * (Pool.rim + 0.9)
+		# (not where the stream runs out of it)
+		if Pool.over(x, z, 0.3):
+			continue
 		flat = maxf(flat, absf(ph.sdf_one(0, x, 0.0, z)))
 	res["flat_ground_round_it"] = flat < 0.01
 	# the bed you see is the one you feel, and the ground's cut open over it
@@ -176,7 +179,7 @@ func _swim_check() -> Dictionary:
 		if area < 1e-6 or Vector2(a.x, a.z).distance_to(c) > 14.0:
 			continue
 		var q := (a + b + d) / 3.0
-		if Pool.over(q.x, q.z, -0.03):
+		if Pool.over(q.x, q.z, -0.03) and Pool.bed(q.x, q.z) < -0.12:
 			covered += 1
 		else:
 			rimless += 1
@@ -189,7 +192,8 @@ func _swim_check() -> Dictionary:
 	res["you_float"] = absf(P.head.y - Pool.top - 0.15) < 0.04 and P.vel.length() < 0.05 and P.in_water > 0.6
 	res["you_went_under_first"] = low[0] < Pool.top
 	# along the pool with easy strokes, from one end towards the other
-	var l := Pool.roll + Pool.rim - 0.7
+	# (the new map's: not from where the stream runs out)
+	var l := Pool.roll + Pool.rim - 0.7 if not Pool.stream else 0.9
 	_dunk(c.x - l, Pool.top + 0.15, c.y, -PI * 0.5)
 	var at0 := P.head
 	var fast := [0.0]
@@ -270,7 +274,7 @@ func _swim_check() -> Dictionary:
 	P.needs_spawn = false
 	P.room_mode = false
 	P.desk_was_room = false
-	P.desk_body = Vector3(c.x - l + 0.4, Pool.top - 0.2, c.y)
+	P.desk_body = Vector3(c.x - l + 0.4 * float(not Pool.stream), Pool.top - 0.2, c.y)
 	P.vel = Vector3.ZERO
 	var keys := func(secs: float) -> void:
 		for i in range(int(secs / DT)):
@@ -301,7 +305,127 @@ func _swim_check() -> Dictionary:
 	keys.call(0.4)
 	res["keys_out"] = snappedf(took, 0.1)
 	res["keys_get_out"] = took < 5.0 and P.head.y > 0.3 and not Pool.over(P.head.x, P.head.z)
+	# no glowshroom grows in it, wherever they grow
+	var gl: Glowshrooms = m.glowshrooms
+	var wet_ones := 0
+	var spots := [gl.nav.nearest(c.x, 0.4, c.y + 5.0), gl.nav.nearest(c.x + 5.0, 0.4, c.y), gl.nav.nearest(c.x - 5.0, 0.4, c.y + 4.0)]
+	for i in range(300):
+		gl._plant(gl.shrooms[0], spots[i % 3])
+		wet_ones += int(Pool.over(gl.shrooms[0]["pos"].x, gl.shrooms[0]["pos"].z))
+	for i in range(20):
+		gl.scatter(i * 77)
+		for s in gl.shrooms:
+			wet_ones += int(Pool.over(s["pos"].x, s["pos"].z))
+	res["no_shroom_in_the_water"] = wet_ones == 0
 	res["bots"] = _swim_bots()
+	if Pool.stream:
+		res["river"] = _river()
+	return res
+
+
+## (build 94) The stream: it draws you in from the pool, carries you along it
+## (under the bridge), and leaves you at its end, before the island's edge. You
+## can hold on, swim against it and get out; bots get across.
+func _river() -> Dictionary:
+	var res := {}
+	var ph: Phys = m.level.phys
+	var ln := Pool.line
+	var n := ln.size()
+	var last := ln[n - 1]
+	res["river"] = [n, snappedf(Vector2(last.x, last.y).length(), 0.01), snappedf(Pool.half, 0.01), Pool.speed]
+	# as solid as it should be: open where the water is, solid under its bed
+	var worst := 0.0
+	var open := true
+	for i in range(1, n - 1):
+		for u in [-0.7, -0.35, 0.0, 0.35, 0.7]:
+			var dir := (ln[i + 1] - ln[i - 1]).normalized()
+			var q: Vector2 = ln[i] + Vector2(-dir.y, dir.x) * (float(u) * Pool.half)
+			var b := Pool.bed(q.x, q.y)
+			worst = maxf(worst, absf(ph.sdf(q.x, b, q.y, ph.gather(q.x, b, q.y, 0.6))) if b < -0.1 else 0.0)
+			if b < -0.4:
+				open = open and ph.sdf(q.x, b * 0.5, q.y, ph.gather(q.x, b * 0.5, q.y, 0.6)) > 0.05
+	res["bed_off"] = snappedf(worst, 0.001)
+	res["a_real_trench"] = worst < 0.03 and open
+	# hands off: from just inside the pool to its end
+	_dunk(ln[0].x + 0.5, Pool.top + 0.15, ln[0].y - 0.5)
+	for h in P.hands:
+		h.local = P.head_local + Vector3(0.2 * (-1.0 if h.side == 0 else 1.0), -0.35, -0.2)
+	var far := [0.0]
+	var fast := [0.0]
+	var when := [0.0]
+	var side := [0.0]
+	var low := [9.0]
+	_steps(25.0, func(t: float) -> void:
+		var h2 := Vector2(P.head.x, P.head.z)
+		if h2.distance_to(last) < 1.4 and when[0] == 0.0:
+			when[0] = t
+		if when[0] == 0.0:
+			fast[0] = maxf(fast[0], Vector2(P.vel.x, P.vel.z).length())
+			if Pool.canal(P.head.x, P.head.z).x < 5.0 and h2.distance_to(ln[0]) > 1.0:
+				side[0] = maxf(side[0], Pool.canal(P.head.x, P.head.z).x)
+		low[0] = minf(low[0], P.head.y))
+	var r := Vector2(P.head.x, P.head.z).length()
+	res["ride"] = {"secs": snappedf(when[0], 0.1), "fastest": snappedf(fast[0], 0.01), "off_the_middle": snappedf(side[0], 0.01), "ends_at": [snappedf(r, 0.01), snappedf(P.head.y, 0.01)], "speed_then": snappedf(P.vel.length(), 0.01)}
+	res["it_carries_you"] = when[0] > 3.0 and when[0] < 14.0 and fast[0] > 1.2 and fast[0] < 2.6
+	res["in_its_middle"] = side[0] < Pool.half * 0.75
+	res["and_leaves_you_at_the_end"] = r > 21.2 and r < 23.6 and P.vel.length() < 0.1 and P.head.y > 0.0 and low[0] > -0.4
+	# holding on to the bank: you stay
+	var i0 := n / 2
+	var d0 := (ln[i0 + 1] - ln[i0]).normalized()
+	var bank := Vector3(-d0.y, 0, d0.x)
+	_dunk(ln[i0].x, Pool.top + 0.15, ln[i0].y)
+	P.hands[0].local = P.head_local + Vector3(-0.2, -0.35, -0.2)
+	_steps(0.35, func(t: float) -> void:
+		P.hands[1].local = P.head_local + (bank * 0.5 + Vector3(0, 0.12, 0)).lerp(bank * 1.12 + Vector3(0, -0.14, 0), minf(t / 0.25, 1.0)))
+	var held := P.hands[1].contact
+	var p0 := P.head
+	_steps(2.0, func(_t: float) -> void: pass)
+	res["held"] = [held, snappedf(P.head.distance_to(p0), 0.01)]
+	res["you_can_hold_on"] = held and P.hands[1].contact and P.head.distance_to(p0) < 0.12
+	# against it, with hard strokes: you get up it, slowly
+	_dunk(ln[i0].x, Pool.top + 0.15, ln[i0].y, atan2(d0.x, d0.y))
+	p0 = P.head
+	_steps(4.0, func(t: float) -> void: _stroke(t, 0.62))
+	var up := -Vector2(P.head.x - p0.x, P.head.z - p0.z).dot(d0)
+	res["against_it"] = snappedf(up, 0.01)
+	res["you_can_swim_up_it"] = up > 0.15
+	# under the bridge with your head under water or not: it's not in the way
+	res["under_the_bridge"] = when[0] > 0.0
+	# in the pool, away from it, the water's still
+	res["still_in_the_pool"] = Pool.flow(Vector3(Pool.mid.x, 0, Pool.mid.y)) == Vector3.ZERO and Pool.flow(Vector3(Pool.mid.x + 2.0, 0, Pool.mid.y - 1.0)) == Vector3.ZERO
+	# a bot gets from one side to the other
+	var nav: Nav = m.level.nav
+	var b: Bot = m.bots[0]
+	var was := [b.pos, b.active, b.intent, b.intent_node]
+	b.set_active(true)
+	b.puppet = false
+	b.stun_until = 0.0
+	var q0 := Vector2(ln[i0].x, ln[i0].y)
+	var from := nav.nearest(q0.x + bank.x * 2.6, 0.4, q0.y + bank.z * 2.6)
+	var to := nav.nearest(q0.x - bank.x * 2.6, 0.4, q0.y - bank.z * 2.6)
+	var times := []
+	for t in range(2):
+		b.place_at(from if t == 0 else to)
+		b.vel = Vector3.ZERO
+		b.has_path = false
+		b.goal = -1
+		b.intent = "goto"
+		b.intent_node = to if t == 0 else from
+		var s := 0.0
+		var there := nav.pos(b.intent_node)
+		while s < 20.0 and Vector2(b.pos.x - there.x, b.pos.z - there.z).length() > 1.0:
+			Bot.replans_left = 2
+			b.update(DT, now)
+			now += DT
+			s += DT
+		times.append(snappedf(s, 0.1))
+	res["bot_across"] = [nav.pos(from).distance_to(nav.pos(to)), times]
+	res["bots_get_across"] = times.max() < 15.0
+	b.pos = was[0]
+	b.vel = Vector3.ZERO
+	b.intent = was[2]
+	b.intent_node = was[3]
+	b.set_active(was[1])
 	return res
 
 
@@ -1577,6 +1701,9 @@ func _newmap_check() -> Dictionary:
 				lst.append(j)
 		far_off = maxf(far_off, absf(a - ph.sdf(q.x, q.y, q.z, lst)))
 	res["solid_as_it_should_be"] = far_off < 0.001 and tried > 200
+	# (build 94) with the pool and the stream, the same as when it starts here
+	res["river_there"] = Pool.stream and ph.canal_w > 0 and Pool.has(Vector3(Pool.line[8].x, -0.3, Pool.line[8].y)) \
+		and lv.water_mat.shader.code.contains("#define MAPPED") and (lv.meshes["world_bed"] as Mesh).get_faces().size() > 6000
 	res["solid_tried"] = [tried, snappedf(far_off, 0.0001)]
 	var left := 0
 	if ph.more_b > 0:
@@ -1776,6 +1903,7 @@ func _realeat_check() -> Dictionary:
 	w.main = m
 	w.level = m.level
 	w.sky = RealSky.new()
+	RealWater.at_map(m.level.map)
 	w.water = RealWater.new()
 	w.add_child(w.sky)
 	w.add_child(w.water)
@@ -1907,6 +2035,7 @@ func _realsound_check() -> Dictionary:
 	w.main = m
 	w.level = m.level
 	w.sky = RealSky.new()
+	RealWater.at_map(m.level.map)
 	w.water = RealWater.new()
 	w.add_child(w.sky)
 	w.add_child(w.water)
