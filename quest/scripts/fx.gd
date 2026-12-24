@@ -4,7 +4,9 @@ extends Node3D
 
 const DUST := {"grass": Color("#9fe07a"), "wood": Color("#d9a56a"), "stone": Color("#c9c3e0"),
 	"cap": Color("#f3d6b0"), "leaf": Color("#7fdc7a"), "crystal": Color("#9ff4ff"),
-	"cloud": Color("#ffffff"), "shroom": Color("#ff8cc6")}
+	"cloud": Color("#ffffff"), "shroom": Color("#ff8cc6"),
+	# (build 95) ShroomCraft's dirt
+	"dirt": Color("#c0946c")}
 
 var pool: Array[CPUParticles3D] = []
 var idx := 0

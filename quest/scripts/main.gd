@@ -120,6 +120,7 @@ var vents: Vents
 ## TEST, the Testing place (through the vents): ropes, the EXAMPLE BUTTON, the
 ## player model and its toggle, a mirror, BACK
 var test_place: TestPlace
+var shroomcraft: ShroomCraft
 ## the OG BADGE stand behind the spawn (Dec 11th until Dec 14th 2026, 12:00 PM)
 var og_stand: OGStand
 ## (build 84) the big countdown on top of the scoreboard
@@ -1209,6 +1210,9 @@ func _build() -> void:
 	test_place = TestPlace.new()
 	add_child(test_place)
 	test_place.setup(self)
+	shroomcraft = ShroomCraft.new()
+	add_child(shroomcraft)
+	shroomcraft.setup(self)
 	load_profile()
 	og_stand = OGStand.new()
 	add_child(og_stand)
@@ -1743,6 +1747,7 @@ func step(dt: float, now: float) -> void:
 		gifts.update(dt, now)
 		tv_games.update(dt, now)
 		test_place.update(dt, now)
+		shroomcraft.update(dt, now)
 		og_stand.update(dt, now)
 		countdown.update(dt, now)
 		if season_due >= 0.0:
@@ -1772,11 +1777,12 @@ func step(dt: float, now: float) -> void:
 	ui.update(dt, now, (mode == "vr" or mode == "vrsim" or mode == "desktop") and not xmas_end.active, view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
+	shroomcraft.follow(view_pos)
 	if real:
 		real.update(dt, view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not xmas_end.active and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
+	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not xmas_end.active and not shroomcraft.inside and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
@@ -2822,6 +2828,47 @@ func _setup_shot() -> void:
 				_look(TestPlace.AT + Vector3(0.8, 2.3, 3.9), TestPlace.AT + Vector3(-0.4, 1.0, -3.0))
 			else:
 				_look(TestPlace.AT + Vector3(0.5, 1.6, -1.5), TestPlace.AT + Vector3(0.0, 1.1, TestPlace.HZ))
+		"craft_button":
+			# (build 95) TEST's right wall: the ShroomCraft BETA button
+			mode = "freecam"
+			test_place._build()
+			test_place.inside = true
+			_look(TestPlace.AT + Vector3(1.6, 1.5, 2.4), TestPlace.AT + TestPlace.CRAFT + Vector3(0, -0.05, 0))
+		"craft":
+			# (build 95) in ShroomCraft: --day=0..1 (the time), --seed=, --turn=
+			# (which way you look, degrees), --tip= (up or down), --up= (blocks
+			# over the ground), --go=x,z (blocks from the start)
+			mode = "vrsim"
+			roles.role = {"role": "MODERATOR"}
+			player.visible = true
+			player.needs_spawn = false
+			player.head_local = Vector3(0, 1.6, 0)
+			var opt := {"day": "0.2", "seed": "4711", "turn": "0", "tip": "-6", "up": "1.6", "go": "0,0"}
+			for a in args:
+				for k in opt:
+					if a.begins_with("--%s=" % k):
+						opt[k] = a.substr(k.length() + 3)
+			shroomcraft._new_world(int(opt["seed"]))
+			var go: PackedStringArray = String(opt["go"]).split(",")
+			shroomcraft.start += Vector3i(int(go[0]), 0, int(go[1]))
+			shroomcraft.enter()
+			shroomcraft.hold = float(opt["day"])
+			var st0: Vector3i = shroomcraft.start
+			while shroomcraft.shown.size() < shroomcraft.order.size():
+				shroomcraft._grow(20)
+				OS.delay_msec(1)
+			var eye0 := ShroomCraft.AT + Vector3(st0.x + 0.5, shroomcraft.world.top_at(st0.x, st0.z) + 1.0 + float(opt["up"]), st0.z + 0.5) * BlockWorld.B
+			var look10 := Basis.from_euler(Vector3(deg_to_rad(float(opt["tip"])), deg_to_rad(float(opt["turn"])), 0))
+			sim_step = func(_t: float, _dt: float) -> void:
+				roles.role = {"role": "MODERATOR"}
+				player.rig_basis = Basis.IDENTITY
+				player.rig_pos = eye0 - player.head_local
+				player.vel = Vector3.ZERO
+				player.head_basis_local = look10
+				for h in player.hands:
+					var side := -1.0 if h.side == 0 else 1.0
+					h.local = player.head_local + look10 * Vector3(side * 0.24, -0.27, -0.46)
+					h.basis_local = look10
 		"test_mirror", "test_fuzz":
 			# you in TEST's mirror as the player model (fuzz: the toggle off)
 			mode = "vrsim"

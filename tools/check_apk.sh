@@ -51,5 +51,13 @@ if command -v xvfb-run > /dev/null; then
     [ -s "$D/$n.png" ] || { echo "check_apk: BROKEN: no picture of the pool ($n)"; tail -5 "$D/$n.txt"; exit 1; }
     [ -n "$PIC" ] && cp "$D/$n.png" "${PIC%.png}_$n.png"
   done
+  # (build 95) ShroomCraft BETA: its world, by day and at night
+  for q in "craft_day 0.12" "craft_night 0.58"; do
+    set -- $q; n=$1
+    timeout 60 xvfb-run -a -s "-screen 0 1280x720x24" unshare -n "$GODOT" --path . --resolution 640x360 -- --map=new --no-xmas --view=craft --seed=777 --go=190,-120 --turn=-60 --day=$2 --shot="$D/$n.png" > "$D/$n.txt" 2>&1
+    errors "$D/$n.txt" "ShroomCraft has errors ($n)"
+    [ -s "$D/$n.png" ] || { echo "check_apk: BROKEN: no picture of ShroomCraft ($n)"; tail -5 "$D/$n.txt"; exit 1; }
+    [ -n "$PIC" ] && cp "$D/$n.png" "${PIC%.png}_$n.png"
+  done
 fi
-echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), plays the ending down to it, and you can swim on both maps, out of the APK's own files, no errors"
+echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), plays the ending down to it, you can swim on both maps, and ShroomCraft makes its world, out of the APK's own files, no errors"

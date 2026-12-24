@@ -12,6 +12,7 @@ extends Node3D
 ##     it); poke it again, red, and you're your fuzz again. (You stay the
 ##     Monk when you leave, until you switch it off or the game closes.)
 ##   - a big mirror, to see yourself,
+##   - (build 95) ShroomCraft BETA, on the right wall: into a world of blocks,
 ##   - BACK, on the wall behind you as you come in: back to the island's spawn.
 ## Like the vents, nobody outside sees or hears you in here.
 
@@ -36,6 +37,9 @@ const EX_TOP := 0.85
 const EX_R := 0.14
 const EX_H := 0.06
 const BACK_AT := Vector3(0, 1.1, HZ - 0.02)
+## the ShroomCraft BETA button's board
+const CRAFT := Vector3(HX - 0.02, 1.25, 0.4)
+const GRASS := Color("#7bd05a")
 const BTN_D := 0.03
 ## leaving some other way (the void sent you back to the spawn): this far off
 const AWAY := 40.0
@@ -295,6 +299,11 @@ func _build() -> void:
 	# BACK, on the wall behind where you come in
 	var bb := _board(BACK_AT, Vector2(1.1, 0.5), Basis(Vector3.UP, PI))
 	_btn(bb, "back", "BACK", Vector2(0, 0), Vector2(0.84, 0.26), Color("#ff8a5b"))
+	# ShroomCraft BETA, on the right wall (its world starts to make itself)
+	var cb := _board(CRAFT, Vector2(2.9, 0.95), Basis(Vector3.UP, -PI * 0.5))
+	_btn(cb, "craft", "ShroomCraft BETA", Vector2(0, 0), Vector2(2.6, 0.62), GRASS)
+	if main.shroomcraft:
+		main.shroomcraft.prepare()
 	_paint()
 
 
@@ -374,6 +383,10 @@ func press(id: String) -> void:
 	match id:
 		"back":
 			leave()
+		"craft":
+			if main.vents.may_enter():
+				_unbuild()
+				main.shroomcraft.enter()
 		"monk":
 			set_monk(not player.monk_on)
 		"example":

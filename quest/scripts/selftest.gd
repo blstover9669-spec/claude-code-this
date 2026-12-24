@@ -8497,7 +8497,7 @@ func _testplace_check() -> Dictionary:
 	var gm: StandardMaterial3D = st.mesh.get_surface_override_material(0) if st else null
 	res["full_gray_no_textures"] = gm != null and gm.albedo_color.is_equal_approx(MonkBody.GRAY) and gm.albedo_texture == null
 	var col := func(id: String) -> Color: return (t.buttons[id]["mat"] as ShaderMaterial).get_shader_parameter("color")
-	res["one_toggle_player_model"] = t.buttons.keys().filter(func(k): return k != "back" and k != "example") == ["monk"] \
+	res["one_toggle_player_model"] = t.buttons.keys().filter(func(k): return k != "back" and k != "example" and k != "craft") == ["monk"] \
 		and (t.buttons["monk"]["label"] as Label3D).text == "Player model" and col.call("monk") == TestPlace.RED and not P.monk_on
 	var at_btn := func(id: String) -> Vector3:
 		var b: Dictionary = t.buttons[id]
@@ -8589,6 +8589,509 @@ func _testplace_check() -> Dictionary:
 	r.role = {}
 	t.fake_hands = []
 	v.fake_hands = []
+	return res
+
+
+## (build 95) Up a mountain of blocks (toward -Z) like someone who looks where
+## they put their hands: one after the other on top of the blocks ahead, as high
+## as it reaches, and pushed down until you're over it.
+func _block_climb(seconds: float, each: Callable) -> void:
+	var w: BlockWorld = m.shroomcraft.world
+	var until := now + seconds
+	var k := 0
+	while now < until:
+		var side := -0.2 if k == 0 else 0.2
+		var hold := P.head + Vector3(side, -0.6, -0.4)
+		for d in [0.95, 0.75, 0.55, 0.35]:
+			var b := w.block_of(P.head + Vector3(side, 0, -d))
+			var y := ShroomCraft.AT.y + (w.top_at(b.x, b.z) + 1) * BlockWorld.B
+			if y < P.head.y + 0.75 and y > P.head.y - 1.05:
+				hold = Vector3(P.head.x + side, y, P.head.z - d)
+				break
+		var hand = P.hands[k]
+		# up over it, and down on it
+		for q in [[hold + Vector3(0, 0.3, 0.1), 0.12], [hold, 0.09]]:
+			var from: Vector3 = P.rig_pos + P.rig_basis * hand.local
+			var n := int(float(q[1]) / DT)
+			for i in range(n):
+				hand.local = P.rig_basis.inverse() * (from.lerp(q[0], (i + 1.0) / n) - P.rig_pos)
+				P.update_vr(DT, now)
+				each.call()
+				now += DT
+		# push, till your head's over it
+		var way := hold + Vector3(-side, 0.75, -0.2) - P.head
+		var steps := int(maxf(way.length() / 3.0, 0.1) / DT)
+		for i in range(steps):
+			hand.local -= P.rig_basis.inverse() * way / steps
+			# (the other one's up already, for the next)
+			P.hands[1 - k].local = P.hands[1 - k].local.lerp(Vector3(-side, 1.75, -0.3), 0.25)
+			P.update_vr(DT, now)
+			each.call()
+			now += DT
+		k = 1 - k
+
+
+## (build 95) ShroomCraft BETA: the button in the Testing place, a world of only
+## grass, dirt and stone that makes itself, blocks as solid as they look, its
+## day and night, EXIT, and everything given back afterwards.
+func _craft_check() -> Dictionary:
+	var res := {}
+	var v: Vents = m.vents
+	var t: TestPlace = m.test_place
+	var c: ShroomCraft = m.shroomcraft
+	var lv: Level = m.level
+	var ph: Phys = lv.phys
+	var env: Environment = lv.env
+	var far := Vector3(0, -100, 0)
+	m.roles.is_owner = false
+	m.roles.role = {"role": "MODERATOR"}
+	lv.set_night(0.0)
+	var sky0 := [env.fog_light_color, env.fog_depth_begin, env.fog_depth_end, lv.sun.basis, lv.sky.visible, lv.bare, lv.night]
+	_reset(lv.spawn)
+	seed(95)
+	t.enter()
+	# its button, on the right wall, where you can reach it from the floor
+	var b: Dictionary = t.buttons.get("craft", {})
+	res["button_text"] = (b["label"] as Label3D).text if not b.is_empty() else ""
+	res["button_says_it"] = res["button_text"] == "ShroomCraft BETA"
+	if b.is_empty():
+		return res
+	var at_btn: Vector3 = (b["mesh"] as Node3D).global_position + (b["frame"] as Node3D).global_transform.basis.z * 0.02
+	res["on_the_wall_in_reach"] = absf(at_btn.x - TestPlace.AT.x - TestPlace.HX) < 0.15 and at_btn.y - TestPlace.AT.y > 0.9 and at_btn.y - TestPlace.AT.y < 1.5
+	res["starts_making_itself"] = c.world != null and not c.inside
+	var first_world := c.world
+	for i in range(60):
+		c.update(DT, now)
+		OS.delay_msec(3)
+		now += DT
+	res["ready_before_you_push"] = c.shown.size() >= 9
+	t.fake_hands = [far, at_btn]
+	t.update(DT, now)
+	t.fake_hands = []
+	now += 0.5
+	var w := c.world
+	var head := P.rig_pos + P.rig_basis * P.head_local
+	res["pushed_youre_in"] = c.inside and w == first_world and not t.inside and t.room == null and ShroomCraft.holds(head) and v.hidden() and v.in_test()
+	if not c.inside:
+		return res
+	# the ground catches you, and you stand on it
+	var none := func(_x: float) -> void: pass
+	_steps(2.0, none)
+	var bk := w.block_of(P.head)
+	var floor_y := ShroomCraft.AT.y + (w.top_at(bk.x, bk.z) + 1) * BlockWorld.B
+	res["stand"] = [snappedf(P.head.y - floor_y, 0.01), snappedf(P.vel.length(), 0.01)]
+	res["you_stand_on_the_ground"] = P.head.y - floor_y > VRPlayer.HEAD_R - 0.02 and P.head.y - floor_y < 1.2 and P.vel.length() < 0.1
+	res["starts_on_grass"] = w.at(c.start.x, w.top_at(c.start.x, c.start.z), c.start.z) == BlockWorld.GRASS
+	res["in_the_morning"] = c.time < 0.12 and ShroomCraft.daylight(c.time) > 0.8
+	# all of it round you
+	var t0 := Time.get_ticks_msec()
+	while c.shown.size() < c.order.size() and Time.get_ticks_msec() - t0 < 20000:
+		c._grow(4)
+		OS.delay_msec(1)
+	res["made"] = [c.shown.size(), c.order.size(), Time.get_ticks_msec() - t0, c.worst_us]
+	res["all_round_you"] = c.shown.size() >= c.order.size()
+	# only grass, dirt and stone
+	var kinds := {}
+	for k in w.chunks:
+		for q in w.chunks[k]:
+			kinds[q] = int(kinds.get(q, 0)) + 1
+	var ids := kinds.keys()
+	ids.sort()
+	res["kinds"] = kinds
+	res["only_grass_dirt_stone"] = ids == [BlockWorld.AIR, BlockWorld.GRASS, BlockWorld.DIRT, BlockWorld.STONE] and ShroomCraft.tiles().get_layers() == 4
+	# the world generation: 16-bit, the same from the same seed, another from another
+	var one := BlockWorld.build(1234, Vector2i(3, -2))
+	var again := BlockWorld.build(1234, Vector2i(3, -2))
+	var other := BlockWorld.build(1235, Vector2i(3, -2))
+	res["same_seed_same_world"] = one["blocks"] == again["blocks"] and one["blocks"] != other["blocks"]
+	var lo := 1 << 30
+	var hi := -1
+	var low := 99
+	var high := 0
+	var grown := true
+	for s in [w.seed_num, 0, 65535, 40000]:
+		var ns := BlockWorld.noises(s)
+		for i in range(1500):
+			var x := (i % 50) * 14 - 350
+			var z := (i / 50) * 23 - 350
+			var h16 := BlockWorld.height16(ns, x, z)
+			lo = mini(lo, h16)
+			hi = maxi(hi, h16)
+			var h := BlockWorld.height(ns, x, z)
+			low = mini(low, h)
+			high = maxi(high, h)
+			grown = grown and h == clampi(h16 * BlockWorld.H / 65536, 4, BlockWorld.H - 5)
+	res["heights"] = [lo, hi, low, high]
+	res["sixteen_bit"] = w.seed_num >= 0 and w.seed_num <= 65535 and lo >= 0 and hi <= 65535 and grown
+	res["plains_and_mountains"] = low < 14 and high > 45
+	var caves := 0
+	for k in w.chunks:
+		var bs: PackedByteArray = w.chunks[k]
+		for i in range(0, bs.size(), BlockWorld.H * 5):
+			var top := BlockWorld.H - 1
+			while top > 0 and bs[i + top] == BlockWorld.AIR:
+				top -= 1
+			for y in range(1, top):
+				caves += int(bs[i + y] == BlockWorld.AIR)
+	res["cave_blocks"] = caves
+	res["there_are_caves"] = caves > 50
+	# what you see is what's solid: on the sides of the blocks, and in front of them
+	var off := 0.0
+	var wrong := 0
+	var sides := 0
+	var lst := PackedInt32Array([c.col])
+	for k in c.shown:
+		var am := (c.shown[k] as MeshInstance3D).mesh as ArrayMesh
+		# (not at the very edge, where the next blocks aren't made yet)
+		if am == null or not c._ready_round(Vector3i(k.x * BlockWorld.CS, 0, k.y * BlockWorld.CS)):
+			continue
+		var ar := am.surface_get_arrays(0)
+		var vs: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
+		var o: Vector3 = (c.shown[k] as Node3D).position
+		for i in range(0, vs.size(), 4 * 23):
+			var p := o + (vs[i] + vs[i + 1] + vs[i + 2] + vs[i + 3]) * 0.25
+			var n := (vs[i + 2] - vs[i]).cross(vs[i + 1] - vs[i]).normalized()
+			sides += 1
+			off = maxf(off, absf(ph.sdf(p.x, p.y, p.z, lst)))
+			var a := p + n * 0.1
+			var z := p - n * 0.1
+			if absf(ph.sdf(a.x, a.y, a.z, lst) - 0.1) > 0.002 or ph.sdf(z.x, z.y, z.z, lst) > -0.09:
+				wrong += 1
+	res["sides"] = [sides, snappedf(off, 0.0001), wrong]
+	res["seen_is_solid"] = sides > 1000 and off < 0.001 and wrong == 0
+	# (and every side with air in front of it is there)
+	var here := Vector2i(w.block_of(P.head).x >> 4, w.block_of(P.head).z >> 4)
+	var want := 0
+	for x in range(here.x * 16, here.x * 16 + 16):
+		for z in range(here.y * 16, here.y * 16 + 16):
+			for y in range(1, BlockWorld.H):
+				if w.at(x, y, z) == BlockWorld.AIR:
+					continue
+				for f in BlockWorld.WAY:
+					want += int(w.at(x + f.x, y + f.y, z + f.z) == BlockWorld.AIR)
+	var have: int = ((c.shown[here] as MeshInstance3D).mesh as ArrayMesh).surface_get_array_index_len(0) / 6
+	res["every_side"] = [want, have]
+	res["no_holes_to_look_through"] = want == have and want > 256
+	# running along on your hands, each way: you get somewhere, never into the blocks
+	var from := P.head
+	var deep := [9.0]
+	var ran := []
+	for way in range(4):
+		P.rig_basis = Basis(Vector3.UP, way * PI * 0.5)
+		P.yaw = way * PI * 0.5
+		P.rig_pos = from - P.rig_basis * P.head_local
+		P.vel = Vector3.ZERO
+		P.reset_hands()
+		_steps(4.0, func(x: float) -> void:
+			var a := _run_path(x, 0.0)
+			var z := _run_path(x, 0.5)
+			P.hands[0].local = Vector3(-0.22, a.y, a.x)
+			P.hands[1].local = Vector3(0.22, z.y, z.x)
+			c.update(DT, now)
+			deep[0] = minf(deep[0], ph.sdf(P.head.x, P.head.y, P.head.z, lst)))
+		ran.append(snappedf(Vector2(P.head.x - from.x, P.head.z - from.z).length(), 0.1))
+	res["run"] = [ran, snappedf(deep[0], 0.01)]
+	res["you_get_along"] = ran.max() > 6.0 and deep[0] > VRPlayer.HEAD_R - 0.03
+	# up a mountain, hand over hand: every step's one you can get up
+	var up_at := Vector3i.ZERO
+	var most := 0
+	for i in range(3600):
+		var x := c.start.x + (i % 60) * 9 - 270
+		var z := c.start.z + (i / 60) * 9 - 270
+		var h := BlockWorld.height(w.ns, x, z)
+		var rise := BlockWorld.height(w.ns, x, z - 9) - h
+		if rise > most and rise < 11 and BlockWorld.top_kind(w.ns, x, z) == BlockWorld.GRASS:
+			most = rise
+			up_at = Vector3i(x, h, z)
+	P.rig_basis = Basis.IDENTITY
+	P.yaw = 0.0
+	P.rig_pos = ShroomCraft.AT + (Vector3(up_at) + Vector3(0.5, 1.0, 0.5)) * BlockWorld.B + Vector3(0, 0.9, 0) - P.head_local
+	P.vel = Vector3.ZERO
+	P.reset_hands()
+	P.update_vr(DT, now)
+	t0 = Time.get_ticks_msec()
+	while not c._ready_round(w.block_of(P.head), 2) and Time.get_ticks_msec() - t0 < 9000:
+		c._grow(4)
+		OS.delay_msec(1)
+	var y0 := P.head.y
+	var best := [0.0]
+	_block_climb(8.0, func() -> void:
+		c.update(DT, now)
+		best[0] = maxf(best[0], P.head.y - y0)
+		deep[0] = minf(deep[0], ph.sdf(P.head.x, P.head.y, P.head.z, lst)))
+	res["climb"] = [most, snappedf(best[0], 0.1), snappedf(deep[0], 0.01)]
+	res["you_can_climb"] = most > 5 and best[0] > 2.0 and deep[0] > VRPlayer.HEAD_R - 0.03
+	# dropped all over the place: always caught
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 7
+	var fell := 0
+	for i in range(12):
+		var x := w.block_of(P.head).x + rnd.randi_range(-30, 30)
+		var z := w.block_of(P.head).z + rnd.randi_range(-30, 30)
+		var y := ShroomCraft.AT.y + (w.top_at(x, z) + 1) * BlockWorld.B
+		P.rig_pos = Vector3(ShroomCraft.AT.x + (x + 0.5) * BlockWorld.B, y + 4.0, ShroomCraft.AT.z + (z + 0.5) * BlockWorld.B) - P.rig_basis * P.head_local
+		P.vel = Vector3(0, -12, 0)
+		P.reset_hands()
+		_steps(1.2, none)
+		fell += int(ph.sdf(P.head.x, P.head.y, P.head.z, lst) < VRPlayer.HEAD_R - 0.03 or P.head.y < y - 8.0)
+	res["always_caught"] = fell == 0
+	# as far as you go: there's always more, what's far behind goes, and EXIT comes along
+	var worst := 0.0
+	var gap := 0
+	from = P.head
+	for i in range(90):
+		var x := P.rig_pos + P.rig_basis * P.head_local + Vector3(1.6, 0, 0.7)
+		var q := w.block_of(x)
+		var up_to := 0
+		for j in range(9):
+			up_to = maxi(up_to, w.top_at(q.x + j % 3 - 1, q.z + j / 3 - 1))
+		x.y = ShroomCraft.AT.y + (up_to + 1) * BlockWorld.B + 0.9
+		P.rig_pos = x - P.rig_basis * P.head_local
+		P.vel = Vector3.ZERO
+		P.reset_hands()
+		# (the time you'd need for that, as fast as anyone can go)
+		var t1 := Time.get_ticks_msec()
+		for j in range(6):
+			P.update_vr(DT, now)
+			c.update(DT, now)
+			now += DT
+		while not c.busy.is_empty() and Time.get_ticks_msec() - t1 < 1700.0 / VRPlayer.MAX_SPEED:
+			c._grow(1)
+			OS.delay_msec(1)
+		c.update(DT, now)
+		gap += int(not w.chunks.has(Vector2i(q.x >> 4, q.z >> 4)))
+		worst = maxf(worst, Vector2(c.sign.global_position.x - P.head.x, c.sign.global_position.z - P.head.z).length())
+	var far_off := 0
+	for k in c.shown:
+		far_off = maxi(far_off, maxi(absi(k.x - (w.block_of(P.head).x >> 4)), absi(k.y - (w.block_of(P.head).z >> 4))))
+	res["far"] = [snappedf(P.head.x - from.x, 1.0), c.shown.size(), far_off, snappedf(worst, 0.1), gap]
+	res["it_goes_on"] = P.head.x - from.x > 100.0 and gap == 0 and far_off <= ShroomCraft.GONE and c.shown.size() < 240 and w.chunks.size() == c.shown.size()
+	res["exit_comes_along"] = worst < ShroomCraft.SIGN_FAR + 3.0
+	# out through the bottom (NOCLIP): back on top
+	P.rig_pos = ShroomCraft.AT + Vector3(5, -9, 5) - P.rig_basis * P.head_local
+	c.update(DT, now)
+	head = P.rig_pos + P.rig_basis * P.head_local
+	res["back_on_top"] = c.inside and ph.sdf(head.x, head.y, head.z, lst) > VRPlayer.HEAD_R and w.block_of(head).y > w.top_at(w.block_of(head).x, w.block_of(head).z)
+	P.update_vr(DT, now)
+	for i in range(80):
+		c._grow(4)
+		OS.delay_msec(2)
+	# day and night
+	c.time = 0.25
+	c._paint_sky(true)
+	var noon := [lv.night, lv.sun.light_energy, (c.mat.get_shader_parameter("sky_light") as Vector3).x]
+	c.time = 0.75
+	c._paint_sky(true)
+	var midnight := [lv.night, lv.sun.light_energy, (c.mat.get_shader_parameter("sky_light") as Vector3).x]
+	res["noon_midnight"] = [noon, midnight]
+	res["day_and_night"] = noon[0] < 0.02 and midnight[0] > 0.98 and noon[1] > float(midnight[1]) * 2.0 and noon[2] > 0.95 and midnight[2] < 0.35
+	c.time = 0.3
+	var nights := 0
+	var was := false
+	for i in range(int(ShroomCraft.DAY_LEN * 2.0 / 0.5)):
+		c._tick(0.5)
+		var dark := ShroomCraft.daylight(c.time) < 0.1
+		nights += int(dark and not was)
+		was = dark
+	res["it_goes_round"] = nights == 2 and absf(c.time - 0.3) < 0.01
+	res["its_own_sky"] = c.sky.visible and not lv.sky.visible
+	# EXIT, poked: back in the Testing place, by its button; all given back
+	c.update(DT, now)
+	var ex := c.sign.global_transform * Vector3(0, ShroomCraft.SIGN_H, 0.06)
+	res["exit_says_exit"] = c.sign.find_children("*", "Label3D", true, false).map(func(l) -> String: return l.text) == ["EXIT"]
+	c.fake_hands = [far, ex]
+	c.update(DT, now)
+	c.fake_hands = []
+	now += 0.5
+	head = P.rig_pos + P.rig_basis * P.head_local
+	res["exit_works"] = not c.inside and t.inside and head.distance_to(at_btn) < 2.2 and c.sign == null and P.phys_only.is_empty()
+	res["not_the_same_world_twice"] = c.world != null and c.world != w
+	t.leave()
+	c.update(DT, now)
+	res["gone_when_you_leave"] = c.world == null and c.shown.is_empty() and not v.hidden()
+	lv.set_night(0.0)
+	var sky1 := [env.fog_light_color, env.fog_depth_begin, env.fog_depth_end, lv.sun.basis, lv.sky.visible, lv.bare, lv.night]
+	res["sky_given_back"] = sky0 == sky1 and not c.sky.visible
+	# in a room: everyone the same world, at the same time of day
+	var net: Net = m.net
+	var keep := [net.mode, net.my_id, net.host_id]
+	net.mode = Net.HOSTING
+	net.my_id = "room-a"
+	var host_seed := c._which_seed()
+	c._tick(0.0)
+	var host_time := c.time
+	net.mode = Net.JOINED
+	net.my_id = "someone"
+	net.host_id = "room-a"
+	var join_seed := c._which_seed()
+	c._tick(0.0)
+	res["a_room_shares_it"] = host_seed == join_seed and absf(host_time - c.time) < 0.01
+	net.host_id = "room-b"
+	res["another_room_another_world"] = c._which_seed() != host_seed
+	net.mode = keep[0]
+	net.my_id = keep[1]
+	net.host_id = keep[2]
+	# not allowed any more, or gone some other way: out, and it all goes
+	t.enter()
+	t.press("craft")
+	var was_in := c.inside
+	m.roles.role = {}
+	c.update(DT, now)
+	head = P.rig_pos + P.rig_basis * P.head_local
+	res["no_rank_no_craft"] = was_in and not c.inside and head.distance_to(lv.spawn) < 0.1 and P.phys_only.is_empty()
+	c.enter()
+	res["not_without_a_rank"] = not c.inside
+	m.roles.role = {"role": "MODERATOR"}
+	t.enter()
+	t.press("craft")
+	was_in = c.inside
+	P.rig_pos = lv.spawn - P.rig_basis * P.head_local
+	c.update(DT, now)
+	res["unloads_if_you_go_some_other_way"] = was_in and not c.inside and c.world == null and P.phys_only.is_empty() and lv.sky.visible
+	# the Christmas ending takes you out of it too
+	t.enter()
+	t.press("craft")
+	was_in = c.inside
+	m.xmas_end._free_player()
+	head = P.rig_pos + P.rig_basis * P.head_local
+	res["the_ending_takes_you_out"] = was_in and not c.inside and not t.inside and head.distance_to(lv.spawn) < 0.1
+	res["pickles_hidden_in_there"] = Net._pickles_in_hall({"pickles": true, "pose": {"h": ShroomCraft.AT + Vector3(300, 20, -90)}})
+	# with a keyboard: the blocks hold you up too
+	var keep_mode: String = m.mode
+	m.mode = "desktop"
+	t.enter()
+	t.press("craft")
+	for i in range(int(1.5 / DT)):
+		P.update_desktop(DT, now, m.desk)
+		c.update(DT, now)
+		now += DT
+	var db := c.world.block_of(P.desk_body) if c.world else Vector3i.ZERO
+	var dy := P.desk_body.y - ShroomCraft.AT.y - (c.world.top_at(db.x, db.z) + 1) * BlockWorld.B if c.world else 99.0
+	res["desk"] = snappedf(dy, 0.01)
+	res["keys_stand_too"] = c.inside and dy > 0.2 and dy < 0.5
+	c.leave()
+	t.leave()
+	m.mode = keep_mode
+	_reset(lv.spawn)
+	# the start: always grass, about flat, in every world
+	var bumpy := 0
+	var not_grass := 0
+	for s in range(40):
+		var sw := BlockWorld.new()
+		sw.setup(s * 1637, Vector3.ZERO)
+		var st := sw.start_block()
+		var got := BlockWorld.build(s * 1637, Vector2i(st.x >> 4, st.z >> 4))
+		sw.put(got)
+		not_grass += int(sw.at(st.x, st.y, st.z) != BlockWorld.GRASS or sw.at(st.x, st.y + 1, st.z) != BlockWorld.AIR)
+		for q in [[2, 0], [-2, 0], [0, 2], [0, -2]]:
+			bumpy += int(absi(BlockWorld.height(sw.ns, st.x + int(q[0]), st.z + int(q[1])) - st.y) > 1)
+	res["starts"] = [not_grass, bumpy]
+	res["a_good_start_in_every_world"] = not_grass == 0 and bumpy < 6
+	# in beta: nobody gets the PLEASE UPDATE board for it
+	if FileAccess.file_exists("res://../updates.json"):
+		var up = JSON.parse_string(FileAccess.get_file_as_string("res://../updates.json"))
+		res["update_board_asks_for"] = [int(up["build"]) if up is Dictionary else -1, UpdateLock.BUILD]
+		res["no_red_screen"] = up is Dictionary and int(up["build"]) < UpdateLock.BUILD
+	m.roles.role = {}
+	c.update(DT, now)
+	return res
+
+
+## (build 95) ShroomCraft live, between two copies over a local message board:
+## Pickles (the joiner) goes in and vanishes for the host (the owner), then the
+## host goes in too: the same world, the same time of day, and they see each
+## other there.
+##   live.sh mp16, with --ownerfile=PATH
+func _mp16_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var c: ShroomCraft = m.shroomcraft
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	_mp3_owner_setup(m.identity.id)
+	P.owned.append("owner_badge")
+	m.roles.load_saved()
+	res["i_am_owner"] = m.roles.is_owner
+	var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.WRITE)
+	f.store_string(m.identity.id)
+	f.close()
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
+	if not res["someone_joined"]:
+		return res
+	var s: int = net.players.keys().filter(func(k) -> bool: return k != 0)[0]
+	var them := func() -> Vector3: return net.players.get(s, {}).get("pose", {}).get("h", Vector3.ZERO)
+	res["they_vanish_in_there"] = _mp2_run(40.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and not av.visible and bool(net.players[s].get("vents", false)) and ShroomCraft.holds(them.call()))
+	_mp2_run(2.0)
+	m.test_place.enter()
+	m.test_place.press("craft")
+	res["im_in"] = c.inside
+	res["i_see_them_in_there"] = _mp2_run(10.0, func() -> bool:
+		var av: RemoteAvatar = net.avatars.get(s)
+		return av != null and av.visible and av.sph_pos[0].distance_to(P.head) < 4.0)
+	res["seed"] = c.world.seed_num if c.world else -1
+	res["time_is_right"] = absf(c.time - fposmod(m.identity.now_unix() / ShroomCraft.DAY_LEN, 1.0)) < 0.002
+	_mp2_run(6.0)
+	c.leave()
+	res["back_in_test"] = m.test_place.inside
+	m.test_place.leave()
+	_mp2_run(4.0)
+	net.leave("")
+	_mp2_run(1.0)
+	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp16_join() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var v: Vents = m.vents
+	var c: ShroomCraft = m.shroomcraft
+	_mp2_setup("PICKLES", Vector3(3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.READ)
+		if f:
+			box["owner"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box.get("owner", ""))))
+	_mp3_owner_setup(str(box.get("owner", "")))
+	m.profile.set_value("roles", "pass", "")
+	m.roles.load_saved()
+	v.pickles_pf = "TESTPICKLES".sha256_text()
+	m.playfab.playfab_id = "TESTPICKLES"
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(3.0)
+	v.enter()
+	v.go_test()
+	res["in_test"] = m.test_place.inside
+	_mp2_run(2.0)
+	m.test_place.press("craft")
+	res["im_in"] = c.inside
+	res["seed"] = c.world.seed_num if c.world else -1
+	res["time_is_right"] = absf(c.time - fposmod(m.identity.now_unix() / ShroomCraft.DAY_LEN, 1.0)) < 0.002
+	res["the_host_comes_in"] = _mp2_run(30.0, func() -> bool:
+		return net.avatars.has(0) and net.avatars[0].visible and net.avatars[0].sph_pos[0].distance_to(P.head) < 4.0)
+	res["we_stand_on_the_same_ground"] = absf(net.avatars[0].sph_pos[0].y - P.head.y) < 0.5 if net.avatars.has(0) else false
+	res["the_host_goes_again"] = _mp2_run(30.0, func() -> bool:
+		return net.avatars.has(0) and net.avatars[0].sph_pos[0].distance_to(P.head) > 100.0)
+	c.leave()
+	m.test_place.leave()
+	_mp2_run(3.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
 	return res
 
 
@@ -10849,7 +11352,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "swim": _swim_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "swim": _swim_check, "craft": _craft_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
@@ -10866,7 +11369,7 @@ func run(main) -> void:
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
 					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
-					"mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp14host": _mp14.bind(true), "mp14join": _mp14.bind(false), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
+					"mp16host": _mp16_host, "mp16join": _mp16_join, "mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp14host": _mp14.bind(true), "mp14join": _mp14.bind(false), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
 			if only == "basics":
 				basics = true
 				break

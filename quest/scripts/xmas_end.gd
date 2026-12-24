@@ -372,6 +372,8 @@ func _free_player() -> void:
 		v.leave()
 	if v.rising:
 		v._rise_step(10.0)
+	if main.shroomcraft and main.shroomcraft.inside:
+		main.shroomcraft.leave()
 	if main.test_place and main.test_place.inside:
 		main.test_place.leave()
 	var gl: Glowshrooms = main.glowshrooms

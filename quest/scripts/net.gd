@@ -856,7 +856,7 @@ static func _pickles_in_hall(p: Dictionary) -> bool:
 	if not ((bool(p.get("pickles", false)) or bool(p.get("spirit", false)) or bool(p.get("fin_me", false))) and pose.has("h")):
 		return false
 	var h: Vector3 = pose["h"]
-	return h.distance_to(Vents.HALL) < Vents.HALL_LEN or TestPlace.holds(h)
+	return h.distance_to(Vents.HALL) < Vents.HALL_LEN or TestPlace.holds(h) or ShroomCraft.holds(h)
 
 
 ## The vents (and DEATH, scythes, the JUMPSCARE): the owner, and people whose

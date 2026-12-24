@@ -11,6 +11,7 @@ const CAPSULE := 2
 const CYL := 3
 const ELLIPSOID := 4
 const GRID := 5
+const BLOCKS := 6
 const EPS := 0.0015
 const MIN_STEP := 0.003
 ## material -> [slip, bounce]
@@ -40,6 +41,8 @@ var cneg := PackedByteArray()
 var crot := PackedByteArray()
 ## GRID colliders: their VoxelTerrain (by collider index)
 var grids := {}
+## (build 95) the BLOCKS collider: ShroomCraft's world
+var blocks: BlockWorld = null
 ## (build 93: everywhere, not only in REAL SCRAMBLE) the pool's a real one
 ## (Pool): a ball rolled along x is taken out of these two colliders, the main
 ## island's top and its underside: [x from, x to, y, z, its radius]. -1: none.
@@ -309,6 +312,13 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 		return minf(maxf(a, b), 0.0) + sqrt(ma * ma + mb * mb) - cp[o + 2]
 	elif t == GRID:
 		return (grids[i] as VoxelTerrain).sample(x, y, z)
+	elif t == BLOCKS:
+		var bd := blocks.sample(x, y, z)
+		# (it sounds like the block you touch)
+		var snd: String = BlockWorld.SOUNDS[blocks.near]
+		if cmat[i] != snd:
+			cmat[i] = snd
+		return bd
 	var ex := x - cx[i]
 	var ey := y - cy[i]
 	var ez := z - cz[i]
@@ -395,6 +405,26 @@ func add_ellipsoid(c: Vector3, r: Vector3, mat: String, cut := 0.0, turned := Ba
 	cneg.append(0)
 	crot.append(0 if b.is_equal_approx(Basis.IDENTITY) else 1)
 	_tail_add(i)
+	return i
+
+
+## (build 95) ShroomCraft's blocks. Only for whoever is in there (the player's
+## phys_only): no search on the map ever finds it.
+func add_blocks(w: BlockWorld) -> int:
+	var i := count
+	count += 1
+	ctype.append(BLOCKS)
+	cmat.append("grass")
+	cslip.append(0.0)
+	cbounce.append(0.0)
+	cx.append(0.0)
+	cy.append(-5000.0)
+	cz.append(0.0)
+	cbr.append(0.0)
+	cp.resize(cp.size() + 13)
+	cneg.append(0)
+	crot.append(0)
+	blocks = w
 	return i
 
 

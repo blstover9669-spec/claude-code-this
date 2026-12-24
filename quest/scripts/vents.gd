@@ -810,9 +810,9 @@ func go_test() -> void:
 	main.test_place.enter()
 
 
-## In the Testing place?
+## In the Testing place (or, build 95, in ShroomCraft, through its button there)?
 func in_test() -> bool:
-	return main != null and main.test_place != null and main.test_place.inside
+	return main != null and ((main.test_place != null and main.test_place.inside) or (main.shroomcraft != null and main.shroomcraft.inside))
 
 
 ## Is the rest of the room kept from seeing you (the hallway, underground, or
