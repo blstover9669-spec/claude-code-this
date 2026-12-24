@@ -329,7 +329,8 @@ func _aim(side: int) -> Vector3:
 
 func update(_dt: float, now: float) -> void:
 	# a tap of Y opens or closes it (not Y with A or B: those are other menus)
-	var y := _pressed(0, &"by_button")
+	# (build 96: in ShroomCraft Y is the inventory)
+	var y: bool = _pressed(0, &"by_button") and not (main != null and main.shroomcraft != null and main.shroomcraft.inside)
 	if y and (_pressed(1, &"ax_button") or _pressed(1, &"by_button")):
 		y_combo = true
 	if not y and y_was:
@@ -355,7 +356,7 @@ func update(_dt: float, now: float) -> void:
 			for side in range(2):
 				if side == 1 and on["tele"]:
 					continue
-				if _amount(side, &"trigger") > 0.5:
+				if _amount(side, &"trigger") > 0.5 and not main.shroomcraft.uses(side, "trigger"):
 					dir += _aim(side)
 		player.fly_dir = dir
 		player.desk_fly = free

@@ -173,6 +173,9 @@ static func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Colo
 		c = q
 	for v in [a, b, c]:
 		st.set_color(color)
+		# (as add() does: in one mesh either every corner has it or none, or
+		# it's an error for each corner)
+		st.set_uv(Vector2.ZERO)
 		st.set_normal(n)
 		st.add_vertex(v)
 

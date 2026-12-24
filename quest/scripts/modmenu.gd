@@ -240,6 +240,11 @@ func _aim(side: int) -> Vector3:
 	return (player.hands[side].world_basis * Vector3(0, 0, -1)).normalized()
 
 
+## (build 96) In ShroomCraft that hand is breaking or placing blocks with it.
+func _craft(side: int, what: String) -> bool:
+	return main != null and main.shroomcraft != null and main.shroomcraft.uses(side, what)
+
+
 func _desktop() -> bool:
 	return main != null and main.mode == "desktop"
 
@@ -288,7 +293,7 @@ func update(_dt: float, now: float) -> void:
 	for side in range(2):
 		var want := false
 		if platforms and not player.room_mode:
-			want = _amount(side, &"grip") > 0.6
+			want = _amount(side, &"grip") > 0.6 and not _craft(side, "grip")
 			if not full:
 				if side == 1:
 					want = want or _pressed(1, &"ax_button")
@@ -302,7 +307,7 @@ func update(_dt: float, now: float) -> void:
 	var dir := Vector3.ZERO
 	if (fly or noclip) and not player.room_mode:
 		for side in range(2):
-			if _amount(side, &"trigger") > 0.5:
+			if _amount(side, &"trigger") > 0.5 and not _craft(side, "trigger"):
 				dir += _aim(side)
 	player.fly_dir = dir
 	player.desk_fly = fly and not player.room_mode

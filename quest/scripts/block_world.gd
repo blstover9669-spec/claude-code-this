@@ -4,28 +4,37 @@ extends RefCounted
 ## dirt and stone. Its world generation is 16-bit: the seed is a 16-bit number
 ## (65,536 different worlds), and so are all the numbers the land is made from
 ## (n16) and how high it is (height16). Plains, hills, mountains and caves, as
-## far as you go.
-## build() makes a chunk and what you see of it, in the background (it only
-## uses what it's given); the rest is what's solid (Phys: BLOCKS).
+## far as you go. build() makes a piece of it and what you see of that, in the
+## background (it only uses what it's given); the rest is what's solid (Phys:
+## BLOCKS).
+## (build 96) Blocks can be broken and placed: `edits` are all the changes,
+## on top of the world as it was made. And dirt is never made bare: with air
+## over it there's grass on it. (What you dig free or place yourself stays as
+## it is.)
 
 const CS := 16
 ## how high the world is, and how big a block is (meters)
 const H := 64
 const B := 0.6
+## The last byte of a column (no block is ever that high) keeps how high its
+## top block is; the highest you can put one, and the bottom you can't break.
+const TOP := H - 1
+const HIGHEST := H - 3
+const BOTTOM := 0
 const AIR := 0
 const GRASS := 1
 const DIRT := 2
 const STONE := 3
+const NAMES := ["", "Grass", "Dirt", "Stone"]
 ## what each of them sounds like
 const SOUNDS := ["grass", "grass", "dirt", "stone"]
-## a chunk and the blocks right round it
+## a piece and the blocks right round it
 const PAD := CS + 2
 ## how wide the caves are; from how high up, and on how big a step, it's bare
-## stone; where there's a patch of dirt instead of grass
+## stone
 const CAVE := 0.095
 const BARE := 40
 const STEEP := 3
-const PATCH := 0.50
 ## the pictures: grass from above, grass from the side, dirt, stone
 const PIC_TOP := 0
 const PIC_SIDE := 1
@@ -43,8 +52,6 @@ const CORNER := [
 	[Vector3i(0, 1, 1), Vector3i(1, 1, 1), Vector3i(1, 0, 1), Vector3i(0, 0, 1)],
 	[Vector3i(1, 1, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 0), Vector3i(1, 0, 0)],
 ]
-## how much light a corner gets with this many blocks round it out of the way
-const CORNER_LIGHT := [0.52, 0.70, 0.86, 1.0]
 
 var seed_num := 0
 ## where block 0, 0, 0 is
@@ -52,6 +59,8 @@ var origin := Vector3.ZERO
 var ns: Array = []
 ## Vector2i -> its blocks (column by column, from the bottom up)
 var chunks := {}
+## every block that was broken or placed: Vector2i -> {Vector3i -> its kind now}
+var edits := {}
 ## the kind of block nearest to the last spot looked at (what a hand touches)
 var near := GRASS
 var _kx := 1 << 30
@@ -59,9 +68,10 @@ var _kz := 0
 var _c := PackedByteArray()
 
 
-func setup(p_seed: int, p_origin: Vector3) -> void:
+func setup(p_seed: int, p_origin: Vector3, p_edits := {}) -> void:
 	seed_num = p_seed & 0xffff
 	origin = p_origin
+	edits = p_edits
 	ns = noises(seed_num)
 	chunks.clear()
 	_kx = 1 << 30
@@ -70,7 +80,7 @@ func setup(p_seed: int, p_origin: Vector3) -> void:
 # ============================================================ making the world
 
 ## The numbers it's all made from: how high the land is, hills, mountain tops,
-## two for the caves, and bare patches.
+## two for the caves, and how deep the dirt goes.
 static func noises(s: int) -> Array:
 	var out := []
 	for q in [[0.0042, FastNoiseLite.FRACTAL_NONE, 1], [0.016, FastNoiseLite.FRACTAL_FBM, 3], [0.0105, FastNoiseLite.FRACTAL_RIDGED, 3],
@@ -110,26 +120,58 @@ static func height(n: Array, x: int, z: int) -> int:
 	return clampi(height16(n, x, z) * H >> 16, 4, H - 5)
 
 
-## What's on top of a column, without making all of it: grass, dirt, stone, or
-## nothing (a cave comes out there). The same rules as in build().
-static func top_kind(n: Array, x: int, z: int) -> int:
-	var h := height(n, x, z)
-	if absf((n[3] as FastNoiseLite).get_noise_3d(x, h * 1.5, z)) < CAVE and absf((n[4] as FastNoiseLite).get_noise_3d(x, h * 1.5, z)) < CAVE:
-		return AIR
+## The lowest of the columns next to one.
+static func lowest_next_to(n: Array, x: int, z: int) -> int:
+	return mini(mini(height(n, x - 1, z), height(n, x + 1, z)), mini(height(n, x, z - 1), height(n, x, z + 1)))
+
+
+## A column as the world is made (h: how high, low: the lowest next to it):
+## stone, three or four of dirt, grass on top; bare stone where it's steep or
+## high up; caves.
+static func column(n: Array, x: int, z: int, h: int, low: int) -> PackedByteArray:
+	var c := PackedByteArray()
+	c.resize(H)
 	var rough: float = (n[5] as FastNoiseLite).get_noise_2d(x, z)
-	var low := mini(mini(height(n, x - 1, z), height(n, x + 1, z)), mini(height(n, x, z - 1), height(n, x, z + 1)))
+	var earth := h - (4 if rough > 0.05 else 3)
 	if h > BARE + int(rough * 7.0) or h - low >= STEEP:
-		return STONE
-	return GRASS if rough < PATCH else DIRT
-
-
-## A chunk: {key, blocks, verts, cols, idx, faces, us}.
-static func build(s: int, key: Vector2i) -> Dictionary:
-	var t0 := Time.get_ticks_usec()
-	var n := noises(s)
+		earth = h + 1
+	for y in range(earth):
+		c[y] = STONE
+	for y in range(earth, h + 1):
+		c[y] = DIRT
 	var cave_a: FastNoiseLite = n[3]
 	var cave_b: FastNoiseLite = n[4]
-	var patch: FastNoiseLite = n[5]
+	for y in range(maxi(2, h - 22), h + 1):
+		var a := cave_a.get_noise_3d(x, y * 1.5, z)
+		if a > -CAVE and a < CAVE:
+			var b := cave_b.get_noise_3d(x, y * 1.5, z)
+			if b > -CAVE and b < CAVE:
+				c[y] = AIR
+	# (dirt never lies there bare: wherever there's air over it, grass grows on
+	# it, in a cave's entrance too)
+	for y in range(earth, h + 1):
+		if c[y] == DIRT and c[y + 1] == AIR:
+			c[y] = GRASS
+	while h > 0 and c[h] == AIR:
+		h -= 1
+	c[TOP] = h
+	return c
+
+
+## One block as the world is made (nobody's changes).
+static func made_at(n: Array, x: int, y: int, z: int) -> int:
+	if y < 0:
+		return STONE
+	if y >= TOP:
+		return AIR
+	return column(n, x, z, height(n, x, z), lowest_next_to(n, x, z))[y]
+
+
+## A piece of the world: {key, blocks, verts, cols, idx, faces, us}. changed:
+## what was broken or placed in it and right round it ([Vector3i, kind], ...).
+static func build(s: int, key: Vector2i, changed: Array = []) -> Dictionary:
+	var t0 := Time.get_ticks_usec()
+	var n := noises(s)
 	var x0 := key.x * CS - 1
 	var z0 := key.y * CS - 1
 	# the ground's height, a block further out (to see how steep it is)
@@ -139,110 +181,124 @@ static func build(s: int, key: Vector2i) -> Dictionary:
 	for z in range(W):
 		for x in range(W):
 			hs[z * W + x] = height(n, x0 - 1 + x, z0 - 1 + z)
-	# the blocks: stone, three or four of dirt, grass on top; bare stone where
-	# it's steep or high up, a patch of dirt here and there; caves
 	var b := PackedByteArray()
-	b.resize(PAD * PAD * H)
-	var tops := PackedInt32Array()
-	tops.resize(PAD * PAD)
 	for z in range(PAD):
 		for x in range(PAD):
 			var hi := (z + 1) * W + x + 1
-			var h := hs[hi]
-			var o := (z * PAD + x) * H
-			var wx := x0 + x
-			var wz := z0 + z
-			var steep := maxi(maxi(h - hs[hi - 1], h - hs[hi + 1]), maxi(h - hs[hi - W], h - hs[hi + W]))
-			var rough := patch.get_noise_2d(wx, wz)
-			var bare := h > BARE + int(rough * 7.0) or steep >= STEEP
-			var earth := h - (4 if rough > 0.05 else 3)
-			for y in range(h + 1):
-				b[o + y] = STONE if bare or y < earth else DIRT
-			if not bare and rough < PATCH:
-				b[o + h] = GRASS
-			for y in range(maxi(2, h - 22), h + 1):
-				var a := cave_a.get_noise_3d(wx, y * 1.5, wz)
-				if a > -CAVE and a < CAVE:
-					var c := cave_b.get_noise_3d(wx, y * 1.5, wz)
-					if c > -CAVE and c < CAVE:
-						b[o + y] = AIR
-			while h > 0 and b[o + h] == AIR:
-				h -= 1
-			tops[z * PAD + x] = h
-	# what you see of it: every side with air in front of it
+			b.append_array(column(n, x0 + x, z0 + z, hs[hi], mini(mini(hs[hi - 1], hs[hi + 1]), mini(hs[hi - W], hs[hi + W]))))
+	for e in changed:
+		var c: Vector3i = e[0]
+		_change(b, ((c.z - z0) * PAD + c.x - x0) * H, c.y, int(e[1]))
+	var r := mesh(b)
+	var inner := PackedByteArray()
+	for z in range(1, CS + 1):
+		var o := (z * PAD + 1) * H
+		inner.append_array(b.slice(o, o + CS * H))
+	r["key"] = key
+	r["blocks"] = inner
+	r["us"] = Time.get_ticks_usec() - t0
+	return r
+
+
+## A block in a column becomes another one (o: where the column starts).
+static func _change(b: PackedByteArray, o: int, y: int, id: int) -> void:
+	b[o + y] = id
+	var top := b[o + TOP]
+	if id != AIR and y > top:
+		b[o + TOP] = y
+	elif id == AIR and y == top:
+		while top > 0 and b[o + top] == AIR:
+			top -= 1
+		b[o + TOP] = top
+
+
+## What you see of a piece (b: its blocks and the ones right round it): every
+## side with air in front of it, how light it is there, and its picture.
+## (Runs in the background, several at once: so it never looks into a constant
+## list like WAY. Those hand out what's in them through one shared place, and
+## threads doing that at the same time spoil it for each other, or crash.)
+static func mesh(b: PackedByteArray) -> Dictionary:
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
 	const SX := H
 	const SZ := PAD * H
-	var steps := [1, -1, SX, -SX, SZ, -SZ]
-	var col_steps := [0, 0, 1, -1, PAD, -PAD]
-	# for each side's four corners: where to look for the three blocks that keep
-	# light away from it
-	var look := []
-	for f in range(6):
-		var four := []
-		for c in CORNER[f]:
-			var u := Vector3i.ZERO
-			var v := Vector3i.ZERO
-			for k in range(3):
-				if WAY[f][k] != 0:
-					continue
-				var one := Vector3i.ZERO
-				one[k] = 1 if c[k] == 1 else -1
-				if u == Vector3i.ZERO:
-					u = one
-				else:
-					v = one
-			var su: int = u.x * SX + u.y + u.z * SZ
-			var sv: int = v.x * SX + v.y + v.z * SZ
-			four.append([steps[f] + su, steps[f] + sv, steps[f] + su + sv, Vector3(c) * B])
-		look.append(four)
+	var steps := PackedInt32Array([1, -1, SX, -SX, SZ, -SZ])
+	var cover := PackedFloat32Array([1.0, 0.82, 0.72, 0.63, 0.55, 0.48, 0.42])
+	var light := PackedFloat32Array([0.52, 0.70, 0.86, 1.0])
+	# every side's four corners (as in CORNER), and for each of them where to
+	# look for the three blocks that keep light away from it
+	var corner := PackedVector3Array([
+		Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(0, 1, 1),
+		Vector3(0, 0, 1), Vector3(1, 0, 1), Vector3(1, 0, 0), Vector3(0, 0, 0),
+		Vector3(1, 1, 1), Vector3(1, 1, 0), Vector3(1, 0, 0), Vector3(1, 0, 1),
+		Vector3(0, 1, 0), Vector3(0, 1, 1), Vector3(0, 0, 1), Vector3(0, 0, 0),
+		Vector3(0, 1, 1), Vector3(1, 1, 1), Vector3(1, 0, 1), Vector3(0, 0, 1),
+		Vector3(1, 1, 0), Vector3(0, 1, 0), Vector3(0, 0, 0), Vector3(1, 0, 0)])
+	var beside_a := PackedInt32Array()
+	var beside_b := PackedInt32Array()
+	for k in range(24):
+		var c := corner[k]
+		var sx := SX if c.x > 0.5 else -SX
+		var sy := 1 if c.y > 0.5 else -1
+		var sz := SZ if c.z > 0.5 else -SZ
+		var f := k >> 2
+		beside_a.append(sx if f < 2 or f > 3 else sy)
+		beside_b.append(sz if f < 4 else sy)
+		corner[k] = c * B
+	# the lowest air in every column: below that there's nothing to see
+	var air := PackedInt32Array()
+	air.resize(PAD * PAD)
+	for i in range(PAD * PAD):
+		air[i] = b.find(AIR, i * H) - i * H
 	for z in range(1, CS + 1):
 		for x in range(1, CS + 1):
 			var ci := z * PAD + x
 			var o := ci * H
-			var top := tops[ci]
-			var low := mini(top, mini(mini(tops[ci - 1], tops[ci + 1]), mini(tops[ci - PAD], tops[ci + PAD])))
-			for y in range(maxi(1, low - 23), top + 1):
+			var low := mini(air[ci] - 1, mini(mini(air[ci - 1], air[ci + 1]), mini(air[ci - PAD], air[ci + PAD])))
+			for y in range(maxi(BOTTOM, low), b[o + TOP] + 1):
 				var i := o + y
 				var id := b[i]
 				if id == AIR:
 					continue
-				if b[i + 1] and b[i - 1] and b[i + SX] and b[i - SX] and b[i + SZ] and b[i - SZ]:
+				if b[i + 1] and (y == 0 or b[i - 1]) and b[i + SX] and b[i - SX] and b[i + SZ] and b[i - SZ]:
 					continue
 				var at := Vector3(x - 1, y, z - 1) * B
 				for f in range(6):
-					if b[i + int(steps[f])] != AIR:
+					var front := i + steps[f]
+					if b[front] != AIR or (f == 1 and y == 0):
 						continue
-					# how light it is there: under the open sky, or deeper and
-					# deeper in the dark
-					var deep: int = tops[ci + int(col_steps[f])] - y - (1 if f == 0 else (-1 if f == 1 else 0))
-					var sky := 1.0 if deep < 0 else maxf(0.13, 0.86 - 0.13 * deep)
-					var pic := id if id != GRASS else (PIC_TOP if f == 0 else (PIC_DIRT if f == 1 else PIC_SIDE))
+					# how light it is there: how many blocks are over it
+					var o2 := front - (front % H)
+					var over := 0
+					for q in range(front + 1, o2 + b[o2 + TOP] + 1):
+						if b[q] != AIR:
+							over += 1
+							if over == 6:
+								break
+					var sky := cover[over]
+					var pic := id
+					if id == GRASS:
+						pic = PIC_TOP if f == 0 else (PIC_DIRT if f == 1 else PIC_SIDE)
 					var first := verts.size()
-					var four: Array = look[f]
-					var ao := [0, 0, 0, 0]
+					var even := 0
 					for c in range(4):
-						var q: Array = four[c]
-						var s1 := int(b[i + int(q[0])] != AIR)
-						var s2 := int(b[i + int(q[1])] != AIR)
-						ao[c] = 0 if s1 + s2 == 2 else 3 - s1 - s2 - int(b[i + int(q[2])] != AIR)
-						verts.append(at + (q[3] as Vector3))
-						cols.append(Color(sky * float(CORNER_LIGHT[ao[c]]), f / 8.0, pic / 8.0))
+						var k := f * 4 + c
+						var s1 := int(b[front + beside_a[k]] != AIR)
+						var s2 := int(b[front + beside_b[k]] != AIR)
+						var ao := 0 if s1 + s2 == 2 else 3 - s1 - s2 - int(b[front + beside_a[k] + beside_b[k]] != AIR)
+						even += ao if c & 1 == 0 else -ao
+						verts.append(at + corner[k])
+						cols.append(Color(sky * light[ao], f / 8.0, pic / 8.0))
 					# (cut the way that makes the shadow in the corner even)
-					if ao[0] + ao[2] >= ao[1] + ao[3]:
-						idx.append_array([first, first + 1, first + 2, first, first + 2, first + 3])
+					if even >= 0:
+						idx.append_array(PackedInt32Array([first, first + 1, first + 2, first, first + 2, first + 3]))
 					else:
-						idx.append_array([first + 1, first + 2, first + 3, first + 1, first + 3, first])
-	var inner := PackedByteArray()
-	for z in range(1, CS + 1):
-		var o := (z * PAD + 1) * H
-		inner.append_array(b.slice(o, o + CS * H))
-	return {"key": key, "blocks": inner, "verts": verts, "cols": cols, "idx": idx, "faces": idx.size() / 6, "us": Time.get_ticks_usec() - t0}
+						idx.append_array(PackedInt32Array([first + 1, first + 2, first + 3, first + 1, first + 3, first]))
+	return {"verts": verts, "cols": cols, "idx": idx, "faces": idx.size() / 6}
 
 
-## A made chunk joins the world.
+## A made piece joins the world.
 func put(r: Dictionary) -> void:
 	chunks[r["key"]] = r["blocks"]
 	_kx = 1 << 30
@@ -259,14 +315,117 @@ func drop(key: Vector2i) -> void:
 	_kx = 1 << 30
 
 
+# ========================================================= breaking and placing
+
+static func key_of(c: Vector3i) -> Vector2i:
+	return Vector2i(c.x >> 4, c.z >> 4)
+
+
+## A block becomes another one (AIR: broken). True if that changed anything.
+func set_block(c: Vector3i, id: int) -> bool:
+	if c.y <= BOTTOM or c.y > HIGHEST or at(c.x, c.y, c.z) == id:
+		return false
+	keep(edits, ns, c, id)
+	var key := key_of(c)
+	if chunks.has(key):
+		var a: PackedByteArray = chunks[key]
+		_change(a, (((c.z & 15) << 4) | (c.x & 15)) * H, c.y, id)
+		chunks[key] = a
+	_kx = 1 << 30
+	return true
+
+
+## A change, kept (or, if it's back to how the world was made, forgotten).
+static func keep(all: Dictionary, n: Array, c: Vector3i, id: int) -> void:
+	var key := key_of(c)
+	if made_at(n, c.x, c.y, c.z) == id:
+		if all.has(key):
+			(all[key] as Dictionary).erase(c)
+		return
+	if not all.has(key):
+		all[key] = {}
+	all[key][c] = id
+
+
+## What was changed in a piece and right round it.
+func changed_near(key: Vector2i) -> Array:
+	var out := []
+	if edits.is_empty():
+		return out
+	var x0 := key.x * CS - 1
+	var z0 := key.y * CS - 1
+	for z in range(-1, 2):
+		for x in range(-1, 2):
+			var some: Dictionary = edits.get(key + Vector2i(x, z), {})
+			for c: Vector3i in some:
+				if c.x >= x0 and c.x < x0 + PAD and c.z >= z0 and c.z < z0 + PAD:
+					out.append([c, some[c]])
+	return out
+
+
+## A piece and the blocks right round it, as they are now (empty: not all of
+## it is made yet).
+func with_border(key: Vector2i) -> PackedByteArray:
+	var nine := []
+	for z in range(-1, 2):
+		for x in range(-1, 2):
+			var a: PackedByteArray = chunks.get(key + Vector2i(x, z), PackedByteArray())
+			if a.is_empty():
+				return a
+			nine.append(a)
+	const ROW := CS * H
+	var b := PackedByteArray()
+	for z in range(-1, CS + 1):
+		var r := 0 if z < 0 else (3 if z < CS else 6)
+		var o := (z & 15) * ROW
+		b.append_array((nine[r] as PackedByteArray).slice(o + ROW - H, o + ROW))
+		b.append_array((nine[r + 1] as PackedByteArray).slice(o, o + ROW))
+		b.append_array((nine[r + 2] as PackedByteArray).slice(o, o + H))
+	return b
+
+
+## The first block along a line: {c: which, n: the side it's met on, d: how
+## far} or {} (nothing that near).
+func ray(from: Vector3, way: Vector3, reach: float) -> Dictionary:
+	var p := (from - origin) / B
+	var c := Vector3i(p.floor())
+	var n := Vector3i.ZERO
+	var step := Vector3i.ZERO
+	var next := Vector3(INF, INF, INF)
+	var each := Vector3(INF, INF, INF)
+	for k in range(3):
+		if absf(way[k]) < 1e-6:
+			continue
+		step[k] = 1 if way[k] > 0.0 else -1
+		each[k] = 1.0 / absf(way[k])
+		next[k] = ((floorf(p[k]) + 1.0 - p[k]) if way[k] > 0.0 else (p[k] - floorf(p[k]))) * each[k]
+	var d := 0.0
+	var far := reach / B
+	while d <= far:
+		if at(c.x, c.y, c.z) != AIR:
+			return {"c": c, "n": n, "d": d * B}
+		var k := next.min_axis_index()
+		d = next[k]
+		next[k] += each[k]
+		c[k] += step[k]
+		n = Vector3i.ZERO
+		n[k] = -step[k]
+	return {}
+
+
+## Where the middle of a block is.
+func middle(c: Vector3i) -> Vector3:
+	return origin + (Vector3(c) + Vector3(0.5, 0.5, 0.5)) * B
+
+
 # =============================================================== what's solid
 
-## Which block is there (0: none). (Where there's no chunk yet: the ground as
+## Which block is there (0: none). (Where there's no piece yet: the ground as
 ## it's going to be, without its caves.)
 func at(x: int, y: int, z: int) -> int:
 	if y < 0:
 		return STONE
-	if y >= H:
+	if y >= TOP:
 		return AIR
 	var kx := x >> 4
 	var kz := z >> 4
@@ -367,14 +526,15 @@ func start_block() -> Vector3i:
 			var x := int(cos(an) * r * 9.0) + 8
 			var z := int(sin(an) * r * 9.0) + 8
 			var h := height(ns, x, z)
-			if h > 26 or top_kind(ns, x, z) != GRASS:
+			if h > 26 or not _whole(x, z, h) or h - lowest_next_to(ns, x, z) >= STEEP:
 				continue
 			var bad := 0.0
 			for q in [[4, 0], [-4, 0], [0, 4], [0, -4], [2, 2], [-2, 2], [2, -2], [-2, -2], [7, 0], [-7, 0], [0, 7], [0, -7],
 					[1, 0], [-1, 0], [0, 1], [0, -1]]:
-				bad += absf(height(ns, x + int(q[0]), z + int(q[1])) - h)
+				var h2 := height(ns, x + int(q[0]), z + int(q[1]))
+				bad += absf(h2 - h)
 				# (no holes)
-				if top_kind(ns, x + int(q[0]), z + int(q[1])) == AIR:
+				if not _whole(x + int(q[0]), z + int(q[1]), h2):
 					bad += 6.0
 			bad += r * 0.15
 			if bad < worst:
@@ -383,3 +543,8 @@ func start_block() -> Vector3i:
 			if bad < 3.0:
 				return best
 	return best
+
+
+## No cave comes out on top of this column.
+func _whole(x: int, z: int, h: int) -> bool:
+	return absf((ns[3] as FastNoiseLite).get_noise_3d(x, h * 1.5, z)) >= CAVE or absf((ns[4] as FastNoiseLite).get_noise_3d(x, h * 1.5, z)) >= CAVE

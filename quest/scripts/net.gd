@@ -231,6 +231,8 @@ func _on_message(topic: String, payload: PackedByteArray) -> void:
 	if topic.begins_with(PREFIX + "banned/") or topic.begins_with(PREFIX + "unban/"):
 		on_ban_message(topic, payload)
 		return
+	if payload.is_empty():
+		return
 	var msg = JSON.parse_string(payload.get_string_from_utf8())
 	if typeof(msg) != TYPE_DICTIONARY:
 		return
@@ -1113,7 +1115,9 @@ func _on_peer_connected_client(peer: int) -> void:
 	hello["pid"] = main.identity.id
 	hello["pub"] = main.identity.pub_pem
 	hello["sig"] = main.identity.sign("join:" + host_nh + ":" + my_id) if not test_bad_stamp else "00ff"
-	var pk = JSON.parse_string(str(main.profile.get_value("roles", "pass", "")))
+	# (no rank: nothing to read, and no red line in the console about it)
+	var kept := str(main.profile.get_value("roles", "pass", ""))
+	var pk = JSON.parse_string(kept) if kept != "" else null
 	hello["pass"] = pk if typeof(pk) == TYPE_DICTIONARY else {}
 	hello["watch"] = watching
 	_send_event(1, hello)
@@ -1353,6 +1357,11 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 			"rp", "wd":
 				if s > 0 and players.has(s) and netgame:
 					netgame.host_event(s, ev)
+			"cb", "cbq":
+				# (build 96) ShroomCraft: someone broke or placed a block, or
+				# asks for all of them
+				if s > 0 and players.has(s) and main.shroomcraft:
+					main.shroomcraft.host_event(s, ev)
 			"fb":
 				# a mod's FLING HAMMER hit one of our bots (we run the bots here)
 				if s > 0 and players.has(s) and _may_vent(players[s]) and str(players[s].get("item", "")) == "hammer" and main.vents:
@@ -1487,6 +1496,10 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 				# (build 84) the host's countdown
 				if mode == JOINED and main.countdown:
 					main.countdown.on_host(ev)
+			"cb", "cba", "cbn":
+				# (build 96) ShroomCraft's blocks
+				if mode == JOINED and main.shroomcraft:
+					main.shroomcraft.client_event(ev)
 			"ob", "obs":
 				# (V2.8.0) the map's objects, as the developer changed them
 				if mode == JOINED and main.devmenu:

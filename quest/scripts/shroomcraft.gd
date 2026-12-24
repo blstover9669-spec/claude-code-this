@@ -2,9 +2,10 @@ class_name ShroomCraft
 extends Node3D
 ## (build 95) ShroomCraft BETA: a world of blocks, in through its button in the
 ## Testing place. Only grass, dirt and stone, made by 16-bit world generation
-## (BlockWorld), as far as you go, with its own day and night. Alone it's
-## another world every time; everyone in a room gets the same one, at the same
-## time of day. (No breaking or placing blocks: it's a beta.)
+## (BlockWorld), as far as you go, with its own day and night. You can break
+## blocks and place them (CraftBuild). Alone the world is yours until you close
+## the game (then it's another one); everyone in a room is in the same one, at
+## the same time of day, and sees everyone's blocks (the host keeps them).
 ## EXIT, a sign that's always near you: back to the Testing place.
 ## Like in there, nobody outside sees or hears you.
 
@@ -113,11 +114,29 @@ var sfx: Sfx
 var level
 var inside := false
 var world: BlockWorld
+var build: CraftBuild
+## The worlds there are, by name ("solo", or "room ..."): {seed, edits: every
+## block that was broken or placed, bag: how many blocks of each kind you have,
+## held: the kind you'd place}; and the one that's here now.
+var stores := {}
+var here := {}
+var here_key := ""
 ## which world it is (a new one starts from nothing), and what's being made
 var epoch := 0
 var tasks: Array = []
 var busy := {}
 var done: Array = []
+## (build 96) after a block changed: the pieces that have to be looked at again
+## (all of one change show together), how often each was changed, and which
+## time is the one you see
+var quick: Array = []
+var quick_done: Array = []
+var jobs := {}
+var job_n := 0
+var ver := {}
+var seen_ver := {}
+## pieces to be made again from nothing
+var stale := {}
 var lock := Mutex.new()
 var shown := {}
 var order: Array = []
@@ -135,6 +154,8 @@ var night := 0.0
 ## the EXIT sign
 var sign: Node3D
 var sign_cols := PackedInt32Array()
+## (when it's looked for a new place again)
+var sign_next := 0.0
 var btn_mat: ShaderMaterial
 var btn_in := [false, false]
 var cool := 0.0
@@ -156,12 +177,21 @@ func setup(p_main) -> void:
 			if x * x + z * z <= SEE * SEE + 1:
 				order.append(Vector2i(x, z))
 	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.length_squared() < b.length_squared())
+	build = CraftBuild.new()
+	add_child(build)
+	build.setup(self)
 
 
 func _exit_tree() -> void:
-	for t in tasks:
+	for t in tasks + quick:
 		WorkerThreadPool.wait_for_task_completion(t)
 	tasks.clear()
+	quick.clear()
+
+
+## Is a hand's trigger (grip) busy with blocks? (FLY and PLATFORMS ask.)
+func uses(side: int, what: String) -> bool:
+	return inside and build.using(side, what)
 
 
 ## Is that spot (someone's head) in here? (Nothing else is up this high.)
@@ -257,11 +287,18 @@ func _make_look() -> void:
 
 # ================================================================== the world
 
-## Everyone in a room is in the same world; alone it's another one every time.
-func _which_seed() -> int:
+## Everyone in a room is in the same world; alone you have your own.
+func which() -> String:
 	if main.net.in_room():
-		return hash("ShroomCraft " + str(main.net.my_id if main.net.mode == Net.HOSTING else main.net.host_id)) & 0xffff
-	return randi() & 0xffff
+		return "room " + str(main.net.my_id if main.net.mode == Net.HOSTING else main.net.host_id)
+	return "solo"
+
+
+func store(k: String) -> Dictionary:
+	if not stores.has(k):
+		var s := randi() if k == "solo" else hash("ShroomCraft " + k.substr(5))
+		stores[k] = {"seed": s & 0xffff, "edits": {}, "bag": [0, 0, 0, 0], "held": 0}
+	return stores[k]
 
 
 ## A world starts to make itself (already while you're in the Testing place, so
@@ -269,35 +306,38 @@ func _which_seed() -> int:
 func prepare() -> void:
 	if inside:
 		return
-	var s := _which_seed()
-	if world != null and (s == world.seed_num if main.net.in_room() else not used):
-		return
-	_new_world(s)
+	if world == null or here_key != which():
+		_new_world(which())
+		_ask()
 
 
-## you've been in this one (alone, the next time it's another one)
-var used := false
 ## where you were when everything round you was made (nothing to do till you move)
 var full_at := Vector2i(1 << 30, 0)
 
 
-func _new_world(s: int) -> void:
+func _new_world(k: String) -> void:
 	_forget()
 	_make_look()
-	used = false
+	here_key = k
+	here = store(k)
 	world = BlockWorld.new()
-	world.setup(s, AT)
+	world.setup(int(here["seed"]), AT, here["edits"])
 	start = world.start_block()
 
 
-## All of it goes.
+## What you see of it all goes (the blocks you broke and placed are kept).
 func _forget() -> void:
 	for k in shown:
 		(shown[k] as Node).queue_free()
 	shown.clear()
 	busy.clear()
+	jobs.clear()
+	ver.clear()
+	seen_ver.clear()
+	stale.clear()
 	lock.lock()
 	done.clear()
+	quick_done.clear()
 	lock.unlock()
 	if world != null:
 		world.forget()
@@ -306,11 +346,23 @@ func _forget() -> void:
 	epoch += 1
 
 
-func _work(e: int, s: int, key: Vector2i) -> void:
-	var r := BlockWorld.build(s, key)
+func _work(e: int, s: int, key: Vector2i, v: int, changed: Array) -> void:
+	var r := BlockWorld.build(s, key, changed)
 	r["epoch"] = e
+	r["ver"] = v
 	lock.lock()
 	done.append(r)
+	lock.unlock()
+
+
+func _work_quick(e: int, job: int, key: Vector2i, v: int, b: PackedByteArray) -> void:
+	var r := BlockWorld.mesh(b)
+	r["epoch"] = e
+	r["job"] = job
+	r["key"] = key
+	r["ver"] = v
+	lock.lock()
+	quick_done.append(r)
 	lock.unlock()
 
 
@@ -319,16 +371,44 @@ func _here() -> Vector2i:
 	return Vector2i(b.x >> 4, b.z >> 4)
 
 
+func _clear_done(list: Array) -> void:
+	for i in range(list.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(list[i]):
+			WorkerThreadPool.wait_for_task_completion(list[i])
+			list.remove_at(i)
+
+
+## Changed pieces that are ready show (all of one change in the same moment).
+func _quick_step() -> void:
+	_clear_done(quick)
+	if jobs.is_empty():
+		return
+	lock.lock()
+	var got := quick_done
+	quick_done = []
+	lock.unlock()
+	for r in got:
+		if int(r["epoch"]) != epoch or not jobs.has(r["job"]):
+			continue
+		var j: Dictionary = jobs[r["job"]]
+		(j["got"] as Array).append(r)
+		if (j["got"] as Array).size() < int(j["all"]):
+			continue
+		jobs.erase(r["job"])
+		for q in j["got"]:
+			if shown.has(q["key"]) and int(q["ver"]) > int(seen_ver.get(q["key"], -1)):
+				seen_ver[q["key"]] = int(q["ver"])
+				(shown[q["key"]] as MeshInstance3D).mesh = _mesh_of(q)
+
+
 ## What's near gets made (the nearest first), what's far goes.
 func _grow(many: int) -> void:
-	for i in range(tasks.size() - 1, -1, -1):
-		if WorkerThreadPool.is_task_completed(tasks[i]):
-			WorkerThreadPool.wait_for_task_completion(tasks[i])
-			tasks.remove_at(i)
+	_clear_done(tasks)
 	if world == null:
 		return
+	_quick_step()
 	var at := _here()
-	if at == full_at:
+	if at == full_at and stale.is_empty():
 		return
 	while many > 0:
 		lock.lock()
@@ -345,46 +425,285 @@ func _grow(many: int) -> void:
 	if not missing:
 		for o in order:
 			var key: Vector2i = at + (o as Vector2i)
-			if world.chunks.has(key):
+			if world.chunks.has(key) and not stale.has(key):
 				continue
 			missing = true
 			if busy.has(key):
 				continue
 			busy[key] = true
-			tasks.append(WorkerThreadPool.add_task(_work.bind(epoch, world.seed_num, key)))
+			stale.erase(key)
+			tasks.append(WorkerThreadPool.add_task(_work.bind(epoch, world.seed_num, key, int(ver.get(key, 0)), world.changed_near(key))))
 			if tasks.size() >= most_tasks:
 				break
 	if not missing:
 		full_at = at
 	for k in shown.keys():
-		if maxi(absi(k.x - at.x), absi(k.y - at.y)) > GONE:
+		if maxi(absi(k.x - at.x), absi(k.y - at.y)) > GONE or (stale.has(k) and (k - at).length_squared() > SEE * SEE + 1):
 			(shown[k] as Node).queue_free()
 			shown.erase(k)
+			stale.erase(k)
 			world.drop(k)
+	for k in stale.keys():
+		if not world.chunks.has(k):
+			stale.erase(k)
 
 
 func _show(r: Dictionary) -> void:
 	var t0 := Time.get_ticks_usec()
-	world.put(r)
 	var key: Vector2i = r["key"]
+	if int(r["ver"]) != int(ver.get(key, 0)):
+		# (a block changed while it was being made: once more)
+		stale[key] = true
+		if shown.has(key):
+			return
+	world.put(r)
+	seen_ver[key] = int(r["ver"])
 	if shown.has(key):
 		(shown[key] as Node).queue_free()
 	var mi := MeshInstance3D.new()
-	if (r["idx"] as PackedInt32Array).size() > 0:
-		var arr := []
-		arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = r["verts"]
-		arr[Mesh.ARRAY_COLOR] = r["cols"]
-		arr[Mesh.ARRAY_INDEX] = r["idx"]
-		var am := ArrayMesh.new()
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		mi.mesh = am
+	mi.mesh = _mesh_of(r)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = AT + Vector3(key.x, 0, key.y) * BlockWorld.CS * BlockWorld.B
 	add_child(mi)
 	shown[key] = mi
 	worst_us = maxi(worst_us, Time.get_ticks_usec() - t0)
+
+
+func _mesh_of(r: Dictionary) -> ArrayMesh:
+	if (r["idx"] as PackedInt32Array).is_empty():
+		return null
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = r["verts"]
+	arr[Mesh.ARRAY_COLOR] = r["cols"]
+	arr[Mesh.ARRAY_INDEX] = r["idx"]
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return am
+
+
+# ============================================================= blocks changing
+
+## A block breaks (AIR) or is placed, here and now: it's solid (or not) at
+## once, and shows a moment later. False: nothing changed.
+func change(c: Vector3i, id: int) -> bool:
+	if world == null or not world.set_block(c, id):
+		return false
+	var keys := []
+	for z in range(-1, 2):
+		for x in range(-1, 2):
+			var k := BlockWorld.key_of(c + Vector3i(x, 0, z))
+			if k not in keys:
+				keys.append(k)
+	job_n += 1
+	var all := 0
+	for k in keys:
+		ver[k] = int(ver.get(k, 0)) + 1
+		if not shown.has(k):
+			continue
+		var b := world.with_border(k)
+		if b.is_empty():
+			stale[k] = true
+			continue
+		all += 1
+		quick.append(WorkerThreadPool.add_task(_work_quick.bind(epoch, job_n, k, ver[k], b), true))
+	if all > 0:
+		jobs[job_n] = {"all": all, "got": []}
+	# hands that held on to it let go; one that's in the way of it does too
+	for h in player.hands:
+		if h.contact and h.col == col and absf(world.sample(h.anchor.x, h.anchor.y, h.anchor.z) - VRPlayer.HAND_R) > 0.03:
+			h.contact = false
+	# the EXIT sign doesn't float, or stand in a block
+	if sign != null and inside:
+		var s := world.block_of(sign.global_position + Vector3(0, 0.1, 0))
+		if absi(s.x - c.x) <= 1 and absi(s.z - c.z) <= 1 and (world.at(s.x, s.y - 1, s.z) == BlockWorld.AIR \
+				or world.at(s.x, s.y, s.z) != BlockWorld.AIR or world.at(s.x, s.y + 1, s.z) != BlockWorld.AIR):
+			var look: Vector3 = player.head_basis * Vector3(0, 0, -1)
+			look.y = 0.0
+			_plant_sign(player.head, look.normalized() if look.length() > 0.1 else Vector3(0, 0, -1), 3.0)
+	return true
+
+
+# --- in a room: the host keeps everyone's blocks. Someone who comes in asks for
+# all of them ("cbq" -> "cba"); whoever breaks or places one says so ("cb"), the
+# host tells everyone else, or says no when someone else was quicker ("cbn").
+
+## (hosting) who asked for the blocks, and how many changes they may still make
+## right now; (joined) do we have them all, and what came so far
+var told := {}
+var told_room := ""
+var budget := {}
+var have_all := false
+var coming: Array = []
+
+
+func _ask() -> void:
+	have_all = main.net.mode != Net.JOINED
+	coming.clear()
+	if not have_all:
+		main.net.send_event_host({"t": "cbq"})
+
+
+## You broke or placed one (was: what you broke).
+func tell(c: Vector3i, id: int, was: int) -> void:
+	if not main.net.in_room() or here_key != which():
+		return
+	if main.net.mode == Net.JOINED:
+		main.net.send_event_host({"t": "cb", "e": [c.x, c.y, c.z, id], "w": was})
+	else:
+		_pass_on(c, id, 0)
+
+
+func _pass_on(c: Vector3i, id: int, from: int) -> void:
+	for s in told.keys():
+		if not main.net.players.has(s):
+			told.erase(s)
+		elif s != from:
+			main.net.send_event_to(s, {"t": "cb", "e": [c.x, c.y, c.z, id]})
+
+
+## What's there in a world, also when it isn't the one you're in.
+func _now_at(st: Dictionary, c: Vector3i) -> int:
+	if world != null and is_same(st, here) and world.chunks.has(BlockWorld.key_of(c)):
+		return world.at(c.x, c.y, c.z)
+	var some: Dictionary = (st["edits"] as Dictionary).get(BlockWorld.key_of(c), {})
+	return int(some[c]) if some.has(c) else BlockWorld.made_at(_noises_of(st), c.x, c.y, c.z)
+
+
+func _noises_of(st: Dictionary) -> Array:
+	if not st.has("ns"):
+		st["ns"] = BlockWorld.noises(int(st["seed"]))
+	return st["ns"]
+
+
+func _set_in(st: Dictionary, c: Vector3i, id: int) -> void:
+	if world != null and is_same(st, here):
+		var was := world.at(c.x, c.y, c.z)
+		if change(c, id) and inside and world.middle(c).distance_to(player.head) < 25.0:
+			build.bits(c, was if id == BlockWorld.AIR else id, id == BlockWorld.AIR)
+	else:
+		BlockWorld.keep(st["edits"], _noises_of(st), c, id)
+
+
+## A place in a message, or null.
+static func _cell(e) -> Variant:
+	if typeof(e) != TYPE_ARRAY or (e as Array).size() != 4:
+		return null
+	for v in e:
+		if typeof(v) != TYPE_FLOAT and typeof(v) != TYPE_INT:
+			return null
+	var c := Vector3i(int(e[0]), int(e[1]), int(e[2]))
+	if absi(c.x) > 1000000 or absi(c.z) > 1000000 or c.y <= BlockWorld.BOTTOM or c.y > BlockWorld.HIGHEST or int(e[3]) < 0 or int(e[3]) > 3:
+		return null
+	return c
+
+
+## Hosting: someone in the room asks for the blocks, or changed one.
+func host_event(s: int, ev: Dictionary) -> void:
+	var p: Dictionary = main.net.players.get(s, {})
+	if not (Net._may_vent(p) or bool(p.get("pickles", false)) or bool(p.get("spirit", false)) or bool(p.get("fin_me", false))):
+		return
+	var st := store(which())
+	if told_room != which():
+		told.clear()
+		told_room = which()
+	if str(ev["t"]) == "cbq":
+		told[s] = true
+		var all := pack(st["edits"])
+		var parts := maxi(1, ceili(all.size() / float(PART)))
+		for i in range(parts):
+			var piece := all.slice(i * PART, (i + 1) * PART)
+			main.net.send_event_to(s, {"t": "cba", "i": i, "n": parts, "d": Marshalls.raw_to_base64(piece) if not piece.is_empty() else ""})
+		return
+	var c = _cell(ev.get("e"))
+	if c == null or not told.has(s):
+		return
+	# (only near where they are, and not faster than anyone can)
+	var id := int(ev["e"][3])
+	var h: Vector3 = (p.get("pose", {}) as Dictionary).get("h", Vector3.ZERO)
+	var mid := AT + (Vector3(c) + Vector3(0.5, 0.5, 0.5)) * BlockWorld.B
+	var left: Array = budget.get(s, [12.0, clock])
+	left[0] = minf(12.0, float(left[0]) + (clock - float(left[1])) * 8.0)
+	left[1] = clock
+	budget[s] = left
+	var was := _now_at(st, c)
+	if not holds(h) or h.distance_to(mid) > 6.0 or float(left[0]) < 1.0 or (id == BlockWorld.AIR) == (was == BlockWorld.AIR):
+		main.net.send_event_to(s, {"t": "cbn", "e": [c.x, c.y, c.z, was], "w": id})
+		return
+	left[0] = float(left[0]) - 1.0
+	_set_in(st, c, id)
+	_pass_on(c, id, s)
+
+
+## In someone's room: all the blocks, one that changed, or a no.
+func client_event(ev: Dictionary) -> void:
+	var st := store(which())
+	if str(ev["t"]) == "cba":
+		if int(ev.get("i", 0)) == 0:
+			coming.clear()
+		coming.append(str(ev.get("d", "")))
+		if coming.size() == int(ev.get("n", 1)):
+			var raw := PackedByteArray()
+			for d in coming:
+				if d != "":
+					raw.append_array(Marshalls.base64_to_raw(d))
+			coming.clear()
+			_take_all(st, raw)
+			have_all = true
+		return
+	var c = _cell(ev.get("e"))
+	if c == null or not have_all:
+		return
+	_set_in(st, c, int(ev["e"][3]))
+	if str(ev["t"]) == "cbn" and int(ev.get("w", 0)) in [1, 2, 3]:
+		# (someone was quicker: you keep the block you wanted to place)
+		st["bag"][int(ev["w"])] = int(st["bag"][int(ev["w"])]) + 1
+		build._paint()
+
+
+## All the changes in a world, 10 bytes each (x, z, y, kind), and back.
+const PART := 20000
+
+
+static func pack(edits: Dictionary) -> PackedByteArray:
+	var b := PackedByteArray()
+	for k in edits:
+		for c: Vector3i in edits[k]:
+			var o := b.size()
+			b.resize(o + 10)
+			b.encode_s32(o, c.x)
+			b.encode_s32(o + 4, c.z)
+			b[o + 8] = c.y
+			b[o + 9] = int(edits[k][c])
+	return b
+
+
+func _take_all(st: Dictionary, raw: PackedByteArray) -> void:
+	var edits: Dictionary = st["edits"]
+	var touched := {}
+	for k in edits:
+		touched[k] = true
+	edits.clear()
+	for o in range(0, raw.size() - 9, 10):
+		var c := Vector3i(raw.decode_s32(o), raw[o + 8], raw.decode_s32(o + 4))
+		if _cell([c.x, c.y, c.z, raw[o + 9]]) == null:
+			continue
+		var k := BlockWorld.key_of(c)
+		if not edits.has(k):
+			edits[k] = {}
+		edits[k][c] = int(raw[o + 9])
+		touched[k] = true
+	if world == null or not is_same(st, here):
+		return
+	# (what's there already is made again with them)
+	for k in touched:
+		for z in range(-1, 2):
+			for x in range(-1, 2):
+				var q: Vector2i = k + Vector2i(x, z)
+				ver[q] = int(ver.get(q, 0)) + 1
+				if world.chunks.has(q):
+					stale[q] = true
 
 
 ## The ground round a block is all there.
@@ -409,7 +728,6 @@ func enter() -> void:
 		_grow(4)
 		OS.delay_msec(2)
 	inside = true
-	used = true
 	main.dark(0.25)
 	sfx._play2d("whoosh", 0.6, 0.9)
 	var ph: Phys = player.phys
@@ -426,6 +744,7 @@ func enter() -> void:
 	var at := _on_top(start)
 	main.vents._move_to(at, Vector3(0, 0, -1))
 	_plant_sign(at, Vector3(0, 0, -1), 1.9)
+	build.start()
 	main.ui.toast("ShroomCraft BETA (EXIT is behind you)", Color("#8fd46c"))
 
 
@@ -449,6 +768,7 @@ func leave() -> void:
 ## Out, wherever you are now: the world goes, the sky's given back.
 func _out() -> void:
 	inside = false
+	build.stop()
 	player.phys_only = PackedInt32Array()
 	for i in sign_cols:
 		player.phys.set_box(i, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
@@ -587,8 +907,10 @@ func _make_sign() -> void:
 
 
 ## The sign stands behind you (as you look), on the ground, facing you: the
-## first spot that way that's about as high as where you are.
+## first spot that way that's about as high as where you are. (No room for it,
+## deep in a hole or a tunnel: it stays where it is.)
 func _plant_sign(from: Vector3, look: Vector3, far: float) -> void:
+	var first := sign == null
 	if sign == null:
 		_make_sign()
 	var me := world.block_of(from)
@@ -601,12 +923,17 @@ func _plant_sign(from: Vector3, look: Vector3, far: float) -> void:
 	var best := Vector3.INF
 	var worst := 1e9
 	for a in [0.0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0]:
-		for r in [far, far * 0.8, far * 1.25]:
+		for r in [far, far * 0.8, far * 1.25, 1.8]:
 			var q := from + Vector3(sin(back + float(a)), 0, cos(back + float(a))) * float(r)
 			var b := world.block_of(q)
-			var y := me.y + 3
-			while y > 0 and world.at(b.x, y, b.z) == BlockWorld.AIR:
-				y -= 1
+			# (its floor: down from as high as your head is, or up a few steps)
+			var y := me.y
+			if world.at(b.x, y, b.z) == BlockWorld.AIR:
+				while y > 0 and world.at(b.x, y, b.z) == BlockWorld.AIR:
+					y -= 1
+			else:
+				while y < me.y + 3 and world.at(b.x, y + 1, b.z) != BlockWorld.AIR:
+					y += 1
 			if world.at(b.x, y + 1, b.z) != BlockWorld.AIR or world.at(b.x, y + 2, b.z) != BlockWorld.AIR:
 				continue
 			var bad := absf(y - ground) + absf(float(a)) * 0.3
@@ -614,6 +941,9 @@ func _plant_sign(from: Vector3, look: Vector3, far: float) -> void:
 				worst = bad
 				best = Vector3(q.x, AT.y + (y + 1) * BlockWorld.B, q.z)
 	if best == Vector3.INF:
+		if not first:
+			sign_next = clock + 1.0
+			return
 		best = Vector3(from.x, AT.y + (ground + 1) * BlockWorld.B, from.z) + Vector3(sin(back), 0, cos(back)) * far
 	var to := Vector3(from.x - best.x, 0, from.z - best.z)
 	var face := Basis(Vector3.UP, atan2(to.x, to.z))
@@ -623,6 +953,28 @@ func _plant_sign(from: Vector3, look: Vector3, far: float) -> void:
 	for h in player.hands:
 		if h.contact and h.col in sign_cols:
 			h.contact = false
+
+
+## Is the EXIT sign where that block would go?
+func sign_at(c: Vector3i) -> bool:
+	if sign == null:
+		return false
+	var d := world.middle(c) - sign.global_position
+	return absf(d.x) < 0.75 and absf(d.z) < 0.75 and d.y > -0.05 and d.y < 1.55
+
+
+## Is the EXIT sign's board in front of what you point at?
+func sign_in_the_way(from: Vector3, way: Vector3, far: float) -> bool:
+	if sign == null:
+		return false
+	var inv := sign.global_transform.affine_inverse()
+	var p := inv * from
+	var w := inv.basis * way
+	if absf(w.z) < 1e-4:
+		return false
+	var t := -p.z / w.z
+	var q := p + w * t
+	return t > 0.0 and t < far and absf(q.x) < 0.44 and absf(q.y - SIGN_H) < 0.25
 
 
 func _poke(now: float) -> void:
@@ -674,9 +1026,10 @@ func update(dt: float, now: float) -> void:
 	_paint_sky()
 	var look: Vector3 = player.head_basis * Vector3(0, 0, -1)
 	look.y = 0.0
-	if sign != null and Vector2(sign.global_position.x - head.x, sign.global_position.z - head.z).length() > SIGN_FAR and look.length() > 0.2 \
+	if sign != null and sign.global_position.distance_to(head) > SIGN_FAR and look.length() > 0.2 and now >= sign_next \
 			and _ready_round(world.block_of(head), 0):
 		_plant_sign(head, look.normalized(), 4.0)
+	build.update(dt, now)
 	_poke(now)
 
 

@@ -430,7 +430,7 @@ func _place() -> void:
 
 func _fly() -> void:
 	var dir := Vector3.ZERO
-	if fly and not player.room_mode and not pointer_on() and _amount(1, &"trigger") > 0.5:
+	if fly and not player.room_mode and not pointer_on() and _amount(1, &"trigger") > 0.5 and not main.shroomcraft.uses(1, "trigger"):
 		dir = _aim(1)
 	# (the Modmenu set its own this frame: this adds to it)
 	player.fly_dir += dir
@@ -442,7 +442,7 @@ func _platforms(dt: float) -> void:
 	for side in range(2):
 		var want := false
 		if platforms and not player.room_mode:
-			want = _amount(side, &"grip") > 0.6
+			want = _amount(side, &"grip") > 0.6 and not main.shroomcraft.uses(side, "grip")
 			# X (left) or A (right) held a moment (A is GhostFuzz's while that's on)
 			var face := _pressed(side, &"ax_button") and not (side == 1 and ghost_a)
 			face_t[side] = (float(face_t[side]) + dt) if face else 0.0
@@ -487,7 +487,7 @@ func pointer_on() -> bool:
 ## The triggers: the pointer (right), then FLY (right), then TELEPORT (either).
 func _triggers() -> void:
 	for side in range(2):
-		var t := _amount(side, &"trigger") > 0.5
+		var t: bool = _amount(side, &"trigger") > 0.5 and not main.shroomcraft.uses(side, "trigger")
 		var down: bool = t and not trig_was[side]
 		trig_was[side] = t
 		var right_busy := side == 1 and (pointer_on() or fly)

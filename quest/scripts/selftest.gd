@@ -8691,14 +8691,28 @@ func _craft_check() -> Dictionary:
 	res["made"] = [c.shown.size(), c.order.size(), Time.get_ticks_msec() - t0, c.worst_us]
 	res["all_round_you"] = c.shown.size() >= c.order.size()
 	# only grass, dirt and stone
+	# (a column's last byte is how high its top block is)
 	var kinds := {}
+	var bare_dirt := 0
 	for k in w.chunks:
-		for q in w.chunks[k]:
-			kinds[q] = int(kinds.get(q, 0)) + 1
+		var bs: PackedByteArray = w.chunks[k]
+		for i in range(0, bs.size(), BlockWorld.H):
+			for y in range(BlockWorld.TOP):
+				kinds[bs[i + y]] = int(kinds.get(bs[i + y], 0)) + 1
+				bare_dirt += int(bs[i + y] == BlockWorld.DIRT and bs[i + y + 1] == BlockWorld.AIR)
 	var ids := kinds.keys()
 	ids.sort()
 	res["kinds"] = kinds
 	res["only_grass_dirt_stone"] = ids == [BlockWorld.AIR, BlockWorld.GRASS, BlockWorld.DIRT, BlockWorld.STONE] and ShroomCraft.tiles().get_layers() == 4
+	# (build 96) dirt never lies on top without grass, in any world
+	for s in range(12):
+		var piece: PackedByteArray = BlockWorld.build(s * 5231, Vector2i(s * 7 - 40, 31 - s * 5))["blocks"]
+		for i in range(0, piece.size(), BlockWorld.H):
+			for y in range(BlockWorld.H - 2):
+				bare_dirt += int(piece[i + y] == BlockWorld.DIRT and piece[i + y + 1] == BlockWorld.AIR)
+			bare_dirt += int(piece[i + piece[i + BlockWorld.TOP]] == BlockWorld.AIR)
+	res["bare_dirt_on_top"] = bare_dirt
+	res["dirt_on_top_has_grass"] = bare_dirt == 0
 	# the world generation: 16-bit, the same from the same seed, another from another
 	var one := BlockWorld.build(1234, Vector2i(3, -2))
 	var again := BlockWorld.build(1234, Vector2i(3, -2))
@@ -8728,10 +8742,7 @@ func _craft_check() -> Dictionary:
 	for k in w.chunks:
 		var bs: PackedByteArray = w.chunks[k]
 		for i in range(0, bs.size(), BlockWorld.H * 5):
-			var top := BlockWorld.H - 1
-			while top > 0 and bs[i + top] == BlockWorld.AIR:
-				top -= 1
-			for y in range(1, top):
+			for y in range(1, bs[i + BlockWorld.TOP]):
 				caves += int(bs[i + y] == BlockWorld.AIR)
 	res["cave_blocks"] = caves
 	res["there_are_caves"] = caves > 50
@@ -8800,7 +8811,7 @@ func _craft_check() -> Dictionary:
 		var z := c.start.z + (i / 60) * 9 - 270
 		var h := BlockWorld.height(w.ns, x, z)
 		var rise := BlockWorld.height(w.ns, x, z - 9) - h
-		if rise > most and rise < 11 and BlockWorld.top_kind(w.ns, x, z) == BlockWorld.GRASS:
+		if rise > most and rise < 11 and BlockWorld.made_at(w.ns, x, h, z) == BlockWorld.GRASS:
 			most = rise
 			up_at = Vector3i(x, h, z)
 	P.rig_basis = Basis.IDENTITY
@@ -8867,6 +8878,7 @@ func _craft_check() -> Dictionary:
 	res["far"] = [snappedf(P.head.x - from.x, 1.0), c.shown.size(), far_off, snappedf(worst, 0.1), gap]
 	res["it_goes_on"] = P.head.x - from.x > 100.0 and gap == 0 and far_off <= ShroomCraft.GONE and c.shown.size() < 240 and w.chunks.size() == c.shown.size()
 	res["exit_comes_along"] = worst < ShroomCraft.SIGN_FAR + 3.0
+	res.merge(_craft_build_check(c))
 	# out through the bottom (NOCLIP): back on top
 	P.rig_pos = ShroomCraft.AT + Vector3(5, -9, 5) - P.rig_basis * P.head_local
 	c.update(DT, now)
@@ -8905,7 +8917,6 @@ func _craft_check() -> Dictionary:
 	now += 0.5
 	head = P.rig_pos + P.rig_basis * P.head_local
 	res["exit_works"] = not c.inside and t.inside and head.distance_to(at_btn) < 2.2 and c.sign == null and P.phys_only.is_empty()
-	res["not_the_same_world_twice"] = c.world != null and c.world != w
 	t.leave()
 	c.update(DT, now)
 	res["gone_when_you_leave"] = c.world == null and c.shown.is_empty() and not v.hidden()
@@ -8917,17 +8928,17 @@ func _craft_check() -> Dictionary:
 	var keep := [net.mode, net.my_id, net.host_id]
 	net.mode = Net.HOSTING
 	net.my_id = "room-a"
-	var host_seed := c._which_seed()
+	var host_seed := int(c.store(c.which())["seed"])
 	c._tick(0.0)
 	var host_time := c.time
 	net.mode = Net.JOINED
 	net.my_id = "someone"
 	net.host_id = "room-a"
-	var join_seed := c._which_seed()
+	var join_seed := int(c.store(c.which())["seed"])
 	c._tick(0.0)
 	res["a_room_shares_it"] = host_seed == join_seed and absf(host_time - c.time) < 0.01
 	net.host_id = "room-b"
-	res["another_room_another_world"] = c._which_seed() != host_seed
+	res["another_room_another_world"] = int(c.store(c.which())["seed"]) != host_seed
 	net.mode = keep[0]
 	net.my_id = keep[1]
 	net.host_id = keep[2]
@@ -8997,11 +9008,312 @@ func _craft_check() -> Dictionary:
 	return res
 
 
+## Its trigger, grip and Y, by hand (what: "0:by_button", "1:trigger", ...), for
+## a while.
+func _craft_hold(c: ShroomCraft, what: Dictionary, seconds: float) -> void:
+	var f := CraftBuild.keys(false, false, false)
+	f.merge(what, true)
+	c.build.fake = f
+	for i in range(maxi(1, int(round(seconds / DT)))):
+		P.update_vr(DT, now)
+		c.update(DT, now)
+		now += DT
+
+
+## What you see is all made (nothing on its way).
+func _craft_settle(c: ShroomCraft) -> void:
+	var t0 := Time.get_ticks_msec()
+	while (not c.jobs.is_empty() or not c.stale.is_empty() or not c.busy.is_empty() or c.full_at != c._here()) and Time.get_ticks_msec() - t0 < 15000:
+		c._grow(6)
+		OS.delay_msec(1)
+
+
+## Is what you see of the pieces round here just what's there now? (Made again
+## from nothing, and compared.)
+func _craft_looks_right(c: ShroomCraft, keys: Array) -> bool:
+	_craft_settle(c)
+	for k in keys:
+		var fresh := BlockWorld.build(c.world.seed_num, k, c.world.changed_near(k))
+		if fresh["blocks"] != c.world.chunks[k]:
+			return false
+		var am := (c.shown[k] as MeshInstance3D).mesh as ArrayMesh
+		var ar := am.surface_get_arrays(0)
+		if ar[Mesh.ARRAY_VERTEX] != fresh["verts"] or ar[Mesh.ARRAY_INDEX] != fresh["idx"]:
+			return false
+	return true
+
+
+## (build 96) Breaking, placing and the inventory (you're in ShroomCraft).
+func _craft_build_check(c: ShroomCraft) -> Dictionary:
+	var res := {}
+	var w := c.world
+	var b := c.build
+	var ph: Phys = m.level.phys
+	var lst := PackedInt32Array([c.col])
+	var bag: Array = c.here["bag"]
+	var stand := func(col: Vector3i) -> void:
+		P.rig_basis = Basis.IDENTITY
+		P.yaw = 0.0
+		P.head_basis_local = Basis.IDENTITY
+		P.hands[0].local = Vector3(-0.3, 1.35, -0.3)
+		# (the right one's up, pointing)
+		P.hands[1].local = Vector3(0.3, 1.7, -0.3)
+		P.rig_pos = c._on_top(Vector3i(col.x, 0, col.z)) - P.head_local
+		P.vel = Vector3.ZERO
+		P.reset_hands()
+	c.leave()
+	m.test_place.press("craft")
+	w = c.world
+	stand.call(c.start)
+	_craft_hold(c, {}, 1.5)
+	_craft_settle(c)
+	res["empty_at_first"] = bag == [0, 0, 0, 0] and int(c.here["held"]) == 0 and b.in_hand == null
+	# nothing to place yet: it says so
+	b.test_aim[1] = Vector3(0.15, -1.0, -0.5)
+	_craft_hold(c, {"1:grip": 1.0}, 0.1)
+	res["nothing_to_place_yet"] = m.ui.toast_text == "Break a block first" and b.placed_n == 0
+	_craft_hold(c, {}, 0.6)
+	# the block the right hand points at, with a line round it
+	var got: Dictionary = b.hit[1]
+	res["points_at_a_block"] = not got.is_empty() and w.at(got["c"].x, got["c"].y, got["c"].z) == BlockWorld.GRASS and got["n"] == Vector3i.UP
+	if not res["points_at_a_block"]:
+		return res
+	var cell: Vector3i = got["c"]
+	res["line_round_it"] = b.over[1].visible and b.over[1].global_position.distance_to(w.middle(cell)) < 0.001
+	# hold the trigger: it cracks, then it's gone, and it's yours
+	_craft_hold(c, {"1:trigger": 1.0}, float(CraftBuild.TIME[1]) - 0.1)
+	res["cracks_first"] = w.at(cell.x, cell.y, cell.z) == BlockWorld.GRASS and float(b.over_mat[1].get_shader_parameter("broken")) > 0.6
+	_craft_hold(c, {"1:trigger": 1.0}, 0.14)
+	_craft_hold(c, {}, 0.05)
+	var mid := w.middle(cell)
+	res["it_breaks"] = w.at(cell.x, cell.y, cell.z) == BlockWorld.AIR and ph.sdf(mid.x, mid.y, mid.z, lst) > 0.2 and b.broken_n == 1
+	res["its_yours"] = bag == [0, 1, 0, 0] and int(c.here["held"]) == BlockWorld.GRASS and b.in_hand.visible
+	res["dirt_under_it"] = w.at(cell.x, cell.y - 1, cell.z) == BlockWorld.DIRT
+	res["you_see_the_hole"] = _craft_looks_right(c, [BlockWorld.key_of(cell)])
+	# grip: it goes back where you point (into the hole)
+	_craft_hold(c, {}, 0.3)
+	var into: Vector3i = (b.hit[1]["c"] as Vector3i) + (b.hit[1]["n"] as Vector3i) if not (b.hit[1] as Dictionary).is_empty() else Vector3i.ZERO
+	_craft_hold(c, {"1:grip": 1.0}, 0.4)
+	res["you_place_it"] = b.placed_n == 1 and w.at(into.x, into.y, into.z) == BlockWorld.GRASS and bag == [0, 0, 0, 0] and not b.in_hand.visible
+	var im := w.middle(into)
+	res["its_solid"] = ph.sdf(im.x, im.y, im.z, lst) < -0.2
+	res["you_see_it"] = _craft_looks_right(c, [BlockWorld.key_of(into)])
+	_craft_hold(c, {}, 0.1)
+	# one squeeze, one block; none left: it says so
+	b.said_at = -99.0
+	_craft_hold(c, {"1:grip": 1.0}, 0.1)
+	res["only_what_you_have"] = b.placed_n == 1 and m.ui.toast_text == "Break a block first"
+	_craft_hold(c, {}, 0.1)
+	# never where your head is, or the EXIT sign
+	bag[3] = 9
+	c.here["held"] = 3
+	var hb := w.block_of(P.head)
+	res["not_in_your_head"] = b.somebody_in(hb) and not b.somebody_in(hb + Vector3i(0, 4, 0))
+	res["not_in_the_exit"] = c.sign_at(w.block_of(c.sign.global_position + Vector3(0, 0.2, 0)))
+	# stone takes longer than dirt; the very bottom doesn't break
+	res["stone_takes_longer"] = float(CraftBuild.TIME[3]) > float(CraftBuild.TIME[2]) * 1.5
+	res["the_bottom_stays"] = not c.change(Vector3i(cell.x, 0, cell.z), BlockWorld.AIR) and not c.change(Vector3i(cell.x, BlockWorld.HIGHEST + 1, cell.z), BlockWorld.STONE) \
+		and c.change(Vector3i(cell.x, BlockWorld.HIGHEST, cell.z), BlockWorld.STONE) and c.change(Vector3i(cell.x, BlockWorld.HIGHEST, cell.z), BlockWorld.AIR)
+	# Y: the inventory, with all three and how many
+	bag[1] = 24
+	bag[2] = 0
+	bag[3] = 130
+	res["closed_at_first"] = not b.open
+	_craft_hold(c, {"0:by_button": true}, 0.1)
+	_craft_hold(c, {}, 0.1)
+	res["y_opens_the_inventory"] = b.open and b.panel.visible and m.ui.hide_watch
+	var words := b.panel.find_children("*", "Label3D", true, false).map(func(l) -> String: return l.text)
+	res["inventory_says"] = words
+	res["shows_what_you_have"] = "INVENTORY" in words and "Grass" in words and "Dirt" in words and "Stone" in words and "24" in words and "0" in words and "130" in words
+	# touch one with your right hand: that's what you place now
+	var at_slot := func(k: int) -> Vector3: return b.panel.global_transform * Vector3(float(b.slots[k]["x"]), 0.0, 0.03)
+	b.fake_hands = [P.hands[0].pos, at_slot.call(0) + Vector3(0, 0.5, 0)]
+	_craft_hold(c, {}, 0.1)
+	b.fake_hands = [P.hands[0].pos, at_slot.call(0)]
+	_craft_hold(c, {}, 0.05)
+	res["touch_picks_grass"] = int(c.here["held"]) == 1
+	b.fake_hands = [P.hands[0].pos, at_slot.call(2)]
+	_craft_hold(c, {}, 0.05)
+	res["touch_picks_stone"] = int(c.here["held"]) == 3 and b.in_hand.visible
+	# (at the inventory your trigger breaks nothing)
+	var n0 := b.broken_n
+	_craft_hold(c, {"1:trigger": 1.0}, 1.2)
+	res["no_breaking_at_the_inventory"] = b.broken_n == n0
+	b.fake_hands = []
+	_craft_hold(c, {}, 0.1)
+	# Y with A or B is another menu; Y closes it; another menu closes it too
+	_craft_hold(c, {"0:by_button": true, "1:ax_button": true}, 0.1)
+	_craft_hold(c, {}, 0.1)
+	res["not_with_other_buttons"] = b.open
+	_craft_hold(c, {"0:by_button": true}, 0.1)
+	_craft_hold(c, {}, 0.1)
+	res["y_closes_it"] = not b.open and not b.panel.visible and not m.ui.hide_watch
+	b.set_open(true)
+	m.console.set_open(true)
+	res["one_menu_at_a_time"] = m.console.open and not b.open
+	m.console.set_open(false)
+	# FLY's trigger: it's for blocks while you point at one, for flying when not
+	b.test_aim[1] = Vector3(0, -1, -0.4)
+	_craft_hold(c, {}, 0.3)
+	_craft_hold(c, {"1:trigger": 1.0}, 0.06)
+	var on_block := c.uses(1, "trigger")
+	_craft_hold(c, {}, 0.06)
+	b.test_aim[1] = Vector3(0, 1, 0)
+	_craft_hold(c, {"1:trigger": 1.0}, 0.06)
+	res["fly_when_you_point_at_the_sky"] = on_block and not c.uses(1, "trigger")
+	_craft_hold(c, {}, 0.06)
+	# the block you stand on breaks: down you go
+	b.test_aim[1] = Vector3.ZERO
+	stand.call(c.start + Vector3i(3, 0, 0))
+	_craft_hold(c, {}, 0.8)
+	var under := w.block_of(P.head)
+	under.y = w.top_at(under.x, under.z)
+	var y0 := P.head.y
+	for k in range(3):
+		c.change(under - Vector3i(0, k, 0), BlockWorld.AIR)
+	P.hands[0].local = Vector3(-0.1, 1.9, -0.1)
+	P.hands[1].local = Vector3(0.1, 1.9, -0.1)
+	_craft_hold(c, {}, 1.2)
+	res["you_fall_in"] = snappedf(y0 - P.head.y, 0.1)
+	res["down_you_go"] = y0 - P.head.y > 1.5 and ph.sdf(P.head.x, P.head.y, P.head.z, lst) > VRPlayer.HEAD_R - 0.03
+	# deep down in a shaft there's no room for the EXIT sign: it isn't put in the
+	# rock; with a bit of room it comes
+	var pit := c.start + Vector3i(-4, 0, 3)
+	pit.y = w.top_at(pit.x, pit.z)
+	for y in range(1, pit.y + 1):
+		c.change(Vector3i(pit.x, y, pit.z), BlockWorld.AIR)
+	var in_rock := func() -> bool:
+		var s := w.block_of(c.sign.global_position + Vector3(0, 0.1, 0))
+		return w.at(s.x, s.y, s.z) != BlockWorld.AIR or w.at(s.x, s.y + 1, s.z) != BlockWorld.AIR
+	P.rig_pos = w.middle(Vector3i(pit.x, 1, pit.z)) - P.head_local
+	P.vel = Vector3.ZERO
+	P.reset_hands()
+	c.sign.global_position += Vector3(30, 0, 0)
+	c.sign_next = 0.0
+	_craft_hold(c, {}, 1.3)
+	res["exit_not_in_the_rock"] = c.sign.global_position.distance_to(P.head) > 20.0
+	for x in range(-4, 5):
+		for y in range(1, 4):
+			for z in range(-4, 5):
+				c.change(Vector3i(pit.x + x, y, pit.z + z), BlockWorld.AIR)
+	_craft_hold(c, {}, 1.3)
+	res["exit_comes_with_some_room"] = c.sign.global_position.distance_to(P.head) < 6.0 and not in_rock.call()
+	# lots at once, all over, at the pieces' edges too: what you see is right
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 11
+	for i in range(260):
+		var q := c.start + Vector3i(rnd.randi_range(-14, 14), 0, rnd.randi_range(-14, 14))
+		q.y = maxi(1, w.top_at(q.x, q.z) + rnd.randi_range(-3, 1))
+		c.change(q, 0 if rnd.randf() < 0.55 else rnd.randi_range(1, 3))
+	var near := []
+	for z in range(-1, 2):
+		for x in range(-1, 2):
+			near.append(BlockWorld.key_of(c.start) + Vector2i(x, z))
+	var changes := 0
+	for k in w.edits:
+		changes += (w.edits[k] as Dictionary).size()
+	res["changes"] = changes
+	res["lots_at_once_look_right"] = changes > 100 and _craft_looks_right(c, near)
+	# sent to someone and back: the same
+	var raw := ShroomCraft.pack(w.edits)
+	var again := {"seed": w.seed_num, "edits": {}, "bag": [0, 0, 0, 0], "held": 0}
+	c._take_all(again, raw)
+	var same := raw.size() == changes * 10
+	for k in w.edits:
+		same = same and ((w.edits[k] as Dictionary).is_empty() or again["edits"].get(k, {}) == w.edits[k])
+	res["everyone_gets_them_all"] = same
+	# far away and back, and out through EXIT and in again: all still there
+	var keep_edits := raw
+	var keep_seed := w.seed_num
+	stand.call(c.start + Vector3i(260, 0, 40))
+	_craft_hold(c, {}, 0.1)
+	_craft_settle(c)
+	var gone_far := not w.chunks.has(BlockWorld.key_of(c.start))
+	stand.call(c.start)
+	_craft_hold(c, {}, 0.1)
+	_craft_settle(c)
+	res["there_when_you_come_back"] = gone_far and _craft_looks_right(c, near) and ShroomCraft.pack(w.edits) == keep_edits
+	c.leave()
+	res["gone_from_your_hands"] = not b.in_hand.is_visible_in_tree() or not b.in_hand.visible
+	m.test_place.leave()
+	c.update(DT, now)
+	m.test_place.enter()
+	m.test_place.press("craft")
+	_craft_settle(c)
+	res["the_same_world_next_time"] = c.world.seed_num == keep_seed and ShroomCraft.pack(c.world.edits) == keep_edits and c.here["bag"] == [0, 24, 0, 130] \
+		and _craft_looks_right(c, near)
+	# with a computer's keys: click breaks, right click places
+	res.merge(_craft_desk_check(c))
+	stand.call(c.start)
+	_craft_hold(c, {}, 0.2)
+	b.fake = CraftBuild.keys(false, false, false)
+	return res
+
+
+func _craft_desk_check(c: ShroomCraft) -> Dictionary:
+	var res := {}
+	var b := c.build
+	var keep: String = m.mode
+	m.mode = "desktop"
+	P.desk_body = c._on_top(c.start) - Vector3(0, VRPlayer.DESK_EYE, 0)
+	P.vel = Vector3.ZERO
+	var run := func(left: bool, right: bool, y: bool, seconds: float) -> void:
+		b.fake = CraftBuild.keys(left, right, y)
+		for i in range(maxi(1, int(round(seconds / DT)))):
+			P.update_desktop(DT, now, {"fwd": 0.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": left, "yaw": 0.4, "pitch": -0.9, "down": false})
+			c.update(DT, now)
+			now += DT
+	run.call(false, false, false, 1.0)
+	var got: Dictionary = b.hit[1]
+	res["desk_points_at"] = not got.is_empty()
+	if got.is_empty():
+		m.mode = keep
+		return res
+	var cell: Vector3i = got["c"]
+	var n0 := b.broken_n
+	run.call(true, false, false, 1.1)
+	run.call(false, false, false, 0.2)
+	res["click_breaks"] = b.broken_n > n0 and c.world.at(cell.x, cell.y, cell.z) == BlockWorld.AIR
+	c.here["held"] = 3
+	c.here["bag"][3] = 5
+	var p0 := b.placed_n
+	run.call(false, true, false, 0.2)
+	res["right_click_places"] = b.placed_n == p0 + 1 and int(c.here["bag"][3]) == 4
+	run.call(false, false, true, 0.1)
+	run.call(false, false, false, 0.1)
+	res["y_key_opens"] = b.open
+	run.call(false, false, true, 0.1)
+	run.call(false, false, false, 0.1)
+	res["y_key_closes"] = not b.open
+	m.mode = keep
+	return res
+
+
 ## (build 95) ShroomCraft live, between two copies over a local message board:
 ## Pickles (the joiner) goes in and vanishes for the host (the owner), then the
 ## host goes in too: the same world, the same time of day, and they see each
 ## other there.
 ##   live.sh mp16, with --ownerfile=PATH
+## (build 96) ...and they build there together: what one breaks or places, the
+## other sees; the host keeps it all while it's outside, says no to whoever
+## came second or reaches too far; and it's all there for who comes back in.
+func _mp16_cells(c: ShroomCraft) -> Array:
+	# (the same for both: from the world as it was made)
+	var out := []
+	for q in [[2, -2], [-2, -2], [2, 2], [-2, 1], [1, -3]]:
+		var x: int = c.start.x + int(q[0])
+		var z: int = c.start.z + int(q[1])
+		out.append(Vector3i(x, BlockWorld.height(c.world.ns, x, z), z))
+	return out
+
+
+func _mp16_place(c: ShroomCraft, on: Vector3i, kind: int) -> void:
+	c.here["bag"][kind] = 3
+	c.here["held"] = kind
+	c.build.hit[1] = {"c": on, "n": Vector3i.UP, "d": 1.0}
+	c.build._place(1, now)
+
+
 func _mp16_host() -> Dictionary:
 	var res := {}
 	var net: Net = m.net
@@ -9024,15 +9336,33 @@ func _mp16_host() -> Dictionary:
 	res["they_vanish_in_there"] = _mp2_run(40.0, func() -> bool:
 		var av: RemoteAvatar = net.avatars.get(s)
 		return av != null and not av.visible and bool(net.players[s].get("vents", false)) and ShroomCraft.holds(them.call()))
-	_mp2_run(2.0)
+	# (build 96) they broke one while we're still outside: we keep it for them
+	var st := func() -> Dictionary: return c.store(c.which())
+	res["kept_while_im_outside"] = _mp2_run(15.0, func() -> bool:
+		return st.call()["edits"].values().any(func(e: Dictionary) -> bool: return not e.is_empty()))
+	_mp2_run(1.0)
 	m.test_place.enter()
 	m.test_place.press("craft")
 	res["im_in"] = c.inside
+	var cells := _mp16_cells(c)
+	_mp2_run(0.5)
+	res["i_see_their_hole"] = c.world.at(cells[0].x, cells[0].y, cells[0].z) == BlockWorld.AIR
 	res["i_see_them_in_there"] = _mp2_run(10.0, func() -> bool:
 		var av: RemoteAvatar = net.avatars.get(s)
 		return av != null and av.visible and av.sph_pos[0].distance_to(P.head) < 4.0)
 	res["seed"] = c.world.seed_num if c.world else -1
 	res["time_is_right"] = absf(c.time - fposmod(m.identity.now_unix() / ShroomCraft.DAY_LEN, 1.0)) < 0.002
+	# we place a stone and break a block; they see it, then try things
+	_mp16_place(c, cells[1], BlockWorld.STONE)
+	c.build._break(cells[2], 1)
+	var up: Vector3i = cells[1] + Vector3i.UP
+	res["my_stone"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE and int(c.here["bag"][3]) == 2
+	res["i_see_their_dirt"] = _mp2_run(20.0, func() -> bool: return c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.DIRT)
+	_mp2_run(4.0)
+	res["my_stone_stays"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE
+	var far_x: int = cells[4].x + 60
+	var far_one := Vector3i(far_x, BlockWorld.height(c.world.ns, far_x, cells[4].z), cells[4].z)
+	res["not_from_far_away"] = not (st.call()["edits"].get(BlockWorld.key_of(far_one), {}) as Dictionary).has(far_one)
 	_mp2_run(6.0)
 	c.leave()
 	res["back_in_test"] = m.test_place.inside
@@ -9081,9 +9411,45 @@ func _mp16_join() -> Dictionary:
 	res["im_in"] = c.inside
 	res["seed"] = c.world.seed_num if c.world else -1
 	res["time_is_right"] = absf(c.time - fposmod(m.identity.now_unix() / ShroomCraft.DAY_LEN, 1.0)) < 0.002
+	# (build 96) we break a block while the host's still outside
+	var cells := _mp16_cells(c)
+	_mp2_run(1.5)
+	res["have_them_all"] = c.have_all
+	c.build._break(cells[0], 1)
+	res["i_broke_one"] = c.world.at(cells[0].x, cells[0].y, cells[0].z) == BlockWorld.AIR and int(c.here["bag"][1]) == 1
 	res["the_host_comes_in"] = _mp2_run(30.0, func() -> bool:
 		return net.avatars.has(0) and net.avatars[0].visible and net.avatars[0].sph_pos[0].distance_to(P.head) < 4.0)
 	res["we_stand_on_the_same_ground"] = absf(net.avatars[0].sph_pos[0].y - P.head.y) < 0.5 if net.avatars.has(0) else false
+	# their stone, and the block they broke
+	var up: Vector3i = cells[1] + Vector3i.UP
+	res["i_see_their_stone"] = _mp2_run(20.0, func() -> bool: return c.world.at(up.x, up.y, up.z) == BlockWorld.STONE)
+	res["i_see_their_hole"] = _mp2_run(5.0, func() -> bool: return c.world.at(cells[2].x, cells[2].y, cells[2].z) == BlockWorld.AIR)
+	# (as if we hadn't seen their stone yet: they were quicker, we keep our dirt)
+	c.change(up, BlockWorld.AIR)
+	_mp16_place(c, cells[1], BlockWorld.DIRT)
+	var tried := c.world.at(up.x, up.y, up.z) == BlockWorld.DIRT and int(c.here["bag"][2]) == 2
+	res["who_came_first_stays"] = tried and _mp2_run(8.0, func() -> bool:
+		return c.world.at(up.x, up.y, up.z) == BlockWorld.STONE and int(c.here["bag"][2]) == 3)
+	# one far away from us isn't taken
+	var x: int = cells[4].x + 60
+	net.send_event_host({"t": "cb", "e": [x, BlockWorld.height(c.world.ns, x, cells[4].z), cells[4].z, 0], "w": 1})
+	_mp2_run(0.5)
+	# and one they see
+	_mp16_place(c, cells[3], BlockWorld.DIRT)
+	_mp2_run(1.0)
+	# out and in again: it's all there
+	c.leave()
+	m.test_place.leave()
+	c.update(DT, now)
+	_mp2_run(0.5)
+	v.enter()
+	v.go_test()
+	m.test_place.press("craft")
+	res["all_there_again"] = _mp2_run(6.0, func() -> bool:
+		return c.have_all and c.world.at(up.x, up.y, up.z) == BlockWorld.STONE and c.world.at(cells[2].x, cells[2].y, cells[2].z) == BlockWorld.AIR \
+			and c.world.at(cells[0].x, cells[0].y, cells[0].z) == BlockWorld.AIR and c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.DIRT)
+	_mp2_run(0.5)
+	res["and_you_see_it"] = _craft_looks_right(c, [BlockWorld.key_of(up), BlockWorld.key_of(cells[2])])
 	res["the_host_goes_again"] = _mp2_run(30.0, func() -> bool:
 		return net.avatars.has(0) and net.avatars[0].sph_pos[0].distance_to(P.head) > 100.0)
 	c.leave()

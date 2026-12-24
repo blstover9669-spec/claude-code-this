@@ -526,6 +526,9 @@ func _desk_input() -> void:
 		# the right trigger (pointer, teleport), V holds a platform under you
 		devmenu.fake = _devmenu_keys(Input.is_key_pressed(KEY_B) and not typing_name and not dev_typing,
 			looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), Input.is_key_pressed(KEY_V) and not typing_name)
+	# (build 96) ShroomCraft: click breaks, right click places, Y is the inventory
+	shroomcraft.build.fake = CraftBuild.keys(bool(desk["reach"]), looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
+		Input.is_key_pressed(KEY_Y) and not typing_name and not dev_typing)
 
 
 ## (V2.9.2, shots) The littlest mushroom ahead of the spawn (to make huge).
@@ -555,7 +558,7 @@ func open_menus() -> Array:
 		out.append([devmenu.panel, -1, 0.62])
 	if rolegiver and rolegiver.open and rolegiver.panel and not rolegiver.flat:
 		out.append([rolegiver.panel, -1, 0.55])
-	for p in [modmenu, console, budget, testing, advmenu]:
+	for p in [modmenu, console, budget, testing, advmenu, shroomcraft.build if shroomcraft else null]:
 		if p != null and p.open and p.panel != null:
 			out.append([p.panel, 0, 0.35])
 	return out
@@ -1213,6 +1216,10 @@ func _build() -> void:
 	shroomcraft = ShroomCraft.new()
 	add_child(shroomcraft)
 	shroomcraft.setup(self)
+	# (one menu on your left hand at a time: ShroomCraft's inventory too)
+	for o in [console, budget, testing, modmenu, advmenu]:
+		if o != null:
+			o.others.append(shroomcraft.build)
 	load_profile()
 	og_stand = OGStand.new()
 	add_child(og_stand)
@@ -1695,7 +1702,7 @@ func step(dt: float, now: float) -> void:
 	elif mode == "desktop":
 		_desk_input()
 		_menus_step(dt, now)
-		player.desk_panel = console.open or budget.open or testing.open or modmenu.open or (advmenu != null and advmenu.open)
+		player.desk_panel = console.open or budget.open or testing.open or modmenu.open or (advmenu != null and advmenu.open) or shroomcraft.build.open
 		var wview: String = wardrobe.view if player.room_mode and wardrobe.active else ""
 		if player.room_mode and wardrobe.active and (not desk_room_was or (desk_view_was == "tos") != (wview == "tos")):
 			# the dark room's keys are straight ahead (look a bit lower at the rules)
@@ -1705,7 +1712,7 @@ func step(dt: float, now: float) -> void:
 		if wview != desk_view_was:
 			desk_view_was = wview
 			_desk_hint(wview)
-		var pressed_now := ui.presses + wardrobe.presses + testing.presses + server_board.presses
+		var pressed_now := ui.presses + wardrobe.presses + testing.presses + server_board.presses + shroomcraft.build.presses
 		if not bool(desk["reach"]):
 			desk_press_mark = pressed_now
 			player.desk_freeze = false
@@ -2058,6 +2065,30 @@ func _fast_forward(seconds: float) -> void:
 			b.update(dt, clock)
 		Bot.separate(bots)
 		game.update(dt, clock)
+
+
+## (pictures) A little house of blocks, its door toward you.
+func _shot_house(at: Vector3i) -> void:
+	var w := shroomcraft.world
+	var y0 := w.top_at(at.x, at.z) + 1
+	for x in range(-3, 4):
+		for z in range(-6, 0):
+			for y in range(0, 7):
+				var c := Vector3i(at.x + x, y0 + y, at.z + z)
+				var edge := absi(x) == 3 or z == -6 or z == -1
+				var id := BlockWorld.AIR
+				if y < 4 and edge:
+					id = BlockWorld.STONE
+					if (x == 0 and z == -1 and y < 3) or (y in [1, 2] and ((absi(x) == 3 and z in [-3, -4]) or (absi(x) == 2 and z == -1 and y == 2))):
+						id = BlockWorld.AIR
+				elif y >= 4 and y - 4 <= 3 - absi(x):
+					id = BlockWorld.DIRT if y - 4 == 3 - absi(x) or z == -6 or z == -1 else BlockWorld.AIR
+				shroomcraft.change(c, id)
+	for i in range(200):
+		shroomcraft._grow(4)
+		OS.delay_msec(2)
+		if shroomcraft.jobs.is_empty():
+			break
 
 
 func _look(from: Vector3, at: Vector3) -> void:
@@ -2837,18 +2868,21 @@ func _setup_shot() -> void:
 		"craft":
 			# (build 95) in ShroomCraft: --day=0..1 (the time), --seed=, --turn=
 			# (which way you look, degrees), --tip= (up or down), --up= (blocks
-			# over the ground), --go=x,z (blocks from the start)
+			# over the ground), --go=x,z (blocks from the start); (build 96)
+			# --bag=grass,dirt,stone (how many you have), --held=1..3, --inv (the
+			# inventory's open), --dig=0..1 (a block that far broken), --house
 			mode = "vrsim"
 			roles.role = {"role": "MODERATOR"}
 			player.visible = true
 			player.needs_spawn = false
 			player.head_local = Vector3(0, 1.6, 0)
-			var opt := {"day": "0.2", "seed": "4711", "turn": "0", "tip": "-6", "up": "1.6", "go": "0,0"}
+			var opt := {"day": "0.2", "seed": "4711", "turn": "0", "tip": "-6", "up": "1.6", "go": "0,0", "bag": "0,0,0", "held": "0", "dig": "-1"}
 			for a in args:
 				for k in opt:
 					if a.begins_with("--%s=" % k):
 						opt[k] = a.substr(k.length() + 3)
-			shroomcraft._new_world(int(opt["seed"]))
+			shroomcraft.stores["solo"] = {"seed": int(opt["seed"]) & 0xffff, "edits": {}, "bag": [0, 0, 0, 0], "held": 0}
+			shroomcraft._new_world("solo")
 			var go: PackedStringArray = String(opt["go"]).split(",")
 			shroomcraft.start += Vector3i(int(go[0]), 0, int(go[1]))
 			shroomcraft.enter()
@@ -2857,6 +2891,14 @@ func _setup_shot() -> void:
 			while shroomcraft.shown.size() < shroomcraft.order.size():
 				shroomcraft._grow(20)
 				OS.delay_msec(1)
+			if "--house" in args:
+				_shot_house(st0 + Vector3i(0, 0, -9))
+			var bag0: PackedStringArray = String(opt["bag"]).split(",")
+			for i in range(3):
+				shroomcraft.here["bag"][i + 1] = int(bag0[i])
+			shroomcraft.here["held"] = int(opt["held"])
+			var inv0 := "--inv" in args
+			var dig0 := float(opt["dig"])
 			var eye0 := ShroomCraft.AT + Vector3(st0.x + 0.5, shroomcraft.world.top_at(st0.x, st0.z) + 1.0 + float(opt["up"]), st0.z + 0.5) * BlockWorld.B
 			var look10 := Basis.from_euler(Vector3(deg_to_rad(float(opt["tip"])), deg_to_rad(float(opt["turn"])), 0))
 			sim_step = func(_t: float, _dt: float) -> void:
@@ -2869,6 +2911,19 @@ func _setup_shot() -> void:
 					var side := -1.0 if h.side == 0 else 1.0
 					h.local = player.head_local + look10 * Vector3(side * 0.24, -0.27, -0.46)
 					h.basis_local = look10
+				var bd: CraftBuild = shroomcraft.build
+				bd.fake = CraftBuild.keys(dig0 >= 0.0, false, false)
+				bd.fake["1:trigger"] = 1.0 if dig0 >= 0.0 and _t > 0.3 else 0.0
+				bd.test_aim[1] = look10 * Vector3(-0.12, -0.05, -1.0)
+				if dig0 >= 0.0:
+					bd.dig_t[1] = minf(float(bd.dig_t[1]), dig0 * 0.45)
+				if "--hint" in args and ui.toast_life < 1.0:
+					bd.hint_at = 0.0
+				if inv0:
+					player.hands[0].local = player.head_local + look10 * Vector3(-0.02, -0.13, -0.52)
+					player.hands[1].local = player.head_local + look10 * Vector3(0.20, -0.20, -0.42)
+					if not bd.open:
+						bd.set_open(true)
 		"test_mirror", "test_fuzz":
 			# you in TEST's mirror as the player model (fuzz: the toggle off)
 			mode = "vrsim"
