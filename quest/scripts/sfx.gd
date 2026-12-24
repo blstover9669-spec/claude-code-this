@@ -7,7 +7,8 @@ extends Node
 
 const NAMES := ["tap_grass", "tap_wood", "tap_stone", "tap_cap", "tap_leaf", "tap_crystal", "tap_cloud",
 	"boing", "chirp", "tag_made", "tag_got", "tag_other", "orb", "sizzle", "click", "beep", "beep_go",
-	"horn", "fanfare_win", "fanfare_lose", "whoosh", "whoosh_up", "bird0", "bird1", "bird2", "loop_wind", "loop_rush"]
+	"horn", "fanfare_win", "fanfare_lose", "whoosh", "whoosh_up", "bird0", "bird1", "bird2", "loop_wind", "loop_rush",
+	"splash", "splash_big", "swish", "loop_under"]
 
 ## full volume this close to a sound (meters), and silent past FAR
 const UNIT := 2.5
@@ -86,6 +87,14 @@ func setup() -> void:
 	echo.feedback_lowpass = 2600.0
 	AudioServer.add_bus_effect(sfx_bus, echo)
 	AudioServer.set_bus_effect_enabled(sfx_bus, 0, false)
+	# (build 93) with your head under water everything's dull (off till then)
+	for b in [sfx_bus, AudioServer.get_bus_index("Music")]:
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = 620.0
+		lp.db = AudioEffectFilter.FILTER_12DB
+		dull.append([AudioServer.get_bus_name(b), AudioServer.get_bus_effect_count(b)])
+		AudioServer.add_bus_effect(b, lp)
+		AudioServer.set_bus_effect_enabled(b, AudioServer.get_bus_effect_count(b) - 1, false)
 	for i in range(28):
 		var p := AudioStreamPlayer.new()
 		p.bus = "Sfx"
@@ -100,6 +109,8 @@ func setup() -> void:
 	wind.bus = "Music"
 	rush = _looper("loop_rush", -80.0)
 	rush.bus = "Sfx"
+	deep = _looper("loop_under", -9.0)
+	deep.stop()
 
 
 func _looper(n: String, db: float) -> AudioStreamPlayer:
@@ -307,6 +318,43 @@ func horn() -> void:
 
 func fanfare(win: bool) -> void:
 	_play2d("fanfare_win" if win else "fanfare_lose", 0.45)
+
+
+## (build 93) Into the water, or out of it (hard: how fast).
+func splash(at: Vector3, hard: float) -> void:
+	if _is_real():
+		return
+	var big := hard > 1.9
+	_play3d("splash_big" if big else "splash", at, clampf(0.16 + hard * (0.13 if big else 0.26), 0.14, 0.95), clampf(1.12 - hard * 0.05, 0.8, 1.1) * _r())
+
+
+## A hand pulls at the water.
+func swish(at: Vector3, hard: float) -> void:
+	if _is_real():
+		return
+	_play3d("swish", at, clampf(hard * 0.045, 0.1, 0.55), clampf(0.86 + hard * 0.02, 0.86, 1.2) * _r())
+
+
+## Your head's under water (or out again): everything's dull, and a low hum.
+## (REAL SCRAMBLE does that itself.)
+var dull: Array = []
+var is_under := false
+var deep: AudioStreamPlayer
+
+
+func under_water(on: bool) -> void:
+	on = on and not _is_real()
+	if on == is_under:
+		return
+	is_under = on
+	for d in dull:
+		var b := AudioServer.get_bus_index(d[0])
+		if b >= 0:
+			AudioServer.set_bus_effect_enabled(b, d[1], on)
+	if on and enabled:
+		deep.play(randf() * 3.0)
+	else:
+		deep.stop()
 
 
 func whoosh_up() -> void:

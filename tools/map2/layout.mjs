@@ -7,9 +7,16 @@ import * as P from './props.mjs';
 
 const { island, tree, deck, mushroom, boulder, crystal, log, stump, shelfSteps, pond, giantFlower, fairyRing, rimRocks, plaza, pathStones, lookoutTower, lantern, cloudPlatform, cloudDecor, hardCloud, perch, PAL, mulberry32 } = WX;
 
+/** (build 93) The pool you can swim in, under the waterfall (dig.mjs says what the numbers are; quest/scripts/pool.gd has them too). */
+export const POOL = [-10.9, -8.3, 0.9, 3.2, 0.35];
+
 export function layout(ctx) {
   // ---------------------------------------------------------- the main island
   island(ctx, 0, 0, 0, 24, 15, { meadow: true });
+  for (const c of ctx.W.colliders.slice(0, 2)) c.pool = POOL;
+  // (built without being kept: only so that the dice after it fall as before)
+  const dice = (fn) => { const { B, solid, bare } = ctx, n = ctx.calls.length; ctx.B = { add() {}, vcount: { ...B.vcount } }; ctx.solid = false; ctx.bare = []; fn(); Object.assign(ctx, { B, solid, bare }); ctx.calls.length = n; };
+  const own = (seed, fn) => { const rng = ctx.rng; ctx.rng = mulberry32(seed); fn(); ctx.rng = rng; };
   const H = [0, 15.2], T = [0, -5.5];
   P.house(ctx, H[0], H[1], 0);
   P.greatTree(ctx, T[0], T[1], 0, { low: [1.262], high: [5.25] });
@@ -48,10 +55,10 @@ export function layout(ctx) {
   P.flow(ctx, [cS(3.85, 0, 7.05), cS(3.62, 0, 6.7), cS(3.5, 0, 6.1), cS(3.42, 0, 5.38)], 0.34, 1);
   const lip = [cS(3.7, 0, 5.36), cS(2.4, 0, 5.36), cS(1.0, 0, 5.36), cS(0, 0, 5.35), [-13.62, 5.2, -11.6], [-13.02, 4.78, -10.78], [-12.78, 3.0, -10.38], [-12.72, 0.07, -10.28]];
   P.flow(ctx, lip, (t) => 0.80 + 0.12 * Math.min(1, t * 1.7), 1);
-  ctx.places.fall = [-12.72, 0.1, -10.28];
-  pond(ctx, -11.9, -8.9, 0, 3.0, 2.6);
-  const st = [[-13.4, 0.045, -7.0], [-15.6, 0.045, -4.4], [-18.6, 0.045, -3.2], [-21.6, 0.045, -3.6], [-24.0, 0.045, -4.3]];
-  P.flow(ctx, st, 0.62, 0); P.banks(ctx, st.slice(0, 5), 0.66, 0);
+  ctx.places.fall = [-12.72, 0.1, -10.28]; ctx.places.pool = POOL;
+  const st = [[-13.95, 0.045, -6.1], [-15.6, 0.045, -4.4], [-18.6, 0.045, -3.2], [-21.6, 0.045, -3.6], [-24.0, 0.045, -4.3]];
+  dice(() => { pond(ctx, -11.9, -8.9, 0, 3.0, 2.6); P.banks(ctx, [[-13.4, 0.045, -7.0], ...st.slice(1)], 0.66, 0); });
+  own(93, () => { P.pool(ctx, POOL, [st[0][0], st[0][2], 0.95]); P.flow(ctx, st, 0.62, 0); P.banks(ctx, st, 0.66, 0); });
   P.flow(ctx, [[-23.9, 0.045, -4.28], [-24.5, -0.05, -4.45], [-24.95, -0.9, -4.6], [-25.1, -4.0, -4.65], [-25.2, -9.0, -4.68], [-25.25, -15.0, -4.7]], (t) => 0.62 + t * 0.5, 2);
   P.bridge(ctx, [-17.3, 0.12, -1.9], [-17.7, 0.12, -5.1], 0.55, -0.42);
   P.bridge(ctx, [T[0] + Math.sin(5.25) * 4.15, 9.18, T[1] - Math.cos(5.25) * 4.15], [-14.6, 8.93, -14.5], 0.6, 0.55);

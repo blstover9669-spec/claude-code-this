@@ -43,5 +43,13 @@ if command -v xvfb-run > /dev/null; then
   errors "$D/end.txt" "the ending has errors"
   grep -a -q "Loaded: the new map" "$D/end.txt" && [ -s "$D/p_new.png" ] || { echo "check_apk: BROKEN: the ending never gets to the new map"; tail -5 "$D/end.txt"; exit 1; }
   [ -n "$PIC" ] && cp "$D/p_new.png" "$PIC"
+  # (build 93) you can swim: in the water on both maps, under it too
+  for q in "swim_new --map=new --no-xmas" "swim_old --map=old --xmas --under"; do
+    set -- $q; n=$1; shift
+    timeout 60 xvfb-run -a -s "-screen 0 1280x720x24" unshare -n "$GODOT" --path . --resolution 640x360 -- "$@" --view=swim --shot="$D/$n.png" > "$D/$n.txt" 2>&1
+    errors "$D/$n.txt" "the pool has errors ($n)"
+    [ -s "$D/$n.png" ] || { echo "check_apk: BROKEN: no picture of the pool ($n)"; tail -5 "$D/$n.txt"; exit 1; }
+    [ -n "$PIC" ] && cp "$D/$n.png" "${PIC%.png}_$n.png"
+  done
 fi
-echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), and plays the ending down to it, out of the APK's own files, no errors"
+echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), plays the ending down to it, and you can swim on both maps, out of the APK's own files, no errors"

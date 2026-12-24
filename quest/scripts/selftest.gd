@@ -102,6 +102,324 @@ func _hold_key(w: Wardrobe, id: String, secs: float) -> void:
 	now += 0.25
 
 
+## (build 93) One stroke of someone swimming: both arms out in front, then a
+## sweep round and back (t: seconds; `every`: how long a whole one takes).
+func _stroke(t: float, every := 1.15, down := 0.0) -> void:
+	var k := fposmod(t, every) / every
+	var at := [[0.0, Vector3(0.10, -0.26, -0.22)], [0.40, Vector3(0.08, -0.22, -0.68)], [0.70, Vector3(0.60, -0.30, -0.10)], [1.0, Vector3(0.10, -0.26, -0.22)]]
+	var q := Vector3.ZERO
+	for i in range(3):
+		if k >= at[i][0]:
+			q = (at[i][1] as Vector3).lerp(at[i + 1][1], smoothstep(0.0, 1.0, (k - at[i][0]) / (float(at[i + 1][0]) - at[i][0])))
+	for h in P.hands:
+		h.local = P.head_local + P.head_basis_local * Vector3(q.x * (-1.0 if h.side == 0 else 1.0), q.y - down, q.z)
+
+
+## Put into the pool: eyes at this height, looking this way (0: along -z).
+func _dunk(x: float, y: float, z: float, yaw := 0.0) -> void:
+	_reset(Vector3(x, y, z))
+	P.yaw = yaw
+	P.rig_basis = Basis(Vector3.UP, yaw)
+	P.rig_pos = Vector3(x, y, z) - P.rig_basis * P.head_local
+	P._update_head()
+	P.reset_hands()
+	for h in P.hands:
+		h.was_local = h.local
+
+
+## The water you can swim in: a real hole, you float, swim, dive, get out; the
+## keys; the bots; the look and the sound under water.
+func _swim_check() -> Dictionary:
+	var res := {}
+	var lv: Level = m.level
+	var ph: Phys = lv.phys
+	var c := Pool.mid
+	res["pool"] = [lv.map, snappedf(Pool.roll * 2.0 + Pool.rim * 2.0, 0.01), snappedf(Pool.rim * 2.0, 0.01), snappedf(Pool.top - Pool.bed(c.x, c.y), 0.01)]
+	res["same_numbers_as_the_map"] = lv.map == "old" or lv.data["places"]["pool"] == Pool.PLACES["new"]
+	# the hole: solid where its bed is, open over it, and flat ground round it
+	var worst := 0.0
+	var open := true
+	for i in range(60):
+		var a := i * 2.399
+		var f := sqrt((i + 0.5) / 60.0) * 0.97
+		var x := c.x + signf(cos(a)) * Pool.roll * f + cos(a) * Pool.rim * f
+		var z := c.y + sin(a) * Pool.rim * f
+		var b := Pool.bed(x, z)
+		var lst := ph.gather(x, b, z, 1.0)
+		worst = maxf(worst, absf(ph.sdf(x, b, z, lst)))
+		open = open and ph.sdf(x, (b + Pool.top) * 0.5, z, lst) > 0.02 and ph.sdf(x, b - 0.1, z, lst) < -0.01
+	res["bed_off"] = snappedf(worst, 0.001)
+	res["solid_where_its_bed_is"] = worst < 0.01 and open
+	var flat := 0.0
+	for i in range(40):
+		var a := i / 40.0 * TAU
+		var x := c.x + signf(cos(a)) * Pool.roll + cos(a) * (Pool.rim + 0.9)
+		var z := c.y + sin(a) * (Pool.rim + 0.9)
+		flat = maxf(flat, absf(ph.sdf_one(0, x, 0.0, z)))
+	res["flat_ground_round_it"] = flat < 0.01
+	# the bed you see is the one you feel, and the ground's cut open over it
+	var bm: PackedVector3Array = (lv.meshes["world_bed"] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var off := 0.0
+	for q in bm:
+		off = maxf(off, absf(ph.sdf(q.x, q.y, q.z, ph.gather(q.x, q.y, q.z, 0.5))) if q.y < -0.02 else 0.0)
+	res["bed_looks_off"] = snappedf(off, 0.001)
+	res["bed_looks_like_it_feels"] = off < 0.05
+	var covered := 0
+	var rimless := 0
+	for i in range(0, lv.solid_verts.size(), 3):
+		var a := lv.solid_verts[i]
+		var b := lv.solid_verts[i + 1]
+		var d := lv.solid_verts[i + 2]
+		if maxf(absf(a.y), maxf(absf(b.y), absf(d.y))) > 0.002 or lv.solid_norms[i].y < 0.99:
+			continue
+		var area := (b - a).cross(d - a).length() * 0.5
+		if area < 1e-6 or Vector2(a.x, a.z).distance_to(c) > 14.0:
+			continue
+		var q := (a + b + d) / 3.0
+		if Pool.over(q.x, q.z, -0.03):
+			covered += 1
+		else:
+			rimless += 1
+	res["ground_is_cut_open"] = covered == 0 and rimless > 30
+	# dropped in from 2 m up: you come up, and float with your eyes just over it
+	_dunk(c.x, 2.0, c.y)
+	var low := [9.0]
+	_steps(12.0, func(_t: float) -> void: low[0] = minf(low[0], P.head.y))
+	res["float"] = [snappedf(low[0], 0.01), snappedf(P.head.y - Pool.top, 0.01), snappedf(P.vel.length(), 0.01)]
+	res["you_float"] = absf(P.head.y - Pool.top - 0.15) < 0.04 and P.vel.length() < 0.05 and P.in_water > 0.6
+	res["you_went_under_first"] = low[0] < Pool.top
+	# along the pool with easy strokes, from one end towards the other
+	var l := Pool.roll + Pool.rim - 0.7
+	_dunk(c.x - l, Pool.top + 0.15, c.y, -PI * 0.5)
+	var at0 := P.head
+	var fast := [0.0]
+	_steps(3.0, func(t: float) -> void:
+		_stroke(t)
+		fast[0] = maxf(fast[0], P.vel.length()))
+	res["swim_3s"] = [snappedf(P.head.x - at0.x, 0.01), snappedf(absf(P.head.z - at0.z), 0.01), snappedf(fast[0], 0.01), snappedf(P.head.y - Pool.top, 0.01)]
+	res["you_swim_where_you_look"] = P.head.x - at0.x > 1.6 and absf(P.head.z - at0.z) < 0.3 and fast[0] < 4.5
+	# (hands held still: you stop)
+	_dunk(c.x, Pool.top + 0.15, c.y)
+	P.vel = Vector3(1.5, 0, 0)
+	_steps(2.5, func(_t: float) -> void: pass)
+	res["you_slow_down"] = P.vel.length() < 0.25
+	# head down and pull: you dive; then you come up again by yourself
+	_dunk(c.x, Pool.top + 0.15, c.y)
+	P.head_basis_local = Basis(Vector3.RIGHT, -1.25)
+	var deepest := [9.0]
+	var hit := [0.0]
+	_steps(4.0, func(t: float) -> void:
+		_stroke(t)
+		deepest[0] = minf(deepest[0], P.head.y))
+	res["dive"] = [snappedf(Pool.top - deepest[0], 0.01), snappedf(Pool.top - (Pool.bed(c.x, c.y)), 0.01)]
+	res["you_dive"] = Pool.top - deepest[0] > 1.1
+	res["not_through_the_bed"] = deepest[0] > Pool.bed(c.x, c.y) + VRPlayer.HEAD_R - 0.03
+	P.head_basis_local = Basis.IDENTITY
+	for h in P.hands:
+		h.local = Vector3(0.2 * (-1.0 if h.side == 0 else 1.0), 0.9, -0.2)
+	_steps(9.0, func(_t: float) -> void: pass)
+	res["up_again"] = [snappedf(P.head.y - Pool.top, 0.01), snappedf(P.head.x - c.x, 0.01), snappedf(P.head.z - c.y, 0.01), snappedf(P.vel.length(), 0.01)]
+	res["you_come_up"] = absf(P.head.y - Pool.top - 0.15) < 0.08
+	# a jump from the top of the waterfall: the water catches you
+	_dunk(c.x, 6.0, c.y)
+	P.vel = Vector3(0, -2.0, 0)
+	low[0] = 9.0
+	hit[0] = 0.0
+	_steps(3.0, func(_t: float) -> void:
+		low[0] = minf(low[0], P.head.y)
+		if P.head.y < Pool.bed(P.head.x, P.head.z) + 0.3:
+			hit[0] = maxf(hit[0], -P.vel.y))
+	res["high_dive"] = [snappedf(Pool.top - low[0], 0.01), snappedf(hit[0], 0.01)]
+	res["the_water_catches_you"] = hit[0] < 1.0
+	# out again: hands on the edge, pull
+	var side := c.x + Pool.roll + Pool.rim
+	_dunk(side - 0.55, Pool.top + 0.15, c.y, -PI * 0.5)
+	var up := 0
+	var out := false
+	for go in range(5):
+		_steps(0.35, func(t: float) -> void:
+			for h in P.hands:
+				var s := -1.0 if h.side == 0 else 1.0
+				h.local = P.head_local + Vector3(0.24 * s, 0.05, -0.30).lerp(Vector3(0.24 * s, -0.12 + 0.2, -0.78), t / 0.35))
+		_steps(0.20, func(t: float) -> void:
+			for h in P.hands:
+				var s := -1.0 if h.side == 0 else 1.0
+				h.local = P.head_local + Vector3(0.24 * s, 0.08, -0.78).lerp(Vector3(0.24 * s, -0.30, -0.72), t / 0.20))
+		_steps(0.30, func(t: float) -> void:
+			for h in P.hands:
+				var s := -1.0 if h.side == 0 else 1.0
+				h.local = P.head_local + Vector3(0.24 * s, -0.30, -0.72).lerp(Vector3(0.24 * s, -0.75, 0.10), t / 0.30))
+		up += 1
+		if P.head.x > side + 0.25 and P.head.y > 0.0:
+			out = true
+			break
+	_steps(1.0, func(_t: float) -> void:
+		for h in P.hands:
+			h.local = P.head_local + Vector3(0.3 * (-1.0 if h.side == 0 else 1.0), -0.5, -0.1))
+	res["climb_out"] = [up, snappedf(P.head.x - side, 0.01), snappedf(P.head.y, 0.01)]
+	res["you_get_out"] = out and not Pool.over(P.head.x, P.head.z) and P.head.y > 0.1
+	res["dry_again"] = P.in_water == 0.0
+	# no water anywhere else (a room that's somewhere on its own)
+	_dunk(c.x, Pool.top + 0.15, c.y)
+	P.phys_only = PackedInt32Array([1])
+	P.update_vr(DT, now)
+	res["no_water_in_the_vents"] = P.in_water == 0.0
+	P.phys_only = PackedInt32Array()
+	# with the keys: across it, down, up, and out at the other side
+	var inp := {"fwd": 1.0, "strafe": 0.0, "jump": false, "sprint": false, "down": false, "reach": false, "yaw": -PI * 0.5, "pitch": 0.0}
+	P.needs_spawn = false
+	P.room_mode = false
+	P.desk_was_room = false
+	P.desk_body = Vector3(c.x - l + 0.4, Pool.top - 0.2, c.y)
+	P.vel = Vector3.ZERO
+	var keys := func(secs: float) -> void:
+		for i in range(int(secs / DT)):
+			P.update_desktop(DT, now, inp)
+			now += DT
+	inp["fwd"] = 0.0
+	keys.call(3.0)
+	res["keys_float"] = absf(P.head.y - Pool.top - 0.15) < 0.05
+	inp["fwd"] = 1.0
+	var x0 := P.head.x
+	keys.call(1.2)
+	res["keys"] = [snappedf(P.head.x - x0, 0.01), snappedf(P.head.y - Pool.top, 0.01)]
+	res["keys_swim"] = P.head.x - x0 > 1.4 and absf(P.head.y - Pool.top - 0.15) < 0.12
+	inp["fwd"] = 0.0
+	inp["down"] = true
+	keys.call(1.6)
+	res["keys_dive"] = Pool.top - P.head.y > 0.9
+	inp["down"] = false
+	inp["jump"] = true
+	keys.call(2.0)
+	res["keys_up"] = P.head.y > Pool.top
+	inp["jump"] = false
+	inp["fwd"] = 1.0
+	var took := 0.0
+	while took < 8.0 and not (P.head.x > side + 0.3 and P.in_water == 0.0):
+		keys.call(0.1)
+		took += 0.1
+	keys.call(0.4)
+	res["keys_out"] = snappedf(took, 0.1)
+	res["keys_get_out"] = took < 5.0 and P.head.y > 0.3 and not Pool.over(P.head.x, P.head.z)
+	res["bots"] = _swim_bots()
+	return res
+
+
+## Bots and the pool: no way of theirs goes through it, one that falls in gets
+## out by itself, one that's after you comes in and gets you, and what's under
+## the water (your head too) looks and sounds like it.
+func _swim_bots() -> Dictionary:
+	var res := {}
+	var nav: Nav = m.level.nav
+	var c := Pool.mid
+	var through := 0
+	for ei in range(nav.e_from.size()):
+		if nav.e_jump[ei] == 1 or nav.e_cost[ei] == INF:
+			continue
+		var a := nav.pos(nav.e_from[ei])
+		var b := nav.pos(nav.e_to[ei])
+		if a.y > 1.5 or b.y > 1.5 or a.y < -1.0:
+			continue
+		for k in range(21):
+			var q := a.lerp(b, k / 20.0)
+			if Pool.over(q.x, q.z, 0.1):
+				through += 1
+				break
+	res["no_way_through_it"] = through == 0
+	# all round it, every spot still gets to every other one
+	var round_ := PackedInt32Array()
+	for i in nav.good_list:
+		var q := nav.pos(i)
+		if q.y < 1.0 and Vector2(q.x, q.z).distance_to(c) < 9.0:
+			round_.append(i)
+	var cut := 0
+	for i in round_:
+		nav.find_path(round_[0], i)
+		cut += 0 if nav.path_ok else 1
+		nav.find_path(i, round_[0])
+		cut += 0 if nav.path_ok else 1
+	res["ways_round_it"] = cut == 0 and round_.size() > 6
+	var b: Bot = m.bots[0]
+	var was := [b.pos, b.active, b.intent, b.target]
+	b.set_active(true)
+	b.puppet = false
+	b.set_alive(true)
+	b.stun_until = 0.0
+	b.intent = "wander"
+	b.target = null
+	var out := []
+	for t in range(3):
+		b.pos = Vector3(c.x + (t - 1) * 1.2, Pool.top - 0.4 * t, c.y)
+		b.vel = Vector3.ZERO
+		b.jumping = false
+		b.ground_time = -10.0
+		b.has_path = false
+		b.wander_node = -1
+		var s := 0.0
+		var wet := false
+		while s < 14.0:
+			Bot.replans_left = 2
+			b.update(DT, now)
+			now += DT
+			s += DT
+			wet = wet or b.swims
+			if wet and not Pool.over(b.pos.x, b.pos.z, 0.2) and b.is_grounded(now):
+				break
+		out.append(snappedf(s, 0.1) if wet else -1.0)
+	res["out_in"] = out
+	res["they_get_out"] = out.max() < 13.0 and out.min() > 0.0
+	# you're down at the bottom, it's after you from the grass
+	_dunk(c.x, Pool.bed(c.x, c.y) + 0.5, c.y)
+	var who := {}
+	for k in ["it", "alive"]:
+		who[k] = P.get(k)
+	b.place_at(nav.nearest(c.x + Pool.roll + Pool.rim + 2.0, 0.4, c.y))
+	b.intent = "chase"
+	b.target = P
+	b.path_failed = false
+	var s2 := 0.0
+	var best := 99.0
+	while s2 < 15.0 and best > 0.7:
+		Bot.replans_left = 2
+		P.vel = Vector3.ZERO
+		P.rig_pos = Vector3(c.x, Pool.bed(c.x, c.y) + 0.6, c.y) - P.rig_basis * P.head_local
+		P.update_vr(DT, now)
+		b.update(DT, now)
+		now += DT
+		s2 += DT
+		best = minf(best, b.pos.distance_to(P.body_pos))
+	res["got_you_in"] = [snappedf(s2, 0.1), snappedf(best, 0.01)]
+	res["it_comes_after_you"] = best < 0.75
+	b.pos = was[0]
+	b.vel = Vector3.ZERO
+	b.intent = was[2]
+	b.target = was[3]
+	b.set_active(was[1])
+	# under the water: blue, and dull; then everything as before
+	var env: Environment = m.level.env
+	var fog := [env.fog_light_color, env.fog_depth_begin, env.fog_depth_end]
+	var pool: Pool = m.level.pool
+	var sfx: Sfx = m.sfx
+	pool.lend(Vector3(c.x, Pool.top - 0.6, c.y))
+	sfx.under_water(pool.under)
+	res["blue_down_there"] = pool.under and env.fog_depth_end == Pool.SEE_TO and env.fog_light_color.b > env.fog_light_color.r * 2.0
+	res["dull_down_there"] = AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index("Sfx"), 1) and AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index("Music"), 0)
+	pool.give_back()
+	res["fog_given_back"] = fog == [env.fog_light_color, env.fog_depth_begin, env.fog_depth_end]
+	pool.lend(Vector3(c.x, Pool.top + 0.1, c.y))
+	sfx.under_water(pool.under)
+	res["clear_over_it"] = not pool.under and fog == [env.fog_light_color, env.fog_depth_begin, env.fog_depth_end] and not AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index("Sfx"), 1)
+	# a splash, and a ring that's gone again after a while
+	pool.were.clear()
+	pool.step(DT, {"x": [Vector3(c.x, Pool.top + 0.05, c.y), 1.0]}, sfx, m.fx)
+	pool.step(DT, {"x": [Vector3(c.x, Pool.top - 0.05, c.y), 1.0]}, sfx, m.fx)
+	res["it_splashes"] = pool.lively and (pool.rings as Array).any(func(q): return q.w > 0.2)
+	for i in range(400):
+		pool.step(DT, {}, sfx, m.fx)
+	res["calm_again"] = not pool.lively and pool.were.is_empty()
+	return res
+
+
 ## Cosmetics: Shrooms from rounds; hold a hat's pill 3 s to buy it, tap to wear;
 ## the Hollow One's badge keeps you black.
 func _shop_check() -> Dictionary:
@@ -624,7 +942,7 @@ func _season_check() -> Dictionary:
 	until.call(1.9)
 	var b: Color = sky.call()
 	res["then_blue"] = b.b > 0.8 and b.r < 0.35
-	res["map_dissolving"] = xe.world_off and xe.eaten.size() == 5 and float((xe.eaten[0][2] as ShaderMaterial).get_shader_parameter("eat")) > 0.3
+	res["map_dissolving"] = xe.world_off and xe.eaten.size() == 6 and float((xe.eaten[0][2] as ShaderMaterial).get_shader_parameter("eat")) > 0.3
 	res["boards_and_props_gone"] = not m.ui.visible and not m.server_board.visible and not m.glowshrooms.visible and not (m.bots[0] as Node3D).visible
 	until.call(2.4)
 	var far: float = P.head.distance_to(m.level.spawn)
@@ -1237,6 +1555,8 @@ func _newmap_check() -> Dictionary:
 	var d2: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/level2.json"))
 	var p2 := Phys.new()
 	p2.load_level(d2)
+	# (with the pool's hole in it)
+	Pool.dig(p2)
 	for k in range(d2["colliders"].size()):
 		if String(d2["colliders"][k].get("tag", "")) == "hardcloud":
 			p2.cy[k] += 5000.0
@@ -7120,6 +7440,12 @@ func _steamvr_check() -> Dictionary:
 		for i in range(cls.size()):
 			cls[i] = clampi(floori((lv.solid_cols[i * 3].a - 0.5) * 64.0), 0, 255)
 			nones += int(cls[i] > 9)
+	else:
+		# (the ground round the pool's hole comes after them: grass)
+		var ring: int = JSON.parse_string(FileAccess.get_file_as_string("res://data/old_pool.json"))["ring"].size()
+		for i in range(ring):
+			cls.append(clampi(floori((lv.solid_cols[lv.solid_cols.size() - 1 - i * 3].a - 0.5) * 64.0), 0, 255))
+			nones += int(cls[cls.size() - 1] != 0)
 	res["without_a_texture"] = snappedf(float(nones) / cls.size(), 0.001)
 	res["every_triangle_a_texture"] = cls.size() * 3 == lv.solid_verts.size() and nones < cls.size() / 10
 	var arr = load(Level.WORLD_TEX)
@@ -10394,7 +10720,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "swim": _swim_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,

@@ -11,7 +11,7 @@ import * as THREE from 'three';
 const env = process.env, GHOST = +(env.CHECK_AT || 0.09), COVER = +(env.CHECK_AT || 0.12), CELL = 1.0;
 /** Things a hand may go into: small plants, ropes of leaves, flat things on the ground, far away things. */
 const SOFT = new Set(['vine', 'hangingRoot', 'tinyShroom', 'fairyRing', 'plaza', 'pathStones', 'flatStone', 'cloudDecor']);
-const SOFT_LINES = [/0\.012, 0\.02, h, 3/, /CapsuleGeometry\(0\.035, 0\.14/, /prep\(pad,/, /PAL\.petalPink\)\)/, /0\.045, 0\), MQ\(px, gy \+ 0\.16/, /pr \* 1\.2, pr \* 0\.6/, /CircleGeometry\(0\.07 \+ ctx\.rng/, /TorusGeometry\(1, 0/];
+const SOFT_LINES = [/0\.012, 0\.02, h, 3/, /CapsuleGeometry\(0\.035, 0\.14/, /prep\(pad,/, /CircleGeometry\(pr, 10/, /MQ\(px, 0\.16, pz\), PAL\.flowerMid/, /PAL\.petalPink\)\)/, /0\.045, 0\), MQ\(px, gy \+ 0\.16/, /pr \* 1\.2, pr \* 0\.6/, /CircleGeometry\(0\.07 \+ ctx\.rng/, /TorusGeometry\(1, 0/];
 
 export function check(ctx, W, parts, made, grassFrom) {
   const src = {}, line = (at) => { const [f, n] = at.split(':'); src[f] ||= fs.readFileSync(f + '.mjs', 'utf8').split('\n'); return src[f][n - 1] || ''; };

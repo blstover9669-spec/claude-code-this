@@ -161,10 +161,10 @@ func _grow_grass() -> void:
 
 
 func _fill_pond() -> void:
-	RealWater.AT = RealWater.NEW_AT if level.map == "new" else RealWater.OLD_AT
+	RealWater.at_map(level.map)
 	water = RealWater.new()
 	add_child(water)
-	water.build(small["q1"], level.phys, snowy)
+	water.build(small["q1"], level, snowy)
 
 
 ## (build 89) The new map's lamps and its campfire really shine.
@@ -213,7 +213,6 @@ func change_map() -> void:
 	objects.clear()
 	moved.clear()
 	small.clear()
-	level.phys.bowl = PackedFloat64Array()
 	main.ropes.real = null
 	await _load_map(0.0, 0.0)
 	await _grow_grass()
@@ -330,7 +329,7 @@ func show_real(on: bool) -> void:
 	if map_root:
 		map_root.visible = on
 	var hide: Array = [level.sky]
-	for n in ["world_solid", "world_glow", "world_water", "world_cloud", "world_hardcloud"]:
+	for n in ["world_solid", "world_glow", "world_bed", "world_water", "world_cloud", "world_hardcloud"]:
 		var mi := level.get_node_or_null(n) as MeshInstance3D
 		if mi:
 			hide.append(mi)
@@ -596,8 +595,6 @@ func update(dt: float, cam: Vector3) -> void:
 	clouds.update(cam, sky, level.hard_on)
 	if water.murky or RealWater.in_pond(cam):
 		water.murk(sky.env, RealWater.in_pond(cam), sky.daylight())
-	if main.mode == "vr" or main.mode == "vrsim" or main.mode == "desktop":
-		main.player.vel = RealWater.swim(main.player.vel, main.player.head - Vector3(0, 0.25, 0), dt)
 	lava_mat.set_shader_parameter("power", lerpf(1.0, 0.30, n))
 	lava_light.visible = level.lava_k > 0.01 and not snowy
 	lava_light.light_energy = level.lava_k * (1.5 + 0.10 * sin(clock * 2.1) + 0.06 * sin(clock * 5.3))

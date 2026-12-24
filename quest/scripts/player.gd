@@ -53,6 +53,11 @@ class Hand:
 	var last_dust := 0.0
 	## where this hand's target was at the end of last frame (for slap speed)
 	var last_t := Vector3.ZERO
+	## (build 93) swimming: where it was, next to you, a moment ago; when it
+	## last buzzed and swished
+	var was_local := Vector3.ZERO
+	var swim_buzz := 0.0
+	var swim_said := 0.0
 	var vel := Vector3.ZERO
 	var slide_v := Vector3.ZERO
 	## (both hands stuck) the part of this hand's pull you didn't get
@@ -740,6 +745,7 @@ func update_vr(dt: float, now: float) -> void:
 		h.last_t = h.target
 	_update_head()
 	var any_prev := hands[0].contact or hands[1].contact
+	in_water = Pool.wet(head) if phys_only.is_empty() and not noclip else 0.0
 	if rope_on:
 		_rope_frame(dt)
 		return
@@ -762,7 +768,13 @@ func update_vr(dt: float, now: float) -> void:
 			vel = vel.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
 		else:
 			vel.y -= G * dt
+			_swim(dt)
 		rig_pos += vel * dt
+		_update_head()
+
+	# (build 93: hands that only rest on the bottom don't hold you down there)
+	elif in_water > 0.0 and Pool.top - head.y > 0.05:
+		rig_pos.y += Pool.RISE * dt
 		_update_head()
 
 	if noclip:
@@ -936,6 +948,38 @@ func update_vr(dt: float, now: float) -> void:
 	_finish_frame(dt)
 
 
+## (build 93) In the water: it holds you up and slows you down, and you go where
+## your hands pull and push it away from (only hands that are in it, and that
+## aren't holding on to something).
+var in_water := 0.0
+
+
+func _swim(dt: float) -> void:
+	if in_water <= 0.0:
+		return
+	vel = Pool.carry(vel, head, in_water, dt)
+	var look := rig_basis * (head_basis_local * Vector3(0, 0, -1))
+	for h in hands:
+		if h.contact or not Pool.has(h.pos):
+			continue
+		var hv := rig_basis * (h.local - h.was_local) / maxf(dt, 1e-4) * arm_scale
+		# (tracking that jumped isn't a pull)
+		if hv.length_squared() > 144.0:
+			continue
+		var push := Pool.pull(hv, look, dt) * minf(speed_mult, 1.5)
+		vel += push
+		var hard := push.length() / maxf(dt, 1e-4)
+		h.swim_buzz -= dt
+		h.swim_said -= dt
+		if hard > 1.6:
+			if h.swim_buzz <= 0.0:
+				h.swim_buzz = 0.05
+				haptic(h, clampf(hard * 0.035, 0.05, 0.4), 0.05)
+			if hard > 2.6 and h.swim_said <= 0.0:
+				h.swim_said = 0.38
+				sfx.swish(h.pos, hard)
+
+
 ## (build 84) Something solid just went away: hands on it aren't holding on to
 ## the air where it was.
 func let_go_of(solid: int) -> void:
@@ -972,6 +1016,7 @@ func _rope_frame(dt: float) -> void:
 
 func _finish_frame(dt: float) -> void:
 	for h in hands:
+		h.was_local = h.local
 		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
 		h.world_basis = rig_basis * h.basis_local
 		h.target = _target(h)
@@ -1248,6 +1293,10 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 				desk_body = phys.rs_pos
 				vel = phys.rs_vel
 		return
+	in_water = Pool.wet(desk_body + Vector3(0, DESK_EYE, 0)) if phys_only.is_empty() else 0.0
+	if in_water > 0.3 and _desk_swim(dt, inp):
+		_desk_touch(dt, now)
+		return
 	var top := (7.0 if bool(inp["sprint"]) else 4.8) * speed_mult * mod_boost * food_mult
 	var grounded := now - desk_ground_t < 0.12
 	var accel := (38.0 if grounded else 9.0) * dt
@@ -1275,6 +1324,40 @@ func _desk_move(dt: float, now: float, inp: Dictionary) -> void:
 			desk_climb_sfx = now
 			sfx.tap(desk_wall_mat, 0.25, desk_body)
 	vel.y -= G * dt
+	_desk_touch(dt, now)
+
+
+## (build 93) Swimming with the keys: you go where you look (along the top
+## unless you look down steeply), Space up, C down; push on at the edge to
+## climb out. False: you're climbing.
+func _desk_swim(dt: float, inp: Dictionary) -> bool:
+	var fwd := float(inp["fwd"])
+	var strafe := float(inp["strafe"])
+	var pitch := float(inp["pitch"])
+	var eyes := desk_body + Vector3(0, DESK_EYE, 0)
+	if absf(pitch) < 0.5 and eyes.y > Pool.top - 0.05:
+		pitch = 0.0
+	var wish := Basis.from_euler(Vector3(pitch, float(inp["yaw"]), 0.0)) * Vector3(strafe, 0.0, -fwd)
+	# at the edge: up the side
+	if desk_wall and fwd > 0.0 and wish.x * -desk_wall_n.x + wish.z * -desk_wall_n.z > 0.35:
+		return false
+	wish.y += (1.0 if bool(inp["jump"]) else 0.0) - (1.0 if bool(inp.get("down", false)) else 0.0)
+	if wish.length() > 1.0:
+		wish = wish.normalized()
+	vel.y -= G * dt
+	vel = Pool.carry(vel, eyes, in_water, dt)
+	if wish != Vector3.ZERO:
+		var speed2 := (3.4 if bool(inp["sprint"]) else 2.4) * speed_mult * mod_boost * food_mult
+		var more := wish * speed2 - vel
+		if absf(wish.y) < 0.05:
+			more.y = 0.0
+		vel += more.limit_length(11.0 * dt)
+	desk_ground_t = -1.0
+	return true
+
+
+## Moves you, and out of anything solid.
+func _desk_touch(dt: float, now: float) -> void:
 	desk_body += vel * dt
 	var near := phys_only if not phys_only.is_empty() else phys.gather(desk_body.x, desk_body.y, desk_body.z, 1.2 + vel.length() * dt)
 	desk_wall = false

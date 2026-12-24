@@ -409,6 +409,11 @@ func _ground_ahead(dx: float, dz: float, reach := 0.9) -> bool:
 	for step in [minf(0.45, reach), minf(0.9, reach)]:
 		var px: float = pos.x + dx / l * step
 		var pz: float = pos.z + dz / l * step
+		if Pool.over(px, pz) and pos.y < Pool.top + 1.6:
+			# (build 93: the pool: it can swim)
+			if Pool.top - 0.5 <= lava:
+				return false
+			continue
 		var found := false
 		var y := pos.y
 		while y > pos.y - 1.5:
@@ -781,7 +786,47 @@ func unpuppet() -> void:
 	goal = -1
 
 
+## (build 93) In the pool: it floats and paddles where it wants to go, slower
+## than it runs; after you it dives too; at the edge it hops out.
+const PADDLE := 0.45
+var swims := false
+
+
+func _paddle(dt: float, now: float) -> void:
+	jumping = false
+	near = phys.gather(pos.x, pos.y, pos.z, BOT_R + 0.6 + vel.length() * dt)
+	var want := desired * PADDLE
+	var y := Pool.top - 0.04
+	if intent == "chase" and target != null and now >= stun_until and Pool.has(target.body_pos):
+		var d: Vector3 = target.body_pos - pos
+		want = d.normalized() * 4.5 * skill * speed_mult * personal * PADDLE
+		y = target.body_pos.y
+	elif want.length_squared() > 0.6:
+		# at the edge: out it hops
+		var dir := Vector2(want.x, want.z).normalized()
+		if pos.y > Pool.top - 0.35 and not Pool.over(pos.x + dir.x * 0.75, pos.z + dir.y * 0.75):
+			vel = Vector3(dir.x * 3.0, 4.6, dir.y * 3.0)
+			_start_jump(now, -1)
+			pos += vel * dt
+			body_pos = pos
+			return
+	var acc := 8.0 * dt
+	var a := Vector2(want.x - vel.x, want.z - vel.z).limit_length(acc)
+	vel.x += a.x
+	vel.z += a.y
+	vel.y = move_toward(vel.y, clampf((y - pos.y) * 3.5, -1.7, 1.5) + sin(now * 2.1 + personal * 9.0) * 0.07, (11.0 if vel.y > -2.5 else 30.0) * dt)
+	pos += vel * dt
+	if phys.resolve_sphere(near, pos, BOT_R, vel, true):
+		pos = phys.rs_pos
+		vel = phys.rs_vel
+	body_pos = pos
+
+
 func _integrate(dt: float, now: float) -> void:
+	swims = Pool.has(pos) and not (jumping and now - jump_start < 0.45)
+	if swims:
+		_paddle(dt, now)
+		return
 	var grounded := is_grounded(now)
 	if jumping:
 		if jump_to >= 0:

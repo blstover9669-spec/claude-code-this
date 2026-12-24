@@ -99,7 +99,7 @@ def vnoise(x, y, z):
 
 
 # --------------------------------------------------------- the ground's shape
-POND = next(e["a"] for e in CALLS if e["f"] == "pond")          # x z gy rx rz
+POND = R["pool"] if NEW else next(e["a"] for e in CALLS if e["f"] == "pond")  # x z ...
 HILL = next((e["a"] for e in CALLS if e["f"] == "hill"), None)  # x z gy rx ry rz
 PLAZA = next(e["a"] for e in CALLS if e["f"] == "plaza")        # cx cz gy R
 STONES = np.array([e["a"][:5] for e in CALLS if e["f"] == "flatStone"])
@@ -107,6 +107,11 @@ STONES = np.array([e["a"][:5] for e in CALLS if e["f"] == "flatStone"])
 ## for +-BOWL_L, its middle BOWL_H above the ground (the game carves the same
 ## shape out of the collisions)
 BOWL_R, BOWL_H, BOWL_L, WATER_Y = 4.0, 3.15, 0.6, -0.10
+## (build 93) the new map's is the deep pool you swim in (quest/scripts/pool.gd):
+## its sides are too steep for the ground's grid, so it's a piece of its own
+if NEW:
+    BOWL_L, BOWL_R, BOWL_H = POND[2:5]
+RIM = np.sqrt(BOWL_R ** 2 - BOWL_H ** 2)
 TREES = [e["a"] for e in CALLS if e["f"] == "tree"]
 ## (the new map) floors on the ground: the house's, and inside the great tree;
 ## the stream over it
@@ -115,7 +120,7 @@ STREAM = None
 if NEW:
     TREES = TREES + [[e["a"][0], e["a"][1], e["a"][2], 12.6, 2.6, 6.5] for e in CALLS if e["f"] == "greatTree"]
     FLOORS = [(e["a"][0], e["a"][1], 5.75 if e["f"] == "house" else 1.95) for e in CALLS if e["f"] in ("house", "greatTree")]
-    q = np.array([[-13.4, -7.0], [-15.6, -4.4], [-18.6, -3.2], [-21.6, -3.6], [-24.0, -4.3]])
+    q = np.array([[-13.95, -6.1], [-15.6, -4.4], [-18.6, -3.2], [-21.6, -3.6], [-24.0, -4.3]])
     STREAM = np.concatenate([q[k] + (q[k + 1] - q[k]) * np.linspace(0, 1, 12)[:, None] for k in range(len(q) - 1)])
 
 
@@ -123,6 +128,9 @@ def pond_y(x, z):
     """The bowl's height at (x, z) (above 0 outside it)."""
     dx = np.maximum(np.abs(x - POND[0]) - BOWL_L, 0)
     q = np.hypot(dx, z - POND[1])
+    if NEW:
+        # (outside it: how far away the edge is, as if the ground went up from it)
+        return np.where(q < RIM, BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)), np.minimum(0.35 * (q - RIM), 9.0) + np.where(q > RIM + 2.5, 9.0, 0.0))
     q = q + 0.10 * perlin(np.stack([x * 0.9, np.full_like(x, 3.3), z * 0.9], -1))
     return BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)) + np.where(q > BOWL_R, 9.0, 0.0)
 
@@ -148,7 +156,7 @@ def ground_y(x, z, reg=0, detail=True):
         k = 0.10
         hh = np.clip(0.5 + 0.5 * (hy - y) / k, 0, 1)
         y = np.where(qq > -0.1, y + (hy - y) * hh + k * hh * (1 - hh), y)
-    if reg == 0:
+    if reg == 0 and not NEW:
         py = pond_y(x, z)
         k = 0.05
         hh = np.clip(0.5 - 0.5 * (py - y) / k, 0, 1)
@@ -214,6 +222,67 @@ def classic_under(D):
     return out
 
 
+def dig_pool(P, I):
+    """(build 93) The ground with the pool's hole: what's over it goes, and the
+    corners next to it come to its edge."""
+    x, z = P[:, 0] - POND[0], P[:, 2] - POND[1]
+    ax = np.sign(x) * np.minimum(np.abs(x), BOWL_L)
+    dx, dz = x - ax, z
+    q = np.hypot(dx, dz)
+    inn = q < RIM
+    I = I[~inn[I].all(1)]
+    near = np.zeros(len(P), bool)
+    near[np.unique(I)] = True
+    k = near & inn
+    f = RIM / np.maximum(q[k], 1e-6)
+    P = P.copy()
+    P[k, 0] = POND[0] + ax[k] + dx[k] * f
+    P[k, 2] = POND[1] + dz[k] * f
+    a = np.linalg.norm(np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]), axis=1)
+    return P, I[a > 1e-9]
+
+
+def pool_bed(key):
+    """The pool's bed: rock and mud at the sides, pebbles and sand below."""
+    n, rows = 190, 46
+    a0 = np.arccos(BOWL_H / BOWL_R)
+    f = np.concatenate([[a0 + 0.012], np.linspace(a0, 0.0, rows)])
+    per = np.linspace(0, 1, n, endpoint=False)
+    F, U = np.meshgrid(f, per, indexing="ij")
+    # round the edge: half the right end, the front, the left end, the back
+    ang = U * 2 * np.pi
+    sg = np.sign(np.cos(ang) + 1e-12)
+    w = BOWL_R * np.sin(F)
+    # (the straight parts get their share of the corners)
+    st = np.clip(np.cos(ang) / 0.22, -1, 1)
+    X = st * BOWL_L + np.cos(ang) * w
+    Z = np.sin(ang) * w
+    Y = BOWL_H - BOWL_R * np.cos(F)
+    P = np.stack([POND[0] + X, Y, POND[1] + Z], -1).reshape(-1, 3)
+    mid = np.stack([POND[0] + np.clip(P[:, 0] - POND[0], -BOWL_L, BOWL_L), np.full(len(P), BOWL_H), np.full(len(P), POND[1])], 1)
+    out = norm(P - mid)
+    P = mid + out * BOWL_R
+    row = np.repeat(np.arange(len(f)), n)
+    deep = smooth(0.0, 0.5, -P[:, 1])
+    P = P + out * ((0.030 * fbm(P * 1.6 + 3, 3) + 0.012 * perlin(P * 6.0)) * deep)[:, None]
+    P[row == 0, 1] = 0.012
+    a = (np.arange(len(f) - 1)[:, None] * n + np.arange(n)[None]).reshape(-1)
+    b = (np.arange(len(f) - 1)[:, None] * n + (np.arange(n) + 1)[None] % n).reshape(-1)
+    I = np.concatenate([np.stack([a, b, b + n], 1), np.stack([a, b + n, a + n], 1)])
+    I = I[np.linalg.norm(np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]), axis=1) > 1e-9]
+    g = P[I].mean(1)
+    m = np.stack([POND[0] + np.clip(g[:, 0] - POND[0], -BOWL_L, BOWL_L), np.full(len(g), BOWL_H), np.full(len(g), POND[1])], 1)
+    flip = np.einsum("ij,ij->i", face_normals(P, I), m - g) < 0
+    I[flip] = I[flip][:, ::-1]
+    # (the pictures go down the sides instead of stretching)
+    s = BOWL_R * np.arccos(np.clip((BOWL_H - P[:, 1]) / BOWL_R, -1, 1))
+    h = np.stack([P[:, 0] - mid[:, 0], P[:, 2] - mid[:, 2]], 1)
+    h = h / np.maximum(np.linalg.norm(h, axis=1), 1e-6)[:, None]
+    UV = np.stack([mid[:, 0], mid[:, 2]], 1) + h * s[:, None]
+    n2 = fbm(P * 1.1, 3)
+    put(key, "ground", dict(p=P, n=smooth_normals(P, I), uv=UV, i=I), g=0.0, b=np.clip(0.3 * smooth(0.1, 0.4, n2), 0, 1), a=np.ones(len(P)))
+
+
 def island(cx, topY, cz, rad, depth, reg, key, far=False):
     rng = np.random.default_rng(int(abs(cx) * 13 + abs(cz) * 7 + 5))
     step = 1.6 if far else (0.30 if reg == 0 else 0.34)
@@ -246,6 +315,8 @@ def island(cx, topY, cz, rad, depth, reg, key, far=False):
     # ragged bottom edge of the turf
     rag = 0.16 * fbm(np.stack([th * rad * 0.9, np.full_like(th, 1.0), np.zeros_like(th)], -1) + seed, 3)
     P2[:, 1] = gy + drop * (1.0 + np.where(drop < -0.2, rag * 2.2, 0.0)) - 0.05 * smooth(rad - 1.4, rad, r)
+    if NEW and reg == 0 and not far:
+        P2, I = dig_pool(P2, I)
     N = smooth_normals(P2, I)
     if reg >= 0 and not far:
         moss, path, wet = ground_paint(P2[:, 0], P2[:, 2], reg)
@@ -1294,25 +1365,35 @@ def pond_things():
     rng = np.random.default_rng(91)
     x, z = POND[0], POND[1]
     wl = np.sqrt(BOWL_R ** 2 - (BOWL_H - WATER_Y) ** 2)
+    if NEW:
+        pool_bed("s0")
     ring = lambda a, k: (x + np.sign(np.cos(a)) * BOWL_L * min(1, abs(np.cos(a)) * 1.6) + np.cos(a) * (wl + k), z + np.sin(a) * (wl + k))
     a = 0.0
     while a < 2 * np.pi:
         r = 0.10 + 0.26 * rng.random() ** 1.6
         px, pz = ring(a, rng.uniform(-0.05, 0.28))
-        if not (1.55 < a < 2.9 and rng.random() < 0.6):
+        if not (1.55 < a < 2.9 and rng.random() < 0.6) and not (NEW and np.hypot(px - STREAM[0, 0], pz - STREAM[0, 1]) < 0.85):
             gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
             stone_bit(px, gy + r * 0.18, pz, r, "s0", rng, 0.62, 2, moss=0.8)
         a += (r * 1.5 + rng.uniform(0.0, 0.16)) / (wl + 0.4)
     for _ in range(90):
         an, k = rng.uniform(0, 2 * np.pi), rng.uniform(-1.9, 0.5)
+        if NEW:
+            # (down on the sand, and some round the edge)
+            k = rng.uniform(0.05, 0.6) if _ % 3 == 0 else -wl + np.sqrt(rng.random()) * wl * 0.62
         px, pz = ring(an, k)
         r = 0.02 + 0.06 * rng.random() ** 2
         gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
+        if NEW and k < 0:
+            gy = float(pond_y(np.array([px]), np.array([pz]))[0])
         stone_bit(px, gy + r * 0.25, pz, r, "s0", rng, 0.7, 1, moss=0.2)
     # lily pads: notched discs lying on the water, two with a flower
     pads = []
     for k in range(400):
         an, d = rng.uniform(0, 2 * np.pi), np.sqrt(rng.random()) * 0.80
+        if NEW:
+            # (near the sides, out of your way when you swim)
+            d = rng.uniform(0.74, 0.90)
         px, pz = x + np.cos(an) * d * (wl + BOWL_L), z + np.sin(an) * d * wl
         r = rng.uniform(0.13, 0.25)
         if any(np.hypot(px - q[0], pz - q[1]) < r + q[2] + 0.02 for q in pads) or np.hypot(px - x + 0.3, pz - z) < 0.75:
@@ -1351,7 +1432,7 @@ def pond_things():
     # reeds and cattails along one side
     for k in range(46):
         an = 2.2 + rng.normal(0, 0.55)
-        px, pz = ring(an, rng.uniform(-0.45, 0.22))
+        px, pz = ring(an, rng.uniform(-0.45, 0.22) if not NEW else rng.uniform(0.12, 0.62))
         gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
         h = rng.uniform(0.75, 1.45)
         ln = norm(np.array([rng.normal(0, 0.16), 1.0, rng.normal(0, 0.16)]))

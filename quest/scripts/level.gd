@@ -78,6 +78,8 @@ var data: Dictionary
 ## Christmas season look (snow) and a lighter version for the Quest 2
 var xmas := false
 var water_mat: ShaderMaterial
+## (build 93) the water you can swim in
+var pool := Pool.new()
 var low_end := false
 var meshes := {}
 ## world_solid's triangles (3 verts each), kept for the pickaxe's rock lookups
@@ -382,31 +384,6 @@ var tex_mats: Array = []
 var realistic := false
 var tex_codes := {}
 ## Christmas season: the whole map under snow
-## V2.0: the Meadow's pond. Ripples glint with the sky; at Christmas it's ice.
-const WATER_SHADER := """
-shader_type spatial;
-render_mode diffuse_lambert, specular_disabled;
-uniform float ice = 0.0;
-varying vec3 wpos;
-void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec3 c = COLOR.rgb;
-	float t = TIME * (1.0 - ice);
-	float r1 = sin(wpos.x * 5.0 + t * 1.3) * sin(wpos.z * 4.3 - t * 1.1);
-	float r2 = sin((wpos.x + wpos.z) * 7.1 - t * 1.7);
-	float rip = r1 * 0.5 + r2 * 0.5;
-	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
-	float fres = pow(1.0 - clamp(v.y, 0.0, 1.0), 3.0);
-	c = mix(c, vec3(0.78, 0.9, 1.0), fres * 0.55 + smoothstep(0.7, 1.0, rip) * 0.3 * (1.0 - ice));
-	// ice: pale, with white cracks
-	float crack = smoothstep(0.92, 0.99, abs(sin(wpos.x * 3.1 + sin(wpos.z * 2.3) * 2.0)));
-	c = mix(c, mix(vec3(0.82, 0.92, 1.0), vec3(1.0), crack), ice * 0.85);
-	ALBEDO = c;
-	EMISSION = c * 0.22;
-}
-"""
 ## (build 89) Running water: a stream over the ground (UV2.x 0), a waterfall
 ## (1), one falling off the island into the sky (2: it fades away). UV: across
 ## it, and how many meters along.
@@ -569,9 +546,12 @@ func build_steps() -> Array:
 				read_ahead()
 			data = read
 			read = {}
-			phys.load_level(data),
+			phys.load_level(data)
+			set_pool(true),
 		func() -> void:
 			nav.load_level(data)
+			if map == "old":
+				nav.round_the_pool()
 			var sp: Array = data["spawn"]
 			spawn = Vector3(sp[0], sp[1], sp[2])
 			var sd: Array = data["sunDir"]
@@ -624,6 +604,8 @@ func _load_meshes() -> void:
 				verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
 				norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
 				cols[i] = Color(ca[j], ca[j + 1], ca[j + 2], alphas[cls[i / 3]])
+		if String(h["name"]) == "world_solid":
+			_dig_old_pond(verts, norms, cols, not cls.is_empty())
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
@@ -644,6 +626,32 @@ func _load_meshes() -> void:
 	for k in fm:
 		meshes[k] = fm[k]
 	meshes["player_mitt"] = fm["player_mitt_r"]
+
+
+## (build 93) The old map's pond is a pool you can swim in: its ground gets the
+## hole (tools/dig_old_pond.mjs worked it out: which triangles go, and the ones
+## round the hole, which come last, so every other piece keeps its number).
+func _dig_old_pond(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, classes: bool) -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/old_pool.json"))
+	for t in d["gone"]:
+		for k in range(1, 3):
+			verts[int(t) * 3 + k] = verts[int(t) * 3]
+	for i in range(d["ring"].size()):
+		var q: Array = d["ring"][i]
+		var c: Array = d["cols"][i]
+		var up := (float(q[2]) - float(q[0])) * (float(q[5]) - float(q[1])) - (float(q[3]) - float(q[1])) * (float(q[4]) - float(q[0])) > 0.0
+		for k in ([0, 1, 2] if up else [0, 2, 1]):
+			verts.append(Vector3(q[k * 2], 0.0, q[k * 2 + 1]))
+			norms.append(Vector3.UP)
+			cols.append(Color(c[0], c[1], c[2], 0.5 + 0.5 / 64.0 if classes else 1.0))
+
+
+## (build 93) The pool's water and the hole it's in (off: flat ground, like it
+## was: the ending's white map).
+func set_pool(there: bool) -> void:
+	Pool.put(Pool.PLACES[map] if there else [])
+	Pool.dig(phys)
+	pool.tell()
 
 
 ## (build 89) Where something stands on the new map (on the floor), and which
@@ -681,6 +689,7 @@ func _keep_solid() -> void:
 func switch_meshes(ready: Dictionary) -> void:
 	for n in ready:
 		meshes[n] = ready[n]
+	meshes["world_bed"] = Pool.bed_mesh(Pool.PLACES["new"])
 	_keep_solid()
 	_static_nodes()
 
@@ -698,6 +707,7 @@ func switch_map(to: String, p_data: Dictionary, lamp_pics: Array[Image] = []) ->
 	Net.on_new = map == "new"
 	data = p_data
 	col_shift = phys.switch_level(data, KEEP)
+	set_pool(true)
 	nav.load_level(data)
 	for o in data.get("objects", []):
 		o["c"][0] = _col(int(o["c"][0]))
@@ -1107,7 +1117,7 @@ static func _swap_look(n: Node, old: Material, new_one: Material) -> void:
 
 ## The map's meshes, each with its look (their nodes stay when the map changes).
 func _static_nodes() -> void:
-	for pair in [["world_solid", world_mat], ["world_glow", glow_mat], ["world_cloud", cloud_mat], ["world_hardcloud", cloud_mat], ["world_water", water_mat], ["world_flow", flow_mat]]:
+	for pair in [["world_solid", world_mat], ["world_glow", glow_mat], ["world_cloud", cloud_mat], ["world_hardcloud", cloud_mat], ["world_bed", pool.bed_mat], ["world_water", water_mat], ["world_flow", flow_mat]]:
 		if not meshes.has(pair[0]):
 			continue
 		var mi := get_node_or_null(pair[0]) as MeshInstance3D
@@ -1135,10 +1145,9 @@ func _build_static() -> void:
 	cloud.emission_enabled = true
 	cloud.emission = Color8(0x6a, 0x5a, 0x78)
 	cloud_mat = cloud
-	water_mat = ShaderMaterial.new()
-	var wash := Shader.new()
-	wash.code = WATER_SHADER
-	water_mat.shader = wash
+	pool.setup(self)
+	water_mat = pool.water
+	meshes["world_bed"] = Pool.bed_mesh(Pool.PLACES[map])
 	flow_mat = ShaderMaterial.new()
 	var flsh := Shader.new()
 	flsh.code = FLOW_SHADER
@@ -1185,6 +1194,7 @@ func dead_extras(on: bool) -> void:
 		(f as Node3D).visible = not on
 	if flow_mat:
 		flow_mat.set_shader_parameter("dead", 1.0 if on else 0.0)
+	pool.set_dead(on)
 
 
 func _new_map_extras() -> void:

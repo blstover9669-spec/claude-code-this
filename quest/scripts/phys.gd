@@ -40,10 +40,11 @@ var cneg := PackedByteArray()
 var crot := PackedByteArray()
 ## GRID colliders: their VoxelTerrain (by collider index)
 var grids := {}
-## (REAL SCRAMBLE, the SteamVR copy) the pond's a real one: a ball rolled
-## along x is taken out of this collider, the Meadow's top (and only it):
-## [x from, x to, y, z, its radius]. -1: none.
+## (build 93: everywhere, not only in REAL SCRAMBLE) the pool's a real one
+## (Pool): a ball rolled along x is taken out of these two colliders, the main
+## island's top and its underside: [x from, x to, y, z, its radius]. -1: none.
 var bowl_i := -1
+var bowl_j := -1
 var bowl := PackedFloat64Array()
 
 var hit_col := -1
@@ -318,6 +319,11 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 		d = maxf(d, -ey)
 	elif cut < 0.0:
 		d = maxf(d, ey)
+	if i == bowl_j:
+		var wx := x - clampf(x, bowl[0], bowl[1])
+		var wy := y - bowl[2]
+		var wz := z - bowl[3]
+		d = maxf(d, bowl[4] - sqrt(wx * wx + wy * wy + wz * wz))
 	return d
 
 

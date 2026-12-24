@@ -1615,7 +1615,29 @@ func _menus_step(dt: float, now: float) -> void:
 			m.update(dt, now)
 
 
+## (build 93) Everyone near the pool, for its splashes and rings: your hands and
+## you, the bots, the players in your room.
+func _swimmers(at: Vector3) -> Dictionary:
+	var who := {}
+	if not Pool.on or Vector2(at.x, at.z).distance_to(Pool.mid) > 45.0 or level.bare:
+		return who
+	if (mode == "vr" or mode == "vrsim" or mode == "desktop") and not player.room_mode and player.phys_only.is_empty():
+		who["me"] = [player.head - Vector3(0, 0.25, 0), 1.3]
+		if mode != "desktop":
+			who["h0"] = player.hands[0].pos
+			who["h1"] = player.hands[1].pos
+	for b in bots:
+		if b.active and b.alive and b.visible:
+			who[b] = [b.pos, 1.0]
+	for s in net.avatars:
+		var a: RemoteAvatar = net.avatars[s]
+		if a.visible:
+			who[a] = [a.body_pos, 1.2]
+	return who
+
+
 func step(dt: float, now: float) -> void:
+	level.pool.give_back()
 	var view_pos: Vector3
 	var view_basis: Basis
 	if ui.my_id == "":
@@ -1758,6 +1780,13 @@ func step(dt: float, now: float) -> void:
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
+	# (build 93) the water: splashes, and how it looks and sounds from in it
+	if not (real and real.shown):
+		level.pool.step(dt, _swimmers(view_pos), sfx, fx)
+		level.pool.lend(view_pos)
+	else:
+		level.pool.under = false
+	sfx.under_water(level.pool.under)
 
 
 ## How dark it is at a point in the day/night cycle (0 day, 1 night).
@@ -2188,6 +2217,30 @@ func _setup_shot() -> void:
 				player.head_basis_local = look7
 				player.hands[0].local = Vector3(-0.25, 0.95, -0.25)
 				player.hands[1].local = Vector3(0.25, 0.95, -0.25)
+		"swim":
+			# (build 93) in the pool: your eyes just over the water, or --under it,
+			# your hands pulling, and a bot in there with you
+			mode = "vrsim"
+			player.visible = true
+			player.needs_spawn = false
+			var dive := "--under" in args
+			var eye := Vector3(Pool.mid.x + 1.7, Pool.top + 0.16, Pool.mid.y + 1.0) if not dive else Vector3(Pool.mid.x + 1.9, -1.35, Pool.mid.y + 0.6)
+			var there := Vector3(Pool.mid.x - 0.5, Pool.top - 0.02, Pool.mid.y - 0.6) if not dive else Vector3(Pool.mid.x - 0.3, -0.95, Pool.mid.y - 0.5)
+			var look9 := Basis.looking_at((there + Vector3(0, 0.25 if not dive else 0.10, 0)) - eye, Vector3.UP)
+			player.head_local = Vector3(0, 1.6, 0)
+			bots[0].set_active(true)
+			sim_step = func(t: float, _dt: float) -> void:
+				player.rig_basis = Basis.IDENTITY
+				player.rig_pos = eye - player.head_local
+				player.vel = Vector3.ZERO
+				player.head_basis_local = look9
+				var k := 0.5 + 0.5 * sin(t * 3.0)
+				for h in player.hands:
+					var side := -1.0 if h.side == 0 else 1.0
+					h.local = player.head_local + look9 * Vector3(side * lerpf(0.20, 0.34, k), -0.20, -0.56 + 0.05 * k)
+					h.basis_local = look9 * Basis.from_euler(Vector3(-0.15, side * 0.25, 0))
+				bots[0].puppet = true
+				bots[0].net_snaps = [[t, there, atan2(eye.x - there.x, eye.z - there.z), Vector3.ZERO, 0]]
 		"wreck":
 			mode = "freecam"
 			hollow.crash_fn = func() -> void: pass

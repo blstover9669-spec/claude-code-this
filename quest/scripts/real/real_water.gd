@@ -6,18 +6,18 @@ extends Node3D
 ## At Christmas there's ice round the edge.
 
 static var AT := Vector3(-14.6, 0.0, 0.4)
-## (build 89) where the pond is on the old map, and on the new one
-const OLD_AT := Vector3(-14.6, 0.0, 0.4)
-const NEW_AT := Vector3(-11.9, 0.0, -8.9)
 const WATER_Y := -0.10
-## its bed: a ball this big rolled along x (tools/real/make_map.py has the same)
-const BOWL_R := 4.0
-const BOWL_H := 3.15
-const BOWL_L := 0.6
+## its bed: a ball rolled along x (Pool.PLACES says what the numbers are;
+## tools/real/make_map.py has the same): the old map's pond is a shallow one in
+## this look, the new map's is the pool you swim in everywhere (build 93)
+const OLD_BOWL := [-14.6, 0.4, 0.6, 4.0, 3.15]
+static var BOWL_L := 0.6
+static var BOWL_R := 4.0
+static var BOWL_H := 3.15
+## how far the water goes from the line the ball's rolled along
+static var RIM := 2.33
 const FISH := 11
 const RINGS := 8
-## the Meadow's top, in the map's collisions
-const TOP := 0
 
 const WATER := """
 shader_type spatial;
@@ -28,6 +28,10 @@ uniform vec4 rings[8];
 uniform vec3 daylight = vec3(1.0);
 uniform vec3 at = vec3(0.0);
 uniform float ice = 0.0;
+// (half the straight part, the rim's roundness; how murky it is)
+uniform vec2 size = vec2(0.6, 2.33);
+uniform float murkier = 1.0;
+uniform vec3 murk_col = vec3(0.016, 0.034, 0.018);
 //LIB
 //WIND
 varying vec3 wp;
@@ -43,7 +47,7 @@ void fragment() {
 	vec2 d = wind_dir().xz;
 	float t = real_wind.w;
 	// how near the shore (1 at the water's edge)
-	float e = length(vec2(max(abs(wp.x - at.x) - 0.6, 0.0), wp.z - at.z)) / 2.33;
+	float e = length(vec2(max(abs(wp.x - at.x) - size.x, 0.0), wp.z - at.z)) / size.y;
 	float fz = ice * smoothstep(0.56, 0.66, e + (n3(vec3(wp.xz * 0.23, 0.2)) - 0.5) * 0.9 + (n3(vec3(wp.xz * 1.1, 0.7)) - 0.5) * 0.22);
 	// little waves, more of them in a gust
 	vec2 sl = n3g(vec3(wp.xz * 0.42 - d * t * 0.075, t * 0.035)).xy * (0.035 + 0.13 * g);
@@ -76,7 +80,7 @@ void fragment() {
 	vec3 seen = texture(screen_tex, uv).rgb;
 	float nv = clamp(dot(vn, VIEW), 0.0, 1.0);
 	float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
-	vec3 murk = vec3(0.016, 0.034, 0.018) * daylight;
+	vec3 murk = murk_col * daylight;
 	if (under) {
 		// from below: the world above through a round window, dark round it
 		float up = clamp(dot(-vn, VIEW), 0.0, 1.0);
@@ -88,7 +92,7 @@ void fragment() {
 		NORMAL = -vn;
 		ALPHA = 1.0;
 	} else {
-		vec3 thru = exp(-path * vec3(1.15, 0.52, 0.72));
+		vec3 thru = exp(-path * vec3(1.15, 0.52, 0.72) * murkier);
 		vec3 c = seen * thru + murk * (1.0 - thru);
 		float edge = smoothstep(0.0, 0.035, path);
 		// ice: clear in places, white and cracked in others, snow blown over it
@@ -184,15 +188,28 @@ var on_splash: Callable
 var drop_fx: CPUParticles3D
 var murky := false
 var clear_fog := []
-var phys: Phys
+var level
+var clear_water := false
 
 
-func build(fish_mesh: Mesh, p_phys: Phys, snow: bool) -> void:
+## (before build) Which map's it is.
+static func at_map(map: String) -> void:
+	var p: Array = OLD_BOWL if map == "old" else Pool.PLACES[map]
+	AT = Vector3(p[0], 0.0, p[1])
+	BOWL_L = p[2]
+	BOWL_R = p[3]
+	BOWL_H = p[4]
+	RIM = sqrt(BOWL_R * BOWL_R - (BOWL_H - WATER_Y) * (BOWL_H - WATER_Y))
+
+
+func build(fish_mesh: Mesh, p_level, snow: bool) -> void:
 	snowy = snow
-	phys = p_phys
+	level = p_level
+	clear_water = level.map != "old"
 	rng.seed = 77
 	rings.resize(RINGS)
-	mat = RealLib.mat(WATER, {}, {"at": AT, "ice": 1.0 if snow else 0.0})
+	mat = RealLib.mat(WATER, {}, {"at": AT, "ice": 1.0 if snow else 0.0, "size": Vector2(BOWL_L, RIM), "murkier": 0.30 if clear_water else 1.0,
+		"murk_col": Vector3(0.012, 0.046, 0.054) if clear_water else Vector3(0.016, 0.034, 0.018)})
 	mat.render_priority = -1
 	var mi := MeshInstance3D.new()
 	mi.name = "Water"
@@ -216,14 +233,16 @@ func build(fish_mesh: Mesh, p_phys: Phys, snow: bool) -> void:
 	_make_fish(fish_mesh)
 	for i in range(4):
 		drops.append(_droplets())
-	# you can really get in
-	phys.bowl = PackedFloat64Array([AT.x - BOWL_L, AT.x + BOWL_L, BOWL_H, AT.z, BOWL_R])
-	set_deep(true)
 
 
-## The pond's hollow in the collisions (off: flat ground, like the normal map).
+## Its hollow and its water (off: the normal look's, see Pool). You float and
+## swim in it the same way.
 func set_deep(on: bool) -> void:
-	phys.bowl_i = TOP if on else -1
+	if on:
+		Pool.put([AT.x, AT.z, BOWL_L, BOWL_R, BOWL_H], WATER_Y)
+		Pool.dig(level.phys)
+	else:
+		level.set_pool(true)
 
 
 ## The height of its bed (above 0: outside it).
@@ -233,14 +252,7 @@ static func bed(x: float, z: float) -> float:
 
 
 static func in_pond(p: Vector3) -> bool:
-	return p.y < WATER_Y and p.y > -1.4 and bed(p.x, p.z) < WATER_Y
-
-
-## How you move with your body in it: slower and slower, and nearly floating.
-static func swim(vel: Vector3, body: Vector3, dt: float) -> Vector3:
-	if not in_pond(body):
-		return vel
-	return vel * exp(-2.4 * dt) + Vector3(0, 9.8 * 0.80 * dt, 0)
+	return p.y < WATER_Y and p.y > BOWL_H - BOWL_R - 0.4 and bed(p.x, p.z) < WATER_Y
 
 
 ## Your eyes are under (or out again): green and murky, you can't see far.
@@ -249,14 +261,14 @@ func murk(env: Environment, under: bool, light: Vector3) -> void:
 		return
 	if under and not murky:
 		clear_fog = [env.fog_density, env.fog_aerial_perspective, env.fog_sky_affect, env.fog_sun_scatter, env.fog_light_color, env.fog_light_energy]
-		env.fog_density = 0.95
+		env.fog_density = 0.95 if not clear_water else 0.20
 		env.fog_aerial_perspective = 0.0
 		env.fog_sky_affect = 1.0
 		env.fog_sun_scatter = 0.0
 	murky = under
 	if under:
-		env.fog_light_color = Color(0.36, 0.52, 0.27) if not snowy else Color(0.24, 0.42, 0.44)
-		env.fog_light_energy = 0.20 * maxf(light.x * 0.3 + light.y * 0.6 + light.z * 0.1, 0.004)
+		env.fog_light_color = Color(0.24, 0.42, 0.44) if snowy else (Color(0.13, 0.46, 0.52) if clear_water else Color(0.36, 0.52, 0.27))
+		env.fog_light_energy = (0.20 if not clear_water else 0.34) * maxf(light.x * 0.3 + light.y * 0.6 + light.z * 0.1, 0.004)
 	else:
 		env.fog_density = clear_fog[0]
 		env.fog_aerial_perspective = clear_fog[1]
@@ -267,7 +279,7 @@ func murk(env: Environment, under: bool, light: Vector3) -> void:
 
 
 func _surface() -> ArrayMesh:
-	var wl := sqrt(BOWL_R * BOWL_R - (BOWL_H - WATER_Y) * (BOWL_H - WATER_Y))
+	var wl := RIM
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var idx := PackedInt32Array()
@@ -306,7 +318,7 @@ func _make_fish(mesh: Mesh) -> void:
 	fish_mm.use_custom_data = true
 	fish_mm.mesh = mesh
 	fish_mm.instance_count = FISH
-	fish_mm.custom_aabb = AABB(AT + Vector3(-4, -1.5, -4), Vector3(8, 3, 8))
+	fish_mm.custom_aabb = AABB(AT + Vector3(-5, -3.5, -5), Vector3(10, 5, 10))
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "Fish"
 	mi.multimesh = fish_mm
@@ -404,15 +416,21 @@ func _flee(f: Dictionary, from: Vector3) -> void:
 	f["think"] = rng.randf_range(0.6, 1.2)
 
 
+## How far from the middle they go, along and across it.
+static func _room() -> Vector2:
+	return Vector2((BOWL_L + RIM) * 0.80, RIM * 0.77)
+
+
 ## The nearest spot a fish can be: off the bed, under the surface.
 func _inside(p: Vector3) -> Vector3:
 	var q := Vector2(p.x - AT.x, p.z - AT.z)
 	var lim := 1.0
-	q = Vector2(q.x / 2.35, q.y / 1.80)
+	var far := _room()
+	q = Vector2(q.x / far.x, q.y / far.y)
 	if q.length() > lim:
 		q = q.normalized() * lim
-	var x := AT.x + q.x * 2.35
-	var z := AT.z + q.y * 1.80
+	var x := AT.x + q.x * far.x
+	var z := AT.z + q.y * far.y
 	var lo := bed(x, z) + 0.12
 	return Vector3(x, clampf(p.y, lo, maxf(lo, WATER_Y - 0.10)), z)
 
@@ -474,7 +492,8 @@ func _swim(dt: float) -> void:
 		f["scared"] = maxf(f["scared"] - dt, 0.0)
 		var go: Vector3 = f["go"]
 		if f["think"] <= 0.0 or (p.distance_to(go) < 0.18 and f["rise"] <= 0.0):
-			go = _inside(AT + Vector3(rng.randf_range(-2.3, 2.3), rng.randf_range(-0.85, -0.12), rng.randf_range(-1.8, 1.8)))
+			var far := _room()
+			go = _inside(AT + Vector3(rng.randf_range(-far.x, far.x), rng.randf_range(BOWL_H - BOWL_R, -0.12), rng.randf_range(-far.y, far.y)))
 			f["go"] = go
 			f["rise"] = 0.0
 			f["think"] = rng.randf_range(3.0, 8.0)

@@ -102,7 +102,7 @@ func build(p_world) -> void:
 	pond = _spot("water_pond", 1.6, 26.0)
 	pond.position = RealWater.AT + Vector3(0, 0.05, 0)
 	frogs = _spot("night_frogs", 3.0, 60.0)
-	frogs.position = RealWater.AT + Vector3(1.7, 0.1, 1.2)
+	frogs.position = RealWater.AT + Vector3(RealWater.BOWL_L + RealWater.RIM * 0.47, 0.1, RealWater.RIM * 0.51)
 	lava = _spot("water_pond" if snowy else "lava", 6.0, 60.0)
 	for i in range(2):
 		var h := _spot("wind_hand", 0.5, 6.0)
@@ -462,7 +462,7 @@ func new_trees() -> void:
 		q["c"] = null
 		q["left"] = 0
 	pond.position = RealWater.AT + Vector3(0, 0.05, 0)
-	frogs.position = RealWater.AT + Vector3(1.7, 0.1, 1.2)
+	frogs.position = RealWater.AT + Vector3(RealWater.BOWL_L + RealWater.RIM * 0.47, 0.1, RealWater.RIM * 0.51)
 
 
 ## The nearest trees rustle, each when the gust gets to it.

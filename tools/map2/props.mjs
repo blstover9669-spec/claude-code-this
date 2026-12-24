@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import * as WX from './world_x.mjs';
 import { MAT } from './physics.mjs';
+import { EDGE, edge, outside } from './dig.mjs';
 
 const { PAL, prep, MQ, quatY, quatEuler, quatAlong, triGeo, vnoise, vary, lumpyFn, barkFn, barkPaint, capsuleVisual, logPost, perch, objBegin, objEnd, leafBlob, tinyShroom, vine } = WX;
 const V = THREE.Vector3;
@@ -645,6 +646,52 @@ export const flow = logged('flow', (ctx, pts, w, kind) => {
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   ctx.B.add('flow', g);
 });
+
+/**
+ * (build 93) The pool you can swim in: the water's top, the stones round it
+ * (none where the stream runs out: gap), water lilies at its sides, reeds.
+ * The hole and its bed: dig.mjs, quest/scripts/pool.gd.
+ */
+export const pool = logged('pool', (ctx, p, gap) => {
+  const [x, z] = p, top = 0.05, rng = ctx.rng, tri = [], rim = [0, 0.3, 0.62, 0.85, 1];
+  // the water
+  const out = edge(p, 0, 0.17), at = (i, k) => { const [ex, ez] = out[i % EDGE], sx = x + Math.sign(ex - x) * p[2]; return [sx + (ex - sx) * rim[k], top, z + (ez - z) * rim[k]]; };
+  for (let i = 0; i < EDGE; i++) for (let k = 0; k < 4; k++) { const a = at(i, k), b = at(i + 1, k), c = at(i + 1, k + 1), d = at(i, k + 1); for (const t of [[a, b, c], [a, c, d]]) if (area(t) > 1e-5) tri.push(up(t)); }
+  ctx.B.add('water', prep(triGeo(tri), I4(), (px, py, pz, nx, ny, nz, c) => { c.copy(PAL.water2).lerp(PAL.water1, clamp(1 + outside(p, px, pz) / 2.6, 0, 1)); }));
+  // the stones
+  const line = edge(p, 0, 0), L = [0]; for (let i = 0; i < EDGE; i++) L.push(L[i] + Math.hypot(line[(i + 1) % EDGE][0] - line[i][0], line[(i + 1) % EDGE][1] - line[i][1]));
+  for (let s = 0; s < L[EDGE] - 0.25;) {
+    const r = 0.2 + rng() * 0.15, i = L.findIndex((v) => v > s) - 1, t = (s - L[i]) / (L[i + 1] - L[i]), a = line[i], b = line[(i + 1) % EDGE];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), o = 0.17 + rng() * 0.1, sx = a[0] + dx * t + (dz / l) * o, sz = a[1] + dz * t - (dx / l) * o, turn = quatY(-Math.atan2(dz, dx) + (rng() - 0.5) * 0.5);
+    s += r * 1.75 + 0.05 + rng() * 0.08;
+    if (Math.hypot(sx - gap[0], sz - gap[1]) < gap[2]) continue;
+    if (ctx.solid) ctx.W.addEllipsoid(sx, 0.04, sz, r * 1.27, r * 0.58, r * 0.98, MAT.stone, 0, turn);
+    ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 1), MQ(sx, 0.04, sz, turn, r * 1.3, r * 0.59, r), (px, py, pz, nx, ny, nz, c) => {
+      c.copy(PAL.rock1).lerp(PAL.rock2, vnoise(px * 3, py * 3, pz * 3) * 0.7).multiplyScalar(0.85 + 0.15 * ny);
+      if (ny > 0.7 && vnoise(px * 4, 1, pz * 4) > 0.55) c.lerp(PAL.moss, 0.7);
+    }));
+  }
+  // water lilies: near the sides, out of your way (you see them from below too)
+  for (const [an, inn, flower] of [[0.35, 0.55, 1], [0.62, 0.95, 0], [1.15, 0.5, 0], [2.95, 0.5, 1], [3.3, 0.9, 0], [5.55, 0.55, 0], [5.95, 0.6, 1]]) {
+    const r = Math.sqrt(p[3] ** 2 - p[4] ** 2) - inn, px = x + Math.sign(Math.cos(an)) * p[2] + Math.cos(an) * r, pz = z + Math.sin(an) * r, pr = 0.27 + rng() * 0.14, cut = rng() * Math.PI * 2;
+    for (const s of [1, -1]) ctx.B.add('solid', prep(new THREE.CircleGeometry(pr, 10, s > 0 ? cut + 0.5 : Math.PI * 2 - cut - 0.5 - (Math.PI * 2 - 0.9), Math.PI * 2 - 0.9), MQ(px, 0.066 + s * 0.004, pz, quatEuler((-s * Math.PI) / 2, 0, 0)), (qx, qy, qz, nx, ny, nz, c) => {
+      c.copy(PAL.leaf1).lerp(PAL.leaf2, vnoise(qx * 6, 1, qz * 6) * 0.6); if (s < 0) c.multiplyScalar(0.62);
+    }));
+    if (!flower) continue;
+    for (let k = 0; k < 6; k++) { const pa = (k / 6) * Math.PI * 2; ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(1, 0), MQ(px + Math.cos(pa) * 0.08, 0.13, pz + Math.sin(pa) * 0.08, quatY(-pa), 0.1, 0.035, 0.05), PAL.petalPink)); }
+    ctx.B.add('solid', prep(new THREE.IcosahedronGeometry(0.045, 0), MQ(px, 0.16, pz), PAL.flowerMid));
+  }
+  // reeds and cattails on the stream's side
+  for (let i = 0; i < 16; i++) {
+    const an = 1.95 + (rng() - 0.5) * 0.75, r = Math.sqrt(p[3] ** 2 - p[4] ** 2) + 0.42 + rng() * 0.3, h = 0.7 + rng() * 0.6, lean = (rng() - 0.5) * 0.25;
+    const px = x + Math.sign(Math.cos(an)) * p[2] + Math.cos(an) * r, pz = z + Math.sin(an) * r;
+    ctx.B.add('solid', prep(new THREE.CylinderGeometry(0.012, 0.02, h, 3, 1, true), MQ(px, h / 2, pz, quatEuler(lean, 0, lean * 0.6)), PAL.leaf2));
+    if (i % 2 === 0) ctx.B.add('solid', prep(new THREE.CapsuleGeometry(0.035, 0.14, 2, 5), MQ(px + lean * h * 0.6, h, pz - lean * h * 0.4), PAL.bark2));
+  }
+});
+const area = ([a, b, c]) => new V(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new V(c[0] - a[0], c[1] - a[1], c[2] - a[2])).length() / 2;
+/** A flat triangle, the right way up. */
+const up = ([a, b, c]) => ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0 ? [a, b, c] : [a, c, b]);
 
 /** Pebbles along both sides of a stream. */
 export const banks = logged('banks', (ctx, pts, w, gy) => {

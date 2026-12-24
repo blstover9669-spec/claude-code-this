@@ -552,7 +552,7 @@ func _put_away() -> void:
 	saved = {"music": main.sfx.wind.volume_db}
 	_hide_all(false)
 	eaten.clear()
-	for n in ["world_solid", "world_glow", "world_cloud", "world_hardcloud", "world_water"]:
+	for n in ["world_solid", "world_glow", "world_cloud", "world_hardcloud", "world_bed", "world_water"]:
 		var mi := level.get_node_or_null(n) as MeshInstance3D
 		if mi == null:
 			continue
@@ -609,6 +609,7 @@ static func _eatable(m: ShaderMaterial) -> ShaderMaterial:
 
 ## The map and its things again, as they were.
 func _put_back() -> void:
+	level.set_pool(true)
 	for e in eaten:
 		if is_instance_valid(e[0]):
 			(e[0] as MeshInstance3D).material_override = e[1]
@@ -942,6 +943,8 @@ func mushroom_top() -> Vector3:
 ## The map back in its place, and white; so are the boards and all that stands
 ## on it. No shrmonks, nothing glows, nothing can be pressed.
 func _paint_white() -> void:
+	# (nobody falls into white water)
+	level.set_pool(false)
 	var w := _shader(WHITE_LOOK)
 	w.set_shader_parameter("lin", lin())
 	for e in eaten:
