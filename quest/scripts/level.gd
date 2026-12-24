@@ -819,12 +819,18 @@ shader_type spatial;
 render_mode diffuse_lambert_wrap, specular_schlick_ggx;
 uniform vec3 tint : source_color = vec3(1.0);
 void fragment() {
-	vec3 c = pow(COLOR.rgb, vec3(2.2)) * tint;
-	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	// (at the very edge of a thin triangle these can go past their ends: below
+	// 0 the power below is nonsense, a black dot, and far over 1 it's a glare)
+	vec3 c = pow(clamp(COLOR.rgb, 0.0, 1.0), vec3(2.2)) * tint;
+	vec2 s = clamp(UV, 0.0, 1.0);
+	// (and at a hair's tip, where every side meets, "outwards" can be nothing)
+	vec3 n = dot(NORMAL, NORMAL) > 0.5 ? NORMAL : VIEW;
+	NORMAL = n;
+	float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.0);
 	ALBEDO = c * (1.0 + 0.35 * edge);
-	ROUGHNESS = mix(0.95, 0.24, UV.x);
-	SPECULAR = mix(0.05, 0.55, UV.x);
-	EMISSION = c * (0.05 + UV.y * 0.9);
+	ROUGHNESS = mix(0.95, 0.24, s.x);
+	SPECULAR = mix(0.05, 0.55, s.x);
+	EMISSION = c * (0.05 + s.y * 0.9);
 }
 """
 static var hat_shader: Shader
