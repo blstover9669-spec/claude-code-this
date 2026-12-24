@@ -31,6 +31,9 @@ grep -a -q "Shroom Scramble started.*the new map" "$D/new.txt" || { echo "check_
 # (build 90) with a headset it opens with the ending's loading screen: that,
 # and the lamps' light it reads meanwhile
 [ -s data/map2/light.bin ] || { echo "check_apk: BROKEN: the new map's lamps have no light (data/map2/light.bin)"; exit 1; }
+for h in horns tuft leaf bow antenna santa candycane role_cap; do
+  [ -s "data/hats/$h.res" ] || { echo "check_apk: BROKEN: the new map's hats aren't all in it (data/hats/$h.res)"; exit 1; }
+done
 timeout 20 unshare -n "$GODOT" --headless --path . -- --flat --view=loading > "$D/load.txt" 2>&1
 errors "$D/load.txt" "the loading screen has errors"
 grep -a -q "^Loaded in" "$D/load.txt" || { echo "check_apk: BROKEN: the loading screen never ends"; tail -5 "$D/load.txt"; exit 1; }

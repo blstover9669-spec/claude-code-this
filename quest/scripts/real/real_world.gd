@@ -488,7 +488,7 @@ func tour(path: String) -> void:
 			if String(v[5]).contains("bot"):
 				for i in range(mini(3, main.bots.size())):
 					var bt: Bot = main.bots[i]
-					bt.set_process(false)
+					bt.active = false
 					bt.position = b + Vector3(-0.9 + i * 0.9, 0.0, -0.2 * (i % 2))
 					var f := a - bt.position
 					bt.rotation = Vector3(0, atan2(f.x, f.z) + 0.25 * (i - 1), 0)
