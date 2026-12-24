@@ -17,7 +17,7 @@ export const NEW = {
   pink1: col(0xff9ecb), pink2: col(0xe86fae), pink3: col(0xffd6ea),
   gold1: col(0xffb545), gold2: col(0xe58a2f), gold3: col(0xffe08a),
   teal1: col(0x54c9a6), teal2: col(0x2f9a86), teal3: col(0xa4ecc8),
-  slide1: col(0xff7a4d), slide2: col(0xffc857), hull1: col(0xb0744a), hull2: col(0x7e4d30), trim: col(0xffcf6b), cloth: col(0xfff1dc),
+  slide1: col(0xff7a4d), slide2: col(0xffc857), hull1: col(0xb0744a), hull2: col(0x7e4d30), lilac: col(0xc9b2f2), trim: col(0xffcf6b), cloth: col(0xfff1dc),
   flame1: col(0xffd45e), flame2: col(0xff7b2e), ember: col(0xff4d1f), glass: col(0xbfeaff),
 };
 
@@ -247,9 +247,9 @@ export function capTop(ctx, x, y, z, R, H, base, spots, opts = {}) {
     ctx.B.add('solid', prep(triGeo(tr), I4(), (px, py, pz, nx, ny, nz, out) => { out.copy(PAL.spot).multiplyScalar(0.9 + 0.1 * ny); vary(out, px, py, pz, 0.02); }));
   }
   // underneath: gills from the wall (r0) to the rim
-  const r0 = opts.gill || 0.3, nf = opts.fins || 72;
+  const r0 = opts.gill || 0.3, nf = opts.fins || 72, gc = opts.gillCol || PAL.gill;
   ctx.B.add('solid', prep(new THREE.CircleGeometry(R * 1.005, segs), MQ(x, y - 0.002, z, quatEuler(Math.PI / 2, 0, 0)), (px, py, pz, nx, ny, nz, out) => {
-    out.copy(PAL.gill).multiplyScalar(0.80 + 0.1 * Math.sin(Math.atan2(pz - z, px - x) * segs));
+    out.copy(gc).multiplyScalar(0.80 + 0.1 * Math.sin(Math.atan2(pz - z, px - x) * segs));
   }));
   const tris = [];
   for (let i = 0; i < nf; i++) {
@@ -257,7 +257,7 @@ export function capTop(ctx, x, y, z, R, H, base, spots, opts = {}) {
     const A = [x + ca * r0, y - 0.01, z + sa * r0], B = [x + ca * r1, y - 0.01, z + sa * r1];
     tris.push([A, B, [x + ca * r1 * 0.9, y - gd, z + sa * r1 * 0.9]], [A, [x + ca * r1 * 0.9, y - gd, z + sa * r1 * 0.9], [x + ca * (r0 + 0.2), y - gd * 0.6, z + sa * (r0 + 0.2)]]);
   }
-  ctx.B.add('solid', prep(triGeo(tris, true), I4(), (px, py, pz, nx, ny, nz, out) => { out.copy(PAL.gill).multiplyScalar(0.66 + 0.2 * clamp((py - y) / gd + 1, 0, 1)); }));
+  ctx.B.add('solid', prep(triGeo(tris, true), I4(), (px, py, pz, nx, ny, nz, out) => { out.copy(gc).multiplyScalar(0.66 + 0.2 * clamp((py - y) / gd + 1, 0, 1)); }));
 }
 
 /** A lamp: a post with a glowing mushroom cap. */
@@ -868,9 +868,14 @@ export const ship = logged('ship', (ctx, x, y, z) => {
   }
   // the balloon: a giant violet cap, on ropes you can climb
   const by = y + 9.4, bR = 6.2, bH = 3.6;
-  capTop(ctx, x, by, z, bR, bH, PAL.capViolet, 18, { gill: 0.9, fins: 60, gillDeep: 0.3, segs: 40 });
-  if (ctx.solid) { ctx.W.addCapsule(x, by - 1.5, z, x, by - 1.0, z, 0.62, MAT.cap); ctx.W.addCapsule(x, by - 1.0, z, x, by - 0.1, z, 0.84, MAT.cap); }
-  ctx.B.add('solid', prep(WX.latheGeo([[0.02, -2.2], [0.5, -2.0], [0.78, -1.3], [0.85, -0.4], [1.0, 0.05]], 14), MQ(x, by, z), (px, py, pz, nx, ny, nz, out) => { out.copy(PAL.stem).lerp(PAL.stem2, 0.4 + 0.4 * nx); vary(out, px, py, pz, 0.04); }));
+  // (build 91's had a cut-off stem hanging out of it: gone. Its gills are as
+  // violet as the cap and go all the way to the middle, and the lamp hangs from
+  // two beams that cross there)
+  capTop(ctx, x, by, z, bR, bH, PAL.capViolet, 18, { gill: 0.2, fins: 60, gillDeep: 0.3, segs: 40, gillCol: NEW.lilac });
+  for (const a of [Math.PI / 4, -Math.PI / 4]) {
+    const c = Math.cos(a) * 1.9, e = Math.sin(a) * 1.9;
+    beam(ctx, [x - c, by - 0.36, z - e], [x + c, by - 0.36, z + e], 0.1);
+  }
   for (const [u, s] of [[-5.2, 1], [-5.2, -1], [-1.6, 1], [-1.6, -1], [2.2, 1], [2.2, -1], [5.6, 1], [5.6, -1]]) {
     const a = [x + s * (wide(u) + 0.02), y + rail, z + u], ang = Math.atan2(u, s * 3.0), b = [x + Math.cos(ang) * bR * 0.86, by - 0.05, z + Math.sin(ang) * bR * 0.86];
     if (ctx.solid) ctx.W.addCapsule(...a, ...b, 0.07, MAT.wood);
@@ -887,7 +892,7 @@ export const ship = logged('ship', (ctx, x, y, z) => {
     for (const a of [-0.9, 0.9, 2.2, -2.2]) { const p = [nx0 + Math.sin(a) * r * 0.9, ny, nz0 + Math.cos(a) * r * 0.9]; const e = [nx0 + Math.sin(a) * 1.3, by - 0.02, z - bR + 0.45]; capsuleVisual(ctx, ...p, ...e, 0.022, PAL.rope, 4); if (ctx.solid) ctx.W.addCapsule(...p, ...e, 0.025, MAT.wood); }
     perch(ctx, nx0, ny, nz0, 0.4);
   }
-  hangLamp(ctx, x, by - 2.1, z, 1.4, 0, 1.6);
+  hangLamp(ctx, x, by - 0.44, z, 3.06, 0, 1.6);
   objEnd(ctx, ob);
   for (const [px, pz, py] of [[0, -4.2, y + 0.1], [0, -1.6, y], [0.4, 1.0, y], [0, 3.0, y], [0, 5.9, y + st]]) perch(ctx, x + px, py, z + pz, 0.5);
   perch(ctx, x, by + bH, z, 1.4);

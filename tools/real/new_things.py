@@ -370,14 +370,15 @@ def ship(i, key, rng):
                 M.put(key, "wood", with_tangents(compact(dict(p=P, n=corner_normals(P, I, 45), uv=uv, i=I))), g=0.35, b=0.15)
             paint(T[q][gold], C[q][gold], key, 0.35)
     # the balloon: a violet webcap
-    M.cap(x, y + 9.4, z, 6.22, 3.62, 0.8, VIOLET, key, rng, 1.0)
-    M.stem(x, y + 7.2, z, 0.62, 2.25, key, rng, VIOLET)
+    # (build 92: no cut-off stem hanging out of it; the lamp hangs from two beams)
+    M.cap(x, y + 9.4, z, 6.22, 3.62, 0.2, VIOLET, key, rng, 1.0)
     low = ~done & ~air
     wood(T[low & np.isin(c, [PLANK, BARK])], key, rng)
     rest = low & ~np.isin(c, [PLANK, BARK])
     paint(T[rest], C[rest], key, 0.4)
     # (up there only the landings on the ladder and the lamp are boards)
     land = air & (np.abs(mid[:, 2] - z) > 6.3) & np.isin(c, [PLANK, BARK])
+    land |= air & (np.hypot(mid[:, 0] - x, mid[:, 2] - z) < 2.2) & (np.abs(mid[:, 1] - (y + 9.04)) < 0.16) & np.isin(c, [PLANK, BARK])
     wood(T[land], key, rng)
     ropes(i, key, rng)
     for s in M.subs(i):
