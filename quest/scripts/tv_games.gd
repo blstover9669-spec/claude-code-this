@@ -85,7 +85,7 @@ func setup(p_main) -> void:
 	sfx = main.sfx
 	font = main.fonts["bold"]
 	for n in SOUNDS:
-		sfx.streams[n] = load("res://data/sfx/%s.ogg" % n)
+		sfx.streams[n] = MissingSound.of("res://data/sfx/%s.ogg" % n)
 	for i in range(2):
 		best[i] = int(main.profile.get_value("tv", "best%d" % i, 0))
 	ps = [TVWorlds.fresh(0, false), TVWorlds.fresh(1, false)]

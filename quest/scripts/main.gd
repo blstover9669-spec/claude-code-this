@@ -795,7 +795,7 @@ func end_christmas() -> void:
 		bots[i].take_off_christmas()
 	countdown.hide_sign()
 	if sfx.plain:
-		sfx.set_music(load("res://data/sfx/main_music.ogg"), -20.0)
+		sfx.set_music(MissingSound.of("res://data/sfx/main_music.ogg"), -20.0)
 	if real:
 		real.end_christmas()
 
@@ -863,10 +863,11 @@ func _load_ahead() -> Array:
 	for n in Sfx.NAMES:
 		paths.append("res://data/sfx/%s.ogg" % n)
 	paths.append("res://data/sfx/main_music.ogg")
+	# (what's gone isn't waited for: it's silence, or MISSING TEXTURE)
+	paths = PackedStringArray(Array(paths).filter(func(p: String) -> bool: return ResourceLoader.exists(p) and not MissingSound.none))
 	if level.map == "new":
 		for n in NextMap.FILES:
 			paths.append(Level.NEW_MAP + n + ".res")
-	# (a texture that's gone isn't waited for: MISSING TEXTURE shows for it)
 	if ResourceLoader.exists(Level.DETAIL_PIC) and not MissingTexture.none:
 		paths.append(Level.DETAIL_PIC)
 	for p in paths:
@@ -1054,9 +1055,9 @@ func _build() -> void:
 	# V2.0: the main song ("Shroom Hop", made by tools/make_v2_audio.py) in
 	# place of the wind; at Christmas its version with sleigh bells
 	if xmas:
-		sfx.set_music(load("res://data/sfx/xmas_music.ogg"), -19.0)
+		sfx.set_music(MissingSound.of("res://data/sfx/xmas_music.ogg"), -19.0)
 	else:
-		sfx.set_music(load("res://data/sfx/main_music.ogg"), -20.0)
+		sfx.set_music(MissingSound.of("res://data/sfx/main_music.ogg"), -20.0)
 	player = VRPlayer.new()
 	add_child(player)
 	player.setup(level.phys, sfx, fx, origin, camera, controllers, level.meshes)

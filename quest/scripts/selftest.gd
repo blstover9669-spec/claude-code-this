@@ -9172,13 +9172,24 @@ func _missing_check() -> Dictionary:
 	MissingTexture.none = false
 	logo.free()
 	card.free()
-	# nobody loads a texture past it (looked up in the game's own code)
+	# sounds the same: one that's there, one that isn't (silence), and nobody
+	# loads one past it
+	var tap := MissingSound.of("res://data/sfx/tap_grass.ogg")
+	res["sound_there"] = tap is AudioStreamOggVorbis and tap.get_length() > 0.01
+	MissingSound.gone.clear()
+	var none_there := MissingSound.of("res://data/sfx/no_such_sound.ogg") as AudioStreamWAV
+	res["gone_sound_is_silence"] = none_there != null and none_there.data.count(0) == none_there.data.size() and Sfx.looped(none_there).get_length() > 0.2 and MissingSound.gone.size() == 1
+	MissingSound.none = true
+	res["no_sounds_at_all"] = MissingSound.of("res://data/sfx/tap_grass.ogg") is AudioStreamWAV and MissingSound.quiet("Sfx") and MissingSound.quiet("Music") and not MissingSound.quiet("Voice")
+	MissingSound.none = false
+	res["normal_copy_is_heard"] = not MissingSound.quiet("Sfx") and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Sfx"))
+	# nobody loads a texture (or a sound) past it (looked up in the game's own code)
 	var past := []
 	var dir := DirAccess.open("res://scripts")
 	if dir != null and FileAccess.file_exists("res://scripts/level.gd"):
-		for f in Array(dir.get_files()).filter(func(n: String) -> bool: return n.ends_with(".gd") and n != "selftest.gd" and n != "missing_texture.gd"):
+		for f in Array(dir.get_files()).filter(func(n: String) -> bool: return n.ends_with(".gd") and not n in ["selftest.gd", "missing_texture.gd", "missing_sound.gd"]):
 			for l in FileAccess.get_file_as_string("res://scripts/" + f).split("\n"):
-				if l.contains("texture = load(") or l.contains("_tex = load(") or l.contains("_tex\", load("):
+				if l.contains("texture = load(") or l.contains("_tex = load(") or l.contains("_tex\", load(") or (l.contains(" load(") or l.contains("(load(")) and (l.contains(".ogg") or l.contains("MUSIC") or l.contains("VOICE")):
 					past.append(f + ": " + l.strip_edges())
 	res["loaded_past_it"] = past
 	res["nothing_loads_past_it"] = past.is_empty()

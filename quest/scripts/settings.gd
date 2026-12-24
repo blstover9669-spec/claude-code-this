@@ -355,7 +355,7 @@ func _apply(i: int) -> void:
 		return
 	var v: float = bars[i]["value"]
 	AudioServer.set_bus_volume_db(bi, linear_to_db(maxf(v, 0.0001)))
-	AudioServer.set_bus_mute(bi, v <= 0.001)
+	AudioServer.set_bus_mute(bi, v <= 0.001 or MissingSound.quiet(bars[i]["bus"]))
 
 
 func value(key: String) -> float:

@@ -131,7 +131,7 @@ func setup(p_main) -> void:
 	game = main.game
 	player = main.player
 	sfx = main.sfx
-	ambience = load(AMBIENCE)
+	ambience = MissingSound.of(AMBIENCE)
 	seen_mesh = level.meshes["bot_body"]
 	hand_mesh = SphereMesh.new()
 	hand_mesh.radius = 0.07

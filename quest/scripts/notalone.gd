@@ -46,12 +46,12 @@ func setup(p_main) -> void:
 	player = main.player
 	voice = AudioStreamPlayer.new()
 	voice.bus = "Sfx"
-	voice.stream = load("res://data/sfx/not_alone.ogg")
+	voice.stream = MissingSound.of("res://data/sfx/not_alone.ogg")
 	voice.volume_db = 0.0
 	add_child(voice)
 	scream = AudioStreamPlayer.new()
 	scream.bus = "Sfx"
-	scream.stream = load("res://data/sfx/hollow_scream.ogg")
+	scream.stream = MissingSound.of("res://data/sfx/hollow_scream.ogg")
 	# loud, but never more than this
 	scream.volume_db = SCREAM_DB
 	add_child(scream)

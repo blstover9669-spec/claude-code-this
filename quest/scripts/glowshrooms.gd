@@ -455,6 +455,9 @@ func _load_music() -> void:
 	music.bus = "Music"
 	music.volume_db = -80.0
 	add_child(music)
+	# (its file is gone: no music in there)
+	if MissingSound.none or not FileAccess.file_exists("res://data/dream_music.json") or not FileAccess.file_exists("res://data/dream_music.bin"):
+		return
 	var header = JSON.parse_string(FileAccess.get_file_as_string("res://data/dream_music.json"))
 	if not (header is Array):
 		return

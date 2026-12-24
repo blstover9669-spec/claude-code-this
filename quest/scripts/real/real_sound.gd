@@ -87,12 +87,12 @@ func build(p_world) -> void:
 	for n in SETS:
 		var a := []
 		for i in range(int(SETS[n])):
-			var s = load(DIR + "%s%d.ogg" % [n, i])
+			var s := MissingSound.of(DIR + "%s%d.ogg" % [n, i])
 			if s:
 				a.append(s)
 		takes[n] = a
 	for n in ONES:
-		takes[n] = [load(DIR + n + ".ogg")]
+		takes[n] = [MissingSound.of(DIR + n + ".ogg")]
 	ear = _flat("wind_ear")
 	far_trees = _flat("wind_far")
 	far_birds = _flat("bird_far")
@@ -125,7 +125,7 @@ func build(p_world) -> void:
 		p.bus = "RealSfx"
 		add_child(p)
 		pool.append(p)
-	fall_loop = Sfx.looped(load(DIR + "wind_fall.ogg"))
+	fall_loop = Sfx.looped(MissingSound.of(DIR + "wind_fall.ogg"))
 	plain_rush = sfx.rush.stream
 	_hits.resize(8)
 	world.water.on_splash = splash
@@ -168,7 +168,7 @@ func _buses() -> void:
 ## All around you, wherever you look.
 func _flat(n: String) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
-	p.stream = Sfx.looped(load(DIR + n + ".ogg"))
+	p.stream = Sfx.looped(MissingSound.of(DIR + n + ".ogg"))
 	p.volume_db = -80.0
 	p.bus = "RealAir"
 	add_child(p)
@@ -178,7 +178,7 @@ func _flat(n: String) -> AudioStreamPlayer:
 ## From a spot in the world.
 func _spot(n: String, unit: float, far: float) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
-	p.stream = Sfx.looped(load(DIR + n + ".ogg"))
+	p.stream = Sfx.looped(MissingSound.of(DIR + n + ".ogg"))
 	p.volume_db = -80.0
 	p.bus = "RealAir"
 	_shape(p, unit, far)

@@ -213,7 +213,7 @@ func setup(p_main) -> void:
 	btn_shader = Shader.new()
 	btn_shader.code = GameUI.BTN_SHADER
 	vent_tex = MissingTexture.of("res://data/vent.jpg")
-	music = Sfx.looped(load(MUSIC))
+	music = Sfx.looped(MissingSound.of(MUSIC))
 	_build_door()
 	_build_scare()
 	# your hands as they are (before anything goes in them), and the blue balls
@@ -752,7 +752,7 @@ func _build_scare() -> void:
 	main.camera.add_child(scare_quad)
 	boom = AudioStreamPlayer.new()
 	boom.bus = "Sfx"
-	boom.stream = load("res://data/sfx/vine_boom.ogg")
+	boom.stream = MissingSound.of("res://data/sfx/vine_boom.ogg")
 	boom.volume_db = -1.0
 	add_child(boom)
 

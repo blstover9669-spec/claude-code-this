@@ -41,7 +41,7 @@ func setup(p_main) -> void:
 	main = p_main
 	player = main.player
 	for n in ["gift_open", "gift_no"]:
-		main.sfx.streams[n] = load("res://data/sfx/%s.ogg" % n)
+		main.sfx.streams[n] = MissingSound.of("res://data/sfx/%s.ogg" % n)
 
 
 ## Is that present there now? For everyone until the 31st; after that only

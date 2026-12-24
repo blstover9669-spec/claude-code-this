@@ -48,7 +48,7 @@ func _is_real() -> bool:
 
 func setup() -> void:
 	for n in NAMES:
-		var s = load("res://data/sfx/%s.ogg" % n)
+		var s := MissingSound.of("res://data/sfx/%s.ogg" % n)
 		if s:
 			streams[n] = s
 	# (V2.5.2) the "Music" bus: the music and the background sounds (the
@@ -111,6 +111,22 @@ func setup() -> void:
 	rush.bus = "Sfx"
 	deep = _looper("loop_under", -9.0)
 	deep.stop()
+	if MissingSound.none:
+		_no_sounds()
+
+
+## (build 97) The copy with no sounds at all: also the few that are made in
+## code are never heard. People talking still are.
+func _no_sounds() -> void:
+	for b in ["Music", "Sfx"]:
+		AudioServer.set_bus_mute(AudioServer.get_bus_index(b), true)
+	var i := AudioServer.bus_count
+	AudioServer.add_bus(i)
+	AudioServer.set_bus_name(i, "Quiet")
+	AudioServer.set_bus_mute(i, true)
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if (n is AudioStreamPlayer or n is AudioStreamPlayer2D or n is AudioStreamPlayer3D) and n.bus == &"Master":
+			n.bus = &"Quiet")
 
 
 func _looper(n: String, db: float) -> AudioStreamPlayer:

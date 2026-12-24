@@ -190,7 +190,7 @@ func setup(p_main) -> void:
 	btn_shader.code = GameUI.BTN_SHADER
 	voice = AudioStreamPlayer.new()
 	voice.bus = "Sfx"
-	voice.stream = load(VOICE)
+	voice.stream = MissingSound.of(VOICE)
 	add_child(voice)
 
 

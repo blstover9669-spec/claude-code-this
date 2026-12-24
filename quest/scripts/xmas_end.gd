@@ -322,7 +322,7 @@ func setup(p_main) -> void:
 	level = main.level
 	rng.seed = 2512
 	for n in SOUNDS:
-		main.sfx.streams[n] = load("res://data/sfx/%s.ogg" % n)
+		main.sfx.streams[n] = MissingSound.of("res://data/sfx/%s.ogg" % n)
 
 
 ## May it start? Not over the ending worlds, the tutorial or the rules.

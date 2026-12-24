@@ -76,11 +76,11 @@ func setup(p_main) -> void:
 	add_child(fuzz)
 	scream = AudioStreamPlayer.new()
 	scream.bus = "Sfx"
-	scream.stream = Sfx.looped(load("res://data/sfx/hollow_scream.ogg"))
+	scream.stream = Sfx.looped(MissingSound.of("res://data/sfx/hollow_scream.ogg"))
 	fuzz.add_child(scream)
 	ambience = AudioStreamPlayer.new()
 	ambience.bus = "Music"
-	ambience.stream = Sfx.looped(load("res://data/sfx/hollow_ambience.ogg"))
+	ambience.stream = Sfx.looped(MissingSound.of("res://data/sfx/hollow_ambience.ogg"))
 	ambience.volume_db = -6.0
 	add_child(ambience)
 	# a black bubble around your eyes for the blackout

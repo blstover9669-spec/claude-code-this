@@ -248,7 +248,7 @@ func _sound(path: String, db: float, loop: bool) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	# (what plays on and on is background, the rest are sounds)
 	p.bus = "Music" if loop else "Sfx"
-	var s: AudioStream = load(path)
+	var s := MissingSound.of(path)
 	p.stream = Sfx.looped(s) if loop and s else s
 	p.volume_db = db
 	add_child(p)
@@ -1196,7 +1196,7 @@ func _apply_curse() -> void:
 	_break_boards(true)
 	if main.og_stand:
 		main.og_stand._check()
-	main.sfx.set_music(load(BROKEN_HUM), -8.0, false)
+	main.sfx.set_music(MissingSound.of(BROKEN_HUM), -8.0, false)
 	notif.visible = true
 
 

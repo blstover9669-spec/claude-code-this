@@ -387,7 +387,7 @@ func end_christmas() -> void:
 	sky.snowy = false
 	water.snowy = false
 	sound.snowy = false
-	sound.lava.stream = Sfx.looped(load(RealSound.DIR + "lava.ogg"))
+	sound.lava.stream = Sfx.looped(MissingSound.of(RealSound.DIR + "lava.ogg"))
 	if sound.on:
 		sound.lava.play()
 	lava_mat.set_shader_parameter("ice", 0.0)
