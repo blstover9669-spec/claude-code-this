@@ -5,7 +5,8 @@ extends Node3D
 ##   - everyone in your room: [color] [MORE] ID NAME
 ##   - MORE: PLAYER COSMETICS (what they own) or GIVE ROLE
 ##   - GIVE ROLE, "Roles": OWNER, CO-OWNER, MODERATOR, (V2.9.0, the developer
-##     only) DEVELOPER and CO-DEVELOPER, Content Creator, CUSTOM ROLE (name
+##     only) DEVELOPER, CO-DEVELOPER and (build 91) BETA TESTER (nobody sees
+##     who has that one), Content Creator, CUSTOM ROLE (name
 ##     it, then pick what it can do; not a real role's name), your saved
 ##     custom roles, NONE (take it away)
 ## Their game gets a pass stamped with your secret stamp: "You got MODERATOR!
@@ -16,8 +17,8 @@ extends Node3D
 ##
 ## Also here: the red BAN button at the right of other players' name tags,
 ## for the owners. BAN asks how long (typed like 7d or 2h 30m) and (build 81)
-## why: Hate speech (slurs or racial), Toxicity, Cheating or Harassment; the
-## BAN button is gray and does nothing until a reason is picked. Then their
+## why: Swearing, Toxicity, Cheating or Harassment; the BAN button is gray and
+## does nothing until a reason is picked. Then their
 ## game closes, and they can't play multiplayer until it runs out (online or
 ## offline, by the internet's clock).
 
@@ -278,6 +279,8 @@ func _show(s: String) -> void:
 			if roles.is_developer:
 				list.append(["G:DEVELOPER", "DEVELOPER", Roles.ROLE_INFO["DEVELOPER"]["color"]])
 				list.append(["G:CO-DEVELOPER", "CO-DEVELOPER", Roles.ROLE_INFO["CO-DEVELOPER"]["color"]])
+				# (build 91) and BETA TESTER
+				list.append(["G:BETA TESTER", "BETA TESTER", Roles.ROLE_INFO["BETA TESTER"]["color"]])
 			# Content Creator: green (5 likes, 100 views) and red (15 likes, 500 views)
 			for r in ["CONTENT CREATOR", "CONTENT CREATOR+"]:
 				list.append(["G:" + r, "CC (%s)" % Roles.ROLE_INFO[r]["need"], Roles.ROLE_INFO[r]["color"]])
@@ -416,7 +419,7 @@ func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 	if not roles.can_give() or not net.players.has(target):
 		return
 	# (V2.9.0) only the developer gives DEVELOPER and CO-DEVELOPER
-	if Roles.is_dev_role(r) and not roles.is_developer:
+	if Roles.only_dev_gives(r) and not roles.is_developer:
 		return
 	var p: Dictionary = net.players[target]
 	var pid := str(p.get("pid", ""))

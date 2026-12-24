@@ -309,6 +309,103 @@ static func servers(board: Node3D) -> void:
 	_put(board, gl, m)
 
 
+# ------------------------------------------------------------- the rules
+
+## (build 91) The RULES board, on the wall between the scoreboard and the door.
+const RULES := ["No racism", "No swearing", "No toxicity", "No cheating", "No harassment"]
+const RULES_END := "Break a rule and you can get banned"
+const RULES_W := 1.06
+const RULES_H := 1.2
+const RULES_Y := 1.27
+const PAPER := Color("#fff4d8")
+const INK := Color("#4a2a17")
+const RULES_CAP := Color("#4dabf7")
+
+
+static func rules(parent: Node3D, fonts: Dictionary) -> void:
+	var st := GiftLooks._st()
+	var w := RULES_W
+	var h := RULES_H
+	var y := RULES_Y
+	plate(st, w + 0.26, h + 0.26, 0.07, Vector3(0, y, -0.075), 0.13, DARK)
+	plate(st, w + 0.17, h + 0.17, 0.05, Vector3(0, y, -0.055), 0.1, WOOD)
+	# the paper, with a turned-up corner, and four little mushrooms holding it
+	plate(st, w + 0.012, h + 0.012, 0.012, Vector3(0, y, -0.026), 0.035, PAPER.darkened(0.18))
+	plate(st, w, h, 0.014, Vector3(0, y, -0.02), 0.03, PAPER)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			var p := Vector3(sx * (w * 0.5 - 0.05), y + sy * (h * 0.5 - 0.05), -0.012)
+			GiftLooks.add(st, GiftLooks.can(0.012, 0.03, 8), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), p + Vector3(0, 0, 0.012)), STEM)
+			GiftLooks.add(st, dome(0.036, 0.03, 12), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), p + Vector3(0, 0, 0.022)), RED)
+			GiftLooks.add(st, GiftLooks.ball(0.009, 6), GiftLooks.at(p + Vector3(0.01, 0.008, 0.049)), SPOT)
+	# its feet, and mushrooms beside them
+	for s in [-1.0, 1.0]:
+		var leg := CylinderMesh.new()
+		leg.top_radius = 0.075
+		leg.bottom_radius = 0.115
+		leg.height = y - h * 0.5
+		leg.radial_segments = 11
+		GiftLooks.add(st, leg, GiftLooks.at(Vector3(s * w * 0.34, leg.height * 0.5, -0.06)), STEM)
+	shroom(st, w * 0.5 + 0.2, 0.1, 0.3, 0.13, Color("#8ce99a"), 0.036, 4)
+	# the roof: a blue cap with spots
+	var top := y + h * 0.5 + 0.11
+	var hw := w * 0.5 + 0.21
+	GiftLooks.add(st, dome(1.0, 1.0, 26), Transform3D(Basis.from_scale(Vector3(hw, 0.34, 0.3)), Vector3(0, top, -0.02)), RULES_CAP)
+	GiftLooks.add(st, GiftLooks.can(1.0, 0.03, 26, 1.0), Transform3D(Basis.from_scale(Vector3(hw - 0.005, 1.0, 0.295)), Vector3(0, top - 0.01, -0.02)), Color("#f0cfae"))
+	for q in [[-0.52, 0.15, 0.085], [-0.2, 0.25, 0.11], [0.13, 0.2, 0.08], [0.42, 0.22, 0.1]]:
+		var px: float = q[0]
+		var yy: float = q[1]
+		var zz := 0.3 * sqrt(maxf(0.0, 1.0 - pow(px / hw, 2.0) - pow(yy / 0.34, 2.0)))
+		var n := Vector3(px / (hw * hw), yy / (0.34 * 0.34), zz / (0.3 * 0.3)).normalized()
+		GiftLooks.add(st, GiftLooks.ball(1.0, 9), Transform3D(Basis(Quaternion(Vector3.UP, n)) * Basis.from_scale(Vector3(q[2], 0.02, q[2])), Vector3(px, top + yy, zz - 0.02)), SPOT)
+	# a round red number in front of every rule
+	var y0 := y + h * 0.5 - 0.37
+	var step := 0.142
+	for i in range(RULES.size()):
+		GiftLooks.add(st, GiftLooks.can(0.05, 0.012, 20), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-w * 0.5 + 0.13, y0 - i * step, -0.009)), RED)
+	GiftLooks.add(st, _bar(w * 0.8, 0.007), Transform3D(Basis(), Vector3(0, y - h * 0.5 + 0.165, -0.012)), Color("#d9b98a"))
+	_put(parent, st, _mat())
+	letters(parent, fonts["bold"], [["RULES", Color("#ff6b4a")]], 0.56, Vector3(0, y + h * 0.5 - 0.155, 0.005))
+	for i in range(RULES.size()):
+		_ink(parent, fonts["bold"], str(i + 1), 0.00095, Vector3(-w * 0.5 + 0.13, y0 - i * step, 0.0), Color.WHITE)
+		var l := _ink(parent, fonts["bold"], RULES[i], 0.00132, Vector3(-w * 0.5 + 0.22, y0 - i * step, -0.008), INK)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ink(parent, fonts["semibold"], RULES_END, 0.00084, Vector3(0, y - h * 0.5 + 0.095, -0.008), INK.lightened(0.12))
+
+
+static func _bar(w: float, h: float) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3(w, h, 0.004)
+	return b
+
+
+static func _ink(parent: Node3D, font: Font, text: String, px: float, at: Vector3, c: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = font
+	l.font_size = 64
+	l.pixel_size = px
+	l.modulate = c
+	l.outline_size = 0
+	l.double_sided = false
+	l.position = at
+	parent.add_child(l)
+	return l
+
+
+## What of it is solid.
+static func rules_solid(phys: Phys, at: Transform3D) -> PackedInt32Array:
+	var cols := PackedInt32Array()
+	cols.append(phys.add_box(at * Vector3(0, RULES_Y, -0.06), Vector3(RULES_W * 0.5 + 0.13, RULES_H * 0.5 + 0.13, 0.05), at.basis, "wood"))
+	var foot := RULES_Y - RULES_H * 0.5
+	for s in [-1.0, 1.0]:
+		cols.append(phys.add_capsule(at * Vector3(s * RULES_W * 0.34, 0.06, -0.06), at * Vector3(s * RULES_W * 0.34, foot, -0.06), 0.093, "cap"))
+	_shroom_solid(phys, cols, at, Vector3(RULES_W * 0.5 + 0.2, 0.3, 0.1), 0.13, 0.036)
+	var top := RULES_Y + RULES_H * 0.5 + 0.11
+	cols.append(phys.add_ellipsoid(at * Vector3(0, top - 0.02, -0.02), Vector3(RULES_W * 0.5 + 0.215, 0.36, 0.305), "cap", 1.0, at.basis))
+	return cols
+
+
 ## The mirror's glass: the shape of the arch.
 static func arch_glass(half: Vector2) -> ArrayMesh:
 	var arch := minf(half.x, half.y * 0.6)

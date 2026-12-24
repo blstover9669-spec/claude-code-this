@@ -205,6 +205,8 @@ func role_key() -> String:
 		pass_raw = raw
 		var body := Roles.check_pass(main.roles.my_pass(), main.identity.id)
 		var r := str(body.get("role", ""))
+		if Roles.is_secret(r):
+			r = ""
 		pass_key = r if r != "CUSTOM" else "CUSTOM-" + clean(str(body.get("name", "")))
 	return pass_key
 

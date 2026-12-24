@@ -99,6 +99,8 @@ func setup(p_main, at: Vector3, face: Vector3) -> void:
 	_bar()
 	_shell()
 	_floor()
+	# (build 91) into the new Shroom Scramble: its hats from here on
+	main.new_hats()
 	for i in range(3):
 		_you(i)
 	main.sfx._play2d("end_title", 0.9)

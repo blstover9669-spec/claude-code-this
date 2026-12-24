@@ -676,8 +676,7 @@ func _build_guide() -> void:
 		guide_body.add_child(guide_mouth)
 	if meshes.has("hatonly_leaf"):
 		var hat := MeshInstance3D.new()
-		hat.mesh = meshes["hatonly_leaf"]
-		hat.material_override = vc
+		Level.put_hat(hat, meshes["hatonly_leaf"], vc)
 		guide_body.add_child(hat)
 	guide_hands.clear()
 	var hm := Level.lambert(color * 0.78)

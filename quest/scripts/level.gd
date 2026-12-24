@@ -557,6 +557,7 @@ func load_looks() -> void:
 		_build_christmas_meshes()
 		# (build 82) FIN's SHARK FIN (from his model, already in the body's space)
 		meshes["hatonly_" + Vents.SHARK_FIN] = load(SHARK_FIN_MESH)
+		set_new_hats(map == "new")
 
 
 ## The map, a piece at a time.
@@ -803,6 +804,100 @@ func _split_hat(id: String, verts: PackedVector3Array, norms: PackedVector3Array
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes["hatonly_" + id if i == 0 else "mouth"] = am
+
+
+## (build 91) The new map has new hats (tools/hats makes them): every one is a
+## single solid thing now. The shroom hat is still the same one, only bigger.
+## The old map keeps the old hats.
+const HAT_FILES := "res://data/hats/"
+const NEW_HATS := ["horns", "tuft", "leaf", "bow", "antenna", "santa", "candycane"]
+const SHROOM_BIGGER := 1.22
+## their colors, how glossy (UV.x) and how much light of their own (UV.y);
+## tint: a role's cap is made in white
+const HAT_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert_wrap, specular_schlick_ggx;
+uniform vec3 tint : source_color = vec3(1.0);
+void fragment() {
+	vec3 c = pow(COLOR.rgb, vec3(2.2)) * tint;
+	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = c * (1.0 + 0.35 * edge);
+	ROUGHNESS = mix(0.95, 0.24, UV.x);
+	SPECULAR = mix(0.05, 0.55, UV.x);
+	EMISSION = c * (0.05 + UV.y * 0.9);
+}
+"""
+static var hat_shader: Shader
+static var hat_plain: ShaderMaterial
+## the old map's hats, while the new ones are on
+var old_hats := {}
+
+
+static func hat_mat(tint := Color.WHITE) -> ShaderMaterial:
+	if hat_shader == null:
+		hat_shader = Shader.new()
+		hat_shader.code = HAT_SHADER
+	if tint == Color.WHITE and hat_plain:
+		return hat_plain
+	var m := ShaderMaterial.new()
+	m.shader = hat_shader
+	m.set_shader_parameter("tint", tint)
+	if tint == Color.WHITE:
+		hat_plain = m
+	return m
+
+
+## The same, see-through: for someone who's away.
+static var hat_see: ShaderMaterial
+
+
+static func hat_ghost() -> ShaderMaterial:
+	if hat_see == null:
+		var sh := Shader.new()
+		sh.code = HAT_SHADER.replace("	EMISSION = ", "	ALPHA = %.2f;\n	EMISSION = " % RemoteAvatar.GHOST_ALPHA)
+		hat_see = ShaderMaterial.new()
+		hat_see.shader = sh
+	return hat_see
+
+
+## The new hats on (the new map), or the old ones back.
+func set_new_hats(on: bool) -> void:
+	if on == not old_hats.is_empty():
+		return
+	if not on:
+		for k in old_hats:
+			meshes[k] = old_hats[k]
+		old_hats.clear()
+		Badges.new_cap = null
+		return
+	for id in NEW_HATS + ["cap"]:
+		old_hats["hatonly_" + id] = meshes["hatonly_" + id]
+	for id in NEW_HATS:
+		var m: ArrayMesh = load(HAT_FILES + id + ".res")
+		m.surface_set_material(0, hat_mat())
+		meshes["hatonly_" + id] = m
+	meshes["hatonly_cap"] = _bigger(meshes["hatonly_cap"], SHROOM_BIGGER)
+	Badges.new_cap = load(HAT_FILES + "role_cap.res")
+
+
+## A hat this much bigger, still sitting where it sat.
+static func _bigger(m: ArrayMesh, k: float) -> ArrayMesh:
+	var arr := m.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var foot := m.get_aabb().position.y
+	for i in range(v.size()):
+		v[i] = Vector3(v[i].x * k, foot + (v[i].y - foot) * k, v[i].z * k)
+	arr[Mesh.ARRAY_VERTEX] = v
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
+
+
+## A hat on a head (or a card): the new ones bring their own look.
+static func put_hat(mi: MeshInstance3D, m: Mesh, plain: Material, ghost := false) -> void:
+	mi.mesh = m
+	var own := m != null and m.get_surface_count() > 0 and m.surface_get_material(0) != null
+	mi.material_override = (hat_ghost() if ghost else null) if own else plain
 
 
 ## The fuzz's fur: lambert with the fur's light and dark (vertex colors),

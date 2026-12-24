@@ -115,20 +115,32 @@ var sword: Node3D
 var hp_label: Label3D
 var hat_node: MeshInstance3D
 var hat_plain: Mesh
+var hat_vc: Material
 
 
 ## Christmas season: a Santa hat or a candy cane instead of the usual hat
 ## (the mouth is its own part now, so it stays).
 func wear_christmas(hat_mesh: Mesh, _mouth_mesh: Mesh) -> void:
 	hat_plain = hat_node.mesh
-	hat_node.mesh = hat_mesh
+	Level.put_hat(hat_node, hat_mesh, hat_vc)
 
 
 ## (build 84) Their usual hat again.
 func take_off_christmas() -> void:
 	if hat_plain:
-		hat_node.mesh = hat_plain
+		Level.put_hat(hat_node, hat_plain, hat_vc)
 		hat_plain = null
+
+
+## (build 91) The new map's hats are on now: theirs too.
+func new_hats(meshes: Dictionary) -> void:
+	var m: Mesh = meshes.get("hatonly_" + hat)
+	if m == null:
+		return
+	if hat_plain:
+		hat_plain = m
+	else:
+		Level.put_hat(hat_node, m, hat_vc)
 var shadow_at := 0.0
 var shadow_y := -100.0
 var last_chirp := 0.0
@@ -176,8 +188,8 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	body.add_child(eyes)
 	hat_node = MeshInstance3D.new()
 	# (the hat alone: the new fuzz has its own mouth)
-	hat_node.mesh = shared["hatonly_" + hat] if shared.has("hatonly_" + hat) and shared.has("fuzz_mouth") else shared["hat_" + hat]
-	hat_node.material_override = shared["vc_mat"]
+	hat_vc = shared["vc_mat"]
+	Level.put_hat(hat_node, shared["hatonly_" + hat] if shared.has("hatonly_" + hat) and shared.has("fuzz_mouth") else shared["hat_" + hat], hat_vc)
 	body.add_child(hat_node)
 	if shared.has("fuzz_mouth"):
 		var mouth := MeshInstance3D.new()

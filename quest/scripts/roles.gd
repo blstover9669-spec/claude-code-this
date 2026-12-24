@@ -139,7 +139,13 @@ const ROLE_INFO := {
 	# (V2.8.0's passes for it still count: the same role, shown as CO-DEVELOPER)
 	"JUNIOR-DEVELOPER": {"color": Color("#74c0fc"), "name": "CO-DEVELOPER",
 		"perms": {"test": true, "badge": true, "tag": true, "ban": false, "dev": true}},
+	# (build 91) BETA TESTER: only the developer gives it, and nobody can see who
+	# has it: no nametag, no badge, no cap, no tag on PlayFab, and no other game
+	# is ever told. It comes on top of whatever role someone has, and opens the
+	# test menus (Ingame console, Budget, Testing).
+	"BETA TESTER": {"color": Color("#63e6be"), "perms": {"test": true, "badge": false, "tag": false, "ban": false}},
 }
+const SECRET_ROLES := ["BETA TESTER"]
 ## (V2.9.0) the roles only the developer gives (the Developer menu's roles)
 const DEV_ROLES := ["DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"]
 ## what the developer (the owner's own headset) may do: all the owner's, and
@@ -156,7 +162,8 @@ const HIT_MAX_AGE := 300.0
 ## count, whoever stamped them; the owner gives roles again from here
 const ROLES_RESET_AT := 1797632880
 ## (build 81) why someone's banned: the BAN menu's reasons (one must be picked)
-const BAN_REASONS := ["Hate speech (slurs or racial)", "Toxicity", "Cheating", "Harassment"]
+## (build 91: the first one was called "Hate speech" before)
+const BAN_REASONS := ["Swearing", "Toxicity", "Cheating", "Harassment"]
 ## (build 81) banned by this update (the owner): spiritB's and EntityVR's
 ## accounts, by their PlayFab IDs and spiritB's in-game ID (hashed: the IDs
 ## themselves aren't in here), for 2 days and 5 minutes from when their game
@@ -168,7 +175,7 @@ const UPDATE_BANS := ["9c3ad54bf9cbd5d26a2af2ad08840afc7cfec2c40dbdbab291885a052
 	"10877f8abe0f4cfddc6347e4414bc0d09052e3fd35fc02b15fa84f2b7de414f4",
 	"7e9af11dd885543d8b6787264d4d8ca6cfc78eccffcd138297a8ebcf74fd39af"]
 const UPDATE_BAN_SECS := 2 * 86400 + 5 * 60
-const UPDATE_BAN_WHY := "Hate speech (slurs or racial)"
+const UPDATE_BAN_WHY := "Swearing"
 const UPDATE_BAN_KEY := "b81"
 ## (build 77) while banned: the time left is saved this often (msec), and the
 ## internet's time asked again this often, so it's right offline too
@@ -198,6 +205,8 @@ var identity: Identity
 var player: VRPlayer
 ## your role as of this start: the checked pass body ({} = none)
 var role := {}
+## (build 91) you're a BETA TESTER too (nobody else can see it)
+var beta := false
 var is_owner := false
 ## (V2.8.0) the developer: the owner, on the owner's own headset now
 var is_developer := false
@@ -356,6 +365,10 @@ func load_saved() -> void:
 	var pk = _json(str(prof.get_value("roles", "pass", "")))
 	if typeof(pk) == TYPE_DICTIONARY:
 		role = check_pass(pk, identity.id)
+	if is_secret(str(role.get("role", ""))):
+		role = {} # (that one has its own place)
+	var sk = _json(str(prof.get_value("roles", "beta", "")))
+	beta = typeof(sk) == TYPE_DICTIONARY and is_secret(str(check_pass(sk, identity.id).get("role", "")))
 	var bk = _json(str(prof.get_value("roles", "ban", "")))
 	ban = bk if typeof(bk) == TYPE_DICTIONARY else {}
 	var cs = _json(str(prof.get_value("roles", "customs", "")))
@@ -428,6 +441,9 @@ func perms() -> Dictionary:
 	if bool(p.get("ban", false)) != is_owner:
 		p = p.duplicate()
 		p["ban"] = is_owner
+	if beta and not bool(p.get("test", false)):
+		p = p.duplicate()
+		p["test"] = true
 	return p
 
 
@@ -454,6 +470,16 @@ static func perms_of(body: Dictionary) -> Dictionary:
 ## (V2.9.0) One of the developer's roles (DEVELOPER, CO-DEVELOPER)?
 static func is_dev_role(r: String) -> bool:
 	return r in DEV_ROLES
+
+
+## (build 91) A role nobody sees (BETA TESTER)?
+static func is_secret(r: String) -> bool:
+	return r in SECRET_ROLES
+
+
+## The roles only the developer gives.
+static func only_dev_gives(r: String) -> bool:
+	return is_dev_role(r) or is_secret(r)
 
 
 ## (V2.9.0) Is that the name of a real role (OWNER, DEVELOPER, CO-DEVELOPER,
@@ -494,7 +520,13 @@ func can_unban_self() -> bool:
 
 ## (build 81) Why you're banned ("" if the ban didn't say).
 func ban_reason() -> String:
-	return str(ban.get("why", ""))
+	return why_shown(str(ban.get("why", "")))
+
+
+## (build 91) A reason as it's called now (bans from before still say the old
+## name).
+static func why_shown(why: String) -> String:
+	return BAN_REASONS[0] if why.begins_with("Hate speech") else why
 
 
 ## (build 77) Can you lift other players' bans (the SIGNED IN board's UNBAN)?
@@ -626,7 +658,8 @@ static func check_pass(pk: Dictionary, holder_id: String) -> Dictionary:
 	if not ROLE_INFO.has(r) and r != "CUSTOM":
 		return {}
 	# (V2.9.0) DEVELOPER and CO-DEVELOPER: only from the developer's own stamp
-	if is_dev_role(r) and not is_developer_id(Identity.id_of(by)):
+	# (build 91: and BETA TESTER)
+	if only_dev_gives(r) and not is_developer_id(Identity.id_of(by)):
 		return {}
 	return body
 
@@ -656,7 +689,8 @@ func receive_role(msg: Dictionary) -> String:
 		var body := check_pass(msg, identity.id)
 		if body.is_empty():
 			return ""
-		main.profile.set_value("roles", "pass", JSON.stringify(msg))
+		# (build 91: BETA TESTER goes on top of the role they have)
+		main.profile.set_value("roles", "beta" if is_secret(str(body.get("role", ""))) else "pass", JSON.stringify(msg))
 		main.profile.save(main.profile_path)
 		var what := display(body)
 		print("You were given a role: " + what)
@@ -669,6 +703,7 @@ func receive_role(msg: Dictionary) -> String:
 				or not Identity.verify(by, Identity.canon(rb), str(msg.get("s", ""))):
 			return ""
 		main.profile.set_value("roles", "pass", "")
+		main.profile.set_value("roles", "beta", "")
 		main.profile.save(main.profile_path)
 		print("Your role was removed")
 		main.ui.toast("Your role was removed. Restart your game.", Color("#cbb8f0"), true, 5.0)
@@ -790,7 +825,7 @@ func receive_ban(bk: Dictionary) -> bool:
 		return false
 	ban = {"until": int(body.get("until", 0)), "at": int(body.get("at", 0)), "k": bk,
 		# (build 81) why, and whether it's from the owner's own headsets (those hold)
-		"why": str(body.get("why", "")).substr(0, 40), "owner": is_main_owner_id(Identity.id_of(str(body.get("by", ""))))}
+		"why": why_shown(str(body.get("why", ""))).substr(0, 40), "owner": is_main_owner_id(Identity.id_of(str(body.get("by", ""))))}
 	var t := identity.net_now()
 	ban["left"] = float(ban["until"]) - (t if t > 0.0 else identity.now_unix())
 	left_base = float(ban["left"])
@@ -805,8 +840,8 @@ func receive_ban(bk: Dictionary) -> bool:
 
 
 ## (build 81) Banned by this update (UPDATE_BANS: its in-game ID or, once
-## signed in, its PlayFab ID, hashed): 2 days and 5 minutes from now, hate
-## speech, from the owner (no lifting it yourself). Once a game has had it,
+## signed in, its PlayFab ID, hashed): 2 days and 5 minutes from now, for
+## swearing, from the owner (no lifting it yourself). Once a game has had it,
 ## never again (even if it's lifted early).
 func check_update_ban() -> void:
 	if identity == null or not identity.ready or main.profile.get_value("roles", "update_ban", "") == UPDATE_BAN_KEY:

@@ -773,6 +773,9 @@ func _season_check() -> Dictionary:
 		and float(m.level.water_mat.get_shader_parameter("ice")) == 0.0
 	res["island_without_snow"] = m.mine_island.mat == m.level.world_mat and m.mine_island.blades.material_override == m.level.world_mat
 	res["lava_is_lava"] = (m.level.lava.material_override as ShaderMaterial).get_shader_parameter("col_a") == null
+	# (build 91) and from here on it's the new map's hats, on everyone
+	res["new_hats_on"] = m.level.old_hats.size() == 8 and Badges.new_cap != null and m.bots.all(func(b: Bot) -> bool: return b.hat_node.mesh == m.level.meshes["hatonly_" + b.hat]) \
+		and m.bots[0].hat_node.mesh != m.level.old_hats["hatonly_" + m.bots[0].hat]
 	res["their_own_hats"] = m.bots[0].hat_node.mesh != m.level.meshes["hatonly_santa"] and m.bots[1].hat_node.mesh != m.level.meshes["hatonly_candycane"]
 	res["normal_song"] = m.sfx.wind.stream != null and absf(m.sfx.wind.stream.get_length() - (load("res://data/sfx/main_music.ogg") as AudioStream).get_length()) < 0.01 \
 		and absf(m.sfx.wind.stream.get_length() - (load("res://data/sfx/xmas_music.ogg") as AudioStream).get_length()) + absf(m.sfx.wind.volume_db + 19.0) > 0.5
@@ -988,6 +991,84 @@ func _seasonmiss_check() -> Dictionary:
 ## (build 89) The new map, however you got onto it (from the start, or in the
 ## middle of a game): what's solid, the bots' paths, the boards, the shrooms,
 ## the pickaxe, the ropes, and which rooms you can join.
+## What a role's cap says, and its color (the old map's or the new one's).
+func _cap_says(cap: Node3D) -> String:
+	var out := ""
+	if cap:
+		for l in cap.find_children("*", "Label3D", true, false):
+			out += (l as Label3D).text
+	return out
+
+
+func _cap_color(cap: Node3D) -> Color:
+	if cap == null:
+		return Color.TRANSPARENT
+	var mat := (cap.get_child(0) as MeshInstance3D).material_override
+	return (mat as ShaderMaterial).get_shader_parameter("tint") if mat is ShaderMaterial else (mat as StandardMaterial3D).albedo_color
+
+
+## (build 91) The new map has new hats, the old map keeps the old ones: on you,
+## the shrmonks, everyone else and the shop's cards; the shroom hat is the same
+## one, only bigger; and all of it can be put back.
+func _hats_check() -> Dictionary:
+	var res := {}
+	var lv: Level = m.level
+	var P: VRPlayer = m.player
+	var new_map: bool = lv.map == "new"
+	res["old_map_old_hats"] = lv.old_hats.is_empty() != new_map and (Badges.new_cap == null) != new_map
+	var keep_owned := P.owned.duplicate()
+	var keep_hat := P.hat
+	P.owned = PackedStringArray(Level.NEW_HATS + ["cap"])
+	var av := RemoteAvatar.new()
+	m.net.avatars_root.add_child(av)
+	av.setup(lv.meshes, m.fonts, lv.phys, null)
+	m.net.avatars[77] = av
+	av.set_role("C4RT8ZB3WN6HDK7Q2X9P", false, "DEVELOPER", Roles.DEV_COLOR, true)
+	av.set_profile("HATTY", 1, "bow", "", false)
+	P.set_hat("horns")
+	m.new_hats(false)
+	var old := {}
+	for id in Level.NEW_HATS + ["cap"]:
+		old[id] = lv.meshes["hatonly_" + id]
+	var same := func(want: Dictionary) -> bool:
+		return P.hat_mesh.mesh == want["horns"] and av.hat_mesh.mesh == want["bow"] and m.bots.all(func(b: Bot) -> bool: return b.hat_node.mesh == want[b.hat] or b.hat_plain == want[b.hat]) \
+			and Level.NEW_HATS.all(func(id: String) -> bool: return (m.wardrobe.hat_cards[id][0] as MeshInstance3D).mesh == want[id])
+	res["old_ones_everywhere"] = same.call(old) and P.hat_mesh.material_override != null
+	m.new_hats(true)
+	var now := {}
+	var tris := {}
+	var fine := true
+	for id in Level.NEW_HATS + ["cap"]:
+		var h: ArrayMesh = lv.meshes["hatonly_" + id]
+		now[id] = h
+		var bb := h.get_aabb()
+		tris[id] = h.surface_get_array_index_len(0) / 3
+		# (big enough to see, on top of the head, and not down over the eyes)
+		fine = fine and h != old[id] and bb.size.length() > 0.5 and bb.end.y > 0.4 and bb.end.y < 1.0
+	res["new_ones_everywhere"] = same.call(now) and P.hat_mesh.material_override == null
+	res["they_fit"] = fine
+	res["triangles"] = tris
+	res["not_too_heavy"] = tris.values().all(func(n: int) -> bool: return n < 5200)
+	var a0 := (old["cap"] as ArrayMesh).get_aabb()
+	var a1 := (now["cap"] as ArrayMesh).get_aabb()
+	res["shroom_hat_only_bigger"] = is_equal_approx(a1.size.x / a0.size.x, Level.SHROOM_BIGGER) and is_equal_approx(a1.size.y / a0.size.y, Level.SHROOM_BIGGER) \
+		and is_equal_approx(a0.position.y, a1.position.y) and (old["cap"] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR] == (now["cap"] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	# away: you can see through them, hat and all; and back
+	av._set_ghost(true)
+	var ghost := av.hat_mesh.material_override == Level.hat_ghost()
+	av._set_ghost(false)
+	res["see_through_when_away"] = ghost and av.hat_mesh.material_override == null
+	# a role's cap is the new cap, in its color, with its words
+	av.set_profile("HATTY", 1, "role_hat", "", false)
+	res["role_cap_is_new"] = av.cap_node != null and (av.cap_node.get_child(0) as MeshInstance3D).mesh == Badges.new_cap and _cap_says(av.cap_node) == "DEVELOPER" and _cap_color(av.cap_node).is_equal_approx(Roles.DEV_COLOR)
+	m.new_hats(new_map)
+	P.owned = keep_owned
+	P.set_hat(keep_hat)
+	m.net.avatars.erase(77)
+	av.queue_free()
+	return res
+
+
 ## (build 90) The game's start after the Christmas ending: the ending's loading
 ## screen, with you on it three times; only it is seen, and at its end the
 ## camera sees the game again and nothing of it's left.
@@ -1172,7 +1253,7 @@ func _newmap_check() -> Dictionary:
 	res["stands_m"] = snappedf(P.head.y, 0.01)
 	res["stands_in_the_house"] = P.head.y > 0.3 and P.head.y < 2.0 and Vector2(P.head.x - lv.spawn.x, P.head.z - lv.spawn.z).length() < 0.6
 	# (build 90) ...and as solid as they look, like everything in the vents room
-	for w in [["scoreboard", m.ui.frame], ["scoreboard_buttons", m.ui.panel], ["servers", m.server_board], ["mirror", m.spawn_mirror], ["mine", m.mine_island]]:
+	for w in [["scoreboard", m.ui.frame], ["scoreboard_buttons", m.ui.panel], ["servers", m.server_board], ["mirror", m.spawn_mirror], ["rules", m.rules_board], ["mine", m.mine_island]]:
 		# (not the roots under the mine)
 		var how := _how_solid(w[1], 0.09, INF, -4.0)
 		res["solid_" + str(w[0])] = float(how["off"]) < 0.02
@@ -1189,6 +1270,12 @@ func _newmap_check() -> Dictionary:
 	res["its_buttons"] = ui.buttons.size() == 8 and ui.buttons.all(func(q: Dictionary) -> bool: return (q["mesh"] as Node3D).is_visible_in_tree() if q.get("mesh") != null else true)
 	res["servers_board"] = m.server_board.new_look and m.server_board.is_visible_in_tree() and facing.call(m.server_board) and m.server_board.global_position.distance_to(lv.place("servers").origin) < 0.3
 	res["mirror"] = m.spawn_mirror.new_look and m.spawn_mirror.enabled and facing.call(m.spawn_mirror) and m.spawn_mirror.is_visible_in_tree()
+	# (build 91) the RULES board: there, facing you, with its rules on it
+	var rules_say := PackedStringArray()
+	for q in m.rules_board.find_children("*", "Label3D", true, false):
+		rules_say.append((q as Label3D).text)
+	res["rules_board"] = m.rules_board.is_visible_in_tree() and facing.call(m.rules_board) and rules_say.has("No racism") and rules_say.has("No swearing") \
+		and lv.find_children("RulesBoard*", "", true, false).filter(func(q: Node) -> bool: return not q.is_queued_for_deletion()).size() == 1
 	var hard := []
 	for q in [ui.board_mesh.global_position, m.server_board.face.global_position - m.server_board.global_basis.z * 0.06, m.spawn_mirror.global_position]:
 		var w: Vector3 = q
@@ -2799,6 +2886,40 @@ func _roles_check() -> Dictionary:
 		if not Roles.check_pass({"p": jbody, "s": co.sign(Identity.canon(jbody))}, mod.id).is_empty():
 			refused = false
 	res["dev_roles_from_others_refused"] = refused and Roles.giver_ok(co_owner_pass, co.pub_pem)
+	# (build 91) BETA TESTER: only from the developer; on top of the role someone
+	# has; opens the test menus; and nobody sees it: no name, badge, cap,
+	# nametag or PlayFab tag, and the room's host isn't told
+	var btp := r_own.make_pass(mod.id, "BETA TESTER")
+	res["beta_from_developer"] = str(Roles.check_pass(btp, mod.id).get("role", "")) == "BETA TESTER"
+	var btb := {"v": 1, "id": mod.id, "role": "BETA TESTER", "name": "", "perms": {"test": true}, "at": int(co.now_unix()), "by": co.pub_pem, "proof": co_owner_pass}
+	res["beta_from_others_refused"] = Roles.check_pass({"p": btb, "s": co.sign(Identity.canon(btb))}, mod.id).is_empty() \
+		and not Roles.check_pass(co_owner_pass, co.id).is_empty()
+	res["beta_name_is_taken"] = Roles.is_real_name("Beta Tester")
+	var kept_p := [str(m.profile.get_value("roles", "pass", "")), str(m.profile.get_value("roles", "beta", ""))]
+	var me_id: String = m.identity.id
+	var rr0: Roles = m.roles
+	var keep_o: Variant = rr0.role
+	m.profile.set_value("roles", "pass", "")
+	m.profile.set_value("roles", "beta", "")
+	var was_owned: PackedStringArray = P.owned.duplicate()
+	rr0.receive_role(r_own.make_pass(me_id, "CONTENT CREATOR"))
+	rr0.receive_role(r_own.make_pass(me_id, "BETA TESTER"))
+	rr0.load_saved()
+	res["beta_on_top"] = rr0.beta and rr0.role_name() == "Content Creator" and rr0.can_test() and not rr0.can_dev() and not rr0.can_vent() \
+		and not JSON.stringify(m.net._me_entry()).to_upper().contains("BETA") and m.playfab.role_key() != "BETA TESTER"
+	m.profile.set_value("roles", "pass", "")
+	rr0.load_saved()
+	var me_b: Dictionary = m.net._me_entry()
+	res["beta_alone_unseen"] = rr0.beta and rr0.can_test() and rr0.role_name() == "" and Badges.role_badge.is_empty() and str(me_b.get("role", "")) == "" \
+		and not P.owned.has("role_badge") and not P.owned.has("nametag") and not P.owned.has("role_hat") and m.playfab.role_key() == ""
+	rr0.receive_role(r_own.make_revoke(me_id))
+	rr0.load_saved()
+	res["beta_taken_away"] = not rr0.beta and not rr0.can_test()
+	m.profile.set_value("roles", "pass", kept_p[0])
+	m.profile.set_value("roles", "beta", kept_p[1])
+	P.owned = was_owned
+	rr0.load_saved()
+	res["old_ban_reason_renamed"] = Roles.why_shown("Hate speech (slurs or racial)") == "Swearing" and Roles.why_shown("Cheating") == "Cheating" and not Roles.BAN_REASONS.has("Hate speech (slurs or racial)")
 	# the developer shows as DEVELOPER (and is still the owner); CO-DEVELOPERs
 	# get the menu but not its Objects tab; DEVELOPERs get it all
 	r_own.is_developer = true
@@ -3108,9 +3229,9 @@ func _roles_check() -> Dictionary:
 	fg._process(0.0)
 	var red_ban: Dictionary = rg.buttons.filter(func(b): return b["id"] == "SUBMIT")[0]
 	var red_col: Color = (red_ban["mat"] as ShaderMaterial).get_shader_parameter("color")
-	res["ban_needs_a_reason"] = bnames.has("Hate speech (slurs or racial)") and bnames.has("Toxicity") and bnames.has("Cheating") \
+	res["ban_needs_a_reason"] = bnames.has("Swearing") and not bnames.any(func(q) -> bool: return str(q).to_lower().contains("hate")) and bnames.has("Toxicity") and bnames.has("Cheating") \
 		and bnames.has("Harassment") and bnames.has("BAN") and gray_col.s < 0.2 and nothing_without \
-		and rg.ban_reason == "Hate speech (slurs or racial)" and red_col.r > 0.9 and red_col.g < 0.5
+		and rg.ban_reason == "Swearing" and red_col.r > 0.9 and red_col.g < 0.5
 	m.net.players = keep_pl2
 	fg.key(KEY_ESCAPE)
 	fg._process(0.0)
@@ -8312,13 +8433,7 @@ func _cc_check() -> Dictionary:
 	res["you_get_badge_cap_nametag"] = P.owned.has("role_badge") and P.owned.has("role_hat") and P.owned.has("nametag")
 	P.set_hat("role_hat")
 	var cap := P.role_cap_node
-	var cap_text := ""
-	if cap:
-		for ch in cap.get_children():
-			if ch is Label3D:
-				cap_text = (ch as Label3D).text
-	res["cc_cap"] = cap != null and cap_text == "CC" \
-		and ((cap.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.is_equal_approx(g["color"])
+	res["cc_cap"] = _cap_says(cap) == "CC" and _cap_color(cap).is_equal_approx(g["color"])
 	P.set_face_badge("role_badge")
 	res["cc_badge"] = P.face_node != null and str(Badges.role_badge.get("text", "")) == "CC"
 	res["nametag_content_creator"] = P.role_tag.text == "Content Creator"
@@ -8337,13 +8452,8 @@ func _cc_check() -> Dictionary:
 	av.setup(m.level.meshes, m.fonts, m.level.phys, null)
 	av.set_role("C4RT8ZB3WN6HDK7Q2X9P", false, "Content Creator", red["color"], true)
 	av.set_profile("CC", 1, "role_hat", "role_badge", false)
-	var at := ""
-	if av.cap_node:
-		for ch in av.cap_node.get_children():
-			if ch is Label3D:
-				at = (ch as Label3D).text
-	res["others_see_it"] = av.cap_node != null and at == "CC" and av.face_node != null and av.role_tag.text == "Content Creator" and av.role_tag.visible \
-		and ((av.cap_node.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.is_equal_approx(red["color"])
+	res["others_see_it"] = _cap_says(av.cap_node) == "CC" and av.face_node != null and av.role_tag.text == "Content Creator" and av.role_tag.visible \
+		and _cap_color(av.cap_node).is_equal_approx(red["color"])
 	av.queue_free()
 	m.profile.set_value("roles", "pass", keep_pass)
 	Roles.test_owner_id = keep_owner
@@ -10256,7 +10366,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
@@ -11857,7 +11967,7 @@ func _unbans_check() -> Dictionary:
 	Roles.test_pickles_id = mod.id
 	r.receive_ban(r_own.make_ban(me, 3600, {}, "Hate speech (slurs or racial)"))
 	r.quit_at = -1.0
-	var owner_holds: bool = bool(r.ban.get("owner", false)) and not r.can_unban_self() and r.ban_reason() == "Hate speech (slurs or racial)"
+	var owner_holds: bool = bool(r.ban.get("owner", false)) and not r.can_unban_self() and r.ban_reason() == "Swearing"
 	var r_pickles: Roles = mk.call(mod, true)
 	r.receive_ban(r_pickles.make_ban(me, 3600, {}, "Toxicity"))
 	r.quit_at = -1.0
@@ -11888,11 +11998,11 @@ func _unbans_check() -> Dictionary:
 	v.spirit_id = keep_sid
 	res["owner_bans_hold"] = owner_holds and others_he_lifts and dev_lifts_others and dev_not_owners and spirit_closes
 	# (build 81) banned by this update: by its in-game ID or its PlayFab ID
-	# (hashed), 2 days 5 minutes, hate speech, the owner's (no lifting it
+	# (hashed), 2 days 5 minutes, swearing, the owner's (no lifting it
 	# yourself); once, not again after it's lifted
 	res["update_bans_spirit_and_entity"] = Roles.UPDATE_BANS.size() == 6 and Roles.UPDATE_BANS.has(keep_sid) \
 		and Roles.UPDATE_BANS.has(v.spirit_pf) and Roles.UPDATE_BAN_SECS == 2 * 86400 + 5 * 60 \
-		and Roles.UPDATE_BAN_WHY == "Hate speech (slurs or racial)" and not Roles.UPDATE_BANS.has(me.sha256_text())
+		and Roles.UPDATE_BAN_WHY == "Swearing" and not Roles.UPDATE_BANS.has(me.sha256_text())
 	r.ban = {}
 	m.profile.set_value("roles", "update_ban", "")
 	r.update_checked = ""

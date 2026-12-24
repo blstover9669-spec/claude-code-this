@@ -53,6 +53,9 @@ var body_mesh: MeshInstance3D
 var body_mat: StandardMaterial3D
 var eyes: MeshInstance3D
 var hat_mesh: MeshInstance3D
+var hat_id := ""
+## (away) you can see through them
+var see_through := false
 var face_node: Node3D
 var name_tag: Label3D
 var hands: Array[Node3D] = []
@@ -257,9 +260,28 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 	base_color = BADGE_BLACK if black else VRPlayer.COLORS[posmod(color_idx, VRPlayer.COLORS.size())]
 	color = base_color
 	_apply_colors()
+	_put_on(hat)
+	var badge_key := badge + ("|" + role if badge == "role_badge" else "")
+	if badge_key != badge_id:
+		badge_id = badge_key
+		if face_node:
+			face_node.queue_free()
+			face_node = null
+		if badge == "role_badge" and role != "":
+			face_node = Badges.make_info(Badges.role_info(Roles.badge_of(role), role_color), badge_font, false)
+		elif badge != "" and Badges.INFO.has(badge):
+			face_node = Badges.make(badge, badge_font, false)
+		if face_node:
+			face_node.position = Vector3(0, -0.17, 0.33)
+			body_mesh.add_child(face_node)
+
+
+## Their hat (or their role's cap, or FIN's GIFT BOX).
+func _put_on(hat: String) -> void:
+	hat_id = hat
 	hat_mesh.visible = hat != "" and meshes.has("hatonly_" + hat)
 	if hat_mesh.visible:
-		hat_mesh.mesh = meshes["hatonly_" + hat]
+		Level.put_hat(hat_mesh, meshes["hatonly_" + hat], vc_mat, see_through)
 	# (their role's cap: build 82, FIN's is the DEVELOPER cap, though his
 	# nametag says OWNER)
 	var cap_words := "DEVELOPER" if fin else Roles.badge_of(role)
@@ -279,19 +301,12 @@ func set_profile(n: String, color_idx: int, hat: String, badge: String, black: b
 		elif cap_key != "":
 			cap_node = Badges.role_cap(cap_words, cap_col, badge_font, false)
 			body_mesh.add_child(cap_node)
-	var badge_key := badge + ("|" + role if badge == "role_badge" else "")
-	if badge_key != badge_id:
-		badge_id = badge_key
-		if face_node:
-			face_node.queue_free()
-			face_node = null
-		if badge == "role_badge" and role != "":
-			face_node = Badges.make_info(Badges.role_info(Roles.badge_of(role), role_color), badge_font, false)
-		elif badge != "" and Badges.INFO.has(badge):
-			face_node = Badges.make(badge, badge_font, false)
-		if face_node:
-			face_node.position = Vector3(0, -0.17, 0.33)
-			body_mesh.add_child(face_node)
+
+
+## (build 91) The new map's hats are on now: the same hat again, the new one.
+func new_hats() -> void:
+	cap_id = "-"
+	_put_on(hat_id)
 
 
 ## DEATH (ribs, tentacles, sparks) and what's in their right hand (a scythe,
@@ -603,6 +618,9 @@ func _set_ghost(on: bool) -> void:
 	for m in [body_mat, hand_mat, arm_mat, vc_mat, eye_mat]:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if on else BaseMaterial3D.TRANSPARENCY_DISABLED
 		m.albedo_color.a = GHOST_ALPHA if on else 1.0
+	see_through = on
+	if hat_mesh.mesh:
+		Level.put_hat(hat_mesh, hat_mesh.mesh, vc_mat, on)
 	if face_node:
 		face_node.visible = not on
 

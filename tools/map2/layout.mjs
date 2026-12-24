@@ -155,7 +155,7 @@ export function layout(ctx) {
   // what stands on the house's walls: [x, y, z, which way it faces] (on the
   // floor; the game knows how high each hangs)
   const wall = (a, r = 5.02) => [H[0] + r * Math.sin(a), 0, H[1] - r * Math.cos(a), -a];
-  Object.assign(ctx.places, { board: wall(-1.12, 4.86), servers: wall(0.82, 4.92), mirror: wall(1.42, 4.9), vents: wall(-2.5), pick: [1.9, 0.035, 9.3], drop: [0, 0.03, 4.4], tower: [-5.2, 2.5, 46.6] });
+  Object.assign(ctx.places, { board: wall(-1.12, 4.86), servers: wall(0.82, 4.92), mirror: wall(1.42, 4.9), rules: wall(-0.5, 5.0), vents: wall(-2.5), pick: [1.9, 0.035, 9.3], drop: [0, 0.03, 4.4], tower: [-5.2, 2.5, 46.6] });
   // ropes to swing on: where they hang, how long
   ctx.places.ropes = [[2.06, 8.05, -0.51, 5.6], [-2.97, 7.45, -10.0, 5.2], [14.7, 7.95, -12.3, 5.5], [20.0, 7.25, 3.25, 4.7], [5.5, 8.75, -16.6, 6.2]];
   ctx.places.spawn = [0, 1.5, 16.9];

@@ -315,7 +315,7 @@ func on_ban_message(topic: String, payload: PackedByteArray) -> void:
 		if float(u) > Time.get_unix_time_from_system() + 20.0 * 31536000.0:
 			return
 		banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(u), "at": int(at), "old": true,
-			"why": str(msg.get("why", "")).substr(0, 40)}
+			"why": Roles.why_shown(str(msg.get("why", ""))).substr(0, 40)}
 		bans_ver += 1
 		return
 	# (only the owner's real stamp, for this very ID)
@@ -323,7 +323,7 @@ func on_ban_message(topic: String, payload: PackedByteArray) -> void:
 	if body.is_empty() or str(body.get("id", "")) != id:
 		return
 	banned_list[id] = {"n": clean_name(str(msg.get("n", "?"))), "u": int(body.get("until", 0)), "at": int(body.get("at", 0)),
-		"why": str(body.get("why", "")).substr(0, 40)}
+		"why": Roles.why_shown(str(body.get("why", ""))).substr(0, 40)}
 	bans_ver += 1
 
 
@@ -1317,6 +1317,8 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				var was: bool = players.has(s)
 				var pk = ev.get("pass", {})
 				var role_body := Roles.check_pass(pk, pid) if typeof(pk) == TYPE_DICTIONARY else {}
+				if Roles.is_secret(str(role_body.get("role", ""))):
+					role_body = {}
 				var p := {"id": id, "peer": peer, "pid": pid, "last_rx": now, "afk": false, "away": false, "wardrobe": false, "pose": {},
 					"pass_role": Roles.display(role_body), "pass_rc": Roles.color_of(role_body).to_html(false),
 					"pass_perms": Roles.perms_of(role_body), "pass_owner": str(role_body.get("role", "")) == "OWNER",

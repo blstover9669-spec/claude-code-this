@@ -124,7 +124,8 @@ func _steps() -> Array:
 		func() -> void:
 			main._place_mirror(),
 		func() -> void:
-			main._make_board(),
+			main._make_board()
+			main._place_rules(),
 		func() -> void:
 			main.mining.map_changed()
 			main.ropes.map_changed(lv)

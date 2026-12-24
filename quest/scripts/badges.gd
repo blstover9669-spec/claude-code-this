@@ -17,6 +17,8 @@ const LETTER_H := 0.042
 ## your role's badge ("role_badge"): its name in the role's color
 ## ({"text", "color"}, set when your role is loaded)
 static var role_badge := {}
+## (build 91) the new map's cap (the roles' caps are made of it there)
+static var new_cap: Mesh
 
 
 ## A role's badge: its name in its color, on black (like the OWNER badge).
@@ -38,6 +40,8 @@ static func make(id: String, font: Font, mirrored: bool, layers := 1) -> Node3D:
 ## Creator's: CC), sitting on a fuzz's head (in its body's space). Mirrored:
 ## written backwards, so it reads right in a mirror.
 static func role_cap(text: String, color: Color, font: Font, mirrored: bool, layers := 1) -> Node3D:
+	if new_cap != null:
+		return _new_role_cap(text, color, font, mirrored, layers)
 	var root := Node3D.new()
 	root.name = "RoleCap"
 	var dome := MeshInstance3D.new()
@@ -77,6 +81,50 @@ static func role_cap(text: String, color: Color, font: Font, mirrored: bool, lay
 		l.scale.x = -1.0
 	l.layers = layers
 	root.add_child(l)
+	return root
+
+
+## (build 91) The new map's: a real baseball cap (tools/hats), with the words
+## going round its front.
+const CAP_Y := 0.325
+const CAP_R := 0.342
+const CAP_LEAN := 0.4
+
+
+static func _new_role_cap(text: String, color: Color, font: Font, mirrored: bool, layers: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RoleCap"
+	var m := MeshInstance3D.new()
+	m.mesh = new_cap
+	m.material_override = Level.hat_mat(color)
+	m.layers = layers
+	root.add_child(m)
+	if font == null or text == "":
+		return root
+	var words := Node3D.new()
+	words.name = "Words"
+	if mirrored:
+		words.scale.x = -1.0
+	root.add_child(words)
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+	var px := minf(0.0015, 0.37 / maxf(tw, 1.0))
+	var x := -tw * px * 0.5
+	for ch in text:
+		var adv := font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x * px
+		if ch != " ":
+			var a := (x + adv * 0.5) / CAP_R
+			var l := Label3D.new()
+			l.text = ch
+			l.font = font
+			l.font_size = 64
+			l.pixel_size = px
+			l.modulate = Color.WHITE
+			l.outline_size = 12
+			l.outline_modulate = Color(0.08, 0.05, 0.16, 0.85)
+			l.layers = layers
+			l.transform = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, -CAP_LEAN), Vector3(sin(a) * CAP_R, CAP_Y, cos(a) * CAP_R))
+			words.add_child(l)
+		x += adv
 	return root
 
 

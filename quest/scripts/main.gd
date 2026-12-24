@@ -792,6 +792,18 @@ func end_christmas() -> void:
 		real.end_christmas()
 
 
+## (build 91) The new map's hats: on you, on everyone, and in the shop. (The
+## old map keeps its own.)
+func new_hats(on := true) -> void:
+	level.set_new_hats(on)
+	player.set_hat(player.hat)
+	for b in bots:
+		b.new_hats(level.meshes)
+	for a in net.avatars.values():
+		a.new_hats()
+	wardrobe.new_hats()
+
+
 ## (build 90) After the Christmas ending the game opens with the ending's
 ## loading screen (StartTitle). (REAL SCRAMBLE keeps its own.)
 var start_title: StartTitle
@@ -1165,6 +1177,7 @@ func _build() -> void:
 	net.setup(self)
 	await _so_far(0.88)
 	_make_board()
+	_place_rules()
 	await _so_far(0.89)
 	# rounds, bots and the shared world online
 	netgame = NetGame.new()
@@ -1806,6 +1819,32 @@ func _place_mirror() -> void:
 	level.nav.block_colliders(level.phys, mirror_cols)
 
 
+## (build 91) The RULES board, in the new map's house, between the scoreboard
+## and the door.
+var rules_board: Node3D
+var rules_cols := PackedInt32Array()
+
+
+func _place_rules() -> void:
+	if rules_board:
+		for i in rules_cols:
+			level.phys.park(i)
+		rules_board.queue_free()
+		rules_board = null
+		rules_cols = PackedInt32Array()
+	if level.map != "new":
+		return
+	rules_board = Node3D.new()
+	rules_board.name = "RulesBoard"
+	level.add_child(rules_board)
+	# (in front of the wooden rail along the wall)
+	rules_board.transform = level.place("rules") * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.17))
+	NewBoards.rules(rules_board, fonts)
+	rules_cols = NewBoards.rules_solid(level.phys, rules_board.global_transform)
+	level.phys.settle(rules_cols)
+	level.nav.block_colliders(level.phys, rules_cols)
+
+
 ## The SERVERS board stands right of the spawn, past the mirror, turned to
 ## face you, its feet on the ground.
 func ground_y(x: float, z: float) -> float:
@@ -2186,6 +2225,43 @@ func _setup_shot() -> void:
 		"map":
 			mode = "freecam"
 			_look(Vector3(-20.0, 55.0, 80.0), Vector3(-2.0, 0.0, 0.0))
+		"hats":
+			# (build 91) every hat on a fuzz's head: --hat=a,b,c picks some,
+			# --turn=degrees turns them, --near=meters how far away
+			mode = "freecam"
+			level.set_night(0.0)
+			var hl := PackedStringArray(["horns", "tuft", "leaf", "bow", "cap", "antenna", "santa", "candycane"])
+			var turn := 0.0
+			var near := 2.3
+			var hy := 0.35
+			for a in args:
+				if a.begins_with("--hat="):
+					hl = a.substr(6).split(",")
+				if a.begins_with("--turn="):
+					turn = deg_to_rad(float(a.substr(7)))
+				if a.begins_with("--near="):
+					near = float(a.substr(7))
+				if a.begins_with("--high="):
+					hy = float(a.substr(7))
+			var cols := ceili(hl.size() / (2.0 if hl.size() > 4 else 1.0))
+			for k in range(hl.size()):
+				var hav := RemoteAvatar.new()
+				add_child(hav)
+				hav.setup(level.meshes, fonts, level.phys, fx)
+				if hl[k] == "role_hat":
+					hav.set_role("DEVELOPER", false, "DEVELOPER", Roles.DEV_COLOR, true, true)
+				hav.set_profile("", [0, 3, 2, 4, 1, 5, 6, 7][k % 8], hl[k], "", false)
+				var hh := Vector3(((k % cols) - (cols - 1) * 0.5) * 1.12, 40.0 - (k / cols) * 1.5, 0.0)
+				var hq := Quaternion(Vector3.UP, PI + turn)
+				var hb := Basis(hq)
+				for t in range(6):
+					hav.push_pose(100.0 + t * 0.066, {"h": hh, "hq": hq, "l": hh + hb * Vector3(-0.36, -0.42, -0.1), "lq": hq, "r": hh + hb * Vector3(0.36, -0.42, -0.1), "rq": hq})
+				hav.blink_at = 1e9
+				hav.update(0.016, 100.6)
+				hav.name_tag.visible = false
+				hav.id_tag.visible = false
+			var mid := Vector3(0, 40.0 + 0.16 - (0.75 if hl.size() > 4 else 0.0), 0)
+			_look(mid + Vector3(0, hy, near), mid)
 		"bot_hand":
 			# (build 90) a shrmonk's paw next to yours: three fingers each
 			mode = "freecam"
@@ -2372,6 +2448,14 @@ func _setup_shot() -> void:
 			shot_view = "wrist"
 			_setup_shot()
 			return
+		"rules":
+			# (build 91) the RULES board, from the spawn or (--near) close up
+			mode = "freecam"
+			if "--near" in args:
+				var rt := level.place("rules")
+				_look(rt * Vector3(0.0, 1.5, 2.0), rt * Vector3(0, 1.38, 0))
+			else:
+				_look(Vector3(0.3, 1.7, 17.6), Vector3(-1.2, 1.5, 10.5))
 		"servers":
 			# the SERVERS board with a few rooms open
 			net.brokers.clear()
@@ -2391,7 +2475,7 @@ func _setup_shot() -> void:
 			_look(fc + server_board.global_transform.basis.z * 2.3 + Vector3(0, 0.05, 0), fc)
 		"banned":
 			# the SERVERS board while you're banned (build 81: 2 days and 5
-			# minutes for hate speech, like this update's bans)
+			# minutes for swearing, like build 81's bans)
 			net.brokers.clear()
 			# (saved, as a real ban is: the start-up load picks it up)
 			profile.set_value("roles", "ban", JSON.stringify({"until": int(identity.now_unix()) + Roles.UPDATE_BAN_SECS,

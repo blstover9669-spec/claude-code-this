@@ -196,6 +196,7 @@ var tag_progress := 0
 var spore_progress := 0
 var hat_mesh: MeshInstance3D
 var hat_models: Dictionary
+var hat_vc: Material
 ## the face badge you're wearing ("" = none): a little sign seen in mirrors
 var face_badge := ""
 var face_node: Node3D
@@ -330,6 +331,7 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 	sword.visible = false
 	hands[1].node.add_child(sword)
 	var vc := Level.lambert(Color.WHITE, true)
+	hat_vc = vc
 	hat_mesh = MeshInstance3D.new()
 	hat_mesh.material_override = vc
 	hat_mesh.layers = BODY_LAYER
@@ -443,7 +445,7 @@ func show_hat(id: String) -> void:
 		return
 	hat_mesh.visible = id != "" and hat_models.has("hatonly_" + id)
 	if hat_mesh.visible:
-		hat_mesh.mesh = hat_models["hatonly_" + id]
+		Level.put_hat(hat_mesh, hat_models["hatonly_" + id], hat_vc)
 
 
 ## Wear a face badge (one at a time; "" takes it off).

@@ -105,6 +105,8 @@ var role_badge_text := ""
 ## your role's cap card (a Content Creator's CC cap), and what it was made for
 var role_cap_stand: Node3D
 var role_cap_key := ""
+## the hats' models on their cards: id -> [model, its plain look]
+var hat_cards := {}
 var nametag_label: Label3D
 ## (build 82) FIN: only these show (and can be worn); empty: everything
 var only := PackedStringArray()
@@ -298,12 +300,8 @@ func _build_cosmetics_view() -> void:
 			stand.add_child(mini) # badges face you instead of spinning
 		elif id != "badge":
 			var model := MeshInstance3D.new()
-			model.mesh = player.hat_models["hatonly_" + id]
-			model.material_override = vc
-			var bb: AABB = model.mesh.get_aabb()
-			var sc := 0.085 / maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
-			model.scale = Vector3.ONE * sc
-			model.position = -(bb.position + bb.size * 0.5) * sc
+			_fit_hat(model, id, vc)
+			hat_cards[id] = [model, vc]
 			spin.add_child(model)
 		var pill := _key(root, "cosmetics", "B:" + id, "", x, y - 0.09, PILL_W, PILL_H, Color("#1b1430"))
 		var rim := MeshInstance3D.new()
@@ -450,6 +448,24 @@ func _refresh_cosmetics() -> void:
 	if view == "cosmetics":
 		hint.text = "Nothing here yet" if slot == 0 else "You have %d %s" % [player.shrooms, money_name()]
 		_place_money_arrow()
+
+
+## A hat's model on its card (the new map's hats: a bit bigger on it).
+func _fit_hat(model: MeshInstance3D, id: String, vc: Material) -> void:
+	Level.put_hat(model, player.hat_models["hatonly_" + id], vc)
+	var bb: AABB = model.mesh.get_aabb()
+	var sc := (0.085 if Badges.new_cap == null else 0.102) / maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
+	model.scale = Vector3.ONE * sc
+	model.position = -(bb.position + bb.size * 0.5) * sc
+
+
+## (build 91) The new map's hats are on now: on the cards too.
+func new_hats() -> void:
+	for id in hat_cards:
+		_fit_hat(hat_cards[id][0], id, hat_cards[id][1])
+	if role_cap_key != "":
+		role_cap_key = "-"
+		_refresh_role_cards()
 
 
 ## Your role's badge and nametag cards: its name, in its color.
