@@ -371,7 +371,7 @@ def ship(i, key, rng):
             paint(T[q][gold], C[q][gold], key, 0.35)
     # the balloon: a violet webcap
     # (build 92: no cut-off stem hanging out of it; the lamp hangs from two beams)
-    M.cap(x, y + 9.4, z, 6.22, 3.62, 0.2, VIOLET, key, rng, 1.0)
+    M.cap(x, y + 9.4, z, 6.22, 3.62, 0.03, VIOLET, key, rng, 1.0)
     low = ~done & ~air
     wood(T[low & np.isin(c, [PLANK, BARK])], key, rng)
     rest = low & ~np.isin(c, [PLANK, BARK])

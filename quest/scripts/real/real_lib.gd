@@ -626,15 +626,19 @@ void fragment() {
 	else if (kind > 1.5 && kind < 2.5) c = vec3(0.30, 0.17, 0.33);
 	else if (kind > 2.5) c = vec3(0.80, 0.60, 0.55);
 	float b = n3(op * 3.1);
-	c *= (0.72 + 0.5 * b) * mix(0.42, 1.0, COLOR.b);
+	// (a blade seen from its edge: these can go past their ends there, which
+	// made black and pink dots)
+	vec3 k = clamp(COLOR.rgb, 0.0, 1.0);
+	NORMAL = dot(NORMAL, NORMAL) > 0.5 ? NORMAL : VIEW;
+	c *= (0.72 + 0.5 * b) * mix(0.42, 1.0, k.b);
 	c = mix(c, c * vec3(0.80, 0.70, 0.58), smoothstep(0.40, 0.90, n3(op * 0.7) + (b - 0.5) * 0.35));
 	ALBEDO = c;
 	ROUGHNESS = 0.82;
 	SPECULAR = 0.25;
 	vec3 nn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	BACKLIGHT = c * 0.55;
-	float v = COLOR.r;
-	AO = mix(v, 1.0, 0.12) * mix(0.4, 1.0, COLOR.b);
+	float v = k.r;
+	AO = mix(v, 1.0, 0.12) * mix(0.4, 1.0, k.b);
 	AO_LIGHT_AFFECT = 0.3;
 	EMISSION = bounced(c, nn, v) * 1.25;
 }
