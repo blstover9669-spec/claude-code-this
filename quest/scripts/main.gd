@@ -179,6 +179,10 @@ func _ready() -> void:
 	owner_exe = OS.has_feature("owner_exe") or "--owner-exe" in args
 	if OS.has_feature("nonsaver") or "--nonsaver" in args:
 		nonsaver_start()
+	for a in args:
+		# (pictures) as if these texture files weren't there: --gone=metal,vent
+		if a.begins_with("--gone=") and _is_shot():
+			MissingTexture.pretend = Array(a.substr(7).split(","))
 	# (the SteamVR copy) REAL SCRAMBLE needs the stronger graphics engine:
 	# the game opens again in it
 	if steamvr and not web and not "--selftest" in args and not _is_shot() and load("res://scripts/real/real_gate.gd").at_start(self):
@@ -2869,8 +2873,9 @@ func _setup_shot() -> void:
 			# (build 95) in ShroomCraft: --day=0..1 (the time), --seed=, --turn=
 			# (which way you look, degrees), --tip= (up or down), --up= (blocks
 			# over the ground), --go=x,z (blocks from the start); (build 96)
-			# --bag=grass,dirt,stone (how many you have), --held=1..3, --inv (the
-			# inventory's open), --dig=0..1 (a block that far broken), --house
+			# --bag=grass,dirt,stone,wood,leaves (how many you have), --held=1..5,
+			# --inv (the inventory's open), --dig=0..1 (a block that far broken),
+			# --house
 			mode = "vrsim"
 			roles.role = {"role": "MODERATOR"}
 			player.visible = true
@@ -2881,7 +2886,7 @@ func _setup_shot() -> void:
 				for k in opt:
 					if a.begins_with("--%s=" % k):
 						opt[k] = a.substr(k.length() + 3)
-			shroomcraft.stores["solo"] = {"seed": int(opt["seed"]) & 0xffff, "edits": {}, "bag": [0, 0, 0, 0], "held": 0}
+			shroomcraft.stores["solo"] = CraftBuild.fresh(int(opt["seed"]))
 			shroomcraft._new_world("solo")
 			var go: PackedStringArray = String(opt["go"]).split(",")
 			shroomcraft.start += Vector3i(int(go[0]), 0, int(go[1]))
@@ -2893,9 +2898,15 @@ func _setup_shot() -> void:
 				OS.delay_msec(1)
 			if "--house" in args:
 				_shot_house(st0 + Vector3i(0, 0, -9))
+			if "--odd" in args:
+				# (build 97) blocks of a kind this game has no picture for
+				for q in [Vector3i(-1, 0, -4), Vector3i(-1, 1, -4), Vector3i(1, 0, -4)]:
+					var y1 := shroomcraft.world.top_at(st0.x + q.x, st0.z + q.z) + 1
+					shroomcraft.change(Vector3i(st0.x + q.x, y1, st0.z + q.z), 9)
 			var bag0: PackedStringArray = String(opt["bag"]).split(",")
-			for i in range(3):
-				shroomcraft.here["bag"][i + 1] = int(bag0[i])
+			for i in range(bag0.size()):
+				if int(bag0[i]) > 0:
+					CraftBuild.give(shroomcraft.here, i + 1, int(bag0[i]))
 			shroomcraft.here["held"] = int(opt["held"])
 			var inv0 := "--inv" in args
 			var dig0 := float(opt["dig"])

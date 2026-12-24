@@ -222,10 +222,10 @@ static func pickle_jar() -> Node3D:
 	mi.mesh = mesh
 	var glass := Level.lambert(Color(1, 1, 1, 0.42))
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.albedo_texture = load(PICKLE_GLASS)
+	glass.albedo_texture = MissingTexture.of(PICKLE_GLASS)
 	# (a little greener than the picture, which the frosted glass washes out)
 	var pickle := Level.lambert(Color(0.72, 0.95, 0.5))
-	pickle.albedo_texture = load(PICKLE_SKIN)
+	pickle.albedo_texture = MissingTexture.of(PICKLE_SKIN)
 	var mats := {"glass": glass, "lid": Level.lambert(Color("#a7adb5")), "bottom": Level.lambert(Color("#7a7529")),
 		"pickle": pickle, "ink": Level.lambert(Color("#2a8c12"))}
 	for i in range(mesh.get_surface_count()):
@@ -269,7 +269,7 @@ static func scare_card() -> Node3D:
 	var q := QuadMesh.new()
 	q.size = Vector2(0.15, 0.2)
 	var m := Level.unshaded(Color.WHITE)
-	m.albedo_texture = load(SCARE_PIC)
+	m.albedo_texture = MissingTexture.of(SCARE_PIC)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := _mi(q, m, Vector3(0, 0.06, 0.02), 1)
 	# flat over the back of the hand, the picture's top toward the fingers

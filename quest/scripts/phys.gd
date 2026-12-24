@@ -315,7 +315,7 @@ func _shape_sdf(i: int, x: float, y: float, z: float) -> float:
 	elif t == BLOCKS:
 		var bd := blocks.sample(x, y, z)
 		# (it sounds like the block you touch)
-		var snd: String = BlockWorld.SOUNDS[blocks.near]
+		var snd := BlockWorld.sound_of(blocks.near)
 		if cmat[i] != snd:
 			cmat[i] = snd
 		return bd

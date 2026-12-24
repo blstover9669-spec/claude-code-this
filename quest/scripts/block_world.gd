@@ -1,7 +1,7 @@
 class_name BlockWorld
 extends RefCounted
-## (build 95) ShroomCraft's world: blocks, and only three kinds of them: grass,
-## dirt and stone. Its world generation is 16-bit: the seed is a 16-bit number
+## (build 95) ShroomCraft's world: blocks. Five kinds of them: grass, dirt and
+## stone, and (build 97) the trees' wood and leaves. Its world generation is 16-bit: the seed is a 16-bit number
 ## (65,536 different worlds), and so are all the numbers the land is made from
 ## (n16) and how high it is (height16). Plains, hills, mountains and caves, as
 ## far as you go. build() makes a piece of it and what you see of that, in the
@@ -25,9 +25,15 @@ const AIR := 0
 const GRASS := 1
 const DIRT := 2
 const STONE := 3
-const NAMES := ["", "Grass", "Dirt", "Stone"]
+const WOOD := 4
+const LEAVES := 5
+## how many kinds there are (with AIR); a newer game in your room may know
+## more, up to this many: those show MISSING TEXTURE here
+const KINDS := 6
+const MOST_KINDS := 16
+const NAMES := ["", "Grass", "Dirt", "Stone", "Wood", "Leaves"]
 ## what each of them sounds like
-const SOUNDS := ["grass", "grass", "dirt", "stone"]
+const SOUNDS := ["grass", "grass", "dirt", "stone", "wood", "leaf"]
 ## a piece and the blocks right round it
 const PAD := CS + 2
 ## how wide the caves are; from how high up, and on how big a step, it's bare
@@ -35,11 +41,19 @@ const PAD := CS + 2
 const CAVE := 0.095
 const BARE := 40
 const STEEP := 3
-## the pictures: grass from above, grass from the side, dirt, stone
+## trees: one at most in every square of this many columns, and none higher up
+const TREE := 5
+const TREELINE := 35
+## the pictures: grass from above, grass from the side, dirt, stone, bark, the
+## rings in wood, leaves
 const PIC_TOP := 0
 const PIC_SIDE := 1
 const PIC_DIRT := 2
 const PIC_STONE := 3
+const PIC_BARK := 4
+const PIC_RINGS := 5
+const PIC_LEAVES := 6
+const PIC_MISSING := 7
 
 ## the six sides of a block: which way, and its four corners (seen from outside,
 ## the way Godot draws fronts)
@@ -80,11 +94,12 @@ func setup(p_seed: int, p_origin: Vector3, p_edits := {}) -> void:
 # ============================================================ making the world
 
 ## The numbers it's all made from: how high the land is, hills, mountain tops,
-## two for the caves, and how deep the dirt goes.
+## two for the caves, how deep the dirt goes, and where the woods are.
 static func noises(s: int) -> Array:
 	var out := []
 	for q in [[0.0042, FastNoiseLite.FRACTAL_NONE, 1], [0.016, FastNoiseLite.FRACTAL_FBM, 3], [0.0105, FastNoiseLite.FRACTAL_RIDGED, 3],
-			[0.046, FastNoiseLite.FRACTAL_NONE, 1], [0.046, FastNoiseLite.FRACTAL_NONE, 1], [0.075, FastNoiseLite.FRACTAL_FBM, 2]]:
+			[0.046, FastNoiseLite.FRACTAL_NONE, 1], [0.046, FastNoiseLite.FRACTAL_NONE, 1], [0.075, FastNoiseLite.FRACTAL_FBM, 2],
+			[0.013, FastNoiseLite.FRACTAL_FBM, 2]]:
 		var n := FastNoiseLite.new()
 		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 		n.seed = (s & 0xffff) + out.size() * 65536
@@ -158,13 +173,75 @@ static func column(n: Array, x: int, z: int, h: int, low: int) -> PackedByteArra
 	return c
 
 
+## A number from three (always the same one from the same three), 32 bits.
+static func dice(a: int, b: int, c: int) -> int:
+	var h := ((a & 0xffff) * 40503 + (b & 0xffff) * 60493 + (c & 0xffff) * 26699 + 12345) & 0xffffffff
+	h = ((h ^ (h >> 15)) * 1103515245) & 0xffffffff
+	h = ((h ^ (h >> 13)) * 1103515245 + 12345) & 0xffffffff
+	return h ^ (h >> 16)
+
+
+## The tree in one of the squares: [x, z, the ground under it, how high its
+## trunk is, which of its corners have leaves], or nothing. It only grows on
+## grass; the woods are full of them, elsewhere there's one now and then.
+static func tree_in(n: Array, cx: int, cz: int) -> PackedInt32Array:
+	var none := PackedInt32Array()
+	var s: int = (n[0] as FastNoiseLite).seed
+	var h := dice(cx, cz, s)
+	var x := cx * TREE + 1 + h % 3
+	var z := cz * TREE + 1 + (h >> 3) % 3
+	if ((h >> 6) & 0xffff) >= clampi(6500 + n16(n[6], x, z) * 4, 2600, 40000):
+		return none
+	var g := height(n, x, z)
+	if g > TREELINE:
+		return none
+	var c := column(n, x, z, g, lowest_next_to(n, x, z))
+	if c[TOP] != g or c[g] != GRASS:
+		return none
+	return PackedInt32Array([x, z, g, 4 + (h >> 22) % 3, dice(x, z, s + 1) & 0xffff])
+
+
+## What a tree has at a spot: wood, leaves or nothing.
+static func tree_block(t: PackedInt32Array, x: int, y: int, z: int) -> int:
+	var dx := absi(x - t[0])
+	var dz := absi(z - t[1])
+	var dy := y - t[2] - t[3]
+	if dx == 0 and dz == 0 and dy <= 0:
+		return WOOD if y > t[2] else AIR
+	if dx > 2 or dz > 2 or dy < -2 or dy > 1:
+		return AIR
+	if dy == 1:
+		return LEAVES if dx + dz <= 1 else AIR
+	# two wide layers, a narrow one over them; some of the corners are missing
+	var wide := 2 if dy < 0 else 1
+	if dx > wide or dz > wide:
+		return AIR
+	if dx == wide and dz == wide:
+		return LEAVES if (t[4] >> (int(x > t[0]) + 2 * int(z > t[1]) + 4 * (dy + 2))) & 1 else AIR
+	return LEAVES
+
+
 ## One block as the world is made (nobody's changes).
 static func made_at(n: Array, x: int, y: int, z: int) -> int:
 	if y < 0:
 		return STONE
 	if y >= TOP:
 		return AIR
-	return column(n, x, z, height(n, x, z), lowest_next_to(n, x, z))[y]
+	var id: int = column(n, x, z, height(n, x, z), lowest_next_to(n, x, z))[y]
+	if id != AIR or y > TREELINE + 8:
+		return id
+	for cz in range(floori((z - 2) / float(TREE)), floori((z + 2) / float(TREE)) + 1):
+		for cx in range(floori((x - 2) / float(TREE)), floori((x + 2) / float(TREE)) + 1):
+			var t := tree_in(n, cx, cz)
+			if t.is_empty():
+				continue
+			var k := tree_block(t, x, y, z)
+			# (where two trees touch, wood goes before leaves)
+			if k == WOOD:
+				return WOOD
+			if k == LEAVES:
+				id = LEAVES
+	return id
 
 
 ## A piece of the world: {key, blocks, verts, cols, idx, faces, us}. changed:
@@ -186,6 +263,19 @@ static func build(s: int, key: Vector2i, changed: Array = []) -> Dictionary:
 		for x in range(PAD):
 			var hi := (z + 1) * W + x + 1
 			b.append_array(column(n, x0 + x, z0 + z, hs[hi], mini(mini(hs[hi - 1], hs[hi + 1]), mini(hs[hi - W], hs[hi + W]))))
+	# the trees that reach into it
+	for cz in range(floori((z0 - 2) / float(TREE)), floori((z0 + PAD + 1) / float(TREE)) + 1):
+		for cx in range(floori((x0 - 2) / float(TREE)), floori((x0 + PAD + 1) / float(TREE)) + 1):
+			var t := tree_in(n, cx, cz)
+			if t.is_empty():
+				continue
+			for z in range(maxi(t[1] - 2, z0), mini(t[1] + 2, z0 + PAD - 1) + 1):
+				for x in range(maxi(t[0] - 2, x0), mini(t[0] + 2, x0 + PAD - 1) + 1):
+					var o := ((z - z0) * PAD + x - x0) * H
+					for y in range(t[2] + 1, t[2] + t[3] + 2):
+						var k := tree_block(t, x, y, z)
+						if k != AIR and (b[o + y] == AIR or (k == WOOD and b[o + y] == LEAVES)):
+							_change(b, o, y, k)
 	for e in changed:
 		var c: Vector3i = e[0]
 		_change(b, ((c.z - z0) * PAD + c.x - x0) * H, c.y, int(e[1]))
@@ -280,6 +370,12 @@ static func mesh(b: PackedByteArray) -> Dictionary:
 					var pic := id
 					if id == GRASS:
 						pic = PIC_TOP if f == 0 else (PIC_DIRT if f == 1 else PIC_SIDE)
+					elif id == WOOD:
+						pic = PIC_RINGS if f < 2 else PIC_BARK
+					elif id == LEAVES:
+						pic = PIC_LEAVES
+					elif id > LEAVES:
+						pic = PIC_MISSING
 					var first := verts.size()
 					var even := 0
 					for c in range(4):
@@ -296,6 +392,26 @@ static func mesh(b: PackedByteArray) -> Dictionary:
 					else:
 						idx.append_array(PackedInt32Array([first + 1, first + 2, first + 3, first + 1, first + 3, first]))
 	return {"verts": verts, "cols": cols, "idx": idx, "faces": idx.size() / 6}
+
+
+## Which picture a block's side has (as in mesh()).
+static func pic_of(id: int, f: int) -> int:
+	match id:
+		GRASS:
+			return PIC_TOP if f == 0 else (PIC_DIRT if f == 1 else PIC_SIDE)
+		WOOD:
+			return PIC_RINGS if f < 2 else PIC_BARK
+		LEAVES:
+			return PIC_LEAVES
+	return id if id < KINDS else PIC_MISSING
+
+
+static func name_of(id: int) -> String:
+	return NAMES[id] if id < KINDS else "Missing texture"
+
+
+static func sound_of(id: int) -> String:
+	return SOUNDS[id] if id < KINDS else "stone"
 
 
 ## A made piece joins the world.
@@ -516,7 +632,18 @@ func _way_out(fx: float, fy: float, fz: float, x: int, y: int, z: int) -> float:
 	return best
 
 
-## A good place to start: grass, nearly flat, open sky, near the middle.
+## Is there a tree this near?
+func tree_near(x: int, z: int, r: int) -> bool:
+	for cz in range(floori((z - r) / float(TREE)), floori((z + r) / float(TREE)) + 1):
+		for cx in range(floori((x - r) / float(TREE)), floori((x + r) / float(TREE)) + 1):
+			var t := tree_in(ns, cx, cz)
+			if not t.is_empty() and absi(t[0] - x) <= r and absi(t[1] - z) <= r:
+				return true
+	return false
+
+
+## A good place to start: grass, nearly flat, no tree right there, near the
+## middle.
 func start_block() -> Vector3i:
 	var best := Vector3i(8, 0, 8)
 	var worst := 1e9
@@ -537,10 +664,10 @@ func start_block() -> Vector3i:
 				if not _whole(x + int(q[0]), z + int(q[1]), h2):
 					bad += 6.0
 			bad += r * 0.15
-			if bad < worst:
+			if bad < worst and not tree_near(x, z, 5):
 				worst = bad
 				best = Vector3i(x, h, z)
-			if bad < 3.0:
+			if worst < 3.0:
 				return best
 	return best
 

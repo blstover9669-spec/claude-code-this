@@ -247,7 +247,7 @@ func _finish() -> void:
 
 static func _tex_mat(path: String, per_m: float, flat: bool) -> StandardMaterial3D:
 	var m := Level.unshaded(Color.WHITE) if flat else Level.lambert(Color.WHITE)
-	m.albedo_texture = load(path)
+	m.albedo_texture = MissingTexture.of(path)
 	m.uv1_triplanar = true
 	m.uv1_scale = Vector3.ONE * per_m
 	return m

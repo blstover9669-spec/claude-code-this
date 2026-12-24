@@ -1,7 +1,7 @@
 class_name ShroomCraft
 extends Node3D
 ## (build 95) ShroomCraft BETA: a world of blocks, in through its button in the
-## Testing place. Only grass, dirt and stone, made by 16-bit world generation
+## Testing place. Grass, dirt, stone and (build 97) trees, made by 16-bit world generation
 ## (BlockWorld), as far as you go, with its own day and night. You can break
 ## blocks and place them (CraftBuild). Alone the world is yours until you close
 ## the game (then it's another one); everyone in a room is in the same one, at
@@ -29,10 +29,16 @@ const BLOCK_SHADER := """
 shader_type spatial;
 render_mode unshaded, shadows_disabled, fog_disabled;
 uniform sampler2DArray tiles : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D missing : source_color, filter_linear_mipmap, repeat_enable;
 // what the sky gives now, and what's far away turns into
 uniform vec3 sky_light = vec3(1.0);
-uniform vec3 far_col = vec3(0.6, 0.8, 1.0);
 uniform vec2 far_at = vec2(26.0, 45.0);
+// (the sky's own colors, as in its shader)
+uniform vec3 top_col = vec3(0.1, 0.3, 0.9);
+uniform vec3 low_col = vec3(0.6, 0.8, 1.0);
+uniform vec3 glow_col = vec3(1.0, 0.4, 0.1);
+uniform float glow = 0.0;
+uniform float sun_side = 1.0;
 varying vec3 p;
 varying float lit;
 varying flat int side;
@@ -50,17 +56,30 @@ void fragment() {
 	// (no two blocks next to each other are the same)
 	vec2 cell = floor(uv);
 	vec2 r = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 4375.85);
-	if (r.x > 0.5) { uv.x = -uv.x; dx.x = -dx.x; dy.x = -dy.x; }
-	if (r.y > 0.5 && pic != 1) { uv.y = -uv.y; dx.y = -dx.y; dy.y = -dy.y; }
+	if (r.x > 0.5 && pic != 7) { uv.x = -uv.x; dx.x = -dx.x; dy.x = -dy.x; }
+	if (r.y > 0.5 && pic != 1 && pic != 7) { uv.y = -uv.y; dx.y = -dx.y; dy.y = -dy.y; }
 	// (sharp pixels, but smooth right on their edges: no flicker in a headset)
 	vec2 px = uv * 16.0;
 	vec2 seam = floor(px + 0.5);
 	vec2 wide = max((abs(dx) + abs(dy)) * 16.0, vec2(1e-4));
 	px = seam + clamp((px - seam) / wide, vec2(-0.5), vec2(0.5));
-	vec3 c = textureGrad(tiles, vec3(px / 16.0, float(pic)), dx, dy).rgb;
+	vec3 c = textureGrad(tiles, vec3(px / 16.0, float(min(pic, 6))), dx, dy).rgb;
+	if (pic == 7) {
+		// (a block this game has no picture for; not in a mirror on any side)
+		vec2 way = side == 0 || side == 3 || side == 4 ? vec2(1.0) : vec2(-1.0, 1.0);
+		c = textureGrad(missing, uv * way, dx * way, dy * way).rgb;
+	}
 	float shade = side == 0 ? 1.0 : (side == 1 ? 0.45 : (side < 4 ? 0.66 : 0.82));
 	c *= lit * lit * shade * sky_light;
-	ALBEDO = mix(c, far_col, smoothstep(far_at.x, far_at.y, length(VERTEX)));
+	float far = smoothstep(far_at.x, far_at.y, length(VERTEX));
+	if (far > 0.0) {
+		vec3 d = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz);
+		vec3 sky = mix(low_col, top_col, smoothstep(0.0, 0.62, d.y));
+		float near = max(d.x * sun_side / max(length(d.xz), 1e-3), 0.0);
+		sky = mix(sky, glow_col, glow * near * near * (1.0 - smoothstep(-0.05, 0.42, d.y)));
+		c = mix(c, sky, far);
+	}
+	ALBEDO = c;
 }
 """
 ## the sky: the sun goes over it and down, then the moon (both square), stars
@@ -117,7 +136,8 @@ var world: BlockWorld
 var build: CraftBuild
 ## The worlds there are, by name ("solo", or "room ..."): {seed, edits: every
 ## block that was broken or placed, bag: how many blocks of each kind you have,
-## held: the kind you'd place}; and the one that's here now.
+## bar: which kind is in which of the inventory's slots (0: empty), held: the
+## kind you'd place}; and the one that's here now.
 var stores := {}
 var here := {}
 var here_key := ""
@@ -201,7 +221,8 @@ static func holds(p: Vector3) -> bool:
 
 # ==================================================================== the look
 
-## A block's four pictures: grass from above and from the side, dirt, stone.
+## The blocks' pictures: grass from above and from the side, dirt, stone, bark,
+## the rings in wood, leaves. (All made up here, pixel by pixel.)
 static func tiles() -> Texture2DArray:
 	var rnd := RandomNumberGenerator.new()
 	rnd.seed = 95
@@ -216,8 +237,13 @@ static func tiles() -> Texture2DArray:
 	var brown := ["#8a5a3a", "#9a6642", "#7a4d31", "#a97650", "#6a4229"]
 	var gray := ["#8c8a96", "#9a98a4", "#7e7c88", "#a8a6b2", "#6f6d79"]
 	var out: Array[Image] = []
-	for t in range(4):
+	var bark := ["#6e4c2f", "#5b3d25", "#7d5937", "#4a311d", "#8b6641"]
+	var leaf := ["#3f8f3a", "#347a30", "#4da246", "#296527", "#66b556"]
+	for t in range(7):
 		var im := Image.create(16, 16, false, Image.FORMAT_RGB8)
+		var streak := []
+		for x in range(16):
+			streak.append(pick.call(bark, [0.36, 0.26, 0.20, 0.10, 0.08]))
 		for y in range(16):
 			for x in range(16):
 				var c: Color
@@ -225,6 +251,16 @@ static func tiles() -> Texture2DArray:
 					c = pick.call(green, [0.40, 0.25, 0.20, 0.10, 0.05])
 				elif t == 3:
 					c = pick.call(gray, [0.46, 0.22, 0.20, 0.07, 0.05])
+				elif t == 4:
+					# (bark runs up and down, broken here and there)
+					c = streak[x] if rnd.randf() > 0.20 else pick.call(bark, [0.30, 0.30, 0.10, 0.25, 0.05])
+				elif t == 5:
+					# (a ring every other pixel, bark round it)
+					var ring := int(maxf(absf(x - 7.5), absf(y - 7.5)))
+					c = pick.call(bark, [0.4, 0.3, 0.2, 0.1, 0.0]) if ring == 7 else (Color("#bd9560") if ring % 2 == 0 else Color("#a27a48"))
+					c = c.darkened(rnd.randf() * 0.07)
+				elif t == 6:
+					c = pick.call(leaf, [0.34, 0.26, 0.20, 0.13, 0.07])
 				else:
 					c = pick.call(brown, [0.42, 0.24, 0.20, 0.08, 0.06])
 				im.set_pixel(x, y, c)
@@ -264,6 +300,7 @@ func _make_look() -> void:
 	sh.code = BLOCK_SHADER
 	mat.shader = sh
 	mat.set_shader_parameter("tiles", tiles())
+	mat.set_shader_parameter("missing", MissingTexture.tile())
 	var far := SEE * BlockWorld.CS * BlockWorld.B
 	mat.set_shader_parameter("far_at", Vector2(far * 0.52, far * 0.94))
 	sky_mat = ShaderMaterial.new()
@@ -297,7 +334,7 @@ func which() -> String:
 func store(k: String) -> Dictionary:
 	if not stores.has(k):
 		var s := randi() if k == "solo" else hash("ShroomCraft " + k.substr(5))
-		stores[k] = {"seed": s & 0xffff, "edits": {}, "bag": [0, 0, 0, 0], "held": 0}
+		stores[k] = CraftBuild.fresh(s)
 	return stores[k]
 
 
@@ -594,7 +631,7 @@ static func _cell(e) -> Variant:
 		if typeof(v) != TYPE_FLOAT and typeof(v) != TYPE_INT:
 			return null
 	var c := Vector3i(int(e[0]), int(e[1]), int(e[2]))
-	if absi(c.x) > 1000000 or absi(c.z) > 1000000 or c.y <= BlockWorld.BOTTOM or c.y > BlockWorld.HIGHEST or int(e[3]) < 0 or int(e[3]) > 3:
+	if absi(c.x) > 1000000 or absi(c.z) > 1000000 or c.y <= BlockWorld.BOTTOM or c.y > BlockWorld.HIGHEST or int(e[3]) < 0 or int(e[3]) >= BlockWorld.MOST_KINDS:
 		return null
 	return c
 
@@ -656,9 +693,10 @@ func client_event(ev: Dictionary) -> void:
 	if c == null or not have_all:
 		return
 	_set_in(st, c, int(ev["e"][3]))
-	if str(ev["t"]) == "cbn" and int(ev.get("w", 0)) in [1, 2, 3]:
+	var w := int(ev.get("w", 0))
+	if str(ev["t"]) == "cbn" and w > BlockWorld.AIR and w < BlockWorld.MOST_KINDS:
 		# (someone was quicker: you keep the block you wanted to place)
-		st["bag"][int(ev["w"])] = int(st["bag"][int(ev["w"])]) + 1
+		CraftBuild.give(st, w)
 		build._paint()
 
 
@@ -844,7 +882,10 @@ func _paint_sky(all := false) -> void:
 	sky_mat.set_shader_parameter("night", 1.0 - smoothstep(0.05, 0.75, d))
 	sky_mat.set_shader_parameter("turn", time * TAU)
 	mat.set_shader_parameter("sky_light", Vector3(0.27, 0.34, 0.54).lerp(Vector3(1.0, 1.0, 1.0), d).lerp(Vector3(0.95, 0.72, 0.52), g * 0.45))
-	mat.set_shader_parameter("far_col", low)
+	mat.set_shader_parameter("top_col", top)
+	mat.set_shader_parameter("low_col", low)
+	mat.set_shader_parameter("glow", g * 0.85)
+	mat.set_shader_parameter("sun_side", signf(cos(time * TAU)))
 	if all or absf((1.0 - d) - night) > 0.004:
 		night = 1.0 - d
 		level.set_night(night)

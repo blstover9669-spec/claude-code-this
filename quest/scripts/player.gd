@@ -390,7 +390,7 @@ static func logo_y(role_shown: bool) -> float:
 static func make_steamvr_logo(billboard: bool) -> Sprite3D:
 	var s := Sprite3D.new()
 	s.name = "SteamVRLogo"
-	s.texture = load(STEAMVR_LOGO)
+	s.texture = MissingTexture.of(STEAMVR_LOGO, true)
 	s.pixel_size = 0.00085
 	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED if billboard else BaseMaterial3D.BILLBOARD_DISABLED
 	s.double_sided = true

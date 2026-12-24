@@ -1088,7 +1088,10 @@ static func add_globals() -> void:
 
 static func tex(name: String) -> Texture2D:
 	if not _tex.has(name):
-		_tex[name] = load(DIR + "tex/" + name + ".webp")
+		# (build 97: a missing picture shows MISSING TEXTURE; the bumps that go
+		# with it are flat then)
+		var file := DIR + "tex/" + name + ".webp"
+		_tex[name] = MissingTexture.of(file) if name.ends_with("_a") else MissingTexture.bumps_of(file)
 	return _tex[name]
 
 

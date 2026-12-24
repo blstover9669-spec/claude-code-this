@@ -8690,7 +8690,7 @@ func _craft_check() -> Dictionary:
 		OS.delay_msec(1)
 	res["made"] = [c.shown.size(), c.order.size(), Time.get_ticks_msec() - t0, c.worst_us]
 	res["all_round_you"] = c.shown.size() >= c.order.size()
-	# only grass, dirt and stone
+	# only the kinds there are: grass, dirt, stone, and the trees' wood and leaves
 	# (a column's last byte is how high its top block is)
 	var kinds := {}
 	var bare_dirt := 0
@@ -8703,14 +8703,15 @@ func _craft_check() -> Dictionary:
 	var ids := kinds.keys()
 	ids.sort()
 	res["kinds"] = kinds
-	res["only_grass_dirt_stone"] = ids == [BlockWorld.AIR, BlockWorld.GRASS, BlockWorld.DIRT, BlockWorld.STONE] and ShroomCraft.tiles().get_layers() == 4
+	res["only_these_kinds"] = ids == [BlockWorld.AIR, BlockWorld.GRASS, BlockWorld.DIRT, BlockWorld.STONE, BlockWorld.WOOD, BlockWorld.LEAVES] and ShroomCraft.tiles().get_layers() == 7
+	res.merge(_craft_trees_check(c))
 	# (build 96) dirt never lies on top without grass, in any world
 	for s in range(12):
 		var piece: PackedByteArray = BlockWorld.build(s * 5231, Vector2i(s * 7 - 40, 31 - s * 5))["blocks"]
 		for i in range(0, piece.size(), BlockWorld.H):
 			for y in range(BlockWorld.H - 2):
 				bare_dirt += int(piece[i + y] == BlockWorld.DIRT and piece[i + y + 1] == BlockWorld.AIR)
-			bare_dirt += int(piece[i + piece[i + BlockWorld.TOP]] == BlockWorld.AIR)
+			bare_dirt += int(piece[i + piece[i + BlockWorld.TOP]] == BlockWorld.AIR and piece[i + BlockWorld.TOP] > 0)
 	res["bare_dirt_on_top"] = bare_dirt
 	res["dirt_on_top_has_grass"] = bare_dirt == 0
 	# the world generation: 16-bit, the same from the same seed, another from another
@@ -9043,6 +9044,142 @@ func _craft_looks_right(c: ShroomCraft, keys: Array) -> bool:
 	return true
 
 
+## (build 97) Trees: on grass, a trunk of wood with leaves on it, not where you
+## start; more of them in the woods; the same for everyone; solid, and you get
+## wood and leaves from them. And a kind of block this game doesn't know (from a
+## newer one in your room) shows MISSING TEXTURE, and works.
+func _craft_trees_check(c: ShroomCraft) -> Dictionary:
+	var res := {}
+	var w := c.world
+	var ph: Phys = m.level.phys
+	var lst := PackedInt32Array([c.col])
+	var trees := []
+	var in_a_wood := 0
+	var few := 99
+	for q in range(16):
+		# (squares of 50 x 50 blocks)
+		var n := 0
+		for i in range(100):
+			var t := BlockWorld.tree_in(w.ns, q % 4 * 10 - 20 + i % 10, q / 4 * 10 - 20 + i / 10)
+			if not t.is_empty():
+				n += 1
+				trees.append(t)
+		in_a_wood = maxi(in_a_wood, n)
+		few = mini(few, n)
+	res["trees"] = [trees.size(), in_a_wood, few]
+	res["there_are_trees"] = trees.size() > 60 and in_a_wood > few * 2 and in_a_wood > 12
+	var right := 0
+	var near := 99
+	var one := PackedInt32Array()
+	for t: PackedInt32Array in trees:
+		near = mini(near, maxi(absi(t[0] - c.start.x), absi(t[1] - c.start.z)))
+		var k := BlockWorld.key_of(Vector3i(t[0], 0, t[1]))
+		if not w.chunks.has(k):
+			continue
+		var ok: bool = w.at(t[0], t[2], t[1]) == BlockWorld.GRASS and t[3] >= 4 and t[3] <= 6
+		for y in range(t[2] + 1, t[2] + t[3] + 1):
+			ok = ok and w.at(t[0], y, t[1]) == BlockWorld.WOOD
+		ok = ok and w.at(t[0], t[2] + t[3] + 1, t[1]) == BlockWorld.LEAVES
+		right += int(ok) if ok else -1000
+		if c._ready_round(Vector3i(t[0], 0, t[1])):
+			one = t
+	res["trees_right"] = right
+	res["a_trunk_with_leaves_on_grass"] = right > 5
+	res["none_where_you_start"] = near > 5
+	# one by one the same as all at once (what's sent to others counts on it)
+	var other := 0
+	for i in range(1500):
+		var t: PackedInt32Array = trees[i % trees.size()]
+		var p := Vector3i(t[0] + i % 7 - 3, t[2] + (i / 7) % 9, t[1] + (i / 49) % 7 - 3)
+		if w.chunks.has(BlockWorld.key_of(p)):
+			other += int(BlockWorld.made_at(w.ns, p.x, p.y, p.z) != w.at(p.x, p.y, p.z))
+	res["the_same_for_everyone"] = other == 0
+	# solid; and you get them
+	var trunk := Vector3i(one[0], one[2] + 2, one[1])
+	var mid := w.middle(trunk)
+	res["solid"] = ph.sdf(mid.x, mid.y, mid.z, lst) < -0.2
+	var bag: Array = (c.here["bag"] as Array).duplicate()
+	var bar: Array = (c.here["bar"] as Array).duplicate()
+	c.build._break(trunk, 1)
+	c.build._break(trunk + Vector3i(0, one[3] - 1, 0), 1)
+	res["you_get_wood_and_leaves"] = int(c.here["bag"][4]) == int(bag[4]) + 1 and int(c.here["bag"][5]) == int(bag[5]) + 1 and 4 in c.here["bar"] and 5 in c.here["bar"]
+	res["no_hole_where_it_was"] = _craft_looks_right(c, [BlockWorld.key_of(trunk)])
+	# a kind from a newer game
+	res["takes_new_kinds"] = ShroomCraft._cell([1, 20, 3, 9]) != null and ShroomCraft._cell([1, 20, 3, 16]) == null and ShroomCraft._cell([1, 20, 3, -1]) == null
+	c.change(trunk, 9)
+	var am := BlockWorld.mesh(w.with_border(BlockWorld.key_of(trunk)))
+	var shows := 0
+	for col: Color in am["cols"]:
+		shows += int(roundi(col.b * 8.0) == BlockWorld.PIC_MISSING)
+	res["unknown_shows_missing_texture"] = shows >= 16 and BlockWorld.name_of(9) == "Missing texture" \
+		and c.mat.get_shader_parameter("missing") == MissingTexture.tile()
+	c.build._break(trunk, 1)
+	res["and_works"] = w.at(trunk.x, trunk.y, trunk.z) == BlockWorld.AIR and int(c.here["bag"][9]) == 1 and 9 in c.here["bar"]
+	# (as it was)
+	c.change(trunk, BlockWorld.WOOD)
+	c.change(trunk + Vector3i(0, one[3] - 1, 0), BlockWorld.LEAVES)
+	for i in range(bag.size()):
+		c.here["bag"][i] = bag[i]
+	for i in range(bar.size()):
+		c.here["bar"][i] = bar[i]
+	c.here["held"] = 0
+	if c.build.in_hand:
+		c.build.in_hand.queue_free()
+		c.build.in_hand = null
+		c.build.in_hand_kind = 0
+	c.build.broken_n = 0
+	return res
+
+
+## (build 97) MISSING TEXTURE: in the game's own code, and wherever a texture's
+## file isn't there (or broken).
+func _missing_check() -> Dictionary:
+	var res := {}
+	var im := MissingTexture.picture()
+	var dark := 0
+	for y in range(im.get_height()):
+		for x in range(im.get_width()):
+			dark += int(im.get_pixel(x, y).r < 0.5)
+	res["the_picture"] = [im.get_width(), im.get_height(), dark]
+	res["its_the_one_you_sent"] = im.get_size() == Vector2i(206, 50) and dark > 500 and im.get_pixel(2, 2) == Color.WHITE
+	res["not_a_file"] = FileAccess.get_file_as_string("res://scripts/missing_texture.gd").contains("iVBORw0KGgo") if FileAccess.file_exists("res://scripts/missing_texture.gd") else true
+	# a file that's there: itself; one that isn't, or is broken: the picture
+	var there := MissingTexture.of("res://data/vent.jpg")
+	res["there_shows_itself"] = there != MissingTexture.tile() and there.get_width() > 16
+	MissingTexture.gone.clear()
+	res["gone_shows_it"] = MissingTexture.of("res://data/no_such_texture.png") == MissingTexture.tile() and MissingTexture.gone.size() == 1
+	res["wide_ones_too"] = MissingTexture.of("res://data/no_such_logo.png", true) == MissingTexture.wide()
+	res["not_a_texture"] = MissingTexture.of("res://data/level.json") == MissingTexture.tile()
+	res["layers_too"] = MissingTexture.layers_of("res://data/no_such_layers.png").get_layers() == 1
+	res["flat_bumps"] = MissingTexture.bumps_of("res://data/no_such_n.webp") != MissingTexture.tile()
+	# every one of the game's textures: taken away, it shows the picture
+	var all := {"vents": Vents._tex_mat("res://data/metal.png", 1.0).albedo_texture, "tutorial": Tutorial._tex_mat("res://data/tut_grass.png", 1.0, true).albedo_texture}
+	var plain := true
+	for k in all:
+		plain = plain and all[k] != MissingTexture.tile()
+	MissingTexture.pretend = ["metal", "tut_grass", "pickle_skin", "pickle_glass", "jumpscare", "steamvr_logo"]
+	var gone := [Vents._tex_mat("res://data/metal.png", 1.0).albedo_texture, Tutorial._tex_mat("res://data/tut_grass.png", 1.0, true).albedo_texture]
+	var logo := VRPlayer.make_steamvr_logo(true)
+	var card := DeathLook.scare_card()
+	var on_card := (card.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).material_override as StandardMaterial3D
+	res["every_texture_of_the_game"] = plain and gone.all(func(t) -> bool: return t == MissingTexture.tile()) and logo.texture == MissingTexture.wide() \
+		and on_card != null and on_card.albedo_texture == MissingTexture.tile()
+	MissingTexture.pretend = []
+	logo.free()
+	card.free()
+	# nobody loads a texture past it (looked up in the game's own code)
+	var past := []
+	var dir := DirAccess.open("res://scripts")
+	if dir != null and FileAccess.file_exists("res://scripts/level.gd"):
+		for f in Array(dir.get_files()).filter(func(n: String) -> bool: return n.ends_with(".gd") and n != "selftest.gd" and n != "missing_texture.gd"):
+			for l in FileAccess.get_file_as_string("res://scripts/" + f).split("\n"):
+				if l.contains("texture = load(") or l.contains("_tex = load(") or l.contains("_tex\", load("):
+					past.append(f + ": " + l.strip_edges())
+	res["loaded_past_it"] = past
+	res["nothing_loads_past_it"] = past.is_empty()
+	return res
+
+
 ## (build 96) Breaking, placing and the inventory (you're in ShroomCraft).
 func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	var res := {}
@@ -9067,7 +9204,8 @@ func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	stand.call(c.start)
 	_craft_hold(c, {}, 1.5)
 	_craft_settle(c)
-	res["empty_at_first"] = bag == [0, 0, 0, 0] and int(c.here["held"]) == 0 and b.in_hand == null
+	var bar: Array = c.here["bar"]
+	res["empty_at_first"] = bag.max() == 0 and bar == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] and int(c.here["held"]) == 0 and b.in_hand == null
 	# nothing to place yet: it says so
 	b.test_aim[1] = Vector3(0.15, -1.0, -0.5)
 	_craft_hold(c, {"1:grip": 1.0}, 0.1)
@@ -9087,14 +9225,14 @@ func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	_craft_hold(c, {}, 0.05)
 	var mid := w.middle(cell)
 	res["it_breaks"] = w.at(cell.x, cell.y, cell.z) == BlockWorld.AIR and ph.sdf(mid.x, mid.y, mid.z, lst) > 0.2 and b.broken_n == 1
-	res["its_yours"] = bag == [0, 1, 0, 0] and int(c.here["held"]) == BlockWorld.GRASS and b.in_hand.visible
+	res["its_yours"] = bag[1] == 1 and bag.max() == 1 and bar == [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] and int(c.here["held"]) == BlockWorld.GRASS and b.in_hand.visible
 	res["dirt_under_it"] = w.at(cell.x, cell.y - 1, cell.z) == BlockWorld.DIRT
 	res["you_see_the_hole"] = _craft_looks_right(c, [BlockWorld.key_of(cell)])
 	# grip: it goes back where you point (into the hole)
 	_craft_hold(c, {}, 0.3)
 	var into: Vector3i = (b.hit[1]["c"] as Vector3i) + (b.hit[1]["n"] as Vector3i) if not (b.hit[1] as Dictionary).is_empty() else Vector3i.ZERO
 	_craft_hold(c, {"1:grip": 1.0}, 0.4)
-	res["you_place_it"] = b.placed_n == 1 and w.at(into.x, into.y, into.z) == BlockWorld.GRASS and bag == [0, 0, 0, 0] and not b.in_hand.visible
+	res["you_place_it"] = b.placed_n == 1 and w.at(into.x, into.y, into.z) == BlockWorld.GRASS and bag.max() == 0 and bar.max() == 0 and not b.in_hand.visible
 	var im := w.middle(into)
 	res["its_solid"] = ph.sdf(im.x, im.y, im.z, lst) < -0.2
 	res["you_see_it"] = _craft_looks_right(c, [BlockWorld.key_of(into)])
@@ -9105,7 +9243,7 @@ func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	res["only_what_you_have"] = b.placed_n == 1 and m.ui.toast_text == "Break a block first"
 	_craft_hold(c, {}, 0.1)
 	# never where your head is, or the EXIT sign
-	bag[3] = 9
+	CraftBuild.give(c.here, 3, 9)
 	c.here["held"] = 3
 	var hb := w.block_of(P.head)
 	res["not_in_your_head"] = b.somebody_in(hb) and not b.somebody_in(hb + Vector3i(0, 4, 0))
@@ -9114,27 +9252,53 @@ func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	res["stone_takes_longer"] = float(CraftBuild.TIME[3]) > float(CraftBuild.TIME[2]) * 1.5
 	res["the_bottom_stays"] = not c.change(Vector3i(cell.x, 0, cell.z), BlockWorld.AIR) and not c.change(Vector3i(cell.x, BlockWorld.HIGHEST + 1, cell.z), BlockWorld.STONE) \
 		and c.change(Vector3i(cell.x, BlockWorld.HIGHEST, cell.z), BlockWorld.STONE) and c.change(Vector3i(cell.x, BlockWorld.HIGHEST, cell.z), BlockWorld.AIR)
-	# Y: the inventory, with all three and how many
-	bag[1] = 24
-	bag[2] = 0
-	bag[3] = 130
+	# Y: the inventory: ten slots; what you have and how many, in the order you
+	# got it, and nothing at all in the others (9 stones in the first one by now)
+	CraftBuild.give(c.here, 3, 121)
+	CraftBuild.give(c.here, 1, 24)
+	CraftBuild.give(c.here, 4, 1)
 	res["closed_at_first"] = not b.open
 	_craft_hold(c, {"0:by_button": true}, 0.1)
 	_craft_hold(c, {}, 0.1)
 	res["y_opens_the_inventory"] = b.open and b.panel.visible and m.ui.hide_watch
 	var words := b.panel.find_children("*", "Label3D", true, false).map(func(l) -> String: return l.text)
 	res["inventory_says"] = words
-	res["shows_what_you_have"] = "INVENTORY" in words and "Grass" in words and "Dirt" in words and "Stone" in words and "24" in words and "0" in words and "130" in words
+	var icons := func() -> Array: return b.slots.map(func(s: Dictionary) -> int: return int(s["kind"]) if (s["pic"] as Node3D).visible else 0)
+	var numbers := func() -> Array: return b.slots.map(func(s: Dictionary) -> String: return (s["count"] as Label3D).text)
+	res["ten_slots"] = b.slots.size() == 10
+	res["shows_what_you_have"] = "INVENTORY" in words and "In your hand: Stone" in words and icons.call() == [3, 1, 4, 0, 0, 0, 0, 0, 0, 0] \
+		and numbers.call() == ["130", "24", "1", "", "", "", "", "", "", ""]
+	# all of it on the panel, every slot in its own place
+	var fits := true
+	for i in range(10):
+		var p: Vector3 = b.slots[i]["at"]
+		fits = fits and absf(p.x) + CraftBuild.SLOT * 0.5 < CraftBuild.PANEL_SIZE.x * 0.5 and absf(p.y) + CraftBuild.SLOT * 0.5 < CraftBuild.PANEL_SIZE.y * 0.5
+		for j in range(i):
+			var q: Vector3 = b.slots[j]["at"]
+			fits = fits and maxf(absf(p.x - q.x), absf(p.y - q.y)) > CraftBuild.SLOT
+	res["slots_fit"] = fits
 	# touch one with your right hand: that's what you place now
-	var at_slot := func(k: int) -> Vector3: return b.panel.global_transform * Vector3(float(b.slots[k]["x"]), 0.0, 0.03)
+	var at_slot := func(k: int) -> Vector3: return b.panel.global_transform * ((b.slots[k]["at"] as Vector3) + Vector3(0, 0, 0.03))
 	b.fake_hands = [P.hands[0].pos, at_slot.call(0) + Vector3(0, 0.5, 0)]
 	_craft_hold(c, {}, 0.1)
-	b.fake_hands = [P.hands[0].pos, at_slot.call(0)]
+	b.fake_hands = [P.hands[0].pos, at_slot.call(1)]
 	_craft_hold(c, {}, 0.05)
 	res["touch_picks_grass"] = int(c.here["held"]) == 1
+	b.fake_hands = [P.hands[0].pos, at_slot.call(7)]
+	_craft_hold(c, {}, 0.05)
+	res["an_empty_slot_is_nothing"] = int(c.here["held"]) == 1
 	b.fake_hands = [P.hands[0].pos, at_slot.call(2)]
 	_craft_hold(c, {}, 0.05)
-	res["touch_picks_stone"] = int(c.here["held"]) == 3 and b.in_hand.visible
+	res["touch_picks_wood"] = int(c.here["held"]) == 4 and b.in_hand.visible
+	# your last one: at 0 its slot is empty; the next new kind goes in there
+	CraftBuild.take(c.here, 4)
+	b._paint()
+	res["empty_at_0"] = icons.call() == [3, 1, 0, 0, 0, 0, 0, 0, 0, 0] and numbers.call()[2] == ""
+	CraftBuild.give(c.here, 5)
+	b._paint()
+	res["first_free_slot"] = icons.call() == [3, 1, 5, 0, 0, 0, 0, 0, 0, 0] and numbers.call()[2] == "1"
+	CraftBuild.take(c.here, 5)
+	b.pick(3)
 	# (at the inventory your trigger breaks nothing)
 	var n0 := b.broken_n
 	_craft_hold(c, {"1:trigger": 1.0}, 1.2)
@@ -9216,7 +9380,7 @@ func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	res["lots_at_once_look_right"] = changes > 100 and _craft_looks_right(c, near)
 	# sent to someone and back: the same
 	var raw := ShroomCraft.pack(w.edits)
-	var again := {"seed": w.seed_num, "edits": {}, "bag": [0, 0, 0, 0], "held": 0}
+	var again := CraftBuild.fresh(w.seed_num)
 	c._take_all(again, raw)
 	var same := raw.size() == changes * 10
 	for k in w.edits:
@@ -9240,7 +9404,7 @@ func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	m.test_place.enter()
 	m.test_place.press("craft")
 	_craft_settle(c)
-	res["the_same_world_next_time"] = c.world.seed_num == keep_seed and ShroomCraft.pack(c.world.edits) == keep_edits and c.here["bag"] == [0, 24, 0, 130] \
+	res["the_same_world_next_time"] = c.world.seed_num == keep_seed and ShroomCraft.pack(c.world.edits) == keep_edits and c.here["bag"].slice(0, 6) == [0, 24, 0, 130, 0, 0] and c.here["bar"][0] == 3 \
 		and _craft_looks_right(c, near)
 	# with a computer's keys: click breaks, right click places
 	res.merge(_craft_desk_check(c))
@@ -9275,7 +9439,7 @@ func _craft_desk_check(c: ShroomCraft) -> Dictionary:
 	run.call(false, false, false, 0.2)
 	res["click_breaks"] = b.broken_n > n0 and c.world.at(cell.x, cell.y, cell.z) == BlockWorld.AIR
 	c.here["held"] = 3
-	c.here["bag"][3] = 5
+	CraftBuild.give(c.here, 3, 5 - int(c.here["bag"][3]))
 	var p0 := b.placed_n
 	run.call(false, true, false, 0.2)
 	res["right_click_places"] = b.placed_n == p0 + 1 and int(c.here["bag"][3]) == 4
@@ -9308,7 +9472,7 @@ func _mp16_cells(c: ShroomCraft) -> Array:
 
 
 func _mp16_place(c: ShroomCraft, on: Vector3i, kind: int) -> void:
-	c.here["bag"][kind] = 3
+	CraftBuild.give(c.here, kind, 3 - int(c.here["bag"][kind]))
 	c.here["held"] = kind
 	c.build.hit[1] = {"c": on, "n": Vector3i.UP, "d": 1.0}
 	c.build._place(1, now)
@@ -11718,7 +11882,7 @@ func run(main) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			var only := a.substr(7)
-			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "swim": _swim_check, "craft": _craft_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
+			var checks := {"sim": _sim_check, "mine": _mine_check, "shop": _shop_check, "combo": _combo_check, "hard": _hard_check, "sword": _sword_check, "hollow": _hollow_check, "xmas": _xmas_check, "season": _season_check, "seasondesk": _seasondesk_check, "seasontry": _seasontry_check, "seasonmiss": _seasonmiss_check, "newmap": _newmap_check, "startload": _startload_check, "hats": _hats_check, "swim": _swim_check, "craft": _craft_check, "missing": _missing_check, "tv": _tv_check, "rope": _rope_check, "console": _console_check, "budget": _budget_check, "testing": _testing_check, "desktop": _desktop_check, "net": _net_check,
 				"mphost": _mp_host.bind(false), "mpjoin": _mp_join.bind(false), "mpprivhost": _mp_host.bind(true), "mpprivjoin": _mp_join.bind(true),
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,

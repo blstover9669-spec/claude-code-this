@@ -212,7 +212,7 @@ func setup(p_main) -> void:
 	font = main.fonts["bold"]
 	btn_shader = Shader.new()
 	btn_shader.code = GameUI.BTN_SHADER
-	vent_tex = load("res://data/vent.jpg")
+	vent_tex = MissingTexture.of("res://data/vent.jpg")
 	music = Sfx.looped(load(MUSIC))
 	_build_door()
 	_build_scare()
@@ -306,7 +306,7 @@ func _build_door() -> void:
 ## A wood (or metal) look that tiles across any size of wall.
 static func _tex_mat(path: String, per_m: float) -> StandardMaterial3D:
 	var m := Level.lambert(Color.WHITE)
-	m.albedo_texture = load(path)
+	m.albedo_texture = MissingTexture.of(path)
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE * per_m
@@ -738,7 +738,7 @@ func _build_scare() -> void:
 	scare_back.visible = false
 	main.camera.add_child(scare_back)
 	scare_mat = Level.unshaded(Color(1, 1, 1, 0))
-	scare_mat.albedo_texture = load(DeathLook.SCARE_PIC)
+	scare_mat.albedo_texture = MissingTexture.of(DeathLook.SCARE_PIC)
 	scare_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	scare_mat.no_depth_test = true
 	scare_mat.render_priority = 120

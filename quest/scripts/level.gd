@@ -983,7 +983,7 @@ static func with_textures(code: String, line: String, textured_line: String) -> 
 ## array, and on or off like the rest. Its shader as it is now, and the more
 ## realistic one (MORE REALISTIC SHADERS), are kept to swap between.
 func add_tex_mat(m: ShaderMaterial) -> void:
-	m.set_shader_parameter("world_tex", load(WORLD_TEX))
+	m.set_shader_parameter("world_tex", MissingTexture.layers_of(WORLD_TEX))
 	m.set_shader_parameter("tex_on", 1.0 if textures_on else 0.0)
 	if not tex_mats.has(m):
 		tex_mats.append(m)
@@ -1130,7 +1130,7 @@ func _static_nodes() -> void:
 
 
 func _build_static() -> void:
-	detail_tex = load(DETAIL_PIC)
+	detail_tex = MissingTexture.of(DETAIL_PIC)
 	_find_lamps(read_pics)
 	read_pics = []
 	world_mat = _plain_look()
