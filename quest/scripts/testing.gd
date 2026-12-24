@@ -13,8 +13,8 @@ const ITEMS := [
 	["hollow", "HOLLOW ONE"], ["ritual", "RITUAL"], ["candy", "CANDY CANE"],
 	["notalone", "NOT ALONE"], ["seasonend", "THE ENDING"],
 ]
-## (build 84) only the owner (their own headsets) sees this one: what happens
-## when the Christmas countdown hits 0, to try out (the snow stays)
+## (build 84) only the owner (their own headsets) and (build 91) PICKLES see
+## this one: what happens when the Christmas countdown hits 0, to try out
 const OWNER_ONLY := ["seasonend"]
 const COLORS := {"ghost": "#c59bff", "dissolve": "#74c0fc", "poof": "#f1e8ff", "boing": "#ff7ab8", "tag": "#ff9f43",
 	"spores": "#6dff7a", "sword": "#fff176", "fanfare": "#ffd166", "snow": "#e3f2ff", "hollow": "#8a8a96",
@@ -183,14 +183,19 @@ func set_open(v: bool) -> void:
 	ui.hide_watch = v
 	for b in buttons:
 		if b["id"] in OWNER_ONLY:
-			(b["mesh"] as Node3D).visible = main.roles.main_owner()
-	if picked in OWNER_ONLY and not main.roles.main_owner():
+			(b["mesh"] as Node3D).visible = ending_ok()
+	if picked in OWNER_ONLY and not ending_ok():
 		picked = "ghost"
 		_paint()
 	if v:
 		ModMenu.face_you(panel, player)
 	sfx.click(player.head)
 	player.haptic(player.hands[0], 0.4, 0.03)
+
+
+## THE ENDING: the owner's own headsets, and (build 91) Pickles' own game.
+func ending_ok() -> bool:
+	return main.roles.main_owner() or (main.vents != null and main.vents.is_pickles())
 
 
 func _poke(now: float) -> void:
@@ -244,7 +249,7 @@ func spawn(id: String, at: Vector3) -> void:
 	var now := clock
 	match id:
 		"seasonend":
-			if main.roles.main_owner():
+			if ending_ok():
 				set_open(false)
 				# (it ends on the new map, till you close the game: your friends
 				# in the room would still be on this one)

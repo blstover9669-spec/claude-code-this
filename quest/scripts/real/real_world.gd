@@ -492,6 +492,10 @@ func tour(path: String) -> void:
 					bt.position = b + Vector3(-0.9 + i * 0.9, 0.0, -0.2 * (i % 2))
 					var f := a - bt.position
 					bt.rotation = Vector3(0, atan2(f.x, f.z) + 0.25 * (i - 1), 0)
+					if v.size() > 6:
+						# (with these hats on)
+						bt.hat = str(v[6][i])
+						bt.new_hats(level.meshes)
 			if String(v[5]).contains("shroom"):
 				for i in range(4):
 					var sh: Dictionary = main.glowshrooms.shrooms[i]

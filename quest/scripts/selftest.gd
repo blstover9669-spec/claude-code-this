@@ -745,6 +745,11 @@ func _season_check() -> Dictionary:
 	phase.call("title", 3.2)
 	res["bar_two_seconds_later"] = et.bar.visible and et.shown < 0.2 and et.words.text.begins_with("LOADING")
 	res["words_over_bar_under_title"] = et.title.position.y > EndTitle.LOAD_Y and EndTitle.LOAD_Y > EndTitle.BAR_Y
+	# (build 91) the tallest hat still ends under the bar, from where you look
+	var tall := 0.0
+	for id in Level.NEW_HATS + ["cap"]:
+		tall = maxf(tall, (m.level.meshes["hatonly_" + id] as Mesh).get_aabb().end.y)
+	res["hats_under_the_bar"] = (EndTitle.YOU_Y + 0.02 + tall) / (-EndTitle.YOU_Z - 0.12) < (EndTitle.BAR_Y - EndTitle.BAR.y * 0.5 - 0.0225) / -EndTitle.TITLE_Z
 	phase.call("title", 6.0)
 	var half_full: float = et.shown
 	var ready_early: bool = m.level.map == "new" and m.next_map.progress() == 1.0 and xe.got_map
@@ -915,6 +920,29 @@ func _seasontry_check() -> Dictionary:
 	res["ending_not_in_others_testing_menu"] = btn["id"] == "seasonend" and not (btn["mesh"] as Node3D).visible
 	tst.spawn("seasonend", Vector3.ZERO)
 	res["others_cant_start_it"] = not xe.active
+	tst.set_open(false)
+	# (build 91) Pickles has it too: he sees the button, and it's his to press
+	# (in a room it only says so)
+	var keep_pk := Roles.test_pickles_id
+	Roles.test_pickles_id = m.identity.id
+	var was_me := [P.pname, P.owned.duplicate()]
+	P.pname = "PICKLES"
+	P.owned = PackedStringArray(["owner_badge"])
+	m.roles.refresh()
+	var room_was: int = m.net.mode
+	m.net.mode = Net.HOSTING
+	tst.set_open(true)
+	var pk_sees: bool = (btn["mesh"] as Node3D).visible and m.roles.can_test() and not m.roles.main_owner()
+	tst.spawn("seasonend", Vector3.ZERO)
+	res["pickles_has_it"] = pk_sees and m.ui.toast_text == "Leave the room first" and not xe.active
+	tst.set_open(false)
+	m.net.mode = room_was
+	Roles.test_pickles_id = keep_pk
+	P.pname = was_me[0]
+	P.owned = was_me[1]
+	m.roles.refresh()
+	tst.set_open(true)
+	res["gone_again_for_others"] = not (btn["mesh"] as Node3D).visible
 	tst.set_open(false)
 	Roles.test_owner_id = m.identity.id
 	Roles.test_owner_name_sha = "bossy".sha256_text()

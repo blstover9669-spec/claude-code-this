@@ -18,16 +18,17 @@ const ORANGE := Color("#ffb347")
 const BLUE := Color("#7bdff2")
 ## the title and the bar: how far in front and how high (from your eyes)
 const TITLE_Z := -2.35
-const TITLE_Y := 0.62
+const TITLE_Y := 0.78
 const TITLE_W := 2.55
-const LOAD_Y := 0.30
-const BAR_Y := 0.165
+const LOAD_Y := 0.46
+const BAR_Y := 0.325
 const BAR := Vector2(1.55, 0.085)
-## the three of you
+## the three of you (build 91: a bit lower, and the title and the bar a bit
+## higher, so the new hats fit under them)
 const YOU_Z := -3.55
-const YOU_Y := -0.42
+const YOU_Y := -0.585
 const YOU_X := [-1.12, 0.0, 1.12]
-const FLOOR_Y := -0.86
+const FLOOR_Y := -1.025
 ## the black between the title and everything behind it
 const SHELL := 2.95
 ## eating: a mouthful at these moments of every go, and a new one after
