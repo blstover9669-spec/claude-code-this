@@ -20,7 +20,7 @@ export XR_RUNTIME_JSON=/nonexistent
 go() {
   local n=$1 t=$2 when=$3; shift 3
   local p="$D/home_$n/godot/app_userdata/Shroom Scramble"; mkdir -p "$p"
-  [ "$when" = gone ] && printf '[season]\n\ngone=2026\n\n[tutorial]\n\ndone=true\nversion=99\n' > "$p/profile.cfg"
+  [ "$when" = gone ] && printf '[season]\n\ngone=2026\nall=2026\n\n[tutorial]\n\ndone=true\nversion=99\n' > "$p/profile.cfg"
   XDG_DATA_HOME="$D/home_$n" XDG_CONFIG_HOME="$D/home_$n" timeout "$t" unshare -n ${WITH:-} "$GODOT" ${HOW:---headless} --path . -- "$@" > "$D/$n.txt" 2>&1
 }
 see() {

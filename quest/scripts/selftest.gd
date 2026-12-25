@@ -910,8 +910,9 @@ func _xmas_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
 	var days := []
 	for d in [[12, 1], [12, 24], [12, 25], [11, 30], [1, 1]]:
-		days.append(m.is_xmas_season({"month": d[0], "day": d[1]}))
-	res["season_dec1_dec24_only"] = days == [true, true, false, false, false]
+		var dt := {"year": 2026 if d[0] > 1 else 2027, "month": d[0], "day": d[1], "hour": 12, "minute": 0, "second": 0}
+		days.append(m.is_xmas_season(dt, Time.get_unix_time_from_datetime_dict(dt)))
+	res["season_dec1_to_the_countdowns_end"] = days == [true, true, true, false, false]
 	m.profile_path = "user://selftest_profile.cfg"
 	P.owned = PackedStringArray()
 	P.shrooms = 0
@@ -992,12 +993,20 @@ func _season_check() -> Dictionary:
 	var xe: XmasEnd = m.xmas_end
 	m.profile_path = "user://selftest_season.cfg"
 	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
-	var day := func(d: int, h: int) -> bool: return m.is_xmas_season({"month": 12, "day": d, "hour": h})
-	res["snow_until_1pm_on_the_25th"] = day.call(1, 0) and day.call(24, 23) and day.call(25, 12) and not day.call(25, 13) and not day.call(26, 1)
-	var dd := Time.get_datetime_dict_from_unix_time(int(Countdown.end_here() + OGStand.local_offset()))
-	res["ends_dec_25_1pm_my_time"] = [dd["year"], dd["month"], dd["day"], dd["hour"], dd["minute"]] == [2026, 12, 25, 13, 0]
+	# (build 99) one moment for everyone, on the internet's time
+	var day := func(d: int, h: int) -> bool:
+		var dt := {"year": 2026, "month": 12, "day": d, "hour": h, "minute": 0, "second": 0}
+		return m.is_xmas_season(dt, Time.get_unix_time_from_datetime_dict(dt))
+	res["snow_until_that_moment"] = day.call(1, 0) and day.call(24, 23) and day.call(25, 17) and not day.call(25, 18) and not day.call(26, 1)
+	res["the_same_moment_for_everyone"] = Countdown.end_here() == 1798221600.0
+	var seen := ConfigFile.new()
+	seen.set_value("season", "gone", 2026)
+	res["ended_too_early_isnt_over"] = not m.season_seen(seen, Countdown.end_here() - 3600.0) and m.season_seen(seen, Countdown.end_here() + 1.0)
+	seen.set_value("season", "all", 2026)
+	res["really_over_stays_over"] = m.season_seen(seen, Countdown.end_here() - 3600.0)
 	res["counts_right"] = Countdown.parts(90061.0) == [1, 1, 1, 1] and Countdown.parts(59.2) == [0, 0, 1, 0] and Countdown.parts(-3.0) == [0, 0, 0, 0]
-	res["says_when"] = cd.when_text() == "DECEMBER 25TH, 1:00 PM"
+	res["says_when_on_your_own_clock"] = cd.when_text(-5 * 3600.0) == "DECEMBER 25TH, 1:00 PM" and cd.when_text(-4 * 3600.0) == "DECEMBER 25TH, 2:00 PM" \
+		and cd.when_text(5 * 3600.0) == "DECEMBER 25TH, 11:00 PM" and cd.when_text(9 * 3600.0) == "DECEMBER 26TH, 3:00 AM"
 	if not m.xmas:
 		res["run_with_xmas"] = false
 		return res
@@ -11583,7 +11592,13 @@ func _tv_check() -> Dictionary:
 	res["owner_has_it"] = v.pad_ok() and v.gift_box_ok()
 	# --- the presents: not yet, then there, two of them
 	m.season_gone = false
-	res["no_presents_before_0"] = not g.here() or m.identity.now_unix() >= Countdown.end_here()
+	res["owner_sees_the_presents_already"] = g.here()
+	var own_id: String = Roles.test_owner_id
+	Roles.test_owner_id = ""
+	m.roles.refresh()
+	res["nobody_else_before_0"] = not m.roles.main_owner() and (not g.here() or m.identity.now_unix() >= Countdown.end_here())
+	Roles.test_owner_id = own_id
+	m.roles.refresh()
 	_reset(m.level.spawn)
 	m.mode = "vrsim"
 	v.enter()

@@ -209,7 +209,7 @@ func _ready() -> void:
 	# which headset (the web version leaves the Quest checker out)
 	headset = "" if web or pc else OS.get_model_name()
 	season_gone = _season_seen()
-	xmas = ((is_xmas_season(Time.get_datetime_dict_from_system()) and not season_gone) or "--xmas" in args) and not "--no-xmas" in args
+	xmas = ((is_xmas_season(Time.get_datetime_dict_from_system(), Time.get_unix_time_from_system()) and not season_gone) or "--xmas" in args) and not "--no-xmas" in args
 	var real_mode := steamvr and "--real" in args
 	for a in args:
 		if a.begins_with("--vrscale="):
@@ -706,12 +706,10 @@ func _hello() -> void:
 	ui.toast("Punch START to play!", Color("#ffd166"), true)
 
 
-## Christmas season: December 1 to 24 (from the 25th it's back to normal).
-static func is_xmas_season(d: Dictionary) -> bool:
-	if int(d.get("month", 0)) != 12:
-		return false
-	# (build 84) Christmas morning too, until 1:00 PM on the 25th (XmasEnd)
-	return int(d.get("day", 0)) <= 24 or (int(d.get("day", 0)) == 25 and int(d.get("hour", 23)) < int(Countdown.END["hour"]))
+## Christmas season: from December 1 until the countdown's moment, which is the
+## same for everyone (build 99).
+static func is_xmas_season(d: Dictionary, unix: float) -> bool:
+	return int(d.get("month", 0)) == 12 and unix < Countdown.end_here()
 
 
 ## (build 89) Which map you start on: the new one once the Christmas season's
@@ -732,7 +730,13 @@ static func new_map_time(seen: bool, unix: float) -> bool:
 ## Did this headset see this season end already?
 func _season_seen() -> bool:
 	var cf := ConfigFile.new()
-	return cf.load(profile_path) == OK and int(cf.get_value("season", "gone", 0)) == SEASON
+	return cf.load(profile_path) == OK and season_seen(cf, Time.get_unix_time_from_system())
+
+
+## (build 99) Builds 84 to 98 ended it at 1:00 PM on your own clock ("gone"): if
+## that was too early, the season's still on, and you see it end with everyone.
+static func season_seen(cf: ConfigFile, unix: float) -> bool:
+	return int(cf.get_value("season", "all", 0)) == SEASON or (int(cf.get_value("season", "gone", 0)) == SEASON and unix >= Countdown.end_here())
 
 
 ## (build 84) The countdown hit 0: the ending (XmasEnd). missed: the headset
@@ -740,6 +744,7 @@ func _season_seen() -> bool:
 func _season_over(missed: bool) -> void:
 	season_gone = true
 	profile.set_value("season", "gone", SEASON)
+	profile.set_value("season", "all", SEASON)
 	profile.save(profile_path)
 	if missed or level.map == "new":
 		end_christmas()

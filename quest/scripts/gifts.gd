@@ -50,7 +50,8 @@ func there(id: String) -> bool:
 	if pretend:
 		return true
 	var now: float = main.identity.now_unix()
-	if not main.season_gone and now < Countdown.end_here():
+	# (build 99: the owner, on his own headsets, sees them already before)
+	if not main.season_gone and now < Countdown.end_here() and not main.roles.main_owner():
 		return false
 	return now < until_here() or (mine(id) and not opened(id))
 

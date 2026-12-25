@@ -1,16 +1,17 @@
 class_name Countdown
 extends Node3D
 ## (build 84) The big countdown on top of the scoreboard: days, hours, minutes
-## and seconds until December 25th 2026 at 1:00 PM. Everyone's own time zone
-## (the headset or computer knows it), on the internet's time, so a clock set
-## wrong doesn't matter. In a room it's the host's countdown, so everyone in
-## there gets to 0 together.
+## and seconds until December 25th 2026 at 1:00 PM in New York. (Build 99) It's
+## one moment for the whole world, on the internet's time: where it's an hour
+## later, it ends at 2:00 PM there. (Till build 98 it was 1:00 PM on everyone's
+## own clock.) In a room it's the host's countdown.
 ##
 ## When it hits 0 the Christmas season ends, live and just once (XmasEnd): only
 ## whoever is in the game at that second sees it. A game started after that
 ## has no snow and no countdown.
 
-const END := {"year": 2026, "month": 12, "day": 25, "hour": 13, "minute": 0, "second": 0}
+## (internet time, UTC: five hours ahead of New York)
+const END := {"year": 2026, "month": 12, "day": 25, "hour": 18, "minute": 0, "second": 0}
 ## the sign (meters and pixels), how high it stands over the board's roof, and
 ## where that roof is from the middle of the board
 const SIZE := Vector2(2.5, 0.83)
@@ -92,9 +93,9 @@ func setup(p_main) -> void:
 
 # ===================================================================== time
 
-## The moment it's December 25th, 1:00 PM here (seconds, UTC).
+## That moment, the same for everyone (seconds, UTC).
 static func end_here() -> float:
-	return float(Time.get_unix_time_from_datetime_dict(END)) - OGStand.local_offset()
+	return float(Time.get_unix_time_from_datetime_dict(END))
 
 
 func own_end() -> float:
@@ -123,8 +124,8 @@ static func parts(seconds: float) -> Array:
 
 
 ## "DECEMBER 25TH, 1:00 PM": when it hits 0 on your own clock.
-func when_text() -> String:
-	var d := Time.get_datetime_dict_from_unix_time(int(end_at() + OGStand.local_offset()))
+func when_text(offset := INF) -> String:
+	var d := Time.get_datetime_dict_from_unix_time(int(end_at() + (OGStand.local_offset() if offset == INF else offset)))
 	var h: int = d["hour"]
 	return "DECEMBER %d%s, %d:%02d %s" % [d["day"], "TH" if int(d["day"]) >= 4 else "", (h + 11) % 12 + 1, d["minute"], "PM" if h >= 12 else "AM"]
 
