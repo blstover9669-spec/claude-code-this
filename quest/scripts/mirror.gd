@@ -47,6 +47,7 @@ void fragment() {
 
 ## (set before setup())
 var new_look := false
+var framed := true
 var half := Vector2(0.65, 0.8)
 var vps: Array[SubViewport] = []
 var cams: Array[Camera3D] = []
@@ -128,7 +129,8 @@ func setup(size: Vector2, wood: Color, stereo: bool) -> void:
 	if new_look:
 		# (build 89: the new map's, an arch with leaves and mushrooms)
 		glass.mesh = NewBoards.arch_glass(half)
-		NewBoards.mirror(self, half)
+		if framed:
+			NewBoards.mirror(self, half)
 		return
 	_box(Vector3(size.x + bar * 2.0, bar, 0.08), Vector3(0, half.y + bar * 0.5, -0.01), wm)
 	_box(Vector3(size.x + bar * 2.0, bar, 0.08), Vector3(0, -half.y - bar * 0.5, -0.01), wm)

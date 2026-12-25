@@ -868,6 +868,8 @@ func _load_ahead() -> Array:
 	if level.map == "new":
 		for n in NextMap.FILES:
 			paths.append(Level.NEW_MAP + n + ".res")
+		if ResourceLoader.exists(NewWardrobe.FILE):
+			paths.append(NewWardrobe.FILE)
 	if ResourceLoader.exists(Level.DETAIL_PIC) and not MissingTexture.none:
 		paths.append(Level.DETAIL_PIC)
 	for p in paths:
@@ -1132,6 +1134,8 @@ func _build() -> void:
 	wardrobe.on_shop_save = save_shop
 	wardrobe.on_tos_agreed = _tos_agreed
 	wardrobe.xmas = xmas
+	if level.map == "new":
+		wardrobe.revamp(level)
 	game.on_shrooms = _on_shrooms
 	ui.on_wardrobe = _open_wardrobe
 	glowshrooms = Glowshrooms.new()
@@ -1796,7 +1800,7 @@ func step(dt: float, now: float) -> void:
 		real.update(dt, view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not xmas_end.active and not shroomcraft.inside and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
+	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not xmas_end.active and not shroomcraft.inside and not wardrobe.own_light() and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
@@ -2454,7 +2458,15 @@ func _setup_shot() -> void:
 						player.owned.append(GiftLooks.GIFT_BOX)
 					player.set_hat(GiftLooks.GIFT_BOX if "--giftbox" in args else Vents.SHARK_FIN)
 				wardrobe._show_view("cosmetics")
+			if "--all" in args:
+				# (pictures: two shelves full)
+				player.owned = PackedStringArray(["horns", "santa", "candycane", "cap"])
+				wardrobe._show_view("cosmetics")
 			var look2 := Basis.from_euler(Vector3(-0.42 if not (shot_view == "cosmetics" or shot_view.ends_with("_tab") or shot_view.begins_with("tos") or shot_view == "tut_guide2") else (-0.12 if shot_view.begins_with("tos") or shot_view == "tut_guide2" else -0.3), 0, 0))
+			for a in args:
+				if a.begins_with("--look="):
+					var ya := a.substr(7).split(",")
+					look2 = Basis.from_euler(Vector3(deg_to_rad(float(ya[1])), -deg_to_rad(float(ya[0])), 0))
 			var away := shot_view != "room" # hands off the cards (touching one tries it on)
 			sim_step = func(_t: float, _dt: float) -> void:
 				player.head_basis_local = look2

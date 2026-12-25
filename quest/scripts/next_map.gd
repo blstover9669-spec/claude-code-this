@@ -45,6 +45,8 @@ func prepare() -> void:
 	asked = true
 	for n in FILES:
 		ResourceLoader.load_threaded_request(Level.NEW_MAP + n + ".res")
+	if ResourceLoader.exists(NewWardrobe.FILE):
+		ResourceLoader.load_threaded_request(NewWardrobe.FILE)
 	if not OS.has_feature("web"):
 		task = WorkerThreadPool.add_task(_read)
 
@@ -123,6 +125,8 @@ func _steps() -> Array:
 			main.ui.dirty = true,
 		func() -> void:
 			main._place_mirror(),
+		func() -> void:
+			main.wardrobe.revamp(lv),
 		func() -> void:
 			main._make_board()
 			main._place_rules(),

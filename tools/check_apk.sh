@@ -65,6 +65,8 @@ if command -v xvfb-run > /dev/null; then
   wait
   # (build 96) the vents on the new map
   see vents --map=new --no-xmas --view=vents_hall &
+  # (build 98) the new map's wardrobe, its hats on two shelves
+  see wardrobe --map=new --no-xmas --view=cosmetics --all &
   # (build 95) ShroomCraft BETA: its world, by day and at night; (build 96) a
   # house built in it, a block breaking, the inventory
   see craft_day --map=new --no-xmas --view=craft --seed=95 --day=0.12 --house --inv --bag=3,2,1 --held=2 &
@@ -75,6 +77,7 @@ if command -v xvfb-run > /dev/null; then
   [ -n "$PIC" ] && cp "$D/end_new.png" "$PIC"
   for n in swim_new swim_old; do errors $n "the pool has errors ($n)"; picture $n "no picture of the pool ($n)"; done
   errors vents "the vents have errors"; picture vents "no picture of the vents"
+  errors wardrobe "the wardrobe has errors"; picture wardrobe "no picture of the wardrobe"
   for n in craft_day craft_night; do errors $n "ShroomCraft has errors ($n)"; picture $n "no picture of ShroomCraft ($n)"; done
 fi
-echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), plays the ending down to it, you can swim on both maps, the vents open, and ShroomCraft makes its world and builds in it, out of the APK's own files, no errors"
+echo "check_apk: OK: starts, starts on the new map after the season (with its loading screen), plays the ending down to it, you can swim on both maps, the vents open, the new wardrobe has its hats, and ShroomCraft makes its world and builds in it, out of the APK's own files, no errors"

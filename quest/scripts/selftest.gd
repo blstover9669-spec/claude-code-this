@@ -67,6 +67,10 @@ func _tap_key(w: Wardrobe, id: String) -> bool:
 	if k == null:
 		return false
 	var mesh: MeshInstance3D = k["mesh"]
+	# (from where it rests)
+	P.update_room(DT, now)
+	w.update(DT, now)
+	now += DT
 	var face: Vector3 = mesh.global_position + w.panel.global_transform.basis.z * (Wardrobe.KEY_D * 0.5 + 0.02)
 	P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
 	for i in range(3):
@@ -88,6 +92,10 @@ func _hold_key(w: Wardrobe, id: String, secs: float) -> void:
 	if k == null:
 		return
 	var mesh: MeshInstance3D = k["mesh"]
+	# (from where it rests)
+	P.update_room(DT, now)
+	w.update(DT, now)
+	now += DT
 	var face: Vector3 = mesh.global_position + w.panel.global_transform.basis.z * (Wardrobe.KEY_D * 0.5 + 0.02)
 	P.hands[1].local = P.rig_basis.inverse() * (face - P.rig_pos)
 	for i in range(int(secs / DT)):
@@ -1450,6 +1458,7 @@ func _seasonmiss_check() -> Dictionary:
 	res["ms"] = Time.get_ticks_msec() - t0
 	P.update_vr(DT, now)
 	now += DT
+	res["new_wardrobe_too"] = m.wardrobe.fancy
 	res["on_the_new_map"] = m.level.map == "new" and not m.xmas_end.active and not m.wardrobe.active and P.head.distance_to(m.level.spawn) < 1.5 and not P.room_mode
 	res["no_more_snow"] = not m.xmas and m.level.snowfall == null
 	res["remembered"] = m.season_gone and m._season_seen()
@@ -6709,6 +6718,85 @@ func _mp3_join() -> Dictionary:
 
 
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
+## (build 98) A button that comes up under your hand waits till it's been away:
+## BACK, and your hand stays there while the menu comes.
+func _hand_stays(w: Wardrobe) -> bool:
+	w.enter(false)
+	_tap_key(w, "COLOR")
+	var k: Dictionary = w.find_key("BACK")
+	P.hands[1].local = P.rig_basis.inverse() * ((k["mesh"] as Node3D).global_position + w.panel.global_transform.basis.z * (Wardrobe.KEY_D * 0.5 + 0.02) - P.rig_pos)
+	for i in range(40):
+		P.update_room(DT, now)
+		w.update(DT, now)
+		now += DT
+	var ok: bool = w.active and w.view == "menu"
+	P.hands[1].local = Vector3(0.25, 0.9, -0.1)
+	P.update_room(DT, now)
+	w.exit_room()
+	return ok
+
+
+## (build 98) The new map's wardrobe: a room of its own with its own light,
+## which is gone again outside; every button in reach, none over another, and
+## none of them in front of you in the mirror.
+func _new_wardrobe(w: Wardrobe) -> Dictionary:
+	var lv: Level = m.level
+	var res := {"its_own_room_on_the_new_map": w.fancy == (lv.map == "new")}
+	if not w.fancy:
+		return res
+	var env: Environment = lv.env
+	var was := [env.ambient_light_color, env.ambient_light_energy, lv.sun.visible, lv.sky_fill.visible, lv.ground_fill.visible]
+	var owned := P.owned.duplicate()
+	P.owned = PackedStringArray(Wardrobe.ITEMS.filter(func(q: String) -> bool: return q != "badge"))
+	w.fin_hat_ok = true
+	w.enter(false)
+	res["its_own_light"] = w.own_light() and w.lights.visible and not lv.sun.visible
+	var reach := true
+	var apart := true
+	var not_in_mirror := true
+	for v in ["menu", "name", "color", "cosmetics", "tos"]:
+		for t in (["HATS", "BADGES", "NAMETAGS"] if v == "cosmetics" else [""]):
+			if t != "":
+				w.tab = t
+			w._show_view(v)
+			var ks: Array = w.keys.filter(func(k) -> bool: return k["view"] == v and not k.get("hidden", false))
+			for i in range(ks.size()):
+				var a: Dictionary = ks[i]
+				reach = reach and (a["mesh"] as Node3D).global_position.distance_to(P.head) < 0.85
+				not_in_mirror = not_in_mirror and (a["mesh"] as VisualInstance3D).layers == Mirror.EYES_ONLY and (a["label"] as VisualInstance3D).layers == Mirror.EYES_ONLY
+				for j in range(i):
+					var b: Dictionary = ks[j]
+					if absf(a["x"] - b["x"]) < (a["w"] + b["w"]) * 0.5 - 0.001 and absf(a["y"] - b["y"]) < (a["h"] + b["h"]) * 0.5 - 0.001:
+						apart = false
+						res["over_each_other"] = [a["id"], b["id"]]
+			if t == "HATS":
+				res["all_hats_on_two_shelves"] = ks.filter(func(k) -> bool: return str(k["id"]).begins_with("H:")).size() == 11 and w.shelves[1].visible and not w.shelves[0].visible
+	# (its file is what the code makes: tools/map2/pack_wardrobe.gd was run)
+	var kept_room: ArrayMesh = load(NewWardrobe.FILE)
+	var fresh := NewWardrobe.make()
+	res["file_up_to_date"] = kept_room.get_surface_count() == 3 and range(3).all(func(i: int) -> bool:
+		return kept_room.surface_get_array_len(i) == fresh.surface_get_array_len(i) and kept_room.surface_get_array_index_len(i) == fresh.surface_get_array_index_len(i)) \
+		and kept_room.get_aabb().is_equal_approx(fresh.get_aabb())
+	res["triangles"] = range(3).reduce(func(n: int, i: int) -> int: return n + fresh.surface_get_array_index_len(i) / 3, 0)
+	res["corners"] = range(3).reduce(func(n: int, i: int) -> int: return n + fresh.surface_get_array_len(i), 0)
+	var t0 := Time.get_ticks_msec()
+	var other := Wardrobe.new()
+	m.add_child(other)
+	other.setup(P, m.sfx, m.ui, m.fonts, func() -> void: pass)
+	other.revamp(lv)
+	res["takes_ms"] = Time.get_ticks_msec() - t0
+	other.free()
+	res["in_reach"] = reach
+	res["none_over_another"] = apart
+	res["not_in_front_of_you_in_the_mirror"] = not_in_mirror
+	w.tab = "HATS"
+	w.exit_room()
+	P.owned = owned
+	w.fin_hat_ok = false
+	res["the_maps_light_is_back"] = was == [env.ambient_light_color, env.ambient_light_energy, lv.sun.visible, lv.sky_fill.visible, lv.ground_fill.visible] and not w.own_light()
+	return res
+
+
 func _wardrobe_check() -> Dictionary:
 	var w: Wardrobe = m.wardrobe
 	m.profile_path = "user://selftest_profile.cfg"
@@ -6745,6 +6833,8 @@ func _wardrobe_check() -> Dictionary:
 	res["back_where_we_were"] = P.head.distance_to(before) < 0.05
 	var cfg := ConfigFile.new()
 	res["saved_to_disk"] = cfg.load(m.profile_path) == OK and cfg.get_value("player", "name", "") == "SHRMONK" and int(cfg.get_value("player", "color", -1)) == 3
+	res["back_doesnt_press_exit"] = _hand_stays(w)
+	res.merge(_new_wardrobe(w))
 	# the TOS: I AGREE is grey for 10 s, then agrees and goes on to the name
 	var agreed := {"n": 0}
 	var was_agreed: Callable = w.on_tos_agreed
@@ -10561,7 +10651,7 @@ func _tutorial_check() -> Dictionary:
 			texts.append((l as Label3D).text)
 	res["arrow_texts"] = texts.size()
 	_tap_key(w, "COSMETICS")
-	res["cosmetics_arrows"] = w.view == "cosmetics" and w.guide_nodes["cosmetics"].visible and w.guide_nodes["cosmetics_money"].visible \
+	res["cosmetics_arrows"] = w.view == "cosmetics" and w.guide_nodes["cosmetics"].visible and (w.fancy or w.guide_nodes["cosmetics_money"].visible) \
 		and not w.guide_nodes["menu"].visible
 	_tap_key(w, "BACK")
 	_tap_key(w, "EXIT")
