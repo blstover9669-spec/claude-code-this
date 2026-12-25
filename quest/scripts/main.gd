@@ -1419,8 +1419,11 @@ func save_shop() -> void:
 	if net:
 		net.profile_changed()
 	profile.set_value("shop", "shrooms", player.shrooms)
-	profile.set_value("shop", "owned", player.owned)
-	profile.set_value("shop", "hat", player.hat)
+	# (build 100: what the owner's test openings gave isn't kept)
+	var tests: Dictionary = gifts.tried if gifts else {}
+	profile.set_value("shop", "owned", PackedStringArray(Array(player.owned).filter(func(q: String) -> bool: return not tests.has(q))))
+	if not tests.has(player.hat):
+		profile.set_value("shop", "hat", player.hat)
 	profile.set_value("shop", "badge", player.badge)
 	profile.set_value("shop", "badge_on", player.badge_on)
 	profile.set_value("shop", "face_badge", player.face_badge)

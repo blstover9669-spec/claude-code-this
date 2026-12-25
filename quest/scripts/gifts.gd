@@ -7,6 +7,9 @@ extends Node3D
 ## can open both, and has to open them too. What was in it is yours for good (the SPECIAL BOARD has it
 ## from then on). (Build 85) Opening it is the only way to get it: yours keeps
 ## waiting for you after the 31st until you do.
+## (Build 100) The owner's openings are only tests and don't count: nothing's
+## saved, the present shuts itself again, and what was in it is there till the
+## game closes. (Every game has presents of its own: nobody else sees any of it.)
 
 const PAD := "pad64"
 ## [what's in it, whose it is, paper, ribbon, what it's called]
@@ -35,6 +38,14 @@ var told := false
 var tell_after := INF
 ## (self-test, pictures) as if it were after the 25th
 var pretend := false
+## the owner's tests: a present shuts itself after this long (seconds), and what
+## came out of one since the game started
+const SHUTS_AFTER := 5.0
+const FLIGHT := 0.95
+var tried := {}
+var tidied := false
+## (self-test) the owner's openings count like anyone's
+var count_me := false
 
 
 func setup(p_main) -> void:
@@ -74,12 +85,33 @@ func mine(id: String) -> bool:
 
 
 func opened(id: String) -> bool:
-	return bool(main.profile.get_value("gifts", id, false))
+	return not testing() and bool(main.profile.get_value("gifts", id, false))
+
+
+## The owner, on their own headsets: they only try them out.
+func testing() -> bool:
+	return not count_me and main.roles != null and main.roles.main_owner()
+
+
+## What the owner opened before build 100 didn't count either: closed again.
+func _tidy() -> void:
+	tidied = true
+	var had: bool = main.profile.has_section("gifts")
+	if had:
+		main.profile.erase_section("gifts")
+		main.profile.save(main.profile_path)
+	if player.owned.has(GiftLooks.GIFT_BOX) and not tried.has(GiftLooks.GIFT_BOX):
+		player.owned = PackedStringArray(Array(player.owned).filter(func(q: String) -> bool: return q != GiftLooks.GIFT_BOX))
+		if player.hat == GiftLooks.GIFT_BOX:
+			player.set_hat("")
+		main.save_shop()
+	if had and root != null:
+		load_into(main.vents.hall)
 
 
 ## Is it on your SPECIAL BOARD? Only once you've opened it as a present.
 func got(id: String) -> bool:
-	return mine(id) and opened(id)
+	return mine(id) and (opened(id) or (testing() and tried.has(id)))
 
 
 # ================================================================ in the vents
@@ -123,6 +155,8 @@ func unload() -> void:
 
 func update(dt: float, now: float) -> void:
 	clock = now
+	if not tidied and testing():
+		_tidy()
 	_bows(dt, now)
 	if tell_after == INF or main.xmas_end.active:
 		tell_after = now + 8.0
@@ -138,6 +172,11 @@ func update(dt: float, now: float) -> void:
 		b["shake"] = maxf(0.0, float(b["shake"]) - dt)
 		if float(b["open"]) >= 0.0:
 			b["open"] = float(b["open"]) + dt
+			if b.has("test") and float(b["open"]) > SHUTS_AFTER + FLIGHT:
+				# (shut again: smack it as often as you like)
+				b.erase("test")
+				b["open"] = -1.0
+				b["cool"] = now + 0.6
 		_pose(b)
 	if paper != null:
 		paper_t += dt
@@ -167,6 +206,8 @@ func _tell(now: float) -> void:
 			or player.room_mode or main.vents.hidden():
 		return
 	told = true
+	if testing():
+		return
 	for it in LIST:
 		if mine(it[0]) and not opened(it[0]):
 			main.ui.toast("There's a PRESENT for you in the VENTS!", Color("#ffd43b"), true, 6.0)
@@ -190,8 +231,13 @@ func smack(b: Dictionary) -> void:
 		main.ui.toast("NOT YOURS: it's %s's" % str(b["name"]), Color("#ff8787"), true)
 		return
 	b["open"] = 0.0
-	main.profile.set_value("gifts", id, true)
-	main.profile.save(main.profile_path)
+	var test := testing()
+	if test:
+		b["test"] = true
+		tried[id] = true
+	else:
+		main.profile.set_value("gifts", id, true)
+		main.profile.save(main.profile_path)
 	main.sfx._play3d("gift_open", at, 1.0)
 	paper = GiftLooks.confetti(GiftLooks.PARTY, 90)
 	paper_t = 0.0
@@ -201,14 +247,15 @@ func smack(b: Dictionary) -> void:
 		player.haptic(h, 0.7, 0.15)
 	if id == PAD:
 		main.vents.set_item(PAD)
-		main.ui.toast("YOU GOT THE 64 CONTROLLER! Go to the TV and press A", Color("#ffd43b"), true, 6.0)
+		main.ui.toast("JUST A TEST, it doesn't count! (Go to the TV and press A)" if test else "YOU GOT THE 64 CONTROLLER! Go to the TV and press A", Color("#ffd43b"), true, 6.0)
 	else:
 		main.roles.keep_fin_things()
 		if not player.owned.has(id):
 			player.owned.append(id)
 		player.set_hat(id)
-		main.save_shop()
-		main.ui.toast("YOU GOT THE GIFT BOX! It's on your head: smack the bow", Color("#ffd43b"), true, 6.0)
+		if not test:
+			main.save_shop()
+		main.ui.toast("JUST A TEST, it doesn't count! (Smack the bow on your head)" if test else "YOU GOT THE GIFT BOX! It's on your head: smack the bow", Color("#ffd43b"), true, 6.0)
 	main.vents.rebuild_special()
 
 
@@ -225,7 +272,10 @@ func _pose(b: Dictionary) -> void:
 		lid.transform = Transform3D(Basis.IDENTITY, Vector3(0, SIZE.y - 0.02, 0))
 		return
 	# up, over and down in front
-	var k := minf(t / 0.95, 1.0)
+	var k := minf(t / FLIGHT, 1.0)
+	if b.has("test") and t > SHUTS_AFTER:
+		# (a test: the same way back)
+		k = 1.0 - minf((t - SHUTS_AFTER) / FLIGHT, 1.0)
 	var y := lerpf(SIZE.y - 0.02, 0.012, k) + 1.15 * 4.0 * k * (1.0 - k) * 0.55
 	lid.position = Vector3(0.10 * k, y, 0.52 * k)
 	lid.rotation = Vector3(TAU * k, 0.55 * k, 0)

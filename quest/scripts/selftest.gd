@@ -11618,6 +11618,40 @@ func _tv_check() -> Dictionary:
 	hit.call(1)
 	res["not_yours_shakes"] = float(g.boxes[1]["open"]) < 0.0 and float(g.boxes[1]["shake"]) > 0.0 and v.item == "" and not g.opened(Pad64.ITEM)
 	Roles.test_owner_id = m.identity.id
+	# (build 100) the owner's openings are only tests: what they opened before
+	# is closed again, nothing's saved, and the present shuts by itself
+	P.owned.append("horns")
+	P.set_hat("horns")
+	m.save_shop()
+	m.profile.set_value("gifts", Pad64.ITEM, true)
+	g.tidied = false
+	now += 1.0
+	g.update(DT, now)
+	res["opened_before_is_closed_again"] = not m.profile.has_section("gifts") and not g.opened(Pad64.ITEM) and not v.special_ids().has(Pad64.ITEM) and float(g.boxes[1]["open"]) < 0.0
+	hit.call(1)
+	now += 1.0
+	hit.call(0)
+	res["a_test_opens_it"] = float(g.boxes[0]["open"]) >= 0.0 and float(g.boxes[1]["open"]) >= 0.0 and v.item == Pad64.ITEM and P.hat == GiftLooks.GIFT_BOX and v.buttons.has(Pad64.ITEM)
+	m.save_shop()
+	var saved := ConfigFile.new()
+	saved.load(m.profile_path)
+	res["a_test_isnt_saved"] = not saved.has_section("gifts") and not (saved.get_value("shop", "owned") as PackedStringArray).has(GiftLooks.GIFT_BOX) and saved.get_value("shop", "hat") == "horns" \
+		and not g.opened(Pad64.ITEM) and not g.opened(GiftLooks.GIFT_BOX)
+	v.fake_hands = [Vector3(0, -50, 0), Vector3(0, -50, 0)]
+	for i in range(int(7.0 / DT)):
+		now += DT
+		g.update(DT, now)
+	res["a_test_shuts_again"] = g.boxes.all(func(b: Dictionary) -> bool: return float(b["open"]) < 0.0 and (b["tag"] as Node3D).visible and not ((b["node"] as Node3D).get_node("inside") as Node3D).visible)
+	hit.call(1)
+	res["and_opens_again"] = float(g.boxes[1]["open"]) >= 0.0
+	# (from here on the owner stands in for somebody whose openings count)
+	g.count_me = true
+	g.tried.clear()
+	g.paper = null
+	v.set_item("")
+	P.owned = PackedStringArray(Array(P.owned).filter(func(q: String) -> bool: return q != GiftLooks.GIFT_BOX))
+	P.set_hat("")
+	g.load_into(v.hall)
 	now += 1.0
 	hit.call(1)
 	res["pickles_present_opens"] = float(g.boxes[1]["open"]) >= 0.0 and v.item == Pad64.ITEM and v.held is Pad64 and g.opened(Pad64.ITEM) and g.paper != null
