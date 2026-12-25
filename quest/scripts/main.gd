@@ -628,7 +628,7 @@ func _input(event: InputEvent) -> void:
 				tid = "TOS:MULTI" if wardrobe.tos_tab == "GAME" else "TOS:GAME"
 			var tk = wardrobe.find_key(tid) if tid != "" else null
 			if tk != null:
-				wardrobe._press(tk, clock, 1)
+				wardrobe._press(tk, clock, player.hands[1])
 			return
 		if tutorial.active and tutorial.key(kc):
 			return
@@ -643,7 +643,7 @@ func _input(event: InputEvent) -> void:
 				id = "ENTER"
 			var k = wardrobe.find_key(id) if id != "" else null
 			if k != null:
-				wardrobe._press(k, clock, 1)
+				wardrobe._press(k, clock, player.hands[1])
 				return
 		match kc:
 			KEY_ENTER, KEY_KP_ENTER:

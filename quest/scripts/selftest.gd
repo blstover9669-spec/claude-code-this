@@ -6718,6 +6718,42 @@ func _mp3_join() -> Dictionary:
 
 
 ## First launch name entry, then the WARDROBE (color + EXIT), plus saving.
+## (build 98) On a computer: Enter agrees to the rules, then your name on the
+## real keyboard.
+func _real_keys(w: Wardrobe) -> bool:
+	var was := [m.mode, m.desk_test, P.pname, m.clock, w.on_tos_agreed]
+	m.mode = "desktop"
+	m.desk_test = false
+	w.on_tos_agreed = Callable()
+	m.clock = maxf(m.clock, now) + 1.0
+	var key := func(k: Key) -> void:
+		var e := InputEventKey.new()
+		e.keycode = k
+		e.pressed = true
+		m.clock += 0.3
+		m._input(e)
+	w.enter(true, true)
+	key.call(KEY_TAB)
+	var tabbed: bool = w.tos_tab == "MULTIPLAYER"
+	w.tos_t0 = 0.0
+	w.clock = 20.0
+	key.call(KEY_ENTER)
+	var named: bool = w.view == "name"
+	w.typed = ""
+	for k in [KEY_B, KEY_O, KEY_X, KEY_BACKSPACE, KEY_7]:
+		key.call(k)
+	var typed: String = w.typed
+	key.call(KEY_ENTER)
+	var ok: bool = tabbed and named and typed == "BO7" and P.pname == "BO7" and not w.active
+	m.mode = was[0]
+	m.desk_test = was[1]
+	P.pname = was[2]
+	now = maxf(now, m.clock) + 1.0
+	m.clock = was[3]
+	w.on_tos_agreed = was[4]
+	return ok
+
+
 ## (build 98) A button that comes up under your hand waits till it's been away:
 ## BACK, and your hand stays there while the menu comes.
 func _hand_stays(w: Wardrobe) -> bool:
@@ -6834,6 +6870,7 @@ func _wardrobe_check() -> Dictionary:
 	var cfg := ConfigFile.new()
 	res["saved_to_disk"] = cfg.load(m.profile_path) == OK and cfg.get_value("player", "name", "") == "SHRMONK" and int(cfg.get_value("player", "color", -1)) == 3
 	res["back_doesnt_press_exit"] = _hand_stays(w)
+	res["types_on_a_real_keyboard"] = _real_keys(w)
 	res.merge(_new_wardrobe(w))
 	# the TOS: I AGREE is grey for 10 s, then agrees and goes on to the name
 	var agreed := {"n": 0}
