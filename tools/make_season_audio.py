@@ -192,6 +192,17 @@ y = np.zeros(int(SR * 1.5))
 for k, f in enumerate((523.3, 659.3, 784, 1046.5, 784, 1046.5)):
     put(y, filt(chip(f, 0.45, 0.25, 0.2), "low", 5000), (0, 0.11, 0.22, 0.33, 0.5, 0.61)[k], 0.8)
 save("tv_win", y, 0.4)
+# (build 101) PICKLE KART and SPACE BLASTER: a laser, a bang, a turbo, an engine
+r101 = np.random.default_rng(101)
+n101 = lambda d: r101.standard_normal(int(SR * d))
+save("tv_zap", (tone(np.geomspace(2300, 330, int(SR * 0.16)), 0.16, "square") * 0.6 + tone(np.geomspace(3100, 500, int(SR * 0.16)), 0.16) * 0.5) * np.exp(-t_(0.16) / 0.055), 0.32)
+y = filt(n101(0.75), "low", 1500) * np.exp(-t_(0.75) / 0.16) + tone(np.geomspace(150, 38, int(SR * 0.75)), 0.75) * np.exp(-t_(0.75) / 0.2) * 0.9
+save("tv_boom", np.tanh(y * 1.6), 0.5)
+y = filt(n101(0.9), "band", [500, 4200]) * env(0.9, 0.05, 0.6) * 0.8 + filt(tone(np.geomspace(120, 620, int(SR * 0.9)), 0.9, "square"), "low", 1800) * env(0.9, 0.03, 0.5) * 0.35
+save("tv_turbo", y, 0.42)
+# (a whole number of turns, so it goes round without a click)
+y = sum(np.sin(2 * np.pi * 62 * k * t_(1.0) + k * 0.7) / k ** 0.8 for k in range(1, 13)) * (1.0 + 0.35 * np.sin(2 * np.pi * 31 * t_(1.0)))
+save("tv_engine", np.tanh(y * 0.5), 0.34)
 # a bouncy loop: 8 bars at 132, bass, chords, lead and a light kit
 bpm = 132.0
 b = 60 / bpm

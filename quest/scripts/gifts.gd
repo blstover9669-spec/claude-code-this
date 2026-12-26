@@ -18,6 +18,7 @@ const LIST := [[GiftLooks.GIFT_BOX, "FIN", Color("#1c7ed6"), Color("#ff4d4d"), "
 ## where they stand in the room, against the back wall between the boards
 const AT := [Vector3(-2.35, 0, -1.72), Vector3(-1.45, 0, -1.72)]
 const SIZE := Vector3(0.46, 0.38, 0.46)
+const BOW := Vector3(0.34, 0.15, 0.14)
 ## gone from this moment on (your own time)
 const UNTIL := {"year": 2027, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0}
 ## a smack: your hand at least this fast (m/s), this close to it (m)
@@ -137,9 +138,13 @@ func load_into(hall: Node3D) -> void:
 			_pose(b)
 		boxes.append(b)
 		var c: Vector3 = Vents.HALL + (AT[i] as Vector3) + Vector3(0, SIZE.y * 0.5, 0)
-		while cols.size() <= i:
+		# (build 101: the bow's as solid as it looks too, while the lid's on)
+		while cols.size() <= i * 2 + 1:
 			cols.append(ph.add_box(Vector3(0, -5000, 0), SIZE * 0.5, Basis.IDENTITY, "wood"))
-		ph.set_box(cols[i], c, SIZE * 0.5, Basis.IDENTITY)
+		ph.set_box(cols[i * 2], c, SIZE * 0.5, Basis.IDENTITY)
+		b["bow"] = cols[i * 2 + 1]
+		b["bow_at"] = c + Vector3(0, SIZE.y * 0.5 + BOW.y * 0.5, 0)
+		_bow(b, float(b["open"]) < 0.0)
 
 
 func unload() -> void:
@@ -246,8 +251,7 @@ func smack(b: Dictionary) -> void:
 	for h in player.hands:
 		player.haptic(h, 0.7, 0.15)
 	if id == PAD:
-		main.vents.set_item(PAD)
-		main.ui.toast("JUST A TEST, it doesn't count! (Go to the TV and press A)" if test else "YOU GOT THE 64 CONTROLLER! Go to the TV and press A", Color("#ffd43b"), true, 6.0)
+		main.ui.toast("JUST A TEST, it doesn't count! It's in its holder by the TV" if test else "YOU GOT THE 64 CONTROLLER! It's in its holder by the TV", Color("#ffd43b"), true, 6.0)
 	else:
 		main.roles.keep_fin_things()
 		if not player.owned.has(id):
@@ -259,6 +263,15 @@ func smack(b: Dictionary) -> void:
 	main.vents.rebuild_special()
 
 
+func _bow(b: Dictionary, on: bool) -> void:
+	b["bow_on"] = on
+	if on:
+		main.level.phys.set_box(int(b["bow"]), b["bow_at"], BOW * 0.5, Basis.IDENTITY, 0.05)
+	else:
+		main.level.phys.park(int(b["bow"]))
+		player.let_go_of(int(b["bow"]))
+
+
 ## Shaking, or the lid flying off and lying beside it.
 func _pose(b: Dictionary) -> void:
 	var n := b["node"] as Node3D
@@ -266,6 +279,8 @@ func _pose(b: Dictionary) -> void:
 	var s := float(b["shake"])
 	n.rotation = Vector3(0, 0, sin(s * 46.0) * 0.10 * minf(1.0, s * 3.0))
 	var t := float(b["open"])
+	if b.has("bow_on") and bool(b["bow_on"]) != (t < 0.0):
+		_bow(b, t < 0.0)
 	(n.get_node("inside") as Node3D).visible = t >= 0.0
 	(b["tag"] as Node3D).visible = t < 0.0
 	if t < 0.0:

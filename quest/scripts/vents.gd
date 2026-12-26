@@ -337,6 +337,11 @@ static func _couch(at: Vector3, face: Vector3, w: float, frame: Material, soft: 
 var new_look := false
 
 
+## (build 101) the 64 CONTROLLER's stand, on the table by the TV
+var holder: PadHolder
+var holder_cols := PackedInt32Array()
+
+
 func _load_hall() -> void:
 	if hall != null:
 		return
@@ -445,6 +450,9 @@ func _load_hall() -> void:
 	_build_tv(hw)
 	if main.gifts:
 		main.gifts.load_into(hall)
+		holder = PadHolder.new()
+		hall.add_child(holder)
+		holder.setup(main)
 	# (everything else in here is the mods')
 	if not mod:
 		_add_exit(hl)
@@ -608,6 +616,12 @@ func _tv_step(now: float) -> void:
 ## Gone again when you leave: the room and its buttons and TV, and its walls
 ## moved far away.
 func _unload_hall() -> void:
+	# (the controller goes back to its holder)
+	if item == Pad64.ITEM:
+		set_item("")
+	if holder != null:
+		holder.gone()
+	holder = null
 	if hall == null:
 		return
 	# (build 84) you stop playing on the TV, and the presents go with the room
@@ -647,9 +661,6 @@ func _paint_buttons() -> void:
 		var on: bool = player.hat == SHARK_FIN
 		(buttons[SHARK_FIN]["label"] as Label3D).text = "SHARK FIN" + (" (ON)" if on else "")
 		(buttons[SHARK_FIN]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if on else FIN_BLUE)
-	if buttons.has(Pad64.ITEM):
-		(buttons[Pad64.ITEM]["label"] as Label3D).text = "64 CONTROLLER" + (" (ON)" if item == Pad64.ITEM else "")
-		(buttons[Pad64.ITEM]["mat"] as ShaderMaterial).set_shader_parameter("color", Color("#7bed9f") if item == Pad64.ITEM else Color("#c5c8ce"))
 	if buttons.has(GiftLooks.GIFT_BOX):
 		var worn: bool = player.hat == GiftLooks.GIFT_BOX
 		(buttons[GiftLooks.GIFT_BOX]["label"] as Label3D).text = "GIFT BOX" + (" (ON)" if worn else "")
@@ -1134,10 +1145,6 @@ func press(id: String) -> void:
 		"banana", "banana_smile":
 			if spirit_ok():
 				set_item("" if item == id else id)
-		Pad64.ITEM:
-			# (build 84) Pickles' 64 CONTROLLER: in your hands, or put away
-			if pad_ok():
-				set_item("" if item == Pad64.ITEM else Pad64.ITEM)
 		GiftLooks.GIFT_BOX:
 			# (build 84) FIN's GIFT BOX: on your head, or off again
 			if gift_box_ok():
@@ -1209,6 +1216,8 @@ func update(dt: float, now: float) -> void:
 		if not playing:
 			_poke_boards(now)
 		_tv_step(now)
+	if inside and holder != null:
+		holder.step(now)
 	if held is Pad64:
 		_hold_pad(dt)
 	if my_death:
@@ -1653,7 +1662,8 @@ func special_ids() -> Array:
 		out.append(SHARK_FIN)
 	# (build 84) what was in your Christmas presents
 	if main.gifts:
-		for id in [Pad64.ITEM, GiftLooks.GIFT_BOX]:
+		# (build 101: Pickles' controller is in its holder by the TV)
+		for id in [GiftLooks.GIFT_BOX]:
 			if main.gifts.got(id):
 				out.append(id)
 	return out

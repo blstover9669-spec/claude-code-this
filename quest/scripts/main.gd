@@ -2818,7 +2818,15 @@ func _setup_shot() -> void:
 			player.rig_basis = Basis.IDENTITY
 			player.rig_pos = Vents.HALL + Vector3(Vents.TV_X + 0.02, 1.25, 0.55) - player.head_local
 			player._update_head()
+			gifts.tried[Pad64.ITEM] = true
 			vents.set_item(Pad64.ITEM)
+			if "--holder" in args:
+				# (in its holder; how it looks from the couch)
+				vents.set_item("")
+				vents.holder.step(clock)
+				mode = "freecam"
+				_look(Vents.HALL + PadHolder.AT + Vector3(0.16, 0.42, 0.62), Vents.HALL + PadHolder.AT + Vector3(0, 0.12, 0))
+				return
 			var tg_at := 12.0
 			var tg_game := 0
 			var tg_screen := "play"
@@ -2852,11 +2860,14 @@ func _setup_shot() -> void:
 					var rb := TVWorlds.robot(tv_games.world, tv_games.ps[0], tv_games.gt)
 					if tg_two and tv_games.gt >= 0.0:
 						var r2 := TVWorlds.robot(tv_games.world, tv_games.ps[1], tv_games.gt)
-						lazy["n"] = int(lazy["n"]) + 1
-						tv_games.world.sim(1, (r2[0] as Vector2) * 0.8, r2[1], 1.0 / 60.0, tv_games.gt, tv_games.ps[1])
+						tv_games.world.sim(1, r2[0], r2[1], 1.0 / 60.0, tv_games.gt, tv_games.ps[1])
+						lazy["n"] = [tv_games.ps[1]["x"], tv_games.ps[1]["y"]]
 					if tg_screen == "over" and tv_games.gt > tg_at:
 						rb = [Vector2.ZERO, false]
-					tg_frame.call(rb[0], rb[1])
+					tg_frame.call(rb[0], rb[1] or tg_game == 1)
+					if lazy["n"] is Array:
+						tv_games.ps[1]["x"] = lazy["n"][0]
+						tv_games.ps[1]["y"] = lazy["n"][1]
 				for t in range(50 if tg_screen == "over" else 1):
 					tg_frame.call(Vector2.ZERO if tg_screen == "over" else tv_games.fake["stick"], false)
 			tv_games.vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS

@@ -11631,7 +11631,7 @@ func _tv_check() -> Dictionary:
 	hit.call(1)
 	now += 1.0
 	hit.call(0)
-	res["a_test_opens_it"] = float(g.boxes[0]["open"]) >= 0.0 and float(g.boxes[1]["open"]) >= 0.0 and v.item == Pad64.ITEM and P.hat == GiftLooks.GIFT_BOX and v.buttons.has(Pad64.ITEM)
+	res["a_test_opens_it"] = float(g.boxes[0]["open"]) >= 0.0 and float(g.boxes[1]["open"]) >= 0.0 and g.got(Pad64.ITEM) and v.item == "" and P.hat == GiftLooks.GIFT_BOX
 	m.save_shop()
 	var saved := ConfigFile.new()
 	saved.load(m.profile_path)
@@ -11654,11 +11654,11 @@ func _tv_check() -> Dictionary:
 	g.load_into(v.hall)
 	now += 1.0
 	hit.call(1)
-	res["pickles_present_opens"] = float(g.boxes[1]["open"]) >= 0.0 and v.item == Pad64.ITEM and v.held is Pad64 and g.opened(Pad64.ITEM) and g.paper != null
+	res["pickles_present_opens"] = float(g.boxes[1]["open"]) >= 0.0 and v.item == "" and g.opened(Pad64.ITEM) and g.paper != null
 	now += 1.0
 	hit.call(0)
 	res["fins_present_opens"] = float(g.boxes[0]["open"]) >= 0.0 and P.hat == GiftLooks.GIFT_BOX and P.role_cap_node is GiftLooks.Hat and g.opened(GiftLooks.GIFT_BOX)
-	res["then_on_the_board"] = v.buttons.has(Pad64.ITEM) and v.buttons.has(GiftLooks.GIFT_BOX) and (v.buttons[Pad64.ITEM]["label"] as Label3D).text == "64 CONTROLLER (ON)"
+	res["then_on_the_board"] = v.buttons.has(GiftLooks.GIFT_BOX) and not v.buttons.has(Pad64.ITEM)
 	# after the 31st: nobody gets anything by itself. One you haven't opened
 	# still waits for you, the opened one's gone, and other people see none
 	g.pretend = false
@@ -11696,6 +11696,36 @@ func _tv_check() -> Dictionary:
 		now += DT
 		g.update(DT, now)
 	res["confetti_gone"] = g.paper == null
+	# --- (build 101) the controller's holder: grip takes it, let go and it's back
+	var hd: PadHolder = v.holder
+	v.fake_hands = [Vector3(0, -50, 0), Vector3(0, -50, 0)]
+	hd.fake = [false, false]
+	hd.step(now)
+	res["its_in_its_holder"] = hd.visible and hd.pad.visible and v.item == ""
+	if m.level.map == "new":
+		res["the_holder_is_solid"] = float(_how_solid(hd, 0.10, 1e9)["off"]) < 0.06
+	hd.fake = [false, true]
+	hd.step(now)
+	res["too_far_to_take"] = v.item == ""
+	hd.fake = [false, false]
+	hd.step(now)
+	v.fake_hands[1] = hd.pad.global_position + Vector3(0.05, 0.05, 0)
+	hd.fake = [false, true]
+	hd.step(now)
+	res["grip_takes_it"] = v.item == Pad64.ITEM and v.held is Pad64 and not hd.pad.visible
+	now += 2.0
+	hd.step(now)
+	var kept := v.item == Pad64.ITEM
+	hd.fake = [false, false]
+	hd.step(now)
+	now += 0.2
+	hd.step(now)
+	kept = kept and v.item == Pad64.ITEM
+	now += 0.3
+	hd.step(now)
+	res["let_go_and_its_back"] = kept and v.item == "" and hd.pad.visible
+	hd.fake = [false, true]
+	hd.step(now)
 	# --- the TV
 	var tv: Vector3 = v.tv_screen.global_position
 	var sit := func() -> void:
@@ -11725,8 +11755,9 @@ func _tv_check() -> Dictionary:
 	tap.call(true, false)
 	res["a_starts"] = t.me == 0 and t.on and t.screen == TVGames.MENU and P.room_mode and t.blocks()
 	res["games_on_the_tv"] = not v.tv_live and t.vp != null and (v.tv_screen.material_override as StandardMaterial3D).albedo_texture == t.vp.get_texture() and v.tv_label.text == "NOW PLAYING"
-	# --- PICKLE CATCH, played by a robot
-	res["pickle_catch_first"] = t.game == 0
+	# --- PICKLE KART, driven by a robot
+	res["kart_first"] = t.game == 0
+	hd.fake = [false, false]
 	tap.call(true, false)
 	res["counts_down"] = t.screen == TVGames.COUNT and t.gt < 0.0
 	# (a worn stick: a bit off to the side the whole time does nothing)
@@ -11734,51 +11765,83 @@ func _tv_check() -> Dictionary:
 		frame.call(Vector2(0.17, -0.12))
 	for i in range(40):
 		frame.call(Vector2(0.17, -0.12))
-	res["no_stick_drift"] = absf(float(t.ps[0]["x"])) < 0.0001 and float(t.ps[0]["vx"]) == 0.0
-	var most := 0.0
-	while t.screen == TVGames.PLAY and t.gt < 75.0:
-		var q := TVWorlds.robot(t.world, t.ps[0], t.gt)
-		frame.call(q[0], q[1])
-		most = maxf(most, absf(float(t.ps[0]["x"])))
-	res["catch_robot"] = {"caught": t.ps[0]["score"], "seconds": snappedf(t.gt, 0.1), "hearts": t.ps[0]["hearts"], "ran_m": snappedf(most, 0.1)}
-	res["you_can_be_good_at_catching"] = int(t.ps[0]["score"]) >= 45
-	# jumping works
-	if t.screen == TVGames.PLAY:
-		frame.call(Vector2.ZERO, true)
-		for i in range(20):
+	res["no_stick_drift"] = absf(float(t.ps[0]["yaw"])) < 0.0001 and v.item == Pad64.ITEM
+	# (build 101) a click on the thumbstick: X and A move you, the stick does
+	# nothing any more, and a trigger is the button. A click again: the stick
+	var xa := func(n: int, stick: Vector2, x: bool, a: bool, trigger: bool, click: bool) -> void:
+		for i in range(n):
+			now += DT
+			m.clock = now
+			t.fake = {"stick": stick, "x": x, "a": a, "b": false, "trigger": trigger, "click": click}
+			P.update_room(DT, now)
+			t.update(DT, now)
+	xa.call(3, Vector2.ZERO, false, false, false, true)
+	xa.call(1, Vector2.ZERO, false, false, false, false)
+	res["a_click_switches"] = t.by_buttons and bool(m.profile.get_value("tv", "xa", false))
+	xa.call(40, Vector2(1, 0), false, false, false, false)
+	res["the_stick_does_nothing_now"] = absf(float(t.ps[0]["yaw"])) < 0.0001
+	xa.call(25, Vector2.ZERO, true, false, false, false)
+	var left := float(t.ps[0]["yaw"])
+	xa.call(40, Vector2.ZERO, false, true, false, false)
+	res["x_left_a_right"] = left < -0.1 and float(t.ps[0]["yaw"]) > 0.1
+	t.ps[0]["hearts"] = 1
+	t.ps[0]["turbo"] = 0.0
+	t.ps[0]["stun"] = 0.0
+	xa.call(1, Vector2.ZERO, false, false, false, false)
+	xa.call(2, Vector2.ZERO, false, false, true, false)
+	res["the_trigger_is_the_turbo"] = float(t.ps[0]["turbo"]) > 1.0 and int(t.ps[0]["hearts"]) == 0
+	xa.call(3, Vector2.ZERO, false, false, false, true)
+	xa.call(1, Vector2.ZERO, false, false, false, false)
+	res["a_click_again_the_stick"] = not t.by_buttons
+	# a whole race: a good driver wins, somebody who doesn't steer doesn't
+	var race := func(good: bool) -> Dictionary:
+		tap.call(false, true)
+		tap.call(true, false)
+		while t.screen == TVGames.COUNT:
 			frame.call(Vector2.ZERO)
-		res["a_jumps"] = float(t.ps[0]["y"]) > 0.5 or float(t.ps[0]["stun"]) > 0.0
-		# and standing still you lose
-		while t.screen == TVGames.PLAY and t.gt < 120.0:
-			frame.call(Vector2(1, 0))
-	res["game_over"] = t.screen == TVGames.OVER and t.winner == 3
-	res["high_score_saved"] = int(t.best[0]) == int(t.ps[0]["score"]) and int(m.profile.get_value("tv", "best0", 0)) == int(t.best[0]) and t.new_best
+		var off := 0.0
+		while t.screen == TVGames.PLAY and t.gt < 130.0:
+			var q := TVWorlds.robot(t.world, t.ps[0], t.gt)
+			frame.call(q[0] if good else Vector2.ZERO, q[1] if good else false)
+			off = maxf(off, absf(float(t.ps[0]["x"])))
+		return {"place": t.ps[0]["place"], "time": t.ps[0]["score"], "over": t.screen == TVGames.OVER and t.winner == 3, "best": int(t.new_best), "widest": snappedf(off, 0.1)}
+	var r1: Dictionary = race.call(true)
+	res["race_robot"] = r1
+	res["a_good_driver_wins"] = r1["over"] and int(r1["place"]) == 1 and int(r1["time"]) > 2500 and float(r1["widest"]) < 6.5
+	res["best_time_saved"] = int(r1["best"]) == 1 and int(t.best[0]) == int(r1["time"]) and int(m.profile.get_value("tv", "kart", 0)) == int(r1["time"])
 	for i in range(90):
 		frame.call(Vector2.ZERO)
 	tap.call(true, false)
 	res["a_again"] = t.screen == TVGames.COUNT and int(t.ps[0]["score"]) == 0
+	var r2: Dictionary = race.call(false)
+	res["race_nobody_steering"] = r2
+	res["not_steering_you_lose"] = r2["over"] and int(r2["place"]) == 4 and int(r2["time"]) > int(r1["time"]) and int(t.best[0]) == int(r1["time"])
+	for i in range(90):
+		frame.call(Vector2.ZERO)
 	tap.call(false, true)
 	res["b_menu"] = t.screen == TVGames.MENU and t.me == 0
-	# --- SHROOM HOP
+	# --- SPACE BLASTER
 	frame.call(Vector2(1, 0))
 	frame.call(Vector2.ZERO)
-	res["stick_picks_shroom_hop"] = t.game == 1
+	res["stick_picks_space_blaster"] = t.game == 1
 	tap.call(true, false)
+	# (always the same level here)
+	(t.world as TVWorlds.Blaster).begin(7919, false)
+	var shoot := func(stick: Vector2, fire: bool) -> void:
+		frame.call(stick, fire)
 	while t.screen == TVGames.COUNT:
-		frame.call(Vector2.ZERO)
-	var bigs := 0
-	while t.screen == TVGames.PLAY and t.gt < 60.0:
+		shoot.call(Vector2.ZERO, false)
+	while t.screen == TVGames.PLAY and t.gt < 62.0:
 		var q := TVWorlds.robot(t.world, t.ps[0], t.gt)
-		frame.call(q[0], q[1])
-		if bool(t.ps[0]["big"]):
-			bigs += 1
-	res["hop_robot"] = {"rows": t.ps[0]["score"], "seconds": snappedf(t.gt, 0.1), "alive": t.ps[0]["alive"], "row_when_out": t.ps[0]["row"]}
-	res["you_can_be_good_at_hopping"] = int(t.ps[0]["score"]) >= 80
-	res["big_hops_used"] = bigs > 60
-	while t.screen == TVGames.PLAY and t.gt < 100.0:
-		frame.call(Vector2.ZERO)
-	res["doing_nothing_you_fall"] = t.screen == TVGames.OVER and not bool(t.ps[0]["alive"])
-	res["hop_best_saved"] = int(t.best[1]) == int(t.ps[0]["score"])
+		shoot.call(q[0], true)
+	var bl := t.world as TVWorlds.Blaster
+	res["blaster_robot"] = {"score": t.ps[0]["score"], "seconds": snappedf(t.gt, 0.1), "hearts": t.ps[0]["hearts"], "bosses": bl.boss_gone.size() if bl else -1}
+	res["you_can_be_good_at_shooting"] = int(t.ps[0]["score"]) >= 700
+	res["the_boss_can_be_beaten"] = bl != null and bl.boss_gone.size() >= 1
+	while t.screen == TVGames.PLAY and t.gt < 150.0:
+		shoot.call(Vector2.ZERO, false)
+	res["doing_nothing_you_lose"] = t.screen == TVGames.OVER and not bool(t.ps[0]["alive"]) and t.winner == 3
+	res["blaster_best_saved"] = int(t.best[1]) == int(t.ps[0]["score"]) and int(m.profile.get_value("tv", "blaster", 0)) == int(t.best[1])
 	# --- the other menus stay shut meanwhile, and B, B lets you walk again
 	res["other_menus_wait"] = t.blocks()
 	for i in range(90):
@@ -11787,19 +11850,29 @@ func _tv_check() -> Dictionary:
 	tap.call(false, true)
 	res["b_stops"] = t.me == -1 and not t.on and not P.room_mode and v.tv_live and v.tv_label.text != "NOW PLAYING" and t.vp == null
 	res["menus_work_again"] = not t.blocks()
+	for i in range(int(0.6 / DT)):
+		frame.call(Vector2.ZERO)
+	res["then_its_back_in_the_holder"] = v.item == "" and hd.pad.visible
+	v.fake_hands = [Vector3(0, -50, 0), hd.pad.global_position]
+	hd.fake = [false, true]
+	hd.step(now)
 	# putting it away while playing
 	sit.call()
 	tap.call(true, false)
 	var again := t.me == 0
-	v.press(Pad64.ITEM)
+	hd.put_back()
 	frame.call(Vector2.ZERO)
 	res["put_away_stops"] = again and v.item == "" and t.me == -1 and v.tv_live and not P.room_mode
-	v.press(Pad64.ITEM)
+	hd.fake = [false, false]
+	hd.step(now)
+	v.fake_hands = [Vector3(0, -50, 0), hd.pad.global_position]
+	hd.fake = [false, true]
+	hd.step(now)
 	res["and_out_again"] = v.item == Pad64.ITEM
 	sit.call()
 	tap.call(true, false)
 	v.leave()
-	res["leaving_stops"] = t.me == -1 and not t.on and not P.room_mode and g.root == null
+	res["leaving_stops"] = v.item == "" and t.me == -1 and not t.on and not P.room_mode and g.root == null
 	# --- packets there and back
 	t.game = 1
 	t.ps[0]["x"] = -1.25
@@ -11822,6 +11895,8 @@ func _tv_check() -> Dictionary:
 	P.owned = PackedStringArray()
 	g.pretend = false
 	t.fake = {}
+	t.update(DT, now)
+	v.fake_hands = []
 	m.profile.erase_section("gifts")
 	m.profile.erase_section("tv")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
@@ -11975,7 +12050,17 @@ func _mp15(who: String) -> Dictionary:
 	sit.call({"boss": -0.6, "pickles": 0.6, "watch": 0.0}[who])
 	t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
 	if who != "watch":
-		v.set_item(Pad64.ITEM)
+		# (out of its holder)
+		if who == "boss":
+			m.gifts.tried[Pad64.ITEM] = true
+		else:
+			m.profile.set_value("gifts", Pad64.ITEM, true)
+		v.fake_hands = [Vector3(0, -50, 0), v.holder.pad.global_position]
+		v.holder.fake = [false, false]
+		_mp2_run(0.2)
+		v.holder.fake = [false, true]
+		_mp2_run(0.2)
+		res["out_of_the_holder"] = v.item == Pad64.ITEM
 	_mp2_run(2.5)
 	if who == "watch":
 		var pads := 0
@@ -12001,20 +12086,20 @@ func _mp15(who: String) -> Dictionary:
 			_mp2_run(1.0)
 			press.call(true, false)
 			res["player_2"] = t.me == 1
-	# PICKLE CATCH, both robots: the first to 20 wins (Pickles' one's a bit slow)
+	# PICKLE KART, both robots (Pickles' one never uses a turbo)
 	res["round_starts"] = _mp2_run(12.0, func() -> bool: return t.screen == TVGames.PLAY and t.two)
-	var same := {"n": 0, "bad": 0, "worst": 0.0}
-	var play := func() -> bool:
+	res["same_track"] = str([(t.world as TVWorlds.Kart).pts[100], (t.world as TVWorlds.Kart).things[5]]).md5_text().substr(0, 8) if t.world is TVWorlds.Kart else "?"
+	var race := func() -> bool:
 		if t.me >= 0 and t.world != null:
 			var q := TVWorlds.robot(t.world, t.ps[t.me], t.gt)
-			t.fake = {"stick": (q[0] as Vector2) * (1.0 if t.me == 0 else 0.55), "a": q[1], "b": false}
+			t.fake = {"stick": q[0], "a": bool(q[1]) and t.me == 0, "b": false}
 		return t.screen == TVGames.OVER
-	res["round_ends"] = _mp2_run(45.0, play)
+	res["round_ends"] = _mp2_run(75.0, race)
 	t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
 	_mp2_run(0.8)
-	res["catch"] = [int(t.ps[0]["score"]), int(t.ps[1]["score"]), t.winner, t.seed_now]
-	res["somebody_won"] = t.winner in [0, 1] and int(t.ps[t.winner]["score"]) >= TVWorlds.GOAL
-	# then SHROOM HOP: Pickles stops steering after 12 rows and falls
+	res["race"] = [snappedf(float(t.ps[0]["y"]), 1.0), snappedf(float(t.ps[1]["y"]), 1.0), t.winner, t.seed_now]
+	res["player_1_wins_the_race"] = t.winner == 0
+	# then SPACE BLASTER: after 14 seconds nobody does anything any more
 	if who == "boss":
 		press.call(false, true)
 		t.fake = {"stick": Vector2(1, 0), "a": false, "b": false}
@@ -12022,24 +12107,24 @@ func _mp15(who: String) -> Dictionary:
 		t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
 		_mp2_run(0.8)
 		press.call(true, false)
-	res["shroom_hop_starts"] = _mp2_run(12.0, func() -> bool: return t.screen == TVGames.PLAY and t.game == 1)
-	res["same_mushrooms"] = str((t.world as TVWorlds.Hop).row(30)["caps"]).md5_text().substr(0, 8) if t.world is TVWorlds.Hop else "?"
-	var hop := func() -> bool:
+	res["blaster_starts"] = _mp2_run(12.0, func() -> bool: return t.screen == TVGames.PLAY and t.game == 1)
+	res["same_enemies"] = str((t.world as TVWorlds.Blaster).foe(30)).md5_text().substr(0, 8) if t.world is TVWorlds.Blaster else "?"
+	var shoot := func() -> bool:
 		if t.me >= 0 and t.world != null:
 			var q := TVWorlds.robot(t.world, t.ps[t.me], t.gt)
-			if t.me == 1 and int(t.ps[1]["score"]) >= 12:
-				q = [Vector2(1, 0), false]
-			t.fake = {"stick": q[0], "a": q[1], "b": false}
+			var busy := t.gt < (14.0 if t.me == 0 else 6.0)
+			t.fake = {"stick": q[0] if busy else Vector2.ZERO, "a": busy, "b": false}
 		return t.screen == TVGames.OVER
-	res["hop_ends"] = _mp2_run(40.0, hop)
+	res["blaster_ends"] = _mp2_run(90.0, shoot)
 	t.fake = {"stick": Vector2.ZERO, "a": false, "b": false}
 	_mp2_run(0.8)
-	res["hop"] = [t.winner, bool(t.ps[0]["alive"]), bool(t.ps[1]["alive"])]
-	res["player_1_wins"] = t.winner == 0 and bool(t.ps[0]["alive"]) and not bool(t.ps[1]["alive"])
+	res["blaster"] = [int(t.ps[0]["score"]), int(t.ps[1]["score"]), t.winner, (t.world as TVWorlds.Blaster).gone.size() if t.world is TVWorlds.Blaster else -1]
+	res["most_points_wins"] = t.winner == (0 if int(t.ps[0]["score"]) > int(t.ps[1]["score"]) else 1)
 	# player 1 puts it away: LIVE: SPAWN is back for everyone
 	if who == "boss":
 		_mp2_run(1.0)
-		v.press(Pad64.ITEM)
+		v.holder.fake = [false, false]
+		v.holder.put_back()
 	res["live_again"] = _mp2_run(8.0, func() -> bool: return not t.on and v.tv_live and t.me == -1)
 	res["can_move"] = not P.room_mode
 	_mp2_run({"boss": 4.0, "pickles": 1.0, "watch": 2.0}[who])

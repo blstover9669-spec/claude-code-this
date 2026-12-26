@@ -10,10 +10,14 @@ extends Node
 ## the rest (through the host) which game, how far along and where they are;
 ## player 2 tells where they are. Everyone draws it on their own TV.
 ##
-## No stick drift: the stick has to go past DEAD before it counts.
+## No stick drift: the stick has to go past DEAD before it counts. And (build
+## 101) a click on the thumbstick switches to moving with X (left) and A
+## (right): then the stick does nothing at all, and a trigger is the button.
 
 const PKT := 9
-const SIZE := Vector2i(320, 180)
+const SIZE := Vector2i(480, 270)
+## (what's written on it is laid out for this)
+const PAGE := Vector2(320, 180)
 ## this close to the TV to play (m)
 const NEAR := 5.5
 const DEAD := 0.24
@@ -22,14 +26,15 @@ const SEND_EVERY := 1.0 / 15.0
 const DRAW_EVERY := 1.0 / 31.0
 ## someone we haven't heard from for this long is gone
 const GONE := 3.0
-const NAMES := ["PICKLE CATCH", "SHROOM HOP"]
-const HOW := [["stick: run   A: jump", "Catch the pickles, not the peppers!"], ["stick: steer   A on PINK: BIG hop", "Don't fall in the lava!"]]
+const NAMES := ["PICKLE KART", "SPACE BLASTER"]
+const HOW := [["steer", "turbo", "Jars give you turbos. Watch out for the peppers!"], ["fly", "shoot (hold it)", "Shoot everything! A boss is coming..."]]
+const KEYS := ["kart", "blaster"]
 const MENU := 0
 const COUNT := 1
 const PLAY := 2
 const OVER := 3
 const COUNT_TIME := 3.0
-const SOUNDS := ["tv_on", "tv_blip", "tv_jump", "tv_catch", "tv_miss", "tv_over", "tv_win", "tv_music"]
+const SOUNDS := ["tv_on", "tv_blip", "tv_jump", "tv_catch", "tv_miss", "tv_over", "tv_win", "tv_music", "tv_zap", "tv_boom", "tv_turbo", "tv_engine"]
 const HEAD := 36
 
 var main
@@ -67,6 +72,11 @@ var music: AudioStreamPlayer
 var next_draw := 0.0
 var draw_dt := 0.0
 var send_at := 0.0
+## moving with X and A instead of the stick? (kept) and when that last changed
+var by_buttons := false
+var switched_at := -9.0
+var click_was := false
+var engine: AudioStreamPlayer
 var a_was := false
 var b_was := false
 var up_was := 0
@@ -87,13 +97,19 @@ func setup(p_main) -> void:
 	for n in SOUNDS:
 		sfx.streams[n] = MissingSound.of("res://data/sfx/%s.ogg" % n)
 	for i in range(2):
-		best[i] = int(main.profile.get_value("tv", "best%d" % i, 0))
+		best[i] = int(main.profile.get_value("tv", KEYS[i], 0))
 	ps = [TVWorlds.fresh(0, false), TVWorlds.fresh(1, false)]
 	music = AudioStreamPlayer.new()
 	music.bus = "Music" if AudioServer.get_bus_index("Music") >= 0 else "Master"
 	music.stream = Sfx.looped(sfx.streams["tv_music"])
 	music.volume_db = -60.0
 	add_child(music)
+	by_buttons = bool(main.profile.get_value("tv", "xa", false))
+	engine = AudioStreamPlayer.new()
+	engine.bus = "Sfx" if AudioServer.get_bus_index("Sfx") >= 0 else "Master"
+	engine.stream = Sfx.looped(sfx.streams["tv_engine"])
+	engine.volume_db = -60.0
+	add_child(engine)
 
 
 ## Are the stick and buttons the TV's right now? (Then no other menu hears them.)
@@ -125,14 +141,18 @@ static func dead(v: Vector2) -> Vector2:
 
 func _read() -> Dictionary:
 	if not fake.is_empty():
-		return {"stick": dead(fake.get("stick", Vector2.ZERO)), "a": bool(fake.get("a", false)), "b": bool(fake.get("b", false))}
+		return _means(fake.get("stick", Vector2.ZERO), bool(fake.get("x", false)), bool(fake.get("a", false)), bool(fake.get("b", false)),
+			bool(fake.get("trigger", false)), bool(fake.get("click", false)))
 	if main.mode == "desktop":
 		var v := Vector2((1.0 if main._key2(KEY_D, KEY_RIGHT) else 0.0) - (1.0 if main._key2(KEY_A, KEY_LEFT) else 0.0),
 			(1.0 if main._key2(KEY_W, KEY_UP) else 0.0) - (1.0 if main._key2(KEY_S, KEY_DOWN) else 0.0))
-		return {"stick": v, "a": main._key2(KEY_SPACE, KEY_ENTER), "b": main._key2(KEY_BACKSPACE, KEY_Q)}
+		return {"stick": v, "a": main._key2(KEY_SPACE, KEY_ENTER), "b": main._key2(KEY_BACKSPACE, KEY_Q), "go": main._key2(KEY_SPACE, KEY_ENTER), "click": false}
 	var stick := Vector2.ZERO
 	var a := false
 	var b := false
+	var x := false
+	var trigger := false
+	var click := false
 	for h in player.hands:
 		var c: XRController3D = h.controller
 		if c == null:
@@ -140,10 +160,22 @@ func _read() -> Dictionary:
 		var v := c.get_vector2("primary")
 		if v.length() > stick.length():
 			stick = v
+		trigger = trigger or c.get_float("trigger") > 0.55
+		click = click or c.is_button_pressed(&"primary_click")
 		if h.side == 1:
 			a = a or c.is_button_pressed(&"ax_button")
 			b = b or c.is_button_pressed(&"by_button")
-	return {"stick": dead(stick), "a": a, "b": b}
+		else:
+			x = x or c.is_button_pressed(&"ax_button")
+	return _means(stick, x, a, b, trigger, click)
+
+
+## What the buttons mean now. "a": the game's button (A, or with X and A
+## moving you a trigger); "go": what starts it all (A or a trigger, always).
+func _means(stick: Vector2, x: bool, a: bool, b: bool, trigger: bool, click: bool) -> Dictionary:
+	if by_buttons and me >= 0:
+		return {"stick": Vector2((1.0 if a else 0.0) - (1.0 if x else 0.0), 0.0), "a": trigger, "b": b, "go": a or trigger, "click": click}
+	return {"stick": dead(stick), "a": a or trigger, "b": b, "go": a or trigger, "click": click}
 
 
 # ================================================================= every frame
@@ -160,6 +192,11 @@ func update(dt: float, now: float) -> void:
 	var inp := _read()
 	var a_tap: bool = inp["a"] and not a_was
 	var b_tap: bool = inp["b"] and not b_was
+	if inp["click"] and not click_was and me >= 0:
+		_switch()
+	click_was = inp["click"]
+	if me >= 0 and me < ps.size():
+		ps[me]["hold"] = inp["a"]
 	a_was = inp["a"]
 	b_was = inp["b"]
 	if me < 0:
@@ -186,10 +223,20 @@ func update(dt: float, now: float) -> void:
 	_unhush()
 
 
+## A click on the thumbstick: X and A move you, or the stick does again.
+func _switch() -> void:
+	by_buttons = not by_buttons
+	switched_at = clock
+	a_was = true
+	main.profile.set_value("tv", "xa", by_buttons)
+	main.profile.save(main.profile_path)
+	sound("tv_catch", 0.7, 1.3 if by_buttons else 0.9)
+
+
 func _unhush() -> void:
 	if hush and me < 0:
 		var i := _read()
-		if not i["a"] and not i["b"]:
+		if not i["go"] and not i["b"]:
 			hush = false
 
 
@@ -309,8 +356,6 @@ func _run(dt: float, stick: Vector2, a: bool, b: bool) -> void:
 				sound("tv_win", 0.35, 1.5)
 			_play_mine(0, stick, a, dt)
 			if screen == PLAY:
-				if world is TVWorlds.Catch:
-					(world as TVWorlds.Catch).land(ps, gt, true)
 				var w := world.verdict(ps, gt)
 				if w >= 0:
 					_over(w)
@@ -357,7 +402,7 @@ func _round(g: int, s: int, t: bool) -> void:
 	winner = -1
 	new_best = false
 	ps = [TVWorlds.fresh(0, t), TVWorlds.fresh(1, t)]
-	_set_world(["catch", "hop"][g])
+	_set_world(KEYS[g])
 	world.begin(s, t)
 
 
@@ -374,10 +419,10 @@ func _over(w: int) -> void:
 	new_best = false
 	if me >= 0 and not two:
 		var s := int(ps[0]["score"])
-		if s > int(best[game]):
+		if s > 0 and world.better(s, int(best[game])):
 			best[game] = s
 			new_best = true
-			main.profile.set_value("tv", "best%d" % game, s)
+			main.profile.set_value("tv", KEYS[game], s)
 			main.profile.save(main.profile_path)
 	sound("tv_win" if new_best or w == 0 or w == 1 else "tv_over", 0.8)
 
@@ -513,7 +558,7 @@ func _take(i: int, b: PackedByteArray) -> void:
 	var p: Dictionary = ps[i]
 	for k in [["x", 16], ["y", 20], ["vx", 24], ["vy", 32]]:
 		var f := b.decode_float(int(k[1]))
-		if is_nan(f) or absf(f) > 100.0:
+		if is_nan(f) or absf(f) > 20000.0:
 			return
 		p[k[0]] = f
 	if bool(p["alive"]) and (b[6] & 1) == 0:
@@ -524,16 +569,13 @@ func _take(i: int, b: PackedByteArray) -> void:
 	p["stun"] = 0.2 if (b[6] & 2) != 0 else 0.0
 	p["big"] = (b[6] & 8) != 0
 	p["hearts"] = b[5]
-	var s := b.decode_u16(28)
-	if s > int(p["score"]):
-		p["squash"] = 1.0
-	p["score"] = s
+	p["score"] = b.decode_u16(28)
 	var n := mini(int(b[31]), (b.size() - HEAD) / 2)
 	var ids := []
 	for k in range(n):
 		ids.append(b.decode_u16(HEAD + k * 2))
-	if world is TVWorlds.Catch and screen != MENU:
-		(world as TVWorlds.Catch).took(i, ids)
+	if world != null and screen != MENU:
+		world.took(i, ids)
 
 
 ## Everyone but you glides on between their news.
@@ -541,24 +583,8 @@ func _glide(dt: float) -> void:
 	for i in range(2):
 		if i == me:
 			continue
-		var p: Dictionary = ps[i]
-		if game == 0:
-			p["x"] = clampf(float(p["x"]) + float(p["vx"]) * dt, -TVWorlds.Catch.HALF, TVWorlds.Catch.HALF)
-			if float(p["y"]) > 0.0 or float(p["vy"]) > 0.0:
-				p["vy"] = float(p["vy"]) - 20.0 * dt
-				p["y"] = maxf(0.0, float(p["y"]) + float(p["vy"]) * dt)
-		elif bool(p["alive"]):
-			p["x"] = clampf(float(p["x"]) + float(p["vx"]) * dt, -TVWorlds.Hop.SIDE, TVWorlds.Hop.SIDE)
-			# (how high they are goes with the time, the same for everyone)
-			if world is TVWorlds.Hop and gt > 0.0:
-				var r := int(p["score"])
-				var hop := world as TVWorlds.Hop
-				var to := r + (2 if bool(p["big"]) else 1)
-				var t0 := float(hop.row(r)["t"])
-				var f := clampf((gt - t0) / maxf(0.01, float(hop.row(to)["t"]) - t0), 0.0, 1.0)
-				p["y"] = 4.0 * (2.3 if bool(p["big"]) else 0.95) * f * (1.0 - f)
-		else:
-			p["sink"] = float(p["sink"]) + dt
+		if world != null and gt > 0.0:
+			world.glide(ps[i], dt, gt)
 
 
 # ==================================================================== the TV
@@ -569,7 +595,7 @@ func _set_world(kind: String) -> void:
 	_make_view()
 	if world:
 		world.queue_free()
-	world = {"menu": TVWorlds.Menu, "catch": TVWorlds.Catch, "hop": TVWorlds.Hop}[kind].new()
+	world = {"menu": TVWorlds.Menu, "kart": TVWorlds.Kart, "blaster": TVWorlds.Blaster}[kind].new()
 	world_kind = kind
 	vp.add_child(world)
 	world.setup(self, cam, env)
@@ -582,6 +608,7 @@ func _make_view() -> void:
 	vp.size = SIZE
 	vp.own_world_3d = true
 	vp.audio_listener_enable_3d = false
+	vp.msaa_3d = Viewport.MSAA_2X
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	main.vents.hall.add_child(vp)
 	var we := WorldEnvironment.new()
@@ -601,12 +628,13 @@ func _make_view() -> void:
 	sun.light_energy = 0.95
 	vp.add_child(sun)
 	cam = Camera3D.new()
-	cam.far = 120.0
+	cam.far = 260.0
 	vp.add_child(cam)
 	cam.current = true
 	hud = GameUI.Canvas.new()
 	hud.painter = _paint
-	hud.size = Vector2(SIZE)
+	hud.size = PAGE
+	hud.scale = Vector2(SIZE) / PAGE
 	vp.add_child(hud)
 	main.vents.show_live(false, vp.get_texture())
 
@@ -615,8 +643,6 @@ func _draw_step(dt: float) -> void:
 	_glide(dt)
 	if screen == MENU:
 		_set_world("menu")
-	if me != 0 and world is TVWorlds.Catch and screen == PLAY:
-		(world as TVWorlds.Catch).land(ps, gt, false)
 	draw_dt += dt
 	if clock < next_draw or world == null:
 		return
@@ -636,13 +662,36 @@ func _text(c: Control, s: String, at: Vector2, size: int, color: Color, wide := 
 ## The letter on a round button (A blue, B green, like the controller's).
 func _key(c: Control, k: String, at: Vector2) -> void:
 	c.draw_circle(at, 8.5, Color(0.06, 0.03, 0.12))
-	c.draw_circle(at, 7.0, Color("#2f55e0") if k == "A" else Color("#1c9a56"))
-	c.draw_string(font, at + Vector2(-8, 4), k, HORIZONTAL_ALIGNMENT_CENTER, 16, 11, Color.WHITE)
+	c.draw_circle(at, 7.0, {"A": Color("#2f55e0"), "B": Color("#1c9a56"), "X": Color("#d9562b")}.get(k, Color("#5a5273")))
+	c.draw_string(font, at + Vector2(-8, 4), k, HORIZONTAL_ALIGNMENT_CENTER, 16, 11 if k.length() == 1 else 6, Color.WHITE)
+
+
+## The button that plays, fires and goes on: A, or with X and A moving you a
+## trigger.
+func _go_key() -> String:
+	return "TRIG" if by_buttons and me >= 0 else "A"
+
+
+## "X A steer   A turbo", from x on.
+func _how(c: Control, y: float) -> void:
+	var x := 14.0
+	if by_buttons and me >= 0:
+		_key(c, "X", Vector2(x, y))
+		_key(c, "A", Vector2(x + 19, y))
+		x += 31.0
+	else:
+		_text(c, "STICK", Vector2(x - 6, y + 4), 10, Color("#ffd43b"), 0.0, 4)
+		x += 31.0
+	_text(c, HOW[game][0], Vector2(x, y + 4), 10, Color.WHITE, 0.0, 4)
+	x += 36.0
+	_key(c, _go_key(), Vector2(x, y))
+	_text(c, HOW[game][1], Vector2(x + 12, y + 4), 10, Color.WHITE, 0.0, 4)
+	_text(c, "click the stick: " + ("use the STICK" if by_buttons and me >= 0 else "move with X / A"), Vector2(160, y + 4), 9, Color("#d6c8ff"), 156, 4)
 
 
 func _paint(c: Control) -> void:
-	var w := float(SIZE.x)
-	var h := float(SIZE.y)
+	var w := PAGE.x
+	var h := PAGE.y
 	var p1: Color = (TVWorlds.COLORS[0] as Color).lightened(0.35)
 	var p2: Color = (TVWorlds.COLORS[1] as Color).lightened(0.25)
 	match screen:
@@ -650,35 +699,24 @@ func _paint(c: Control) -> void:
 			_text(c, "PICK A GAME", Vector2(0, 27), 21, Color("#ffd43b"), w)
 			for i in range(2):
 				var x := 8.0 if i == 0 else w * 0.5 + 8.0
-				_text(c, NAMES[i], Vector2(x, 146), 17 if i == game else 13, Color.WHITE if i == game else Color("#a78fd6"), w * 0.5 - 16.0)
-			_text(c, HOW[game][0], Vector2(0, 160), 10, Color("#d6c8ff"), w, 4)
-			_key(c, "A", Vector2(16, 170))
-			_text(c, "PLAY", Vector2(28, 174), 11, Color.WHITE)
-			_key(c, "B", Vector2(w - 50, 170))
-			_text(c, "STOP", Vector2(w - 38, 174), 11, Color.WHITE)
+				_text(c, NAMES[i], Vector2(x, 141), 17 if i == game else 13, Color.WHITE if i == game else Color("#a78fd6"), w * 0.5 - 16.0)
+			_how(c, 157.0)
+			_key(c, _go_key(), Vector2(16, 172))
+			_text(c, "PLAY", Vector2(28, 176), 11, Color.WHITE)
+			_key(c, "B", Vector2(w - 50, 172))
+			_text(c, "STOP", Vector2(w - 38, 176), 11, Color.WHITE)
 			var blink := fmod(clock, 1.0) < 0.65
 			if int(slots[1]) >= 0:
-				_text(c, "2 PLAYERS", Vector2(0, 175), 12, p2, w)
+				_text(c, "2 PLAYERS", Vector2(0, 177), 12, p2, w)
 			elif blink:
-				_text(c, "PLAYER 2: PRESS A", Vector2(0, 175), 10, p2, w)
+				_text(c, "PLAYER 2: PRESS A", Vector2(0, 177), 10, p2, w)
 		_:
-			if game == 0:
-				_score(c, 0, p1, 6.0)
-				if two:
-					_score(c, 1, p2, w - 96.0)
-				else:
-					for k in range(TVWorlds.HEARTS):
-						_heart(c, Vector2(w - 16 - k * 20, 16), k < int(ps[0]["hearts"]))
-			else:
-				_text(c, ("P1  " if two else "") + str(int(ps[0]["score"])), Vector2(8, 24), 22, p1)
-				if two:
-					_text(c, "P2  " + str(int(ps[1]["score"])), Vector2(w - 78, 24), 22, p2)
-				else:
-					_text(c, "BEST " + str(best[1]), Vector2(w - 88, 20), 13, Color("#ffd43b"))
+			if world != null and screen != COUNT:
+				world.paint(c, ps, gt, me, w, h)
 	if screen == COUNT:
 		_text(c, str(maxi(1, ceili(-gt))), Vector2(0, 112), 74, Color("#ffd43b"), w, 12)
-		_text(c, HOW[game][1], Vector2(0, 146), 13, Color.WHITE, w)
-		_text(c, "FIRST TO %d WINS" % TVWorlds.GOAL if two and game == 0 else ("FIRST TO FALL LOSES" if two else HOW[game][0]), Vector2(0, 164), 11, Color("#d6c8ff"), w)
+		_text(c, HOW[game][2] if not two else ("FIRST ACROSS THE LINE WINS!" if game == 0 else "MOST POINTS WINS!"), Vector2(0, 136), 12, Color.WHITE, w)
+		_how(c, 152.0)
 	elif screen == PLAY and gt < 0.8:
 		_text(c, "GO!", Vector2(0, 108), 58, Color("#8ce99a"), w, 12)
 	elif screen == OVER:
@@ -688,24 +726,21 @@ func _paint(c: Control) -> void:
 			t = TVWorlds.NAMES[winner] + " WINS!"
 			col = p1 if winner == 0 else p2
 		elif winner == 3:
-			t = "GAME OVER"
-			col = Color("#ff8787")
+			t = world.headline(ps[0]) if world != null else "GAME OVER"
+			col = Color("#ff8787") if t == "GAME OVER" else Color("#ffd43b")
 		_text(c, t, Vector2(0, 84), 32, col, w, 9)
 		if winner == 3:
-			_text(c, "SCORE %d" % int(ps[0]["score"]) + ("   NEW BEST!" if new_best else "   BEST %d" % int(best[game])), Vector2(0, 112), 17, Color("#ffd43b"), w)
-		_key(c, "A", Vector2(w * 0.5 - 62, 146))
+			_text(c, world.reads(int(ps[0]["score"])) + ("   NEW BEST!" if new_best else "   BEST " + world.reads(int(best[game]))), Vector2(0, 112), 17, Color.WHITE, w)
+		_key(c, _go_key(), Vector2(w * 0.5 - 62, 146))
 		_text(c, "AGAIN", Vector2(w * 0.5 - 50, 150), 12, Color.WHITE)
 		_key(c, "B", Vector2(w * 0.5 + 22, 146))
 		_text(c, "MENU", Vector2(w * 0.5 + 34, 150), 12, Color.WHITE)
+	if clock - switched_at < 2.4 and me >= 0:
+		c.draw_rect(Rect2(40, 40, w - 80, 34), Color(0.06, 0.03, 0.12, 0.86))
+		_text(c, "X AND A MOVE YOU NOW" if by_buttons else "THE STICK MOVES YOU NOW", Vector2(0, 56), 15, Color("#8ce99a"), w, 4)
+		_text(c, "the stick does nothing, the trigger is the button" if by_buttons else "click it again for X and A", Vector2(0, 69), 9, Color.WHITE, w, 3)
 	if clock - joined_at < 2.5 and int(slots[1]) >= 0:
 		_text(c, "PLAYER 2 JOINED!", Vector2(0, 60), 22, p2, w, 8)
-
-
-## PICKLE CATCH: a jar and how many are in it.
-func _score(c: Control, i: int, col: Color, x: float) -> void:
-	var s := int(ps[i]["score"])
-	_text(c, "P%d" % (i + 1) if two else "SCORE", Vector2(x, 14), 11, col)
-	_text(c, str(s) + ("/%d" % TVWorlds.GOAL if two else ""), Vector2(x, 36), 23, col)
 
 
 func _heart(c: Control, at: Vector2, full: bool) -> void:
@@ -733,6 +768,22 @@ func _music_step(dt: float) -> void:
 			want -= 8.0
 	if want > -55.0 and not music.playing:
 		music.play()
+	music.pitch_scale = [1.0, 1.08, 0.86][0 if screen == MENU else game + 1]
 	music.volume_db = lerpf(music.volume_db, want, minf(1.0, dt * 5.0))
+	_engine_step(dt, want)
 	if want <= -55.0 and music.playing and music.volume_db < -45.0:
 		music.stop()
+
+
+## The kart you're watching: its engine goes up and down with its speed.
+func _engine_step(dt: float, near: float) -> void:
+	var want := -60.0
+	if on and game == 0 and (screen == PLAY or screen == COUNT) and near > -55.0 and not ps.is_empty():
+		var v := clampf(float(ps[maxi(me, 0)]["vy"]) / TVWorlds.Kart.TOP, 0.0, 1.6)
+		want = near - 1.0 + v * 2.0
+		engine.pitch_scale = lerpf(engine.pitch_scale, 0.7 + v * 0.75, minf(1.0, dt * 8.0))
+		if not engine.playing:
+			engine.play()
+	engine.volume_db = lerpf(engine.volume_db, want, minf(1.0, dt * 8.0))
+	if engine.playing and engine.volume_db < -50.0:
+		engine.stop()
