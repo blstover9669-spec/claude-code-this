@@ -1,7 +1,7 @@
 class_name NewBoards
 extends RefCounted
 ## (build 89) What the scoreboard with its buttons, the SERVERS board and the
-## mirror look like in the mushroom house of the new map: mushroom posts,
+## mirror look like in the mushroom house: mushroom posts,
 ## round wood, glowing bulbs, letters that stick out. Everything here is only
 ## the frames; what's on them is GameUI's, ServerBoard's and Mirror's.
 ## (From the spot on the wall behind them: x along the wall, y up, z into the
@@ -126,7 +126,7 @@ static func letters(parent: Node3D, font: Font, parts: Array, wide: float, c: Ve
 		mi.mesh = q[0]
 		mi.scale = Vector3.ONE * k
 		mi.position = Vector3((float(q[3]) - x * 0.5 - bb.position.x) * k, -(bb.position.y + bb.size.y * 0.5) * k, 0)
-		var m := XmasEnd._shader(XmasEnd.WORDS_SHADER)
+		var m := StartTitle._shader(StartTitle.WORDS_SHADER)
 		m.set_shader_parameter("front", q[2])
 		m.set_shader_parameter("side", (q[2] as Color).darkened(0.55))
 		m.set_shader_parameter("high", bb.size.y)

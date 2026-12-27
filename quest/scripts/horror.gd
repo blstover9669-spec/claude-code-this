@@ -253,7 +253,7 @@ func _apply_dark() -> void:
 	level.sun.light_energy = lerpf(saved["sun"], 0.07, k)
 	level.sky_fill.light_energy = lerpf(saved["fill"], 0.04, k)
 	level.ground_fill.light_energy = lerpf(saved["ground"], 0.0, k)
-	# (build 90) the new map's lamps go out
+	# (build 90) the lamps go out
 	Level.set_lamps(level.night * (1.0 - k))
 	level.sea_mat.albedo_color = (saved["sea"] as Color).lerp(Color.BLACK, k)
 	# the sky itself fades out to pitch black

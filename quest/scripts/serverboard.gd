@@ -18,12 +18,8 @@ const SMALL := 0.00072
 const INK := Color("#2a1640")
 const KEYS := [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["DEL", "0", "OK"]]
 
-## (build 89) the new map's look: its own frame (NewBoards), sea-green, bigger
-## buttons (set before setup())
-var new_look := false
 ## the face's color, and with the new look
-const FACE := Color("#1c1034")
-const NEW_FACE := Color("#0d3b45")
+const FACE := Color("#0d3b45")
 var net: Net
 var player: VRPlayer
 var sfx: Sfx
@@ -60,32 +56,26 @@ func setup(p_net: Net, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> voi
 	face = Node3D.new()
 	face.position = Vector3(0, FACE_Y, 0)
 	add_child(face)
-	if new_look:
-		NewBoards.servers(self)
-	else:
-		for sx in [-1.0, 1.0]:
-			_box(self, Vector3(0.12, FACE_Y + H * 0.5 + 0.15, 0.12), Vector3(sx * (W * 0.5 + 0.08), (FACE_Y + H * 0.5 + 0.15) * 0.5, -0.05), wood)
-		_box(face, Vector3(W + 0.1, H + 0.1, 0.05), Vector3(0, 0, -0.06), wood)
+	NewBoards.servers(self)
 	# V2.0: the board's face glows a little lighter at the top, with a rim
 	face_mat = ShaderMaterial.new()
 	var fsh := Shader.new()
 	fsh.code = GameUI.PANEL_SHADER
 	face_mat.shader = fsh
-	face_mat.set_shader_parameter("color", NEW_FACE if new_look else FACE)
-	if new_look:
-		face_mat.set_shader_parameter("rim", Vector3(0.38, 0.92, 0.85))
+	face_mat.set_shader_parameter("color", FACE)
+	face_mat.set_shader_parameter("rim", Vector3(0.38, 0.92, 0.85))
 	face_mat.set_shader_parameter("size", Vector2(W, H))
 	_box(face, Vector3(W, H, 0.04), Vector3(0, 0, -0.02), face_mat)
 	title = _label(face, "SERVERS", 0.0042, Vector3(0, H * 0.5 - 0.1, 0.005), Color("#ffd166"))
-	status_label = _label(face, "", 0.00105, Vector3(0, H * 0.5 - 0.19, 0.005), Color("#d8fff8") if new_look else Color("#e9d9ff"))
+	status_label = _label(face, "", 0.00105, Vector3(0, H * 0.5 - 0.19, 0.005), Color("#d8fff8"))
 	status_label.width = 1400
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	# (build 90: on the new board the two small lines at the bottom lay on top of
 	# each other and on its rim: a bit smaller, further apart, the buttons higher)
-	var low := BOTTOM_Y + (0.05 if new_look else 0.0)
-	net_label = _label(face, "", SMALL if new_look else 0.00085, Vector3(0, -0.512 if new_look else -H * 0.5 + 0.08, 0.005), Color("#b9a8e0") if new_look else Color("#9f8cc9"))
-	pf_label = _label(face, "", SMALL if new_look else 0.00085, Vector3(0, -0.572 if new_look else -H * 0.5 + 0.03, 0.005), PlayFab.YELLOW)
+	var low := BOTTOM_Y + 0.05
+	net_label = _label(face, "", SMALL, Vector3(0, -0.512, 0.005), Color("#b9a8e0"))
+	pf_label = _label(face, "", SMALL, Vector3(0, -0.572, 0.005), PlayFab.YELLOW)
 	info_label = _label(face, "", 0.0021, Vector3(0, 0.03, 0.005), Color("#cbb8f0"))
 	info_label.width = 700
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -169,7 +159,7 @@ func refresh() -> void:
 	var left := roles.ban_left()
 	info_label.pixel_size = 0.0021
 	info_label.position.y = 0.03
-	face_mat.set_shader_parameter("color", Color("#4a0b10") if left > 0.0 else (NEW_FACE if new_look else FACE))
+	face_mat.set_shader_parameter("color", Color("#4a0b10") if left > 0.0 else FACE)
 	if left > 0.0:
 		for id in buttons:
 			_show(id, false)
@@ -201,9 +191,9 @@ func refresh() -> void:
 			pf_label.text = ""
 		return
 	title.text = "SERVERS"
-	title.pixel_size = 0.0034 if new_look else 0.0042
-	title.position.y = H * 0.5 - (0.115 if new_look else 0.1)
-	status_label.position.y = H * 0.5 - (0.225 if new_look else 0.19)
+	title.pixel_size = 0.0034
+	title.position.y = H * 0.5 - 0.115
+	status_label.position.y = H * 0.5 - 0.225
 	title.modulate = Color("#ffd166")
 	var online := net.in_room()
 	var busy := net.mode == Net.JOINING or (net.mode == Net.HOSTING and not online)
@@ -270,7 +260,7 @@ func refresh() -> void:
 			var mode_txt: String = r["mode"] + (" (playing)" if str(r.get("st", "")) != "" else "")
 			var lab := "%s  ·  %s  ·  %d/%d" % [r["name"], mode_txt, r["n"], r["max"]]
 			if not Net.same_version(r["v"]):
-				lab += "  ·  other map" if Net.other_map(r["v"]) else "  ·  other version"
+				lab += "  ·  other version"
 			elif full:
 				lab += "  ·  FULL"
 			buttons["r%d" % i]["label"].text = lab
@@ -290,7 +280,7 @@ func show_playfab() -> void:
 	pf_label.text = playfab.board_text()
 	pf_label.modulate = playfab.board_color()
 	var tw := font.get_string_size(pf_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pf_label.font_size).x
-	pf_label.pixel_size = minf(SMALL if new_look else 0.00085, (W - (0.2 if new_look else 0.12)) / maxf(tw, 1.0))
+	pf_label.pixel_size = minf(SMALL, (W - 0.2) / maxf(tw, 1.0))
 
 
 func update(dt: float, now: float) -> void:

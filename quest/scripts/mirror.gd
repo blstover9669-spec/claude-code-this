@@ -127,7 +127,7 @@ func setup(size: Vector2, wood: Color, stereo: bool) -> void:
 	var wm := Level.lambert(wood)
 	var back := Level.lambert(wood.darkened(0.35))
 	if new_look:
-		# (build 89: the new map's, an arch with leaves and mushrooms)
+		# (build 89: the map's, an arch with leaves and mushrooms)
 		glass.mesh = NewBoards.arch_glass(half)
 		if framed:
 			NewBoards.mirror(self, half)
@@ -137,24 +137,6 @@ func setup(size: Vector2, wood: Color, stereo: bool) -> void:
 	_box(Vector3(bar, size.y, 0.08), Vector3(-half.x - bar * 0.5, 0, -0.01), wm)
 	_box(Vector3(bar, size.y, 0.08), Vector3(half.x + bar * 0.5, 0, -0.01), wm)
 	_box(Vector3(size.x + 0.02, size.y + 0.02, 0.03), Vector3(0, 0, -0.035), back)
-
-
-## Wooden feet down to the ground `drop` metres below the glass's lower edge.
-func add_feet(drop: float, wood: Color) -> void:
-	var wm := Level.lambert(wood.darkened(0.15))
-	for s in [-1.0, 1.0]:
-		_box(Vector3(0.12, drop, 0.12), Vector3(s * (half.x - 0.1), -half.y - drop * 0.5, -0.02), wm)
-		_box(Vector3(0.2, 0.06, 0.42), Vector3(s * (half.x - 0.1), -half.y - drop + 0.03, -0.02), wm)
-
-
-## A matching solid so hands can push on it (and bots walk around it).
-func add_collider(phys: Phys, drop: float) -> int:
-	var bar := 0.085
-	var hy := half.y + bar * 0.5 + drop * 0.5
-	# front face 1 cm proud of the glass, so a hand on it meets its reflection
-	var center := global_transform * Vector3(0, (bar - drop) * 0.5, -0.04)
-	collider = phys.add_box(center, Vector3(half.x + bar, hy, 0.05), global_transform.basis, "wood")
-	return collider
 
 
 func _box(size: Vector3, pos: Vector3, m: Material) -> void:

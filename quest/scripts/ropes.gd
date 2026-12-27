@@ -18,15 +18,8 @@ const RADIUS := 0.048
 ## around you, not through your eyes): how far it stays from their centres
 const HEAD_PUSH := 0.2 + RADIUS
 const BODY_PUSH := 0.26 + RADIUS
-## anchor (under a branch end or the cap), rope length
-## (build 89: the new map has its own, put here instead)
-static var ROPES := [
-	[Vector3(-9.59, 7.75, -9.01), 5.45],
-	[Vector3(11.59, 7.07, -9.29), 4.87],
-	[Vector3(-13.16, 6.3, 6.53), 4.2],
-	[Vector3(13.69, 6.78, 7.31), 4.43],
-	[Vector3(0.0, 6.9, 1.0), 5.3],
-]
+## anchor (under a branch end or the cap), rope length: the map says
+static var ROPES := []
 
 var player: VRPlayer
 var phys: Phys
@@ -83,7 +76,7 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx) -> void:
 	sfx = p_sfx
 	vine = Level.lambert(Color("#7a5532"))
 	knot_mat = Level.lambert(Color("#5e3f22"))
-	if get_parent() is Level and (get_parent() as Level).map == "new":
+	if get_parent() is Level:
 		_of(get_parent())
 	defs = ROPES.duplicate(true)
 	for r in range(defs.size()):
@@ -95,23 +88,6 @@ static func _of(lv: Level) -> void:
 	ROPES = []
 	for r in lv.data["places"]["ropes"]:
 		ROPES.append([Vector3(r[0], r[1], r[2]), float(r[3])])
-
-
-## (build 89) The new map's ropes in place of the old one's.
-func map_changed(lv: Level) -> void:
-	_let_go_all(false)
-	for list in segs:
-		for n in list:
-			(n as Node).queue_free()
-	segs = []
-	pts = []
-	old = []
-	hooks = []
-	_of(lv)
-	defs = ROPES.duplicate(true)
-	for r in range(defs.size()):
-		_build_rope(r, Vector3.DOWN)
-	_draw()
 
 
 ## A rope's points (laid out from its anchor toward `dir`) and its pieces.

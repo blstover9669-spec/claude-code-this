@@ -123,24 +123,6 @@ var hat_vc: Material
 func wear_christmas(hat_mesh: Mesh, _mouth_mesh: Mesh) -> void:
 	hat_plain = hat_node.mesh
 	Level.put_hat(hat_node, hat_mesh, hat_vc)
-
-
-## (build 84) Their usual hat again.
-func take_off_christmas() -> void:
-	if hat_plain:
-		Level.put_hat(hat_node, hat_plain, hat_vc)
-		hat_plain = null
-
-
-## (build 91) The new map's hats are on now: theirs too.
-func new_hats(meshes: Dictionary) -> void:
-	var m: Mesh = meshes.get("hatonly_" + hat)
-	if m == null:
-		return
-	if hat_plain:
-		hat_plain = m
-	else:
-		Level.put_hat(hat_node, m, hat_vc)
 var shadow_at := 0.0
 var shadow_y := -100.0
 var last_chirp := 0.0
@@ -294,21 +276,6 @@ func set_status_look(kind: String) -> void:
 		limb_mat.albedo_color = Horror.MONSTER * 0.85 if monster else color * 0.72
 	# (V2.5.1) the monster's own body, mouth and claws (see MonsterLook)
 	MonsterLook.apply(body, [eyes, mouth_mi, hat_node], hand_nodes, true, 1.0, monster)
-
-
-## (build 89) Another map: every spot it had in mind was the old one's.
-func new_map() -> void:
-	path = PackedInt32Array()
-	path_idx = 0
-	path_failed = false
-	jump_to = -1
-	flee_node = -1
-	wander_node = -1
-	lava_node = -1
-	avoid_node = -1
-	intent_node = -1
-	approach = -1
-	place_at(nav.random_good())
 
 
 func place_at(node: int) -> void:

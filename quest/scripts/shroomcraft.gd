@@ -1055,7 +1055,7 @@ func update(dt: float, now: float) -> void:
 		main.blink()
 		main.vents._move_to(level.spawn, Vector3(0, 0, -1))
 		return
-	# gone some other way (sent back to the spawn, the ending...): it all goes.
+	# gone some other way (sent back to the spawn...): it all goes.
 	# (Where your head is put this frame: player.head catches up next frame.)
 	var head: Vector3 = player.rig_pos + player.rig_basis * player.head_local
 	if not main.wardrobe.active and not player.room_mode and not holds(head):

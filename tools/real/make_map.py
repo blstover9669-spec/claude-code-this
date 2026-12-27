@@ -2,13 +2,10 @@
 """REAL SCRAMBLE (SteamVR copy): builds the realistic map.
 
 Every tree, rock, mushroom, deck and stone goes exactly where the normal map
-has it (recipe.json, from dump_recipe.mjs), close to its collisions, so it
-climbs the same. Writes <out>.bin/.json, which build_map.gd turns into Godot
-meshes.
-Usage: python3 tools/real/make_map.py <out> [--fast]
-       python3 tools/real/make_map.py <out> --new <dir> [--fast]
-(build 89) --new: the new map (recipe2.json and what tools/map2/run.sh left in
-<dir>); its own things are in new_things.py.
+has it (recipe2.json and what tools/map2/run.sh left in <dir>), close to its
+collisions, so it climbs the same. Writes <out>.bin/.json, which build_map.gd
+turns into Godot meshes. The map's own things are in new_things.py.
+Usage: python3 tools/real/make_map.py <out> --new <dir> [--fast]
 """
 import json
 import os
@@ -25,8 +22,10 @@ Q = os.path.join(HERE, "../../quest/data/")
 OUT = sys.argv[1]
 FAST = "--fast" in sys.argv
 NEW = sys.argv[sys.argv.index("--new") + 1] if "--new" in sys.argv else os.environ.get("REAL_NEW", "")
-R = json.load(open(HERE + ("/recipe2.json" if NEW else "/recipe.json")))
-LV = json.load(open(Q + ("level2.json" if NEW else "level.json")))
+if not NEW:
+    sys.exit("which map? --new <work dir of tools/map2/run.sh>")
+R = json.load(open(HERE + "/recipe2.json"))
+LV = json.load(open(Q + "level2.json"))
 PL = json.load(open(HERE + "/plants.json"))
 CALLS = R["calls"]
 T0 = time.time()
@@ -109,27 +108,25 @@ STONES = np.array([e["a"][:5] for e in CALLS if e["f"] == "flatStone"])
 BOWL_R, BOWL_H, BOWL_L, WATER_Y = 4.0, 3.15, 0.6, -0.10
 ## (build 93) the new map's is the deep pool you swim in (quest/scripts/pool.gd):
 ## its sides are too steep for the ground's grid, so it's a piece of its own
-if NEW:
-    BOWL_L, BOWL_R, BOWL_H = POND[2:5]
-    WATER_Y = 0.05
+BOWL_L, BOWL_R, BOWL_H = POND[2:5]
+WATER_Y = 0.05
 RIM = np.sqrt(BOWL_R ** 2 - BOWL_H ** 2)
 TREES = [e["a"] for e in CALLS if e["f"] == "tree"]
 ## (the new map) floors on the ground: the house's, and inside the great tree;
 ## the stream over it
 FLOORS = []
 STREAM = None
-if NEW:
-    TREES = TREES + [[e["a"][0], e["a"][1], e["a"][2], 12.6, 2.6, 6.5] for e in CALLS if e["f"] == "greatTree"]
-    FLOORS = [(e["a"][0], e["a"][1], 5.75 if e["f"] == "house" else 1.95) for e in CALLS if e["f"] in ("house", "greatTree")]
-    # (build 94) the stream you swim in: its trench, every 2 cm of its middle
-    # line (x, z, how far along, how deep), and where it's only a thin film on
-    # its way over the island's edge (tools/map2/dig.mjs)
-    from scipy.spatial import cKDTree
-    ST = R["stream"]
-    LINE = np.array(ST["line"])
-    fine = lambda L: np.stack([np.interp(np.linspace(0, len(L) - 1, len(L) * 13), np.arange(len(L)), L[:, k]) for k in range(4)], 1)
-    STREAM, FILM = fine(LINE[:ST["last"] + 1]), fine(LINE[ST["last"] - 1:])
-    STREAM_T, FILM_T = cKDTree(STREAM[:, :2]), cKDTree(FILM[:, :2])
+TREES = TREES + [[e["a"][0], e["a"][1], e["a"][2], 12.6, 2.6, 6.5] for e in CALLS if e["f"] == "greatTree"]
+FLOORS = [(e["a"][0], e["a"][1], 5.75 if e["f"] == "house" else 1.95) for e in CALLS if e["f"] in ("house", "greatTree")]
+# (build 94) the stream you swim in: its trench, every 2 cm of its middle
+# line (x, z, how far along, how deep), and where it's only a thin film on
+# its way over the island's edge (tools/map2/dig.mjs)
+from scipy.spatial import cKDTree
+ST = R["stream"]
+LINE = np.array(ST["line"])
+fine = lambda L: np.stack([np.interp(np.linspace(0, len(L) - 1, len(L) * 13), np.arange(len(L)), L[:, k]) for k in range(4)], 1)
+STREAM, FILM = fine(LINE[:ST["last"] + 1]), fine(LINE[ST["last"] - 1:])
+STREAM_T, FILM_T = cKDTree(STREAM[:, :2]), cKDTree(FILM[:, :2])
 
 
 def xz_(x, z):
@@ -153,14 +150,13 @@ def pond_y(x, z):
     """The bowl's height at (x, z) (above 0 outside it)."""
     dx = np.maximum(np.abs(x - POND[0]) - BOWL_L, 0)
     q = np.hypot(dx, z - POND[1])
-    if NEW:
-        # (outside it: how far away the edge is, as if the ground went up from it)
-        d, k = STREAM_T.query(xz_(x, z))
-        d, dp = d.reshape(np.shape(x)), STREAM[k, 3].reshape(np.shape(x))
-        r = (ST["half"] ** 2 + dp ** 2) / (2 * dp)
-        bed = np.minimum(np.where(q < RIM, BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)), 0.0), np.where(d < ST["half"], r - dp - np.sqrt(np.maximum(r * r - d * d, 0.0)), 0.0))
-        o = np.minimum(pool_out(x, z), pool_dry(x, z) + 0.17)
-        return np.where(bed < 0, bed, 0.35 * np.maximum(o, 0.0) + np.where(o > 2.5, 9.0, 0.0))
+    # (outside it: how far away the edge is, as if the ground went up from it)
+    d, k = STREAM_T.query(xz_(x, z))
+    d, dp = d.reshape(np.shape(x)), STREAM[k, 3].reshape(np.shape(x))
+    r = (ST["half"] ** 2 + dp ** 2) / (2 * dp)
+    bed = np.minimum(np.where(q < RIM, BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)), 0.0), np.where(d < ST["half"], r - dp - np.sqrt(np.maximum(r * r - d * d, 0.0)), 0.0))
+    o = np.minimum(pool_out(x, z), pool_dry(x, z) + 0.17)
+    return np.where(bed < 0, bed, 0.35 * np.maximum(o, 0.0) + np.where(o > 2.5, 9.0, 0.0))
     q = q + 0.10 * perlin(np.stack([x * 0.9, np.full_like(x, 3.3), z * 0.9], -1))
     return BOWL_H - np.sqrt(np.maximum(BOWL_R ** 2 - q * q, 0.0)) + np.where(q > BOWL_R, 9.0, 0.0)
 
@@ -231,12 +227,8 @@ def classic_under(D):
     global _under
     import trimesh
     if _under is None:
-        h = {q["name"]: q for q in json.load(open(Q + "meshes.json"))}["world_solid"]
-        b = open(Q + "meshes.bin", "rb").read()
-        P = np.frombuffer(b, np.float32, h["n"] * 3, h["off"]).reshape(-1, 3).astype(np.float64)
-        s0, n = next(e for e in CALLS if e["f"] == "island")["s"]
-        P = P[s0:s0 + n].reshape(-1, 3, 3)
-        P = P[P.mean(1)[:, 1] < -1.95]
+        # (its triangles, kept from the first map: both had the same island)
+        P = np.load(HERE + "/meadow_under.npy").astype(np.float64)
         # (as a ball: each corner against the perfect bowl)
         C, rad = np.array([0, -1.9, 0.0]), np.array([24 * 0.96, 15, 24 * 0.96])
         q = (P.reshape(-1, 3) - C) / rad
@@ -1287,9 +1279,8 @@ def giant_flower(a, key, rng):
 # ==================================================================== build
 def build():
     global LEAF
-    if NEW:
-        import new_things
-        new_things.load(sys.modules[__name__], NEW)
+    import new_things
+    new_things.load(sys.modules[__name__], NEW)
     regs = 0
     n_leaf = 0
     fars = -1
@@ -1376,8 +1367,7 @@ def pond_things():
     rng = np.random.default_rng(91)
     x, z = POND[0], POND[1]
     wl = np.sqrt(BOWL_R ** 2 - (BOWL_H - WATER_Y) ** 2)
-    if NEW:
-        pool_bed("s0")
+    pool_bed("s0")
     ring = lambda a, k: (x + np.sign(np.cos(a)) * BOWL_L * min(1, abs(np.cos(a)) * 1.6) + np.cos(a) * (wl + k), z + np.sin(a) * (wl + k))
     a = 0.0
     while a < 2 * np.pi:
@@ -1390,27 +1380,24 @@ def pond_things():
         a += (r * 1.5 + rng.uniform(0.0, 0.16)) / (wl + 0.4)
     for _ in range(90):
         an, k = rng.uniform(0, 2 * np.pi), rng.uniform(-1.9, 0.5)
-        if NEW:
-            # (down on the sand, of the stream too)
-            k = -wl + np.sqrt(rng.random()) * wl * 0.62
+        # (down on the sand, of the stream too)
+        k = -wl + np.sqrt(rng.random()) * wl * 0.62
         px, pz = ring(an, k)
         if NEW and _ % 2:
             q = STREAM[rng.integers(0, len(STREAM))]
             px, pz = q[0] + rng.uniform(-0.5, 0.5), q[1] + rng.uniform(-0.5, 0.5)
         r = 0.02 + 0.06 * rng.random() ** 2
         gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
-        if NEW:
-            gy = float(pond_y(np.array([px]), np.array([pz]))[0])
-            if gy > -0.05:
-                continue
+        gy = float(pond_y(np.array([px]), np.array([pz]))[0])
+        if gy > -0.05:
+            continue
         stone_bit(px, gy + r * 0.25, pz, r, "s0", rng, 0.7, 1, moss=0.2)
     # lily pads: notched discs lying on the water, two with a flower
     pads = []
     for k in range(400):
         an, d = rng.uniform(0, 2 * np.pi), np.sqrt(rng.random()) * 0.80
-        if NEW:
-            # (near the sides, out of your way when you swim)
-            d = rng.uniform(0.74, 0.90)
+        # (near the sides, out of your way when you swim)
+        d = rng.uniform(0.74, 0.90)
         px, pz = x + np.cos(an) * d * (wl + BOWL_L), z + np.sin(an) * d * wl
         r = rng.uniform(0.13, 0.25)
         if any(np.hypot(px - q[0], pz - q[1]) < r + q[2] + 0.02 for q in pads) or np.hypot(px - x + 0.3, pz - z) < 0.75:
@@ -1450,13 +1437,12 @@ def pond_things():
     for k in range(46):
         an = 2.2 + rng.normal(0, 0.55)
         px, pz = ring(an, rng.uniform(-0.45, 0.22))
-        if NEW:
-            # (on the bank, behind the stones, in two clumps)
-            while True:
-                q, u, w = ([-15.35, -7.05] if k % 9 < 5 else [-12.75, -4.6]), rng.uniform(0, 6.283), 0.95 * np.sqrt(rng.random())
-                px, pz = q[0] + np.cos(u) * w, q[1] + np.sin(u) * w
-                if 0.30 < float(pool_dry(np.array([px]), np.array([pz]))[0]) < 1.0:
-                    break
+        # (on the bank, behind the stones, in two clumps)
+        while True:
+            q, u, w = ([-15.35, -7.05] if k % 9 < 5 else [-12.75, -4.6]), rng.uniform(0, 6.283), 0.95 * np.sqrt(rng.random())
+            px, pz = q[0] + np.cos(u) * w, q[1] + np.sin(u) * w
+            if 0.30 < float(pool_dry(np.array([px]), np.array([pz]))[0]) < 1.0:
+                break
         gy = float(ground_y(np.array([px]), np.array([pz]), 0)[0])
         h = rng.uniform(0.75, 1.45)
         ln = norm(np.array([rng.normal(0, 0.16), 1.0, rng.normal(0, 0.16)]))

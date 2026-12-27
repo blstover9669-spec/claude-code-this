@@ -30,6 +30,7 @@ signal changed
 ## the SHARK FIN, which older games don't know; 1.18.0, build 83: who plays
 ## through SteamVR, with its logo over their name)
 const PROTO := "1.18.0"
+const OTHER_VERSION := "That room has a different version of the game"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
 const PREFIX := "shroomscramble/v1/"
@@ -427,7 +428,7 @@ func join_room(id: String) -> void:
 	if mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
 	if not same_version(rooms[id]["v"]):
-		_say(why_not(rooms[id]["v"]))
+		_say(OTHER_VERSION)
 		return
 	if int(rooms[id]["n"]) >= int(rooms[id]["max"]):
 		_say("That room is full")
@@ -443,7 +444,7 @@ func watch_room(id: String) -> void:
 	if not main.roles.owner_things() or mode != OFFLINE or not rooms.has(id) or not _can_go_online():
 		return
 	if not same_version(rooms[id]["v"]):
-		_say(why_not(rooms[id]["v"]))
+		_say(OTHER_VERSION)
 		return
 	watching = true
 	mode = JOINING
@@ -828,26 +829,14 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 
 
 ## Is that the same multiplayer version as ours? (older games sent a number)
-## (build 89: and the same map; which one's yours is set by main)
-static var on_new := false
-
-
+## ("-new": on the map since the Christmas ending; an older copy that's still on
+## the one before can't come in.)
 static func my_version() -> String:
-	return PROTO + ("-new" if on_new else "")
+	return PROTO + "-new"
 
 
 static func same_version(v) -> bool:
 	return typeof(v) == TYPE_STRING and v == my_version()
-
-
-## (build 89) The same game, only one of you hasn't been through the Christmas
-## ending yet?
-static func other_map(v) -> bool:
-	return str(v).trim_suffix("-new") == PROTO and not same_version(v)
-
-
-static func why_not(v) -> String:
-	return "That room is on the other map" if other_map(v) else "That room has a different version of the game"
 
 
 ## Pickles or spiritB (no mod rank) in the vents for their board (or in the
@@ -903,7 +892,7 @@ func _on_join_request(msg: Dictionary) -> void:
 	if from == "":
 		return
 	if not same_version(msg.get("v", "")):
-		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": why_not(msg.get("v", ""))})
+		_publish(PREFIX + "p/" + from, {"k": "no", "from": my_id, "why": OTHER_VERSION})
 		return
 	var rejoin := _slot_of_id(from) >= 0
 	if players.size() >= MAX_PLAYERS and not rejoin and not bool(msg.get("w", false)):
@@ -1334,9 +1323,6 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				if netgame:
 					netgame.on_player_joined(s)
 				_send_objects(peer)
-				# (build 84) when our countdown on the scoreboard ends
-				if main.countdown:
-					_send_event(peer, main.countdown.net_event())
 				if not was:
 					print(Net.who_line("Player joined", p["name"], p["color"], pid, p["owner"] or p["pass_owner"]))
 					main.ui.toast(p["name"] + " joined", Color("#7bed9f"))
@@ -1406,7 +1392,6 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		p["pose"] = unpack_pose(pkt, 2)
 		p["vents"] = (pkt[1] & 8) != 0 and (_may_vent(p) or _pickles_in_hall(p))
 		p["ghost"] = (pkt[1] & 16) != 0 and (_may_vent(p) or _may_ghost(p))
-		p["newmap"] = (pkt[1] & 32) != 0
 		if avatars.has(s):
 			avatars[s].push_pose(now, p["pose"])
 
@@ -1492,10 +1477,6 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			"gs", "ge", "wv":
 				if mode == JOINED and netgame:
 					netgame.client_event(ev)
-			"cd":
-				# (build 84) the host's countdown
-				if mode == JOINED and main.countdown:
-					main.countdown.on_host(ev)
 			"cb", "cba", "cbn":
 				# (build 96) ShroomCraft's blocks
 				if mode == JOINED and main.shroomcraft:
@@ -1534,7 +1515,6 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			p["wardrobe"] = (flags & 4) != 0
 			p["vents"] = (flags & 8) != 0
 			p["ghost"] = (flags & 16) != 0
-			p["newmap"] = (flags & 32) != 0
 			p["pose"] = pose
 			if avatars.has(s) and not p["away"]:
 				avatars[s].push_pose(now, pose)
@@ -1627,9 +1607,10 @@ func _send_poses(now: float) -> void:
 	send_at = now + SEND_EVERY
 	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	# 1: AFK, 4: in the wardrobe (2, "quiet", is the host's to say)
-	# 8: in the vents (or under the ground), 16: GHOSTFUZZ, 32: on the new map
+	# 8: in the vents (or under the ground), 16: GHOSTFUZZ, 32: always (builds
+	# up to 102 would hide you without it)
 	var flags := (1 if afk else 0) | (4 if main.wardrobe.active else 0) | (8 if main.vents and main.vents.hidden() else 0) \
-		| (16 if main.vents and main.vents.ghost else 0) | (32 if main.level.map == "new" else 0)
+		| (16 if main.vents and main.vents.ghost else 0) | 32
 	if mode == JOINED:
 		if test_mute or watching:
 			return
@@ -1648,7 +1629,6 @@ func _send_poses(now: float) -> void:
 		players[0]["wardrobe"] = flags & 4 != 0
 		players[0]["vents"] = flags & 8 != 0
 		players[0]["ghost"] = flags & 16 != 0
-		players[0]["newmap"] = flags & 32 != 0
 		var list := []
 		for s in players:
 			if not players[s]["pose"].is_empty():
@@ -1662,7 +1642,7 @@ func _send_poses(now: float) -> void:
 			var p: Dictionary = players[s]
 			b[off] = s
 			b[off + 1] = (1 if p["afk"] else 0) | (2 if (p["away"] or p["afk"]) else 0) | (4 if p.get("wardrobe", false) else 0) \
-				| (8 if p.get("vents", false) else 0) | (16 if p.get("ghost", false) else 0) | (32 if p.get("newmap", false) else 0)
+				| (8 if p.get("vents", false) else 0) | (16 if p.get("ghost", false) else 0) | 32
 			pack_pose(b, off + 2, p["pose"])
 			off += 2 + POSE_BYTES
 		for s in players:
@@ -1806,16 +1786,12 @@ func update(dt: float, now: float) -> void:
 			a.in_vents = vents
 			a.snaps.clear()
 		a.ghosted = p.get("ghost", false)
-		var other: bool = p.has("newmap") and bool(p["newmap"]) != (main.level.map == "new")
-		if other != a.elsewhere:
-			a.elsewhere = other
-			a.snaps.clear()
 		a.set_away(gone or p.get("afk", false) or wardrobe, now, wardrobe)
 		a.update(dt, now)
 		# in the vents: only those in there see them. (Those outside stay where
 		# they are for the vent people too: walled off, but the TV shows them.)
 		# GHOSTFUZZ: nobody sees them.
-		if (vents and not me_vents) or a.ghosted or a.elsewhere:
+		if (vents and not me_vents) or a.ghosted:
 			a.visible = false
 	_fade_step(dt, now)
 	if netgame and in_room():

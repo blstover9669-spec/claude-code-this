@@ -895,7 +895,7 @@ func update_vr(dt: float, now: float) -> void:
 				_bounce(phys.rs_n, phys.rs_impact * 0.8, now, head)
 				bounced = true
 			elif phys.rs_ground:
-				# (build 89: hardly anything stops you on the new map's slide)
+				# (build 89: hardly anything stops you on the slide)
 				var f := maxf(0.0, 1.0 - (0.25 if phys.cmat[phys.rs_ground_col] == "slide" else 9.0) * dt)
 				vel.x *= f
 				vel.z *= f
@@ -1208,7 +1208,7 @@ var desk_was_room := false
 var desk_freeze := false
 ## an owner panel is open: hold the left hand so it shows in front of you
 var desk_panel := false
-## (build 89) on the new map's slide
+## (build 89) on the slide
 var desk_sliding := false
 ## where the hands are drawn (resting hands are drawn bobbing but kept tucked in,
 ## so only a click's reach presses or touches things)

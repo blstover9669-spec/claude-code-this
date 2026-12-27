@@ -4,9 +4,8 @@ extends Node3D
 ## of the normal one. Same places, same collisions, so it climbs the same and
 ## you can play with people who don't have it.
 
-const MAP := "res://data/real/map.scn"
-## (build 89) the new map's (tools/real/make_map.py --new)
-const MAP_NEW := "res://data/real/map2.scn"
+## (tools/real/make_map.py)
+const MAP := "res://data/real/map2.scn"
 
 var main
 var level: Level
@@ -113,7 +112,7 @@ func build() -> void:
 
 ## The map itself, out of its file.
 func _load_map(from: float, share: float) -> void:
-	var file := MAP_NEW if level.map == "new" else MAP
+	var file := MAP
 	ResourceLoader.load_threaded_request(file)
 	var pr := []
 	while true:
@@ -153,7 +152,6 @@ func _load_map(from: float, share: float) -> void:
 
 func _grow_grass() -> void:
 	grass = RealGrass.new()
-	grass.file = "grass2.bin" if level.map == "new" else "grass.bin"
 	add_child(grass)
 	if not "--nograss" in OS.get_cmdline_user_args():
 		await grass.build(small, snowy)
@@ -161,13 +159,13 @@ func _grow_grass() -> void:
 
 
 func _fill_pond() -> void:
-	RealWater.at_map(level.map)
+	RealWater.measure()
 	water = RealWater.new()
 	add_child(water)
 	water.build(small["q1"], level, snowy)
 
 
-## (build 89) The new map's lamps and its campfire really shine.
+## (build 89) The lamps and the campfire really shine.
 var lamps: Array = []
 
 
@@ -175,8 +173,6 @@ func _light_lamps() -> void:
 	for l in lamps:
 		(l[0] as Node).queue_free()
 	lamps = []
-	if level.map != "new":
-		return
 	for q in level.data["places"].get("lamps", []):
 		lamps.append([_lamp(Vector3(q[0], q[1], q[2]), Color(1.0, 0.72, 0.40) if float(q[3]) < 0.5 else Color(0.45, 0.85, 1.0), float(q[5])), 2.4 * float(q[4]), 0.0])
 	for f in level.data.get("fires", []):
@@ -193,45 +189,6 @@ func _lamp(at: Vector3, color: Color, reach: float) -> OmniLight3D:
 	add_child(l)
 	l.global_position = at
 	return l
-
-
-## (build 89) The ending brings the new map (NextMap): this one's real one in
-## place of the old one's, loaded while you see something else. Until it's
-## all there everything's the normal way.
-var changing := false
-
-
-func change_map() -> void:
-	changing = true
-	if shown:
-		show_real(false)
-	for n in [map_root, grass, water, clouds, ropes]:
-		if n:
-			(n as Node).queue_free()
-	map_root = null
-	meshes.clear()
-	objects.clear()
-	moved.clear()
-	small.clear()
-	main.ropes.real = null
-	await _load_map(0.0, 0.0)
-	await _grow_grass()
-	_fill_pond()
-	await get_tree().process_frame
-	clouds = RealClouds.new()
-	add_child(clouds)
-	clouds.build(level)
-	_light_lamps()
-	ropes = RealRopes.new()
-	add_child(ropes)
-	ropes.build(main.ropes, wind_now, mats["rope"])
-	sound.new_trees()
-	for n in [grass, water, clouds, ropes, map_root]:
-		(n as Node3D).visible = false
-	ropes.set_on(false)
-	water.set_deep(false)
-	changing = false
-	print("REAL: the new map")
 
 
 ## (test pictures) --noshadow, --nossao, --time= (seconds since sunrise)
@@ -359,7 +316,6 @@ func show_real(on: bool) -> void:
 	for c in level.get_children():
 		if c is WorldEnvironment:
 			(c as WorldEnvironment).environment = sky.env if on else level.env
-	water.set_deep(on)
 	ropes.set_on(on)
 	if not on:
 		level.set_night(level.night)
@@ -369,28 +325,12 @@ func show_real(on: bool) -> void:
 ## world, dreams, HORROR...): everything's the normal way there.
 func _elsewhere() -> bool:
 	var m = main
-	if changing or (m.xmas_end and m.xmas_end.world_off):
-		return true
 	if m.hollow.active or m.death_dream.owns_sky() or (m.horror and m.horror.owns_sky()):
 		return true
 	if m.mode == "freecam" or m.mode == "attract":
 		return false
 	var h: Vector3 = m.player.head
 	return h.y > 130.0 or absf(h.x) > 260.0 or absf(h.z) > 260.0 or h.y < -600.0
-
-
-## (build 84) The Christmas season just ended: the snow melts off everything,
-## the birds of summer are back, and the ice on the rising sea is lava again.
-func end_christmas() -> void:
-	snowy = false
-	RenderingServer.global_shader_parameter_set("real_snow", 0.0)
-	sky.snowy = false
-	water.snowy = false
-	sound.snowy = false
-	sound.lava.stream = Sfx.looped(MissingSound.of(RealSound.DIR + "lava.ogg"))
-	if sound.on:
-		sound.lava.play()
-	lava_mat.set_shader_parameter("ice", 0.0)
 
 
 ## Everything drawn once from all around, still behind the loading screen (so
@@ -549,8 +489,6 @@ func update(dt: float, cam: Vector3) -> void:
 		show_real(not there)
 	# (your look and everyone's is the real one everywhere)
 	fuzz.update(dt, cam, sky.night)
-	if changing:
-		return
 	sound.update(dt, cam, shown and main.loaded)
 	eat.update(dt)
 	if not shown:

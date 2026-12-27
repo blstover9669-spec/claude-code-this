@@ -1,6 +1,6 @@
 class_name NewLounge
 extends RefCounted
-## (build 89) The vents room on the new map: a cozy cellar under the mushroom
+## (build 89) The vents room: a cozy cellar under the mushroom
 ## house. The same room as ever (where its walls, couches, tables, vents and
 ## boards are, and what's solid), only it looks different: stones and plaster,
 ## wooden beams and roots, toadstool couches, a log bench under the TV.

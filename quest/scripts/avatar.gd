@@ -112,9 +112,6 @@ var base_color := Color.WHITE
 # --- in a round: the same fields a bot has (the host's headset keeps score) ---
 ## the vents: they're in there (hidden unless you are too), DEATH, what they hold
 var in_vents := false
-## (build 89) they're on the other map (one of you hasn't been through the
-## Christmas ending yet): out of sight
-var elsewhere := false
 ## V2.1: they're the Monk (PLAYER MODEL in the Test place)
 var monk: MonkBody
 var monk_on := false
@@ -301,12 +298,6 @@ func _put_on(hat: String) -> void:
 		elif cap_key != "":
 			cap_node = Badges.role_cap(cap_words, cap_col, badge_font, false)
 			body_mesh.add_child(cap_node)
-
-
-## (build 91) The new map's hats are on now: the same hat again, the new one.
-func new_hats() -> void:
-	cap_id = "-"
-	_put_on(hat_id)
 
 
 ## DEATH (ribs, tentacles, sparks) and what's in their right hand (a scythe,

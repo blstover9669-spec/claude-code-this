@@ -723,7 +723,7 @@ void fragment() {
 }
 """
 
-## (build 89) the new map's running water: a stream (UV2.x 0), a waterfall
+## (build 89) the running water: a stream (UV2.x 0), a waterfall
 ## (1), the end of the stream falling into the sky (2). UV: across it, meters
 ## along it.
 const RUNNING := """
@@ -1049,7 +1049,7 @@ void fragment() {
 	// every branch its own green, a few turning
 	float hue = COLOR.g;
 	c *= mix(vec3(0.66, 0.80, 0.52), vec3(1.16, 1.10, 0.78), hue);
-	// (the new map's blossoms, and trees in autumn colors)
+	// (blossoms, and trees in autumn colors)
 	vec3 petal = bloom.rgb * mix(vec3(0.72, 0.60, 0.72), vec3(1.15, 1.12, 1.08), hue) * (0.42 + 2.3 * lum(a.rgb));
 	c = mix(c, petal, bloom.a);
 	c *= 0.80 + 0.36 * n3(wp * 0.07);

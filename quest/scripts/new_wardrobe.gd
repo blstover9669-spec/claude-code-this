@@ -1,6 +1,6 @@
 class_name NewWardrobe
 extends RefCounted
-## (build 98) What the wardrobe looks like on the new map: a round dressing
+## (build 98) What the wardrobe looks like: a round dressing
 ## room inside a mushroom. A mirror with bulbs all round it, a table with
 ## whatever you're picking on it, a closet, drawers, a door, the mushroom's
 ## gills for a ceiling. (What it does is Wardrobe's, like before.)

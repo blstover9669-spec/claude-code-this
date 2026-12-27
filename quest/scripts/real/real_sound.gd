@@ -27,8 +27,6 @@ var world
 var sfx: Sfx
 var phys: Phys
 var snowy := false
-## (build 86) on an island with nothing on it: no trees, birds or crickets
-var bare := false
 ## the realistic world's around you (and nothing else has taken over the sound)
 var on := false
 var takes := {}
@@ -399,14 +397,10 @@ func update(dt: float, p_cam: Vector3, want: bool) -> void:
 	var g := w.gust(cam) * (1.0 + clampf(cam.y / 30.0, -0.2, 0.7)) * open
 	_ease(ear, minf(0.035 + 0.32 * pow(g / 1.4, 1.7), 0.55), ease_)
 	ear.pitch_scale = 0.86 + 0.16 * minf(g, 2.0)
-	_ease(far_trees, 0.0 if bare else (0.05 + 0.17 * w.strength) * open, minf(1.0, dt * 2.0))
+	_ease(far_trees, (0.05 + 0.17 * w.strength) * open, minf(1.0, dt * 2.0))
 	_trees(dt, w, open)
-	if bare:
-		for q in [far_birds, crickets, frogs]:
-			_ease(q, 0.0, minf(1.0, dt * 2.0))
-	else:
-		_birds(dt, night, w, open)
-		_night(dt, night, w, open)
+	_birds(dt, night, w, open)
+	_night(dt, night, w, open)
 	_pond(dt, w)
 	_hands(dt)
 	_ropes(dt)
@@ -449,20 +443,6 @@ func _find_crowns() -> void:
 	for n in world.meshes:
 		if String(n).get_slice("_", 1).begins_with("leaf") and (String(n).begins_with("o") or String(n).begins_with("s")):
 			crowns.append(world.meshes[n])
-
-
-## (build 89) Another map: other trees, and the pond is somewhere else.
-func new_trees() -> void:
-	_find_crowns()
-	for t in trees:
-		t["c"] = null
-		t["k"] = 0.0
-	for q in singers:
-		(q["p"] as AudioStreamPlayer3D).stop()
-		q["c"] = null
-		q["left"] = 0
-	pond.position = RealWater.AT + Vector3(0, 0.05, 0)
-	frogs.position = RealWater.AT + Vector3(RealWater.BOWL_L + RealWater.RIM * 0.47, 0.1, RealWater.RIM * 0.51)
 
 
 ## The nearest trees rustle, each when the gust gets to it.

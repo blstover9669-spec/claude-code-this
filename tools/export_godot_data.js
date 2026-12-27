@@ -1,9 +1,8 @@
-// Exports the tested web build's level data for the native Godot (Quest APK) port:
-//   level.json  - colliders, nav graph, spawn, kiosk/button layout
-//   meshes.json + meshes.bin - world/bot/player geometry (Godot winding, flat normals, linear vertex colours)
+// Exports the tested web build's bots and sounds for the native Godot (Quest APK) port
+// (the map is made by tools/map2):
+//   meshes.json + meshes.bin - bot/player geometry (Godot winding, flat normals, linear vertex colours)
 //   sfx/*.wav   - every synthesised sound effect, rendered offline
 // Usage: node tools/export_godot_data.js "http://127.0.0.1:8765/index.html?hardclouds" quest/data
-// (?hardclouds also builds the Quest app's HARD-only sky stairs)
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -19,32 +18,6 @@ const OUT = process.argv[3] || 'quest/data';
   await page.goto(URL);
   await page.waitForFunction(() => window.__game && window.__game.frames > 2, null, { timeout: 60000 });
   await page.evaluate(() => window.__game.renderer.setAnimationLoop(null));
-
-  // ------------------------------------------------------------ level
-  const level = await page.evaluate(() => {
-    const g = window.__game;
-    const r = (v) => Math.round(v * 1e5) / 1e5;
-    const colliders = g.world.phys.colliders.map((c) => ({ t: c.type, m: c.mat.name, tag: c.tag, c: [c.cx, c.cy, c.cz].map(r), br: r(c.br), p: Array.from(c.p).map(r) }));
-    const nodes = g.nav.nodes.map((n) => [r(n.x), r(n.y), r(n.z), r(n.r), n.kind, n.region, n.good ? 1 : 0]);
-    const edges = g.nav.nodes.map((n) => n.edges.map((e) => [e.to, e.jump ? 1 : 0, r(e.cost)]));
-    const k = g.ui.k;
-    k.group.updateWorldMatrix(true, true);
-    const board = k.group.children.find((o) => o.isMesh && o.material && o.material.map && !Array.isArray(o.material));
-    return {
-      colliders, nodes, edges,
-      spawn: g.world.spawn.toArray(),
-      kiosk: g.world.kiosk,
-      panelMatrix: k.panel.matrixWorld.elements.map(r),
-      boardMatrix: board.matrixWorld.elements.map(r),
-      buttons: k.buttons.map((b) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, z: b.z, color: b.color })),
-      sunDir: g.world.sunDir.toArray(),
-      // trees, mushrooms, decks... with their world_solid vertex ranges and
-      // colliders (the Quest app breaks them in its ERROR world)
-      objects: (g.world.objects || []).map((o) => ({ k: o.k, i: o.i.map(r), s: o.s, c: o.c })),
-    };
-  });
-  fs.writeFileSync(path.join(OUT, 'level.json'), JSON.stringify(level));
-  console.log(`level: ${level.colliders.length} colliders, ${level.nodes.length} nav nodes, ${level.edges.reduce((s, e) => s + e.length, 0)} edges`);
 
   // ----------------------------------------------------------- meshes
   const meshes = await page.evaluate(() => {
@@ -93,39 +66,6 @@ const OUT = process.argv[3] || 'quest/data';
     const out = {};
     const add = (name, m) => { out[name] = { n: m.n, P: b64(m.P), N: b64(m.N), C: b64(m.C) }; };
 
-    // static world: merged vertex-coloured meshes + baked grass/flowers + kiosk frame
-    const solid = [bake(g.scene.getObjectByName('world-solid').geometry, null)];
-    const m4 = new THREE.Matrix4(), c4 = new THREE.Color();
-    for (const im of g.scene.children.filter((o) => o.isInstancedMesh)) {
-      const p = im.geometry.parameters || {};
-      const isTuft = im.geometry.type === 'ConeGeometry';
-      const isFlower = im.geometry.type === 'IcosahedronGeometry' && Math.abs((p.radius || 0) - 0.055) < 1e-6;
-      if (!isTuft && !isFlower) continue;
-      for (let i = 0; i < im.count; i++) {
-        im.getMatrixAt(i, m4);
-        im.getColorAt(i, c4);
-        const cc = c4.clone();
-        if (isFlower) cc.multiplyScalar(1.25);
-        solid.push(bake(im.geometry, m4, (t) => t.copy(cc)));
-      }
-    }
-    const k = g.ui.k;
-    const skip = new Set(k.buttons.map((b) => b.mesh));
-    k.group.updateWorldMatrix(true, true);
-    k.group.traverse((o) => {
-      if (!o.isMesh || skip.has(o)) return;
-      if (o.material && o.material.map) return; // the board canvas: rebuilt in Godot
-      const cc = o.material.color.clone();
-      solid.push(bake(o.geometry, o.matrixWorld, (t) => t.copy(cc)));
-    });
-    add('world_solid', join(solid));
-    add('world_glow', bake(g.scene.getObjectByName('world-glow').geometry, null));
-    add('world_cloud', bake(g.scene.getObjectByName('world-cloud').geometry, null));
-    const hard = g.scene.getObjectByName('world-hardcloud');
-    if (hard) add('world_hardcloud', bake(hard.geometry, null));
-    const water = g.scene.getObjectByName('world-water');
-    if (water) add('world_water', bake(water.geometry, null));
-
     // bot parts (local space)
     const bot = g.bots[0];
     add('bot_body', bake(bot.body.geometry, null));
@@ -135,7 +75,7 @@ const OUT = process.argv[3] || 'quest/data';
     add('bot_ring', bake(bot.ring.geometry, null));
     add('bot_star', bake(bot.stars.children[0].geometry, null));
     const hats = {};
-    for (const b of g.bots) if (!hats[b.hat]) { hats[b.hat] = 1; add('hat_' + b.hat, bake(b.hatMesh.geometry, null)); }
+    for (const b of g.bots) if (b.hat === 'cap' && !hats[b.hat]) { hats[b.hat] = 1; add('hat_' + b.hat, bake(b.hatMesh.geometry, null)); }
     // player parts
     const ph = g.player.hands[0];
     add('player_mitt', bake(ph.mesh.children[0].geometry, null));

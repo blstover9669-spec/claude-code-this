@@ -6,9 +6,7 @@ const FACE_Z := 0.07
 const BTN_D := 0.07
 const INK := Color("#2a1640")
 ## LEADERBOARDS (and CLOSE), under the console's two rows
-const LB_BUTTON := {"id": "board", "x": 0.0, "y": -0.47, "w": 1.0, "h": 0.22, "z": 0.1, "color": "#ff8787"}
-const PLANK := Vector3(1.24, 0.36, 0.07)
-## (build 89) the new map's console: where its board and its desk are (from the
+## (build 89) the console: where its board and its desk are (from the
 ## spot on the wall behind them), and its buttons
 ## (a fuzz's eyes are 0.75 m over the floor)
 const NEW_BOARD := Transform3D(Basis.IDENTITY, Vector3(0, 1.66, 0.085))
@@ -158,8 +156,7 @@ var toast_init := false
 
 var panel: Node3D
 var buttons: Array = []
-## (build 89) the new map's look, its frame, and what of the scoreboard is solid
-var new_look := false
+## its frame, and what of the scoreboard is solid
 var frame: Node3D
 var console_cols := PackedInt32Array()
 var dirty := true
@@ -178,11 +175,6 @@ var board_at := 0.0
 var board_tick := 0.0
 var wrist_at := 0.0
 var clock := 0.0
-
-
-static func m4(e: Array) -> Transform3D:
-	# three.js column-major matrix elements -> Transform3D
-	return Transform3D(Basis(Vector3(e[0], e[1], e[2]), Vector3(e[4], e[5], e[6]), Vector3(e[8], e[9], e[10])), Vector3(e[12], e[13], e[14]))
 
 
 func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts: Dictionary) -> void:
@@ -246,9 +238,8 @@ func setup(data: Dictionary, p_game: Game, p_player: VRPlayer, p_sfx: Sfx, fonts
 	_draw_labels()
 
 
-## The scoreboard and its buttons where the map has them (again when the map
-## changes): the old map's are on a sign by the spawn, the new one's on the
-## wall of the mushroom house (NewBoards has the frame).
+## The scoreboard and its buttons, on the wall of the mushroom house
+## (NewBoards has the frame).
 func _console(data: Dictionary) -> void:
 	for n in [board_mesh, panel, frame]:
 		if n != null:
@@ -257,14 +248,11 @@ func _console(data: Dictionary) -> void:
 		player.phys.park(i)
 	console_cols = PackedInt32Array()
 	buttons = []
-	new_look = data.has("places")
-	var wall := Level.spot(data, "board") if new_look else Transform3D.IDENTITY
-	frame = null
-	if new_look:
-		frame = Node3D.new()
-		add_child(frame)
-		console_cols = NewBoards.scoreboard(frame, player.phys, font_bold, wall, console_cols)
-		player.phys.settle(console_cols)
+	var wall := Level.spot(data, "board")
+	frame = Node3D.new()
+	add_child(frame)
+	console_cols = NewBoards.scoreboard(frame, player.phys, font_bold, wall, console_cols)
+	player.phys.settle(console_cols)
 	var board := MeshInstance3D.new()
 	var bq := QuadMesh.new()
 	bq.size = BOARD_SIZE
@@ -273,27 +261,16 @@ func _console(data: Dictionary) -> void:
 	bm.albedo_texture = board_vp.get_texture()
 	board.material_override = bm
 	add_child(board)
-	board.transform = wall * NEW_BOARD if new_look else m4(data["boardMatrix"])
+	board.transform = wall * NEW_BOARD
 	board_mesh = board
 
 	# console buttons
 	panel = Node3D.new()
 	add_child(panel)
-	panel.transform = wall * Transform3D(Basis(Vector3.RIGHT, NEW_TILT), NEW_PANEL) if new_look else m4(data["panelMatrix"])
+	panel.transform = wall * Transform3D(Basis(Vector3.RIGHT, NEW_TILT), NEW_PANEL)
 	var btn_shader := Shader.new()
 	btn_shader.code = BTN_SHADER
-	var specs: Array = NEW_BUTTONS if new_look else (data["buttons"] as Array) + [LB_BUTTON]
-	if not new_look:
-		# (the console is full: LEADERBOARDS gets a wooden plank of its own below it, solid like it)
-		var plank := MeshInstance3D.new()
-		var plank_box := BoxMesh.new()
-		plank_box.size = PLANK
-		plank.mesh = plank_box
-		plank.material_override = Level.lambert(Color("#6b3d1f"))
-		plank.position = Vector3(0, LB_BUTTON["y"], FACE_Z - PLANK.z * 0.5)
-		panel.add_child(plank)
-		var pt := panel.transform * Transform3D(Basis.IDENTITY, plank.position)
-		console_cols.append(player.phys.add_box(pt.origin, PLANK * 0.5, pt.basis, "wood"))
+	var specs: Array = NEW_BUTTONS
 	for d in specs:
 		var b := {"id": d["id"], "x": float(d["x"]), "y": float(d["y"]), "w": float(d["w"]), "h": float(d["h"]), "z": float(d["z"]),
 			"color": Color(d["color"]), "cool": 0.0, "down_until": 0.0, "inside": [false, false]}
@@ -395,20 +372,6 @@ static func light(b: Dictionary, on: bool) -> void:
 	var m = b.get("mat")
 	if m is ShaderMaterial:
 		(m as ShaderMaterial).set_shader_parameter("pressed", 1.0 if on else 0.0)
-
-
-## V2.0's board panel: a deep purple glow from top to bottom, a soft glowing
-## rim, and a faint shine along the top.
-static func board_panel(c: Control, rect: Rect2, radius: float, top := Color("#2f1d57"), bottom := Color("#170c2e")) -> void:
-	rr(c, rect, radius, bottom)
-	# the glow from the top: stacked bands, each a little lighter
-	var steps := 10
-	for i in range(steps):
-		var k := float(i) / steps
-		var h := rect.size.y * (1.0 - k)
-		rr(c, Rect2(rect.position, Vector2(rect.size.x, h)), radius, Color(top, 0.16))
-	rr(c, rect.grow(-3.0), radius - 3.0, Color.TRANSPARENT, 3.0, Color(0.62, 0.48, 1.0, 0.55))
-	rr(c, Rect2(rect.position + Vector2(radius, 7), Vector2(rect.size.x - radius * 2.0, 3)), 2, Color(1, 1, 1, 0.12))
 
 
 static func rr(c: Control, rect: Rect2, radius: float, color: Color, border := 0.0, border_color := Color.TRANSPARENT) -> void:
@@ -666,28 +629,10 @@ func _paint_board(c: Control) -> void:
 		c.draw_string_outline(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, 14, Color.BLACK)
 		c.draw_string(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, Color("#ff2a2a"))
 		return
-	if new_look:
-		_paint_new(c, W, H)
-		if board_view == "candy":
-			_paint_leaderboard(c, W)
-			return
-	else:
-		c.draw_rect(Rect2(0, 0, W, H), Color("#5e3a22"))
-		board_panel(c, Rect2(12, 12, W - 24, H - 24), 26)
+	_paint_new(c, W, H)
 	if board_view == "candy":
 		_paint_leaderboard(c, W)
 		return
-	if not new_look:
-		c.draw_string(font_bold, Vector2(40, 80), "SHROOM", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#ffb347"))
-		var tw := font_bold.get_string_size("SHROOM ", HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
-		c.draw_string(font_bold, Vector2(40 + tw, 80), "SCRAMBLE", HORIZONTAL_ALIGNMENT_LEFT, -1, 50, Color("#7bdff2"))
-		var mt: String = game.mode()["name"]
-		var mw := font_bold.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 96.0
-		rr(c, Rect2(W - 40 - mw, 34, mw, 58), 29, Color("#ffd166"))
-		tri(c, Vector2(W - 40 - mw + 26, 63), 11, -1.0, INK)
-		tri(c, Vector2(W - 66, 63), 11, 1.0, INK)
-		c.draw_string(font_bold, Vector2(W - 40 - mw, 75), mt, HORIZONTAL_ALIGNMENT_CENTER, mw, 34, INK)
-
 	var line := ""
 	var sub := ""
 	var col := Color("#7bdff2")
@@ -733,13 +678,7 @@ func _paint_board(c: Control) -> void:
 		line = "ROUND OVER"
 		sub = "Next round in %d…" % maxi(0, ceili(game.result_timer))
 		col = Color("#ffd166")
-	if new_look:
-		_paint_new_top(c, W, line, sub, col)
-	else:
-		c.draw_string(font_bold, Vector2(40, 160), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 56, col)
-		var lw := font_bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 56).x
-		c.draw_string(font_semi, Vector2(40 + lw + 26, 156), sub, HORIZONTAL_ALIGNMENT_LEFT, W - 80 - lw - 26, 30, Color("#e9d9ff"))
-		c.draw_string(font_reg, Vector2(40, 202), game.mode()["desc"], HORIZONTAL_ALIGNMENT_LEFT, W - 80, 25, Color("#cbb8f0"))
+	_paint_new_top(c, W, line, sub, col)
 
 	var showing_results := game.state == "results" and game.results.size() > 0
 	var rows := []
@@ -766,19 +705,13 @@ func _paint_board(c: Control) -> void:
 		var r: Dictionary = rows[i]
 		var cx := 40.0 + floorf(i / 5.0) * (col_w + 20.0)
 		var cy := 236.0 + (i % 5) * row_h
-		if new_look:
-			# (every player on a card of their own, with a mushroom in their color)
-			rr(c, Rect2(cx - 8, cy, col_w, row_h - 6), 14, Color(1.0, 0.82, 0.4, 0.22) if r["me"] else Color(1, 1, 1, 0.07), 2.0 if r["me"] else 0.0, Color("#ffd166"))
-		elif r["me"]:
-			rr(c, Rect2(cx - 8, cy, col_w, row_h - 6), 12, Color(1.0, 0.82, 0.4, 0.14))
+		# (every player on a card of their own, with a mushroom in their color)
+		rr(c, Rect2(cx - 8, cy, col_w, row_h - 6), 14, Color(1.0, 0.82, 0.4, 0.22) if r["me"] else Color(1, 1, 1, 0.07), 2.0 if r["me"] else 0.0, Color("#ffd166"))
 		var x := cx + 6.0
 		if showing_results:
 			c.draw_string(font_bold, Vector2(x, cy + 30), "%d." % (i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("#ffd166") if i == 0 else Color("#9f8cc9"))
 			x += 38.0
-		if new_look:
-			_little_shroom(c, Vector2(x + 13, cy + 21), 15.0, r["color"])
-		else:
-			c.draw_circle(Vector2(x + 12, cy + 20), 12, r["color"])
+		_little_shroom(c, Vector2(x + 13, cy + 21), 15.0, r["color"])
 		var name_col := Color("#ffd166") if r["me"] else Color("#fff7ec")
 		var row_id: String = r.get("pid", "")
 		if row_id != "":
@@ -805,7 +738,7 @@ func _paint_board(c: Control) -> void:
 		c.draw_string(font_reg, Vector2(0, 526), "Push off with your hands · let go to fling!", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"))
 
 
-## (build 89) The new map's scoreboard: a night sky over a mushroom field.
+## (build 89) The scoreboard: a night sky over a mushroom field.
 const MODE_COLORS := {"tag": "#ff8a4c", "infection": "#69db7c", "orbs": "#ffd43b", "lava": "#ff6b6b", "combined": "#e599f7", "sword": "#74c0fc", "horror": "#b2f2bb"}
 
 

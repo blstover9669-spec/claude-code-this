@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 """Shroom Scramble (SteamVR copy): textures for everything on the map.
 
-Makes two files in quest/data/tex/:
+Makes quest/data/tex/:
   world_tex.png      ten tileable 512x512 textures stacked top to bottom (a
                      texture array: grass, leaves, bark, dirt, planks, stone,
                      path stones, sand, mushroom cap, mushroom stem). They are
                      "tint" pictures around middle gray: the game multiplies
                      each surface's own color by them, so the map keeps its
                      colors and gets its texture on top.
-  world_classes.bin  one byte per triangle of the map (world_solid): which
-                     texture it gets (255: none), from what the triangle is
-                     part of (a tree, a mushroom, a boulder, a deck...) and
-                     its color.
 
 Run from the repository root:  python3 tools/make_textures.py
 """
-import json
 import os
 
 import numpy as np
@@ -25,8 +20,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "quest")
 OUT = os.path.join(ROOT, "data", "tex")
 SIZE = 512
 LAYERS = ["grass", "leaves", "bark", "dirt", "planks", "stone", "cobble", "sand", "cap", "stem"]
-CLS = {name: i for i, name in enumerate(LAYERS)}
-NONE = 255
 
 rng = np.random.default_rng(82)
 
@@ -244,59 +237,6 @@ MAKERS = {"grass": grass, "leaves": leaves, "bark": bark, "dirt": dirt, "planks"
           "stone": stone, "cobble": cobble, "sand": sand, "cap": cap, "stem": stem}
 
 
-# ------------------------------------------------------- the map's parts
-
-def classify():
-    hdr = json.load(open(os.path.join(ROOT, "data", "meshes.json")))
-    h = [x for x in hdr if x["name"] == "world_solid"][0]
-    n, off = h["n"], h["off"]
-    raw = open(os.path.join(ROOT, "data", "meshes.bin"), "rb").read()
-    nor = np.frombuffer(raw[off + n * 12:off + n * 24], dtype="<f4").reshape(n, 3)
-    col = np.frombuffer(raw[off + n * 24:off + n * 36], dtype="<f4").reshape(n, 3)
-    level = json.load(open(os.path.join(ROOT, "data", "level.json")))
-    kinds = {"boulder": 1, "mushroom": 2, "tree": 3, "shelf": 4, "deck": 5}
-    kind = np.zeros(n, dtype=np.int8)
-    for o in level["objects"]:
-        s, c = o["s"]
-        kind[s:s + c] = kinds[o["k"]]
-    t = n // 3
-    tc = col.reshape(t, 3, 3).mean(1)
-    tn = nor.reshape(t, 3, 3).mean(1)
-    tk = kind.reshape(t, 3)[:, 0]
-    mx = tc.max(1)
-    mn = tc.min(1)
-    v = mx
-    s = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
-    r, g, b = tc[:, 0], tc[:, 1], tc[:, 2]
-    d = np.maximum(mx - mn, 1e-6)
-    hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
-    hue = np.where(mx - mn < 1e-6, 0, hue)
-    green = (hue >= 60) & (hue <= 170) & (s > 0.3)
-    brown = (hue >= 8) & (hue <= 45) & (s >= 0.7)
-    warm_pale = (hue >= 15) & (hue <= 55) & (s < 0.45)
-    cool = (hue >= 190) & (hue <= 300)
-    bright_red = ((hue <= 20) | (hue >= 300)) & (s >= 0.6) & (v > 0.5)
-    out = np.full(t, NONE, dtype=np.uint8)
-    # what it's part of first, then its color
-    out[tk == 5] = CLS["planks"]
-    out[tk == 4] = CLS["cap"]
-    out[(tk == 3) & green] = CLS["leaves"]
-    out[(tk == 3) & ~green] = CLS["bark"]
-    out[(tk == 1) & green] = CLS["grass"]
-    out[(tk == 1) & ~green] = CLS["stone"]
-    out[(tk == 2) & (s >= 0.6)] = CLS["cap"]
-    out[(tk == 2) & (s < 0.6)] = CLS["stem"]
-    ter = tk == 0
-    out[ter & green] = CLS["grass"]
-    out[ter & brown & (v < 0.32)] = CLS["dirt"]
-    out[ter & brown & (v >= 0.32) & (v <= 0.8)] = CLS["bark"]
-    out[ter & warm_pale & (v > 0.8)] = CLS["sand"]
-    out[ter & warm_pale & (v <= 0.8)] = CLS["cobble"]
-    out[ter & cool & (v < 0.9)] = CLS["stone"]
-    out[ter & bright_red & (out == NONE)] = CLS["cap"]
-    return out
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
     layers = []
@@ -306,10 +246,6 @@ def main():
         print("made", name, "mean", round(float(t.mean()), 3))
     strip = np.concatenate(layers, 0)
     Image.fromarray(strip, "RGB").save(os.path.join(OUT, "world_tex.png"), optimize=True)
-    cls = classify()
-    cls.tofile(os.path.join(OUT, "world_classes.bin"))
-    counts = {LAYERS[i] if i != NONE else "none": int((cls == i).sum()) for i in list(range(len(LAYERS))) + [NONE]}
-    print("triangles per texture:", counts)
 
 
 if __name__ == "__main__":

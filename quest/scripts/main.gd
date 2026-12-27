@@ -34,9 +34,6 @@ var nonsaver := false
 var has_saved_name := false
 var pending_first_room := false
 ## the mirror next to the scoreboard (a matching one hangs in the wardrobe)
-const MIRROR_POS := Vector3(2.25, 1.05, 14.05)
-const MIRROR_YAW := -0.5
-const MIRROR_SIZE := Vector2(1.3, 1.6)
 const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
 ## ModeratorMenu (mod build only, or --mod on the command line)
@@ -58,7 +55,6 @@ var identity := Identity.new()
 var roles := Roles.new()
 ## the owner's role giver (X+B five times) and everyone's BAN buttons
 var rolegiver: RoleGiver
-const BOARD_POS := Vector3(4.3, 0.0, 16.3)
 ## the quick black blink when you go online, away or back
 var blink_mesh: MeshInstance3D
 var blink_mat: StandardMaterial3D
@@ -123,18 +119,6 @@ var test_place: TestPlace
 var shroomcraft: ShroomCraft
 ## the OG BADGE stand behind the spawn (Dec 11th until Dec 14th 2026, 12:00 PM)
 var og_stand: OGStand
-## (build 84) the big countdown on top of the scoreboard
-var countdown: Countdown
-## (build 84) what happens when it hits 0
-var xmas_end: XmasEnd
-## (build 85) what the ending's loading bar loads
-var next_map: NextMap
-## you saw the season end already (it's one time only, whatever the clock or
-## a friend in another time zone says), and since when it's waiting to start
-var season_gone := false
-var season_due := -1.0
-const SEASON := 2026
-const SEASON_WAIT := 600.0
 ## (build 84) the 64 controller's games on the vents' TV
 var tv_games: TVGames
 ## (build 84) the Christmas presents in the vents
@@ -208,8 +192,8 @@ func _ready() -> void:
 	_make_rig()
 	# which headset (the web version leaves the Quest checker out)
 	headset = "" if web or pc else OS.get_model_name()
-	season_gone = _season_seen()
-	xmas = ((is_xmas_season(Time.get_datetime_dict_from_system(), Time.get_unix_time_from_system()) and not season_gone) or "--xmas" in args) and not "--no-xmas" in args
+	# (the Christmas season ended on December 25th 2026: only tests see it)
+	xmas = "--xmas" in args
 	var real_mode := steamvr and "--real" in args
 	for a in args:
 		if a.begins_with("--vrscale="):
@@ -706,119 +690,8 @@ func _hello() -> void:
 	ui.toast("Punch START to play!", Color("#ffd166"), true)
 
 
-## Christmas season: from December 1 until the countdown's moment, which is the
-## same for everyone (build 99).
-static func is_xmas_season(d: Dictionary, unix: float) -> bool:
-	return int(d.get("month", 0)) == 12 and unix < Countdown.end_here()
-
-
-## (build 89) Which map you start on: the new one once the Christmas season's
-## over (you saw it end, or it's later than that). (Tests and pictures say
-## which: --map=new, else the old one.)
-func on_new_map() -> bool:
-	if "--map=new" in args:
-		return true
-	if "--map=old" in args or "--selftest" in args or _is_shot() or "--bake-mine" in args or "--xmas" in args:
-		return false
-	return new_map_time(season_gone, Time.get_unix_time_from_system())
-
-
-static func new_map_time(seen: bool, unix: float) -> bool:
-	return seen or unix >= Countdown.end_here()
-
-
-## Did this headset see this season end already?
-func _season_seen() -> bool:
-	var cf := ConfigFile.new()
-	return cf.load(profile_path) == OK and season_seen(cf, Time.get_unix_time_from_system())
-
-
-## (build 99) Builds 84 to 98 ended it at 1:00 PM on your own clock ("gone"): if
-## that was too early, the season's still on, and you see it end with everyone.
-static func season_seen(cf: ConfigFile, unix: float) -> bool:
-	return int(cf.get_value("season", "all", 0)) == SEASON or (int(cf.get_value("season", "gone", 0)) == SEASON and unix >= Countdown.end_here())
-
-
-## (build 84) The countdown hit 0: the ending (XmasEnd). missed: the headset
-## was asleep then, so there's just no more snow.
-func _season_over(missed: bool) -> void:
-	season_gone = true
-	profile.set_value("season", "gone", SEASON)
-	profile.set_value("season", "all", SEASON)
-	profile.save(profile_path)
-	if missed or level.map == "new":
-		end_christmas()
-		_new_map_now()
-	else:
-		season_due = clock
-		_season_step()
-
-
-## The ending starts, or waits for you to be done with the tutorial, the rules
-## or a dream (you were here, so you get to see it).
-func _season_step() -> void:
-	if xmas_end.begin():
-		season_due = -1.0
-	elif mode == "attract" or hollow.active or death_dream.cursed or clock - season_due > SEASON_WAIT:
-		season_due = -1.0
-		countdown.hide_sign()
-		if not hollow.active and not death_dream.blocks_world():
-			end_christmas()
-		_new_map_now()
-
-
-## (build 89) The new map at once, for someone who doesn't see the ending: it's
-## dark for a moment and you're in the mushroom house. (In the ERROR world or
-## after DEATH: from the next start on.)
-func _new_map_now() -> void:
-	if level.map == "new" or hollow.active or death_dream.blocks_world():
-		return
-	dark(0.6)
-	# (in the rules, the tutorial or the update screen you stay where you are)
-	var busy: bool = (tutorial != null and tutorial.active) or (update_lock != null and update_lock.inside) or tos_needed()
-	if not busy:
-		xmas_end._free_player()
-	next_map.all_at_once()
-	if not busy:
-		player.needs_spawn = true
-
-
-## (build 84) No more Christmas: the snow, the music, the candy canes, the
-## shrmonks' Santa hats and the countdown are gone.
-func end_christmas() -> void:
-	if not xmas:
-		return
-	xmas = false
-	level.end_christmas()
-	mine_island.end_christmas()
-	mining.hole_mat.set_shader_parameter("snow", 0.0)
-	wardrobe.xmas = false
-	ui.xmas = false
-	ui.dirty = true
-	ui.labels_dirty = true
-	for i in range(bots.size()):
-		bots[i].take_off_christmas()
-	countdown.hide_sign()
-	if sfx.plain:
-		sfx.set_music(MissingSound.of("res://data/sfx/main_music.ogg"), -20.0)
-	if real:
-		real.end_christmas()
-
-
-## (build 91) The new map's hats: on you, on everyone, and in the shop. (The
-## old map keeps its own.)
-func new_hats(on := true) -> void:
-	level.set_new_hats(on)
-	player.set_hat(player.hat)
-	for b in bots:
-		b.new_hats(level.meshes)
-	for a in net.avatars.values():
-		a.new_hats()
-	wardrobe.new_hats()
-
-
-## (build 90) After the Christmas ending the game opens with the ending's
-## loading screen (StartTitle). (REAL SCRAMBLE keeps its own.)
+## (build 90) The game opens with this loading screen. (REAL SCRAMBLE keeps
+## its own.)
 var start_title: StartTitle
 
 
@@ -870,11 +743,10 @@ func _load_ahead() -> Array:
 	paths.append("res://data/sfx/main_music.ogg")
 	# (what's gone isn't waited for: it's silence, or MISSING TEXTURE)
 	paths = PackedStringArray(Array(paths).filter(func(p: String) -> bool: return ResourceLoader.exists(p) and not MissingSound.none))
-	if level.map == "new":
-		for n in NextMap.FILES:
-			paths.append(Level.NEW_MAP + n + ".res")
-		if ResourceLoader.exists(NewWardrobe.FILE):
-			paths.append(NewWardrobe.FILE)
+	for n in Level.MAP_FILES:
+		paths.append(Level.NEW_MAP + n + ".res")
+	if ResourceLoader.exists(NewWardrobe.FILE):
+		paths.append(NewWardrobe.FILE)
 	if ResourceLoader.exists(Level.DETAIL_PIC) and not MissingTexture.none:
 		paths.append(Level.DETAIL_PIC)
 	for p in paths:
@@ -896,7 +768,7 @@ func _load_ahead() -> Array:
 ## While the level loads: a spinning circle in the dark with LOADING above it.
 func _show_loading(for_real := false) -> void:
 	# (not when the game closes to open again, like REAL SCRAMBLE's switch)
-	if not for_real and not loaded and on_new_map():
+	if not for_real and not loaded:
 		start_title = StartTitle.new()
 		add_child(start_title)
 		start_title.setup_start(self, _last_look())
@@ -1026,12 +898,6 @@ func _build() -> void:
 	level = Level.new()
 	add_child(level)
 	level.xmas = xmas
-	# (build 89) after the Christmas ending it's the new map
-	level.map = "new" if on_new_map() else "old"
-	if level.map == "new" and not "--xmas" in args:
-		# (first started after the season: no snow either)
-		xmas = false
-		level.xmas = false
 	level.low_end = headset.contains("Quest 2")
 	# (the SteamVR copy) every part of the map gets its own texture (the
 	# STEAMVR tab turns them off)
@@ -1128,19 +994,16 @@ func _build() -> void:
 	ui = GameUI.new()
 	add_child(ui)
 	ui.setup(level.data, game, player, sfx, fonts)
-	if level.map == "new":
-		level.nav.block_colliders(level.phys, ui.console_cols)
+	level.nav.block_colliders(level.phys, ui.console_cols)
 	await _so_far(0.83)
 	wardrobe = Wardrobe.new()
 	add_child(wardrobe)
-	wardrobe.setup(player, sfx, ui, fonts, save_profile)
+	wardrobe.setup(player, sfx, ui, fonts, save_profile, level)
 	await _so_far(0.85)
 	wardrobe.on_exit = _on_room_exit
 	wardrobe.on_shop_save = save_shop
 	wardrobe.on_tos_agreed = _tos_agreed
 	wardrobe.xmas = xmas
-	if level.map == "new":
-		wardrobe.revamp(level)
 	game.on_shrooms = _on_shrooms
 	ui.on_wardrobe = _open_wardrobe
 	glowshrooms = Glowshrooms.new()
@@ -1240,20 +1103,9 @@ func _build() -> void:
 	og_stand = OGStand.new()
 	add_child(og_stand)
 	og_stand.setup(self)
-	countdown = Countdown.new()
-	add_child(countdown)
-	countdown.setup(self)
 	tv_games = TVGames.new()
 	add_child(tv_games)
 	tv_games.setup(self)
-	xmas_end = XmasEnd.new()
-	add_child(xmas_end)
-	xmas_end.setup(self)
-	xmas_end.on_done = end_christmas
-	next_map = NextMap.new()
-	add_child(next_map)
-	next_map.setup(self)
-	countdown.on_zero = _season_over
 	playfab = PlayFab.new()
 	add_child(playfab)
 	playfab.setup(self)
@@ -1347,7 +1199,7 @@ func _build() -> void:
 	# the internet's time, for bans (they count down in real time)
 	identity.fetch_time(self)
 	_christmas_badge()
-	print("Shroom Scramble started on %s, the %s map, Christmas season %s" % [headset if headset != "" else (("a computer in SteamVR" if xr_on else "a computer") if pc else "the web"), level.map, "on" if xmas else "off"])
+	print("Shroom Scramble started on %s" % [headset if headset != "" else (("a computer in SteamVR" if xr_on else "a computer") if pc else "the web")])
 	print("Profile loaded: %d Shrooms, items owned: %d" % [player.shrooms, player.owned.size()])
 
 
@@ -1524,7 +1376,7 @@ func _name_reminder() -> void:
 func _on_player_respawn() -> void:
 	# during a round the void knocks you out; otherwise you just pop back in
 	if not game.on_fell(player):
-		ui.toast("Whoops! Back to the mushroom house" if level.map == "new" else "Whoops! Back to the meadow", Color("#7bdff2"))
+		ui.toast("Whoops! Back to the mushroom house", Color("#7bdff2"))
 
 
 ## (the SteamVR copy) SteamVR's own VR runtime file (steamxr_win64.json):
@@ -1696,7 +1548,7 @@ func step(dt: float, now: float) -> void:
 		else:
 			player.handle_input(dt)
 			player.update_vr(dt, now)
-		if not hollow.active and not xmas_end.active:
+		if not hollow.active:
 			glowshrooms.update(dt, now)
 			mining.update(dt, now)
 		hollow.update(dt, now)
@@ -1711,7 +1563,7 @@ func step(dt: float, now: float) -> void:
 			player.update_room(dt, now)
 		else:
 			player.update_vr(dt, now)
-		if not hollow.active and not xmas_end.active:
+		if not hollow.active:
 			glowshrooms.update(dt, now)
 			mining.update(dt, now)
 		hollow.update(dt, now)
@@ -1738,7 +1590,7 @@ func step(dt: float, now: float) -> void:
 		elif pressed_now != desk_press_mark:
 			player.desk_freeze = true
 		player.update_desktop(dt, now, desk)
-		if not hollow.active and not xmas_end.active:
+		if not hollow.active:
 			glowshrooms.update(dt, now)
 			mining.update(dt, now)
 		hollow.update(dt, now)
@@ -1757,28 +1609,20 @@ func step(dt: float, now: float) -> void:
 		# (V2.8.1) your hands show over the menus they're at
 		player.menus = open_menus()
 		player.hands_over_menus()
-		# (build 85: in the ending nothing on the map works)
-		var ending := xmas_end.active
-		if not ending:
-			server_board.update(dt, now)
-			rolegiver.update(dt, now)
+		server_board.update(dt, now)
+		rolegiver.update(dt, now)
 		voice.update(dt, now)
 		player.talk = voice.talk_open()
 		# MUTE (and BAN, for those who can) on other players' scoreboard rows
-		ui.set_row_buttons(net.in_room() and not ending and (voice.on or roles.can("ban")))
+		ui.set_row_buttons(net.in_room() and (voice.on or roles.can("ban")))
 		ui.set_row_icons(net.in_room() and voice.on)
-		if not ending:
-			notalone.update(dt, now)
+		notalone.update(dt, now)
 		vents.update(dt, now)
 		gifts.update(dt, now)
 		tv_games.update(dt, now)
 		test_place.update(dt, now)
 		shroomcraft.update(dt, now)
 		og_stand.update(dt, now)
-		countdown.update(dt, now)
-		if season_due >= 0.0:
-			_season_step()
-		xmas_end.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
 		if update_lock:
@@ -1786,7 +1630,7 @@ func step(dt: float, now: float) -> void:
 		settings.update(dt, now)
 		if real_gate:
 			real_gate.update(dt, now)
-		if not hollow.active and not xmas_end.active:
+		if not hollow.active:
 			mine_island.update(dt, now)
 		if pending_first_room and mode == "desktop" and under_construction.allows_play():
 			pending_first_room = false
@@ -1800,7 +1644,7 @@ func step(dt: float, now: float) -> void:
 	game.update(dt, now)
 	if horror:
 		horror.update(dt, now)
-	ui.update(dt, now, (mode == "vr" or mode == "vrsim" or mode == "desktop") and not xmas_end.active, view_pos, view_basis)
+	ui.update(dt, now, mode == "vr" or mode == "vrsim" or mode == "desktop", view_pos, view_basis)
 	wardrobe.update(dt, now)
 	level.follow_camera(view_pos)
 	shroomcraft.follow(view_pos)
@@ -1808,7 +1652,7 @@ func step(dt: float, now: float) -> void:
 		real.update(dt, view_pos)
 	day_clock += dt
 	var n := night_lock if night_lock >= 0.0 else night_amount(day_clock)
-	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not xmas_end.active and not shroomcraft.inside and not wardrobe.own_light() and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
+	if not hollow.active and not death_dream.owns_sky() and not (horror and horror.owns_sky()) and not shroomcraft.inside and not wardrobe.own_light() and (absf(n - level.night) > 0.004 or (n != level.night and (n == 0.0 or n == 1.0))):
 		level.set_night(n)
 	_update_mirrors()
 	sfx.update(dt, player.speed() if (mode == "vr" or mode == "desktop") else 0.0, view_pos)
@@ -1850,64 +1694,41 @@ func set_online(on: bool) -> void:
 	ui.dirty = true
 
 
-## The mirror by the spawn (again when the map changes): on the old map it
-## stands on wooden feet, on the new one it's a big arch on the house's wall.
+## The mirror by the spawn: a big arch on the house's wall.
 const NEW_MIRROR := Vector2(1.7, 2.3)
-var mirror_cols := PackedInt32Array()
 
 
 func _place_mirror() -> void:
-	if spawn_mirror:
-		for i in mirror_cols:
-			level.phys.park(i)
-		spawn_mirror.queue_free()
 	spawn_mirror = Mirror.new()
 	level.add_child(spawn_mirror)
-	if level.map == "new":
-		spawn_mirror.new_look = true
-		var low := 0.22
-		spawn_mirror.transform = level.place("mirror") * Transform3D(Basis.IDENTITY, Vector3(0, low + NEW_MIRROR.y * 0.5, 0.1))
-		spawn_mirror.setup(NEW_MIRROR, WOOD, true)
-		mirror_cols = NewBoards.mirror_solid(level.phys, spawn_mirror.global_transform, NEW_MIRROR * 0.5, low)
-		spawn_mirror.collider = mirror_cols[0]
-	else:
-		spawn_mirror.transform = Transform3D(Basis(Vector3.UP, MIRROR_YAW), MIRROR_POS)
-		spawn_mirror.setup(MIRROR_SIZE, WOOD, true)
-		var drop := MIRROR_POS.y - MIRROR_SIZE.y * 0.5
-		spawn_mirror.add_feet(drop, WOOD)
-		mirror_cols = PackedInt32Array([spawn_mirror.add_collider(level.phys, drop)])
-	level.phys.settle(mirror_cols)
-	level.nav.block_colliders(level.phys, mirror_cols)
+	spawn_mirror.new_look = true
+	var low := 0.22
+	spawn_mirror.transform = level.place("mirror") * Transform3D(Basis.IDENTITY, Vector3(0, low + NEW_MIRROR.y * 0.5, 0.1))
+	spawn_mirror.setup(NEW_MIRROR, WOOD, true)
+	var cols := NewBoards.mirror_solid(level.phys, spawn_mirror.global_transform, NEW_MIRROR * 0.5, low)
+	spawn_mirror.collider = cols[0]
+	level.phys.settle(cols)
+	level.nav.block_colliders(level.phys, cols)
 
 
-## (build 91) The RULES board, in the new map's house, between the scoreboard
+## (build 91) The RULES board, in the mushroom house, between the scoreboard
 ## and the door.
 var rules_board: Node3D
-var rules_cols := PackedInt32Array()
 
 
 func _place_rules() -> void:
-	if rules_board:
-		for i in rules_cols:
-			level.phys.park(i)
-		rules_board.queue_free()
-		rules_board = null
-		rules_cols = PackedInt32Array()
-	if level.map != "new":
-		return
 	rules_board = Node3D.new()
 	rules_board.name = "RulesBoard"
 	level.add_child(rules_board)
 	# (in front of the wooden rail along the wall)
 	rules_board.transform = level.place("rules") * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.17))
 	NewBoards.rules(rules_board, fonts)
-	rules_cols = NewBoards.rules_solid(level.phys, rules_board.global_transform)
-	level.phys.settle(rules_cols)
-	level.nav.block_colliders(level.phys, rules_cols)
+	var cols := NewBoards.rules_solid(level.phys, rules_board.global_transform)
+	level.phys.settle(cols)
+	level.nav.block_colliders(level.phys, cols)
 
 
-## The SERVERS board stands right of the spawn, past the mirror, turned to
-## face you, its feet on the ground.
+## How high the ground is there.
 func ground_y(x: float, z: float) -> float:
 	var lst := level.phys.gather(x, 1.0, z, 4.0)
 	var y := 3.0
@@ -1916,54 +1737,16 @@ func ground_y(x: float, z: float) -> float:
 	return y
 
 
-func _place_board() -> void:
-	if level.map == "new":
-		server_board.transform = level.place("servers") * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.12))
-		return
-	var p := BOARD_POS
-	var lst := level.phys.gather(p.x, 1.0, p.z, 4.0)
-	var y := 3.0
-	while y > -3.0 and level.phys.sdf(p.x, y, p.z, lst) > 0.02:
-		y -= 0.02
-	var to := level.spawn - p
-	server_board.transform = Transform3D(Basis(Vector3.UP, atan2(to.x, to.z)), Vector3(p.x, y, p.z))
-
-
-## The SERVERS board (again when the map changes).
-var board_cols := PackedInt32Array()
-
-
-func _make_board() -> void:
-	var pf: PlayFab = playfab
-	if server_board:
-		for i in board_cols:
-			level.phys.park(i)
-		server_board.queue_free()
-	server_board = ServerBoard.new()
-	server_board.new_look = level.map == "new"
-	level.add_child(server_board)
-	_place_board()
-	server_board.setup(net, player, sfx, fonts)
-	server_board.playfab = pf
-	_board_colliders()
-
-
-## The SERVERS board is solid: you can't walk or reach through it (and the
+## The SERVERS board. It's solid: you can't walk or reach through it (and the
 ## bots path around it). The buttons stick out in front, so pokes still land.
-func _board_colliders() -> void:
+func _make_board() -> void:
+	server_board = ServerBoard.new()
+	level.add_child(server_board)
+	server_board.transform = level.place("servers") * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.12))
+	server_board.setup(net, player, sfx, fonts)
+	server_board.playfab = playfab
 	var bt := server_board.global_transform
-	var b := bt.basis.orthonormalized()
-	var cols := PackedInt32Array()
-	if server_board.new_look:
-		cols = NewBoards.servers_solid(level.phys, Transform3D(b, bt.origin))
-	else:
-		cols.append(level.phys.add_box(bt * Vector3(0, ServerBoard.FACE_Y, -0.06),
-			Vector3(ServerBoard.W * 0.5 + 0.05, ServerBoard.H * 0.5 + 0.05, 0.05), b, "wood"))
-		var post_h := (ServerBoard.FACE_Y + ServerBoard.H * 0.5 + 0.15) * 0.5
-		for sx in [-1.0, 1.0]:
-			cols.append(level.phys.add_box(bt * Vector3(sx * (ServerBoard.W * 0.5 + 0.08), post_h, -0.05),
-				Vector3(0.06, post_h, 0.06), b, "wood"))
-	board_cols = cols
+	var cols := NewBoards.servers_solid(level.phys, Transform3D(bt.basis.orthonormalized(), bt.origin))
 	level.phys.settle(cols)
 	level.nav.block_colliders(level.phys, cols)
 
@@ -2529,8 +2312,8 @@ func _setup_shot() -> void:
 					player.set_face_badge("role_badge")
 					player.nametag_on = true
 					player.set_tags(Roles.display(roles.role), ri["color"], identity.id)
-			var turn := Basis(Vector3.UP, MIRROR_YAW)
-			var stand := MIRROR_POS + turn.z * 1.9
+			var turn := spawn_mirror.global_basis.orthonormalized()
+			var stand := spawn_mirror.global_position + turn.z * 1.9
 			player.spawn_point = Vector3(stand.x, 1.0, stand.z)
 			player.head_local = Vector3(0, 1.6, 0)
 			player.head_basis_local = Basis.IDENTITY
@@ -3282,115 +3065,6 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			var dl: Array = death_dream.debug_view(shot_view)
 			_look(dl[0], dl[1])
-		"xmas_end":
-			# (build 84) the ending, at a moment (--at=seconds after 0)
-			mode = "vrsim"
-			player.visible = true
-			game.set_human(true)
-			player.head_local = Vector3(0, 1.6, 0)
-			player.head_basis_local = Basis.from_euler(Vector3(0.03, 0, 0))
-			player.needs_spawn = false
-			player.yaw = 0.0
-			player.rig_basis = Basis.IDENTITY
-			player.rig_pos = level.spawn - player.head_local + Vector3(0, 0.1, -1.0)
-			var stop_at := 3.0
-			for a in args:
-				if a.begins_with("--at="):
-					stop_at = float(a.substr(5))
-			sim_step = func(_t: float, _dt: float) -> void:
-				player.hands[0].local = player.head_local + Vector3(-0.28, -0.24, -0.5)
-				player.hands[1].local = player.head_local + Vector3(0.28, -0.2, -0.5)
-				player.hands[0].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
-				player.hands[1].basis_local = Basis.from_euler(Vector3(0.5, 0, 0))
-			player.reset_hands()
-			for a in args:
-				if a.begins_with("--hat="):
-					player.owned = PackedStringArray([a.substr(6)])
-					player.set_hat(a.substr(6))
-			xmas_end.begin("--tryout" in args)
-			# (--ats=1,2,3: a picture at each of these, OUT_1.png and so on)
-			var stops := [stop_at]
-			var several := false
-			for a in args:
-				if a.begins_with("--ats="):
-					several = true
-					stops = Array(a.substr(6).split(","))
-			# (build 85: w2 is 2 seconds into the white map, top is on the
-			# mushroom by the particles, b0.3 going in, t1.5 the title; build 89:
-			# new is the new map as you come in, newtree what's outside)
-			var one := func() -> void:
-				clock += 1.0 / 60.0
-				sim_step.call(clock, 1.0 / 60.0)
-				if player.room_mode:
-					player.update_room(1.0 / 60.0, clock)
-				else:
-					player.update_vr(1.0 / 60.0, clock)
-				camera.transform = Transform3D(player.head_basis_local, player.head_local)
-				xmas_end.update(1.0 / 60.0, clock)
-			for q in stops:
-				xmas_end.hold_at = INF
-				var qs := str(q)
-				var part := qs.left(1)
-				var secs := float(qs) if part.is_valid_int() else float(qs.substr(1))
-				var want: String = {"w": "white", "b": "blue", "t": "title"}.get(part, "ride")
-				if qs == "top" or qs == "far" or want == "blue" or want == "title" or qs.begins_with("new"):
-					while xmas_end.active and xmas_end.phase in ["ride", "white"] and (xmas_end.phase == "ride" or xmas_end.pt < 1.5):
-						one.call()
-				if qs == "top" and xmas_end.portal:
-					xmas_end._place(xmas_end.portal.global_position + Vector3(0.3, 1.05, 3.4))
-					for i in range(30):
-						one.call()
-				elif qs == "far" and xmas_end.portal:
-					xmas_end._place(Vector3(3.0, 1.1, 14.0))
-					player.head_basis_local = Basis.from_euler(Vector3(0.30, 0.12, 0))
-					for i in range(30):
-						one.call()
-				elif qs.begins_with("new"):
-					while xmas_end.active and xmas_end.phase == "white":
-						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
-						one.call()
-					while xmas_end.active:
-						one.call()
-						if real and real.changing:
-							# (REAL SCRAMBLE's own map takes real frames to load)
-							await get_tree().process_frame
-					blink_t = -1.0
-					dark_t = -1.0
-					blink_mesh.visible = false
-					print("steps (ms): ", next_map.took)
-					if qs == "new":
-						for i in range(40):
-							one.call()
-					else:
-						mode = "freecam"
-						var see: Array = {"newtree": [Vector3(3.5, 2.2, 13.5), Vector3(-2, 4.5, -5)], "newin": [Vector3(0, 1.7, 18.6), Vector3(0, 1.6, 10)],
-							"newtop": [Vector3(-38, 30, 40), Vector3(0, 2, 0)]}[qs]
-						_look(see[0], see[1])
-				else:
-					if want in ["blue", "title"] and xmas_end.phase == "white":
-						xmas_end._place(xmas_end.portal.global_position + Vector3(0, 1.0, 0))
-					var n := 0
-					while xmas_end.active and n < 6000 and (xmas_end.t < secs if want == "ride" else (xmas_end.phase != want or xmas_end.pt < secs)):
-						one.call()
-						n += 1
-				xmas_end.hold_at = xmas_end.t
-				if several:
-					for i in range(5):
-						await get_tree().process_frame
-					get_viewport().get_texture().get_image().save_png(shot_path.replace(".png", "_%s.png" % str(q)))
-					print("picture at ", q)
-		"countdown", "countdown_back", "countdown_last":
-			# (build 84) the countdown on top of the scoreboard
-			mode = "freecam"
-			countdown.fake_left = 7.4 if shot_view == "countdown_last" else 1.0 * 86400.0 + 14.0 * 3600.0 + 22.0 * 60.0 + 5.0
-			countdown.over = false
-			countdown._check()
-			countdown._repaint()
-			var bt := ui.board_mesh.global_transform.orthonormalized()
-			if shot_view == "countdown_back":
-				_look(bt * Vector3(1.2, 1.4, -3.4), bt * Vector3(0, 0.95, 0))
-			else:
-				_look(bt * Vector3(0.5, 0.2, 3.7), bt * Vector3(0, 0.62, 0))
 		"og_stand":
 			# the OG BADGE stand behind the spawn (as it reads on Dec 11th)
 			mode = "freecam"
@@ -3689,7 +3363,7 @@ func _setup_shot() -> void:
 			if tf.size() == 6:
 				_look(tsp + Vector3(tf[0], tf[1], tf[2]), tsp + Vector3(tf[3], tf[4], tf[5]))
 			else:
-				_look(tsp + (Vents.TV_NEW_FROM if level.map == "new" else Vents.TV_CAM_FROM), tsp + (Vents.TV_NEW_AT if level.map == "new" else Vents.TV_CAM_AT))
+				_look(tsp + Vents.TV_CAM_FROM, tsp + Vents.TV_CAM_AT)
 		"death", "death_face", "death_scythe":
 			# DEATH: ribs, huge tentacles, orange sparks (and a scythe)
 			mode = "freecam"

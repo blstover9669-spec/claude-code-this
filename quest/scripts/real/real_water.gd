@@ -7,10 +7,6 @@ extends Node3D
 
 static var AT := Vector3(-14.6, 0.0, 0.4)
 static var WATER_Y := -0.10
-## its bed: a ball rolled along x (Pool.PLACES says what the numbers are;
-## tools/real/make_map.py has the same): the old map's pond is a shallow one in
-## this look, the new map's is the pool you swim in everywhere (build 93)
-const OLD_BOWL := [-14.6, 0.4, 0.6, 4.0, 3.15]
 static var BOWL_L := 0.6
 static var BOWL_R := 4.0
 static var BOWL_H := 3.15
@@ -21,15 +17,12 @@ const RINGS := 8
 
 const WATER := """
 shader_type spatial;
-//MAPPED
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, shadows_disabled, depth_draw_always;
-#ifdef MAPPED
-// (build 94, the new map: see Pool) how deep, how far along the stream and
+// (build 94: see Pool) how deep, how far along the stream and
 // across it, how far from the shore; where that picture is; how fast it runs
 uniform sampler2D map : filter_linear, repeat_disable;
 uniform vec4 map_at = vec4(0.0, 0.0, 1.0, 1.0);
 uniform float speed = 1.7;
-#endif
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec4 rings[8];
@@ -61,7 +54,6 @@ void fragment() {
 	vec2 sl = n3g(vec3(wp.xz * 0.42 - d * t * 0.075, t * 0.035)).xy * (0.035 + 0.13 * g);
 	sl += n3g(vec3(wp.xz * 1.7 - d * t * 0.33, t * 0.09 + 0.3)).xy * (0.012 + 0.13 * g);
 	float foam = 0.0;
-#ifdef MAPPED
 	vec4 m = texture(map, (wp.xz - map_at.xy) / map_at.zw);
 	e = 1.0 - clamp(m.a, 0.0, 2.33) / 2.33;
 	fz = ice * smoothstep(0.56, 0.66, e + (n3(vec3(wp.xz * 0.23, 0.2)) - 0.5) * 0.9 + (n3(vec3(wp.xz * 1.1, 0.7)) - 0.5) * 0.22);
@@ -77,7 +69,6 @@ void fragment() {
 		float streak = n3(q1) * 0.45 + n3(q2) * 0.35 + n3(q3) * 0.20;
 		foam = run * smoothstep(0.62, 0.90, streak + (1.0 - smoothstep(0.0, 0.35, m.a)) * 0.08 + (1.0 - smoothstep(0.05, 0.50, m.r)) * 0.15) * 0.92;
 	}
-#endif
 	// rings from hands, fish and falling things
 	for (int i = 0; i < 8; i++) {
 		if (rings[i].w > 0.0) {
@@ -219,37 +210,34 @@ var drop_fx: CPUParticles3D
 var murky := false
 var clear_fog := []
 var level
-var clear_water := false
 
 
-## (before build) Which map's it is.
-static func at_map(map: String) -> void:
-	var p: Array = OLD_BOWL if map == "old" else Pool.PLACES[map]
+## (before build) Where the pool is.
+static func measure() -> void:
+	var p: Array = Pool.PLACE
 	AT = Vector3(p[0], 0.0, p[1])
 	BOWL_L = p[2]
 	BOWL_R = p[3]
 	BOWL_H = p[4]
-	WATER_Y = -0.10 if map == "old" else Pool.TOP
+	WATER_Y = Pool.TOP
 	RIM = sqrt(BOWL_R * BOWL_R - (BOWL_H - WATER_Y) * (BOWL_H - WATER_Y))
 
 
 func build(fish_mesh: Mesh, p_level, snow: bool) -> void:
 	snowy = snow
 	level = p_level
-	clear_water = level.map != "old"
 	rng.seed = 77
 	rings.resize(RINGS)
-	mat = RealLib.mat(WATER.replace("//MAPPED", "#define MAPPED") if clear_water else WATER, {}, {"at": AT, "ice": 1.0 if snow else 0.0, "size": Vector2(BOWL_L, RIM), "murkier": 0.30 if clear_water else 1.0,
-		"murk_col": Vector3(0.012, 0.046, 0.054) if clear_water else Vector3(0.016, 0.034, 0.018)})
+	mat = RealLib.mat(WATER, {}, {"at": AT, "ice": 1.0 if snow else 0.0, "size": Vector2(BOWL_L, RIM), "murkier": 0.30,
+		"murk_col": Vector3(0.012, 0.046, 0.054)})
 	mat.render_priority = -1
-	if clear_water:
-		mat.set_shader_parameter("map", ImageTexture.create_from_image(load(Pool.MAP_FILE)))
-		mat.set_shader_parameter("map_at", Pool.pic_at)
-		mat.set_shader_parameter("speed", Pool.speed)
+	mat.set_shader_parameter("map", ImageTexture.create_from_image(load(Pool.MAP_FILE)))
+	mat.set_shader_parameter("map_at", Pool.pic_at)
+	mat.set_shader_parameter("speed", Pool.speed)
 	var mi := MeshInstance3D.new()
 	mi.name = "Water"
-	# (the new map's: the pool and the stream in one piece, like the normal one)
-	mi.mesh = _surface() if not clear_water else level.meshes["world_water"]
+	# (the pool and the stream in one piece, like the normal one)
+	mi.mesh = level.meshes["world_water"]
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.layers = 1 | (1 << 11)
@@ -271,16 +259,6 @@ func build(fish_mesh: Mesh, p_level, snow: bool) -> void:
 		drops.append(_droplets())
 
 
-## Its hollow and its water (off: the normal look's, see Pool). You float and
-## swim in it the same way.
-func set_deep(on: bool) -> void:
-	if on:
-		Pool.put([AT.x, AT.z, BOWL_L, BOWL_R, BOWL_H], WATER_Y, level.data["places"]["stream"] if clear_water else {})
-		Pool.dig(level.phys)
-	else:
-		level.set_pool(true)
-
-
 ## The height of its bed (above 0: outside it).
 static func bed(x: float, z: float) -> float:
 	var q := Vector2(maxf(absf(x - AT.x) - BOWL_L, 0.0), z - AT.z).length()
@@ -297,14 +275,14 @@ func murk(env: Environment, under: bool, light: Vector3) -> void:
 		return
 	if under and not murky:
 		clear_fog = [env.fog_density, env.fog_aerial_perspective, env.fog_sky_affect, env.fog_sun_scatter, env.fog_light_color, env.fog_light_energy]
-		env.fog_density = 0.95 if not clear_water else 0.20
+		env.fog_density = 0.20
 		env.fog_aerial_perspective = 0.0
 		env.fog_sky_affect = 1.0
 		env.fog_sun_scatter = 0.0
 	murky = under
 	if under:
-		env.fog_light_color = Color(0.24, 0.42, 0.44) if snowy else (Color(0.13, 0.46, 0.52) if clear_water else Color(0.36, 0.52, 0.27))
-		env.fog_light_energy = (0.20 if not clear_water else 0.34) * maxf(light.x * 0.3 + light.y * 0.6 + light.z * 0.1, 0.004)
+		env.fog_light_color = Color(0.24, 0.42, 0.44) if snowy else Color(0.13, 0.46, 0.52)
+		env.fog_light_energy = 0.34 * maxf(light.x * 0.3 + light.y * 0.6 + light.z * 0.1, 0.004)
 	else:
 		env.fog_density = clear_fog[0]
 		env.fog_aerial_perspective = clear_fog[1]
@@ -312,39 +290,6 @@ func murk(env: Environment, under: bool, light: Vector3) -> void:
 		env.fog_sun_scatter = clear_fog[3]
 		env.fog_light_color = clear_fog[4]
 		env.fog_light_energy = clear_fog[5]
-
-
-func _surface() -> ArrayMesh:
-	var wl := RIM
-	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var seg := 64
-	var rows := 10
-	v.append(Vector3(AT.x, WATER_Y, AT.z))
-	n.append(Vector3.UP)
-	for r in range(1, rows + 1):
-		var k := float(r) / rows * 1.10
-		for s in range(seg):
-			var a := TAU * s / seg
-			var sx := signf(cos(a)) * BOWL_L * minf(1.0, absf(cos(a)) * 1.6)
-			v.append(Vector3(AT.x + (sx + cos(a) * wl) * k, WATER_Y, AT.z + sin(a) * wl * k))
-			n.append(Vector3.UP)
-	for s in range(seg):
-		idx.append_array([0, 1 + s, 1 + (s + 1) % seg])
-	for r in range(rows - 1):
-		for s in range(seg):
-			var a := 1 + r * seg + s
-			var b := 1 + r * seg + (s + 1) % seg
-			idx.append_array([a, a + seg, b, b, a + seg, b + seg])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = n
-	arr[Mesh.ARRAY_INDEX] = idx
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return m
 
 
 func _make_fish(mesh: Mesh) -> void:

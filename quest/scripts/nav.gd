@@ -49,7 +49,6 @@ var _hv := PackedInt32Array()
 
 
 func load_level(level: Dictionary) -> void:
-	# (build 89: maybe another map's than before)
 	good_list = PackedInt32Array()
 	e_from = PackedInt32Array()
 	e_to = PackedInt32Array()
@@ -172,31 +171,6 @@ func floor_flooded(within := 30.0) -> bool:
 ## Will the lava have covered this spot by the time a bot gets there?
 func flooded(node: int, arrive: float) -> bool:
 	return lava_on and ny[node] - 0.12 < lava_at(arrive * LAVA_SLACK) + LAVA_MARGIN
-
-
-## (build 93) No way over the ground goes through the pool, and nobody's sent to
-## a spot in the middle of it (the old map: the new one's list was made so).
-func round_the_pool() -> void:
-	var wet := {}
-	for i in range(n):
-		if ny[i] < 1.0 and ny[i] > -1.0 and Pool.over(nx[i], nz[i], 0.3):
-			wet[i] = true
-			ngood[i] = 0
-	for ei in range(e_from.size()):
-		var a := e_from[ei]
-		var b := e_to[ei]
-		if wet.has(a) or wet.has(b):
-			e_cost[ei] = INF
-		elif e_jump[ei] == 0 and ny[a] < 1.0 and ny[b] < 1.0:
-			for k in range(1, 12):
-				var f := k / 12.0
-				if Pool.over(lerpf(nx[a], nx[b], f), lerpf(nz[a], nz[b], f), 0.36):
-					e_cost[ei] = INF
-					break
-	good_list = PackedInt32Array()
-	for i in range(n):
-		if ngood[i] == 1:
-			good_list.append(i)
 
 
 ## Close every edge whose walk line or jump arc passes through one of the

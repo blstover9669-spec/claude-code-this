@@ -1,9 +1,9 @@
 class_name Wardrobe
 extends Node3D
-## The dark room. First launch: float in a pitch-black room and punch your
-## name on a keyboard, ENTER drops you on the island. Later, the console's
-## WARDROBE button brings you back here to change NAME or COLOR, or to spend
-## Shrooms on hats in COSMETICS (red EXIT).
+## The dressing room inside a mushroom (NewWardrobe draws it). First launch:
+## the rules, and your name on a keyboard, ENTER drops you on the island. Later
+## the scoreboard's WARDROBE button brings you back here to change NAME or
+## COLOR, or to spend Shrooms on hats in COSMETICS (red EXIT).
 
 const ROOM_POS := Vector3(0, 300, 0)
 const MAX_LEN := 12
@@ -98,7 +98,6 @@ var on_tos_agreed: Callable
 var guide := false
 var guide_nodes := {}
 var guide_arrows: Array = []
-var guide_money: Node3D
 ## the role badge's card (remade when your role is known)
 var role_badge_stand: Node3D
 var role_badge_text := ""
@@ -112,9 +111,6 @@ var nametag_label: Label3D
 var only := PackedStringArray()
 ## (build 82) FIN's SHARK FIN: yours to wear (FIN, and the owner's headsets)
 var fin_hat_ok := false
-## (build 98) On the new map it's a room of its own (NewWardrobe); on the old
-## one it stays the dark room.
-var fancy := false
 var level: Level
 ## the room's own light on you and the hats, and the map's light meanwhile
 var lights: Node3D
@@ -125,7 +121,8 @@ var signs := {}
 var shelves: Array = []
 
 
-func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_on_save: Callable) -> void:
+func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_on_save: Callable, p_level: Level) -> void:
+	level = p_level
 	player = p_player
 	sfx = p_sfx
 	ui = p_ui
@@ -133,74 +130,10 @@ func setup(p_player: VRPlayer, p_sfx: Sfx, p_ui: GameUI, p_fonts: Dictionary, p_
 	on_save = p_on_save
 	position = ROOM_POS
 	visible = false
-	_build()
+	_build_room()
 
 
-## (build 98) The new map's wardrobe takes the old one's place.
-func revamp(p_level: Level) -> void:
-	level = p_level
-	if fancy:
-		return
-	fancy = true
-	var was := view if active else ""
-	for c in get_children():
-		remove_child(c)
-		c.queue_free()
-	keys.clear()
-	view_nodes.clear()
-	shelves.clear()
-	cards.clear()
-	hat_cards.clear()
-	guide_nodes.clear()
-	guide_arrows.clear()
-	guide_money = null
-	role_badge_text = ""
-	role_cap_key = ""
-	_build()
-	if was != "":
-		_light(true)
-		_show_view(was)
-
-
-func _build() -> void:
-	if fancy:
-		_build_room()
-		return
-	# pitch black all around (hides the sky and islands far below)
-	var dark := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 7.0
-	sm.height = 14.0
-	dark.mesh = sm
-	var dm := Level.unshaded(Color.BLACK)
-	dm.cull_mode = BaseMaterial3D.CULL_FRONT
-	dark.material_override = dm
-	add_child(dark)
-	title = _label("", 150, Vector3(0, 0.19, -0.85), Color("#ffd166"), fonts["bold"], 0.00045)
-	name_label = _label("", 160, Vector3(0, 0.06, -0.8), Color("#fff7ec"), fonts["bold"], 0.0004)
-	hint = _label("", 64, Vector3(0, -0.045, -0.78), Color("#cbb8f0"), fonts["semibold"], 0.00042)
-	panel = Node3D.new()
-	panel.position = Vector3(0, -0.3, -0.5)
-	panel.rotation.x = -0.55
-	add_child(panel)
-	tos_label = _label("", 56, Vector3(0, 0.27, -0.82), Color("#fff7ec"), fonts["semibold"], 0.00042)
-	tos_label.width = 2100
-	tos_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tos_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	tos_label.visible = false
-	_build_name_view()
-	_build_menu_view()
-	_build_color_view()
-	_build_cosmetics_view()
-	_build_tos_view()
-	mirror = Mirror.new()
-	add_child(mirror)
-	mirror.position = Vector3(0, -0.05, -1.9)
-	mirror.setup(Vector2(1.1, 1.3), Color("#7a4a2c"), true)
-	mirror.enabled = false
-
-
-## (build 98) The new map's room, and the same views in it.
+## (build 98) The room, and the views in it.
 func _build_room() -> void:
 	NewWardrobe.build(self)
 	sky_glass = NewWardrobe.window(level.night)
@@ -251,7 +184,7 @@ func _build_room() -> void:
 
 ## The sun stays outside while you're in here.
 func _light(on: bool) -> void:
-	if not fancy or on == not kept.is_empty():
+	if on == not kept.is_empty():
 		return
 	var env: Environment = level.env
 	if on:
@@ -327,17 +260,8 @@ func _view_root(vname: String) -> Node3D:
 func _key(root: Node3D, view_name: String, id: String, text: String, x: float, y: float, w: float, h: float, color: Color, text_px := 0.0) -> Dictionary:
 	var mesh := MeshInstance3D.new()
 	var mat: Material
-	if fancy:
-		mesh.mesh = NewWardrobe.key_mesh(w, h, KEY_D)
-		mat = NewWardrobe.mat(color)
-	else:
-		var bx := BoxMesh.new()
-		bx.size = Vector3(w, h, KEY_D)
-		mesh.mesh = bx
-		var plain := Level.lambert(color)
-		plain.emission_enabled = true
-		plain.emission = color * 0.45
-		mat = plain
+	mesh.mesh = NewWardrobe.key_mesh(w, h, KEY_D)
+	mat = NewWardrobe.mat(color)
 	mesh.material_override = mat
 	mesh.position = Vector3(x, y, KEY_D / 2.0)
 	root.add_child(mesh)
@@ -358,25 +282,14 @@ func _key(root: Node3D, view_name: String, id: String, text: String, x: float, y
 
 func _build_name_view() -> void:
 	var root := _view_root("name")
-	var key_col := Color("#e9d9ff")
-	var dark_base := MeshInstance3D.new()
-	var base_mesh := BoxMesh.new()
-	base_mesh.size = Vector3(PITCH * 10 + 0.05, PITCH * 5 + 0.07, 0.02)
-	dark_base.mesh = base_mesh
-	dark_base.material_override = Level.lambert(Color("#2a1a47"))
-	dark_base.position = Vector3(0, -0.02, -0.012)
-	if fancy:
-		dark_base.free()
-		key_col = NewWardrobe.PAPER
-		NewWardrobe.board(root, PITCH * 10 + 0.06, PITCH * 5 + 0.08, -0.02)
-		# (what you type, on its own plate over the keys)
-		var plate := MeshInstance3D.new()
-		plate.mesh = NewWardrobe.key_mesh(0.56, 0.075, 0.02)
-		plate.material_override = NewWardrobe.mat(Color("#ffd98a"))
-		plate.position = Vector3(0, 0.222, 0)
-		root.add_child(plate)
-	else:
-		root.add_child(dark_base)
+	var key_col := NewWardrobe.PAPER
+	NewWardrobe.board(root, PITCH * 10 + 0.06, PITCH * 5 + 0.08, -0.02)
+	# (what you type, on its own plate over the keys)
+	var plate := MeshInstance3D.new()
+	plate.mesh = NewWardrobe.key_mesh(0.56, 0.075, 0.02)
+	plate.material_override = NewWardrobe.mat(Color("#ffd98a"))
+	plate.position = Vector3(0, 0.222, 0)
+	root.add_child(plate)
 	for r in range(ROWS.size()):
 		var row: String = ROWS[r]
 		var y := 0.115 - r * PITCH
@@ -391,31 +304,24 @@ func _build_name_view() -> void:
 
 func _build_menu_view() -> void:
 	var root := _view_root("menu")
-	if fancy:
-		NewWardrobe.board(root, 0.94, 0.24, 0.02)
-		var x := -0.335
-		for q in [["NAME", Color("#74c0fc")], ["COLOR", Color("#ff8cc6")], ["COSMETICS", Color("#ffd43b")], ["EXIT", Color("#ff6b5e")]]:
-			var k := _key(root, "menu", q[0], q[0], x, 0.02, 0.205, 0.17, q[1])
-			(k["label"] as Label3D).position.y = -0.052
-			(k["label"] as Label3D).pixel_size = minf(0.0006, 0.17 / maxf((fonts["bold"] as Font).get_string_size(q[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x, 1.0))
-			var ic := NewWardrobe.icon(q[0])
-			ic.position = Vector3(0, 0.025, KEY_D * 0.5 + 0.006)
-			ic.scale = Vector3.ONE * 1.35
-			k["mesh"].add_child(ic)
-			x += 0.2233
-		return
-	_key(root, "menu", "NAME", "NAME", -0.33, 0.02, 0.2, 0.12, Color("#74c0fc"))
-	_key(root, "menu", "COLOR", "COLOR", -0.11, 0.02, 0.2, 0.12, Color("#ff8cc6"))
-	_key(root, "menu", "COSMETICS", "COSMETICS", 0.11, 0.02, 0.2, 0.12, Color("#ffd43b"))
-	_key(root, "menu", "EXIT", "EXIT", 0.33, 0.02, 0.2, 0.12, Color("#ff4d4d"))
+	NewWardrobe.board(root, 0.94, 0.24, 0.02)
+	var x := -0.335
+	for q in [["NAME", Color("#74c0fc")], ["COLOR", Color("#ff8cc6")], ["COSMETICS", Color("#ffd43b")], ["EXIT", Color("#ff6b5e")]]:
+		var k := _key(root, "menu", q[0], q[0], x, 0.02, 0.205, 0.17, q[1])
+		(k["label"] as Label3D).position.y = -0.052
+		(k["label"] as Label3D).pixel_size = minf(0.0006, 0.17 / maxf((fonts["bold"] as Font).get_string_size(q[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x, 1.0))
+		var ic := NewWardrobe.icon(q[0])
+		ic.position = Vector3(0, 0.025, KEY_D * 0.5 + 0.006)
+		ic.scale = Vector3.ONE * 1.35
+		k["mesh"].add_child(ic)
+		x += 0.2233
 
 
 ## The Terms of Service: GAME and MULTIPLAYER tabs, and I AGREE (grey with a
 ## countdown for the first 10 seconds, so there's time to read).
 func _build_tos_view() -> void:
 	var root := _view_root("tos")
-	if fancy:
-		NewWardrobe.board(root, 0.52, 0.27, 0.05)
+	NewWardrobe.board(root, 0.52, 0.27, 0.05)
 	_key(root, "tos", "TOS:GAME", "GAME", -0.12, 0.13, 0.22, 0.07, Color("#ffd166"))
 	_key(root, "tos", "TOS:MULTI", "MULTIPLAYER", 0.12, 0.13, 0.22, 0.07, Color("#74c0fc"))
 	_key(root, "tos", "AGREE", "I AGREE (10)", 0.0, -0.03, 0.4, 0.09, Color("#6c6680"))
@@ -423,19 +329,12 @@ func _build_tos_view() -> void:
 
 func _build_color_view() -> void:
 	var root := _view_root("color")
-	if fancy:
-		NewWardrobe.palette(root)
-		for i in range(VRPlayer.COLORS.size()):
-			var c := (i % 4) - 1.5
-			var k := _key(root, "color", "C%d" % i, "", c * 0.125, 0.090 - absf(c) * absf(c) * 0.010 if i < 4 else -0.046 + absf(c) * absf(c) * 0.010, 0.09, 0.09, VRPlayer.COLORS[i])
-			(k["mesh"] as MeshInstance3D).mesh = NewWardrobe.blob(0.041, i)
-		_key(root, "color", "BACK", "BACK", 0.43, 0.02, 0.13, 0.07, Color("#b197fc"))
-		return
+	NewWardrobe.palette(root)
 	for i in range(VRPlayer.COLORS.size()):
-		var x := -0.165 + (i % 4) * 0.11
-		var y := 0.075 - (i / 4) * 0.11
-		_key(root, "color", "C%d" % i, "", x, y, 0.09, 0.09, VRPlayer.COLORS[i])
-	_key(root, "color", "BACK", "BACK", 0.0, -0.165, 0.2, 0.075, Color("#b197fc"))
+		var c := (i % 4) - 1.5
+		var k := _key(root, "color", "C%d" % i, "", c * 0.125, 0.090 - absf(c) * absf(c) * 0.010 if i < 4 else -0.046 + absf(c) * absf(c) * 0.010, 0.09, 0.09, VRPlayer.COLORS[i])
+		(k["mesh"] as MeshInstance3D).mesh = NewWardrobe.blob(0.041, i)
+	_key(root, "color", "BACK", "BACK", 0.43, 0.02, 0.13, 0.07, Color("#b197fc"))
 
 
 ## Every hat on its own card: the model, slowly spinning, and under it a blue
@@ -444,15 +343,14 @@ func _build_cosmetics_view() -> void:
 	var root := _view_root("cosmetics")
 	var ids: Array = ITEMS
 	var vc := Level.lambert(Color.WHITE, true)
-	if fancy:
-		# (as many shelves as it takes: one, or two)
-		for n in [1, 2]:
-			var sh := Node3D.new()
-			root.add_child(sh)
-			shelves.append(sh)
-			NewWardrobe.board(sh, 1.0, 0.42 if n == 1 else 0.58, 0.13 if n == 1 else 0.055)
-			for r in range(n):
-				NewWardrobe.shelf(sh, 0.052 if n == 1 else 0.092 - r * 0.215)
+	# (as many shelves as it takes: one, or two)
+	for n in [1, 2]:
+		var sh := Node3D.new()
+		root.add_child(sh)
+		shelves.append(sh)
+		NewWardrobe.board(sh, 1.0, 0.42 if n == 1 else 0.58, 0.13 if n == 1 else 0.055)
+		for r in range(n):
+			NewWardrobe.shelf(sh, 0.052 if n == 1 else 0.092 - r * 0.215)
 	for i in range(ids.size()):
 		var id: String = ids[i]
 		var x := 0.0
@@ -460,17 +358,14 @@ func _build_cosmetics_view() -> void:
 		var card := _key(root, "cosmetics", "H:" + id, "???" if id == "badge" else "", x, y, PILL_W, CARD_H, Color("#efe4ff"))
 		var spin := Node3D.new()
 		var stand := Node3D.new()
-		stand.position = Vector3(0, -0.004, KEY_D / 2.0 + 0.04)
-		var on_ball: bool = fancy and (TABS["HATS"] as Array).has(id)
-		if on_ball:
+		if (TABS["HATS"] as Array).has(id):
 			(card["mesh"] as MeshInstance3D).mesh = null
 			stand.position = Vector3(0, 0.006, 0.030)
+			stand.rotation.x = 0.55 # undo the panel's tilt so hats stand upright
 			stand.add_child(NewWardrobe.stand())
-		elif fancy:
+		else:
 			# (badges lie flat on their card)
 			stand.position = Vector3(0, 0, KEY_D / 2.0 + 0.008)
-			stand.rotation.x = 0.0
-		stand.rotation.x = 0.55 # undo the panel's tilt so hats stand upright
 		card["mesh"].add_child(stand)
 		stand.add_child(spin)
 		if id == "role_badge":
@@ -487,7 +382,7 @@ func _build_cosmetics_view() -> void:
 			nametag_label.font = fonts["bold"]
 			nametag_label.font_size = 64
 			nametag_label.pixel_size = 0.00045
-			nametag_label.outline_size = 0 if fancy else 10
+			nametag_label.outline_size = 0
 			nametag_label.outline_modulate = Color(0.1, 0.06, 0.18, 0.9)
 			stand.add_child(nametag_label)
 		elif id in FACE_BADGES:
@@ -505,8 +400,7 @@ func _build_cosmetics_view() -> void:
 		var rb := BoxMesh.new()
 		rb.size = Vector3(PILL_W + 0.008, PILL_H + 0.008, KEY_D)
 		rim.mesh = rb
-		if fancy:
-			rim.mesh = NewWardrobe.key_mesh(PILL_W + 0.008, PILL_H + 0.008, KEY_D)
+		rim.mesh = NewWardrobe.key_mesh(PILL_W + 0.008, PILL_H + 0.008, KEY_D)
 		rim.material_override = Level.unshaded(PILL_BLUE)
 		rim.position.z = -0.002
 		pill["mesh"].add_child(rim)
@@ -538,15 +432,12 @@ func _build_cosmetics_view() -> void:
 		coin.position = Vector3(PILL_W / 2.0 - 0.02, 0, KEY_D / 2.0 + 0.003)
 		pill["mesh"].add_child(coin)
 		cards[id] = {"rim": rim.material_override, "spin": spin, "fill": fill, "text": text, "coin": coin, "card": card, "pill": pill}
-	if fancy:
-		_key(root, "cosmetics", "BACK", "BACK", 0.395, 0.3, 0.15, 0.06, Color("#b197fc"))
-		var purse := MeshInstance3D.new()
-		purse.mesh = NewWardrobe.key_mesh(0.18, 0.056, 0.02)
-		purse.material_override = NewWardrobe.mat(Color("#3b2a5c"))
-		purse.position = Vector3(-0.395, 0.3, 0.005)
-		root.add_child(purse)
-	else:
-		_key(root, "cosmetics", "BACK", "BACK", 0.47, -0.05, 0.1, 0.08, Color("#b197fc"))
+	_key(root, "cosmetics", "BACK", "BACK", 0.395, 0.3, 0.15, 0.06, Color("#b197fc"))
+	var purse := MeshInstance3D.new()
+	purse.mesh = NewWardrobe.key_mesh(0.18, 0.056, 0.02)
+	purse.material_override = NewWardrobe.mat(Color("#3b2a5c"))
+	purse.position = Vector3(-0.395, 0.3, 0.005)
+	root.add_child(purse)
 	# the tabs along the top
 	var tx := -0.2
 	for t in ["HATS", "BADGES", "NAMETAGS"]:
@@ -620,20 +511,15 @@ func _refresh_cosmetics() -> void:
 			continue
 		if id == GiftLooks.GIFT_BOX and (c["spin"] as Node3D).get_child_count() == 0:
 			var gb := GiftLooks.hat()
-			gb.scale = Vector3.ONE * (NewWardrobe.HAT_K if fancy else 0.10)
-			gb.position = Vector3(0, 0.0 if fancy else -0.022, 0)
+			gb.scale = Vector3.ONE * NewWardrobe.HAT_K
+			gb.position = Vector3.ZERO
 			(c["spin"] as Node3D).add_child(gb)
-			if fancy:
-				NewWardrobe.show_only_you(gb)
-		# five to a row
-		var x := -0.30 + (slot % 5) * 0.15
-		var y := 0.16 - (slot / 5) * 0.21
-		if fancy:
-			# (six, on their shelf)
-			x = -0.385 + (slot % 6) * 0.154
-			y = 0.150 - (slot / 6) * 0.215 if many else 0.110
+			NewWardrobe.show_only_you(gb)
+		# six to a shelf
+		var x := -0.385 + (slot % 6) * 0.154
+		var y := 0.150 - (slot / 6) * 0.215 if many else 0.110
 		slot += 1
-		for pair in [[c["card"], y], [c["pill"], y - (0.106 if fancy else 0.09)]]:
+		for pair in [[c["card"], y], [c["pill"], y - 0.106]]:
 			var k: Dictionary = pair[0]
 			k["x"] = x
 			k["y"] = pair[1]
@@ -660,35 +546,18 @@ func _refresh_cosmetics() -> void:
 		else:
 			coin.visible = true
 			text.text = "Buy %d" % _price(id)
-		if fancy:
-			# (gold: you have it on, green: it's yours, blue: to buy)
-			(c["rim"] as StandardMaterial3D).albedo_color = {"EQUIPPED": Color("#ffd43b"), "EQUIP": Color("#51cf66"), "LOCKED": Color("#8d86a3")}.get(text.text, PILL_BLUE)
+		# (gold: you have it on, green: it's yours, blue: to buy)
+		(c["rim"] as StandardMaterial3D).albedo_color = {"EQUIPPED": Color("#ffd43b"), "EQUIP": Color("#51cf66"), "LOCKED": Color("#8d86a3")}.get(text.text, PILL_BLUE)
 	if view == "cosmetics":
 		hint.text = "Nothing here yet" if slot == 0 else "You have %d %s" % [player.shrooms, money_name()]
-		_place_money_arrow()
+	
 
-
-## A hat's model on its card (the new map's hats: a bit bigger on it).
+## A hat's model on its card.
 func _fit_hat(model: MeshInstance3D, id: String, vc: Material) -> void:
 	Level.put_hat(model, player.hat_models["hatonly_" + id], vc)
-	if fancy:
-		# (on the ball just like on your head)
-		model.scale = Vector3.ONE * NewWardrobe.HAT_K
-		model.position = Vector3.ZERO
-		return
-	var bb: AABB = model.mesh.get_aabb()
-	var sc := (0.085 if Badges.new_cap == null else 0.102) / maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
-	model.scale = Vector3.ONE * sc
-	model.position = -(bb.position + bb.size * 0.5) * sc
-
-
-## (build 91) The new map's hats are on now: on the cards too.
-func new_hats() -> void:
-	for id in hat_cards:
-		_fit_hat(hat_cards[id][0], id, hat_cards[id][1])
-	if role_cap_key != "":
-		role_cap_key = "-"
-		_refresh_role_cards()
+	# (on the ball just like on your head)
+	model.scale = Vector3.ONE * NewWardrobe.HAT_K
+	model.position = Vector3.ZERO
 
 
 ## Your role's badge and nametag cards: its name, in its color.
@@ -704,8 +573,7 @@ func _refresh_role_cards() -> void:
 			var bw: float = ((mini.get_child(0) as MeshInstance3D).mesh as BoxMesh).size.x
 			mini.scale = Vector3.ONE * minf(1.0, 0.11 / bw)
 			role_badge_stand.add_child(mini)
-			if fancy:
-				NewWardrobe.show_only_you(mini)
+			NewWardrobe.show_only_you(mini)
 	# the cap: its words on the front, in the role's color (build 82: FIN's
 	# is the DEVELOPER cap)
 	var cap_words := str(rb.get("cap", want))
@@ -717,11 +585,10 @@ func _refresh_role_cards() -> void:
 			ch.queue_free()
 		if want != "":
 			var cap := Badges.role_cap(cap_words, cap_col, fonts["bold"], false)
-			cap.scale = Vector3.ONE * (NewWardrobe.HAT_K if fancy else 0.2)
-			cap.position = Vector3(0, 0.0 if fancy else -0.36 * 0.2, 0)
+			cap.scale = Vector3.ONE * NewWardrobe.HAT_K
+			cap.position = Vector3.ZERO
 			role_cap_stand.add_child(cap)
-			if fancy:
-				NewWardrobe.show_only_you(cap)
+			NewWardrobe.show_only_you(cap)
 	if nametag_label:
 		want = str(rb.get("name", want))
 		nametag_label.text = want
@@ -858,41 +725,24 @@ func _show_view(v: String) -> void:
 	tos_label.visible = v == "tos"
 	if v != "cosmetics":
 		_stop_trying()
-	hint.position.y = 0.28 if v == "cosmetics" else -0.045
 	hold_id = ""
 	name_label.visible = v == "name"
-	# the name screen (and the TOS) stay pitch black; the menu and colors show
-	# you in the mirror, with the title lifted above where your reflection's
-	# name tag floats
-	mirror.visible = v != "name" and v != "tos"
-	mirror.enabled = v != "name" and v != "tos"
-	title.position.y = 0.19 if v == "name" else 0.36
-	if fancy:
-		# (you're in the mirror all the time)
-		mirror.visible = true
-		mirror.enabled = true
-		_sign(title.text)
-		if v == "cosmetics":
-			hint.transform = panel.transform * Transform3D(Basis.IDENTITY, Vector3(-0.395, 0.3, 0.018))
-			hint.pixel_size = 0.00026
-		else:
-			hint.transform = Transform3D(Basis.IDENTITY, NewWardrobe.SIGN_AT + Vector3(0, -0.105, 0.0))
-			hint.pixel_size = 0.00085
+	# (you're in the mirror all the time)
+	mirror.visible = true
+	mirror.enabled = true
+	_sign(title.text)
+	if v == "cosmetics":
+		hint.transform = panel.transform * Transform3D(Basis.IDENTITY, Vector3(-0.395, 0.3, 0.018))
+		hint.pixel_size = 0.00026
+	else:
+		hint.transform = Transform3D(Basis.IDENTITY, NewWardrobe.SIGN_AT + Vector3(0, -0.105, 0.0))
+		hint.pixel_size = 0.00085
 	_refresh_swatches()
 	_refresh_cosmetics()
 	if guide and guide_nodes.is_empty():
 		_build_guide()
 	for g in guide_nodes:
 		guide_nodes[g].visible = guide and str(g).begins_with(v)
-	_place_money_arrow()
-
-
-## The money arrow points at the start of the money line (its length changes).
-func _place_money_arrow() -> void:
-	if guide_money == null or view != "cosmetics":
-		return
-	var tw := (hint.font as Font).get_string_size(hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, hint.font_size).x * hint.pixel_size
-	guide_money.position = Vector3(hint.position.x - tw * 0.5 - 0.012, hint.position.y, hint.position.z + 0.005)
 
 
 ## The tutorial's arrows: on the menu NAME, COLOR, COSMETICS; in COSMETICS the
@@ -901,7 +751,7 @@ func _build_guide() -> void:
 	var m := Node3D.new()
 	panel.add_child(m)
 	guide_nodes["menu"] = m
-	var up := 0.148 if fancy else 0.085
+	var up := 0.148
 	_arrow(m, Vector3(-0.33, up, KEY_D + 0.005), Vector3.DOWN, "Where to change name")
 	_arrow(m, Vector3(-0.11, up, KEY_D + 0.005), Vector3.DOWN, "Where to change color")
 	_arrow(m, Vector3(0.11, up, KEY_D + 0.005), Vector3.DOWN, "Where to put stuff on")
@@ -911,15 +761,8 @@ func _build_guide() -> void:
 	_arrow(c, Vector3(-0.2, 0.335, KEY_D + 0.005), Vector3.DOWN, "To wear hats")
 	_arrow(c, Vector3(0.0, 0.335, KEY_D + 0.005), Vector3.DOWN, "Badges has role badges")
 	_arrow(c, Vector3(0.2, 0.335, KEY_D + 0.005), Vector3.DOWN, "Nametags has role nametags")
-	_arrow(c, Vector3(0.51 if fancy else 0.375, 0.16, KEY_D + 0.005), Vector3.LEFT, "Cosmetics")
-	if fancy:
-		_arrow(c, Vector3(-0.395, 0.335, KEY_D + 0.005), Vector3.DOWN, "The currency to buy stuff")
-		return
-	# the money line floats above the panel
-	var money := Node3D.new()
-	add_child(money)
-	guide_nodes["cosmetics_money"] = money
-	guide_money = _arrow(money, Vector3.ZERO, Vector3.RIGHT, "The currency to buy stuff")
+	_arrow(c, Vector3(0.51, 0.16, KEY_D + 0.005), Vector3.LEFT, "Cosmetics")
+	_arrow(c, Vector3(-0.395, 0.335, KEY_D + 0.005), Vector3.DOWN, "The currency to buy stuff")
 
 
 ## One arrow (its point at tip, pointing along dir: down, left or right) and
@@ -1177,7 +1020,7 @@ func update(dt: float, t: float) -> void:
 	elif view == "cosmetics":
 		for id in cards:
 			# (build 98: on the stands they only turn a bit from side to side)
-			(cards[id]["spin"] as Node3D).rotation.y = 0.45 * sin(t * 0.8 + ITEMS.find(id)) if fancy else t * 0.9
+			(cards[id]["spin"] as Node3D).rotation.y = 0.45 * sin(t * 0.8 + ITEMS.find(id))
 		_update_hold(dt)
 
 

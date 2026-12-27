@@ -605,25 +605,6 @@ func net_apply(list: Array) -> void:
 			net_eat(k)
 
 
-## (build 89) The map changed: every shroom grows somewhere on this one (the
-## same places for everyone in a room: from the same random numbers).
-func scatter(from_seed: int) -> void:
-	var rnd := RandomNumberGenerator.new()
-	rnd.seed = from_seed
-	var spots := []
-	for i in nav.good_list:
-		if nav.nkind[i] == 0:
-			spots.append(i)
-	for k in range(shrooms.size()):
-		if spots.is_empty():
-			break
-		var at := rnd.randi() % spots.size()
-		_plant(shrooms[k], spots[at])
-		var p := nav.pos(spots[at])
-		shrooms[k]["pos"] = _dry(p, rnd.randf_range(-0.6, 0.6), rnd.randf_range(-0.6, 0.6))
-		spots.remove_at(at)
-
-
 ## (build 94) Round that spot, but never in the water.
 func _dry(p: Vector3, x: float, z: float) -> Vector3:
 	if Pool.over(p.x + x, p.z + z, 0.35):

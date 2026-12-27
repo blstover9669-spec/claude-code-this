@@ -17,7 +17,7 @@ const LETTER_H := 0.042
 ## your role's badge ("role_badge"): its name in the role's color
 ## ({"text", "color"}, set when your role is loaded)
 static var role_badge := {}
-## (build 91) the new map's cap (the roles' caps are made of it there)
+## (build 91) the cap the roles' caps are made of
 static var new_cap: Mesh
 
 
@@ -84,7 +84,7 @@ static func role_cap(text: String, color: Color, font: Font, mirrored: bool, lay
 	return root
 
 
-## (build 91) The new map's: a real baseball cap (tools/hats), with the words
+## (build 91) A real baseball cap (tools/hats), with the words
 ## going round its front.
 const CAP_Y := 0.325
 const CAP_R := 0.342

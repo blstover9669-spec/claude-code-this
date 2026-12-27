@@ -11,14 +11,11 @@ const ITEMS := [
 	["boing", "BOING"], ["tag", "TAG HIT"], ["spores", "SPORES"],
 	["sword", "SWORD HIT"], ["fanfare", "FANFARE"], ["snow", "SNOW"],
 	["hollow", "HOLLOW ONE"], ["ritual", "RITUAL"], ["candy", "CANDY CANE"],
-	["notalone", "NOT ALONE"], ["seasonend", "THE ENDING"],
+	["notalone", "NOT ALONE"],
 ]
-## (build 84) only the owner (their own headsets) and (build 91) PICKLES see
-## this one: what happens when the Christmas countdown hits 0, to try out
-const OWNER_ONLY := ["seasonend"]
 const COLORS := {"ghost": "#c59bff", "dissolve": "#74c0fc", "poof": "#f1e8ff", "boing": "#ff7ab8", "tag": "#ff9f43",
 	"spores": "#6dff7a", "sword": "#fff176", "fanfare": "#ffd166", "snow": "#e3f2ff", "hollow": "#8a8a96",
-	"ritual": "#ff6b6b", "candy": "#ff8fa3", "notalone": "#e8b48f", "seasonend": "#74c0fc"}
+	"ritual": "#ff6b6b", "candy": "#ff8fa3", "notalone": "#e8b48f"}
 const BTN_W := 0.092
 const BTN_H := 0.032
 const BTN_D := 0.012
@@ -181,21 +178,10 @@ func set_open(v: bool) -> void:
 	open = v
 	panel.visible = v
 	ui.hide_watch = v
-	for b in buttons:
-		if b["id"] in OWNER_ONLY:
-			(b["mesh"] as Node3D).visible = ending_ok()
-	if picked in OWNER_ONLY and not ending_ok():
-		picked = "ghost"
-		_paint()
 	if v:
 		ModMenu.face_you(panel, player)
 	sfx.click(player.head)
 	player.haptic(player.hands[0], 0.4, 0.03)
-
-
-## THE ENDING: the owner's own headsets, and (build 91) Pickles' own game.
-func ending_ok() -> bool:
-	return main.roles.main_owner() or (main.vents != null and main.vents.is_pickles())
 
 
 func _poke(now: float) -> void:
@@ -248,17 +234,6 @@ func _ground_below(p: Vector3) -> Vector3:
 func spawn(id: String, at: Vector3) -> void:
 	var now := clock
 	match id:
-		"seasonend":
-			if ending_ok():
-				set_open(false)
-				# (it ends on the new map, till you close the game: your friends
-				# in the room would still be on this one)
-				if main.level.map == "new":
-					ui.toast("You're on the new map already", Color("#7bdff2"))
-				elif main.net.in_room():
-					ui.toast("Leave the room first", Color("#ff8787"))
-				elif not main.xmas_end.begin(true):
-					ui.toast("Not right now", Color("#ff8787"))
 		"ghost", "dissolve":
 			var av := _fuzz_at(_ground_below(at))
 			av.set_away(true, now)

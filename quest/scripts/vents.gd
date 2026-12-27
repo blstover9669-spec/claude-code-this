@@ -8,12 +8,6 @@ const HALL_W := 4.4
 const HALL_H := 2.8
 ## where you come in, facing the MOD BOARD
 const ENTRY := Vector3(0, 0.9, -1.0)
-const WOOD_WALL := "res://data/wood_wall.png"
-const WOOD_FLOOR := "res://data/wood_floor.png"
-const METAL_ROOF := "res://data/metal.png"
-const COUCH := Color("#3f3470")
-const COUCH_SOFT := Color("#5a4a96")
-const TABLE := Color("#4a2f1c")
 ## the TV on the back wall (right of the MOD BOARD) and its picture
 const TV_X := 3.3
 const TV_Y := 1.5
@@ -22,11 +16,9 @@ const TV_PIX := Vector2i(320, 180)
 ## a new picture this often (seconds)
 const TV_EVERY := 0.12
 ## the camera at the spawn: behind it and up, looking over it at the boards
-const TV_CAM_FROM := Vector3(4.5, 3.2, 5.5)
-const TV_CAM_AT := Vector3(-0.5, 0.8, -3.0)
 ## (build 89: up in the mushroom house, over the door side of the spawn)
-const TV_NEW_FROM := Vector3(2.2, 1.95, 2.4)
-const TV_NEW_AT := Vector3(-0.9, -0.7, -3.6)
+const TV_CAM_FROM := Vector3(2.2, 1.95, 2.4)
+const TV_CAM_AT := Vector3(-0.9, -0.7, -3.6)
 const VENT := 0.6
 ## the Testing place's vent: this far left of EXIT (on the same end wall)
 const TEST_Z := 1.2
@@ -83,10 +75,8 @@ const FLING_COOL := 0.8
 const FLING_MAX := 18.0
 const METAL := Color("#8d939b")
 const MOD_PURPLE := Color("#c59bff")
-const DARK_METAL := Color("#565b63")
 const INK := Color("#2a1640")
 ## the climbing cube by the spawn, and which way its free side faces
-const CUBE := Vector3(6.2, 1.15, 12.2)
 
 var main
 var player: VRPlayer
@@ -259,41 +249,11 @@ func _label(parent: Node3D, text: String, pix: float, pos: Vector3, color: Color
 	return l
 
 
-## (build 89) The new map: the VENTS button's on another wall.
-func map_changed() -> void:
-	if door:
-		door.queue_free()
-	_build_door()
-
-
-## The VENTS button: on the free side of the climbing cube, facing the spawn.
+## The VENTS button: on the wall of the house you spawn in.
 func _build_door() -> void:
-	var ph: Phys = main.level.phys
-	var lst := ph.gather(CUBE.x, CUBE.y, CUBE.z, 4.0)
-	var p := CUBE + Vector3(-3.0, 0, 0)
-	var hit := false
-	for i in range(600):
-		var d := ph.sdf(p.x, p.y, p.z, lst)
-		if d < 0.003:
-			hit = true
-			break
-		p.x += maxf(d * 0.9, 0.003)
-	var at := p
-	if hit:
-		var e := 0.01
-		var n := Vector3(ph.sdf(p.x + e, p.y, p.z, lst) - ph.sdf(p.x - e, p.y, p.z, lst), 0.0,
-			ph.sdf(p.x, p.y, p.z + e, lst) - ph.sdf(p.x, p.y, p.z - e, lst))
-		door_normal = n.normalized() if n.length() > 1e-6 else Vector3.LEFT
-	else:
-		# (no cube here: stand it by the spawn instead)
-		at = main.level.spawn + Vector3(-2.5, -0.35, -1.0)
-		door_normal = (main.level.spawn - at) * Vector3(1, 0, 1)
-		door_normal = door_normal.normalized()
-	if main.level.map == "new":
-		# (build 89: on the wall of the house you spawn in)
-		var w: Transform3D = main.level.place("vents")
-		at = w * Vector3(0, 1.55, 0)
-		door_normal = w.basis.z
+	var w: Transform3D = main.level.place("vents")
+	var at := w * Vector3(0, 1.55, 0)
+	door_normal = w.basis.z
 	door = Node3D.new()
 	door.top_level = true
 	add_child(door)
@@ -303,38 +263,23 @@ func _build_door() -> void:
 	door.visible = false
 
 
-## A wood (or metal) look that tiles across any size of wall.
-static func _tex_mat(path: String, per_m: float) -> StandardMaterial3D:
-	var m := Level.lambert(Color.WHITE)
-	m.albedo_texture = MissingTexture.of(path)
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * per_m
-	return m
-
-
-## A couch facing `face` (along x or z), `w` wide: base, seat cushion, back
-## and arms, all solid. [center, size, look, what it sounds like] each.
-static func _couch(at: Vector3, face: Vector3, w: float, frame: Material, soft: Material) -> Array:
+## A couch facing that way (along x or z), w wide: what's solid of it (NewLounge
+## draws it). [center, size, no look, what it sounds like] each.
+static func _couch(at: Vector3, face: Vector3, w: float) -> Array:
 	var rot := Basis(Vector3.UP, atan2(-face.x, -face.z))
 	var d := 0.9
 	var out := []
-	var add := func(c: Vector3, sz: Vector3, mat: Material) -> void:
-		out.append([at + rot * c, (rot * sz).abs(), mat, "cap"])
-	add.call(Vector3(0, 0.2, 0), Vector3(w, 0.4, d), frame)
-	add.call(Vector3(0, 0.45, -0.1), Vector3(w - 0.42, 0.1, d - 0.26), soft)
-	add.call(Vector3(0, 0.47, d * 0.5 - 0.12), Vector3(w, 0.94, 0.24), frame)
-	add.call(Vector3(0, 0.62, d * 0.5 - 0.27), Vector3(w - 0.42, 0.3, 0.1), soft)
+	var add := func(c: Vector3, sz: Vector3) -> void:
+		out.append([at + rot * c, (rot * sz).abs(), null, "cap"])
+	add.call(Vector3(0, 0.2, 0), Vector3(w, 0.4, d))
+	add.call(Vector3(0, 0.45, -0.1), Vector3(w - 0.42, 0.1, d - 0.26))
+	add.call(Vector3(0, 0.47, d * 0.5 - 0.12), Vector3(w, 0.94, 0.24))
+	add.call(Vector3(0, 0.62, d * 0.5 - 0.27), Vector3(w - 0.42, 0.3, 0.1))
 	for sx in [-1.0, 1.0]:
-		add.call(Vector3(sx * (w * 0.5 - 0.1), 0.32, 0), Vector3(0.2, 0.64, d), frame)
+		add.call(Vector3(sx * (w * 0.5 - 0.1), 0.32, 0), Vector3(0.2, 0.64, d))
 	return out
 
 
-## The mod vents (built when you go in, and only for those allowed in):
-## wooden walls and floor, a metal roof with vents and lights, the MOD BOARD in
-## the middle of the back wall, the TV right of it with two couches in front,
-## EXIT at one end and the UNDERGROUND vent at the other.
-var new_look := false
 
 
 ## (build 101) the 64 CONTROLLER's stand, on the table by the TV
@@ -353,40 +298,31 @@ func _load_hall() -> void:
 	hall.top_level = true
 	add_child(hall)
 	hall.global_position = HALL
-	var wall := _tex_mat(WOOD_WALL, 0.8)
-	var floor_m := _tex_mat(WOOD_FLOOR, 0.8)
-	var roof := _tex_mat(METAL_ROOF, 0.6)
-	var frame := Level.lambert(COUCH)
-	var soft := Level.lambert(COUCH_SOFT)
-	var wood := Level.lambert(TABLE)
 	var black := Level.lambert(Color("#141418"))
 	var hl := HALL_LEN * 0.5
 	var hw := HALL_W * 0.5
 	var parts := [
-		[Vector3(0, -0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), floor_m, "wood"],
-		[Vector3(0, HALL_H + 0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), roof, "stone"],
-		[Vector3(0, HALL_H * 0.5, -hw - 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), wall, "wood"],
-		[Vector3(0, HALL_H * 0.5, hw + 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), wall, "wood"],
-		[Vector3(-hl - 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), wall, "wood"],
-		[Vector3(hl + 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), wall, "wood"],
+		[Vector3(0, -0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), null, "wood"],
+		[Vector3(0, HALL_H + 0.1, 0), Vector3(HALL_LEN + 0.4, 0.2, HALL_W + 0.4), null, "stone"],
+		[Vector3(0, HALL_H * 0.5, -hw - 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), null, "wood"],
+		[Vector3(0, HALL_H * 0.5, hw + 0.1), Vector3(HALL_LEN + 0.4, HALL_H, 0.2), null, "wood"],
+		[Vector3(-hl - 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), null, "wood"],
+		[Vector3(hl + 0.1, HALL_H * 0.5, 0), Vector3(0.2, HALL_H, HALL_W + 0.4), null, "wood"],
 		# the TV's stand, and a little table in front of the couches
-		[Vector3(TV_X, 0.25, -hw + 0.22), Vector3(1.9, 0.5, 0.44), wood, "wood"],
-		[Vector3(TV_X, 0.21, -0.2), Vector3(1.0, 0.42, 0.55), wood, "wood"],
+		[Vector3(TV_X, 0.25, -hw + 0.22), Vector3(1.9, 0.5, 0.44), null, "wood"],
+		[Vector3(TV_X, 0.21, -0.2), Vector3(1.0, 0.42, 0.55), null, "wood"],
 		# the TV itself
 		[Vector3(TV_X, TV_Y, -hw + 0.045), Vector3(TV_SIZE.x + 0.12, TV_SIZE.y + 0.12, 0.09), black, "stone"],
 	]
 	# a couch facing the TV, and one along its side (an L)
-	parts += _couch(Vector3(TV_X, 0, 1.25), Vector3(0, 0, -1), 2.2, frame, soft)
-	parts += _couch(Vector3(TV_X - 1.75, 0, 0.0), Vector3(1, 0, 0), 1.8, frame, soft)
+	parts += _couch(Vector3(TV_X, 0, 1.25), Vector3(0, 0, -1), 2.2)
+	parts += _couch(Vector3(TV_X - 1.75, 0, 0.0), Vector3(1, 0, 0), 1.8)
 	var ph: Phys = main.level.phys
-	# (build 89) on the new map the same room looks like a cellar (NewLounge)
-	new_look = main.level.map == "new"
-	if new_look:
-		# (build 90: its beams, lamps and mushrooms are solid too)
-		parts += NewLounge.solids()
+	# (build 90: its beams, lamps and mushrooms are solid too)
+	parts += NewLounge.solids()
 	for i in range(parts.size()):
 		var pt: Array = parts[i]
-		if (not new_look or pt[2] == black) and pt[2] != null:
+		if pt[2] != null:
 			var mi := MeshInstance3D.new()
 			var bm := BoxMesh.new()
 			bm.size = pt[1]
@@ -401,46 +337,14 @@ func _load_hall() -> void:
 			hall_cols.append(ph.add_box(HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, turn, pt[3], round))
 		else:
 			ph.set_box(hall_cols[i], HALL + (pt[0] as Vector3), (pt[1] as Vector3) * 0.5, turn, round)
-	# a rug under the couches
-	if new_look:
-		NewLounge.build(hall)
-	else:
-		var rug := MeshInstance3D.new()
-		var rm := BoxMesh.new()
-		rm.size = Vector3(3.9, 0.012, 2.9)
-		rug.mesh = rm
-		rug.material_override = Level.lambert(Color("#7a3443"))
-		rug.position = Vector3(TV_X - 0.35, 0.006, 0.15)
-		hall.add_child(rug)
-	# vents in the walls and the roof, lights in the roof, orange strips along the top
-	var glow := Level.unshaded(DeathLook.EMBER)
-	var lamp := Level.unshaded(Color("#fff1d6"))
+	NewLounge.build(hall)
+	# vents in the walls
 	for x in [-4.6, -2.4]:
 		for side in [-1.0, 1.0]:
 			var v := _vent_quad(Vector2(0.55, 0.55))
 			v.position = Vector3(x, 1.55, side * (hw - 0.005))
 			v.basis = Basis.looking_at(Vector3(0, 0, side), Vector3.UP)
 			hall.add_child(v)
-	for x in ([] if new_look else [-4.5, -1.5, 1.5, 4.5]):
-		var c := _vent_quad(Vector2(0.6, 0.6))
-		c.position = Vector3(x, HALL_H - 0.005, 0.9)
-		c.basis = Basis(Vector3.RIGHT, PI * 0.5)
-		hall.add_child(c)
-		var l := MeshInstance3D.new()
-		var lm := BoxMesh.new()
-		lm.size = Vector3(0.9, 0.03, 0.3)
-		l.mesh = lm
-		l.material_override = lamp
-		l.position = Vector3(x, HALL_H - 0.015, -0.9)
-		hall.add_child(l)
-	for side in ([] if new_look else [-1.0, 1.0]):
-		var strip := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(HALL_LEN - 0.2, 0.04, 0.04)
-		strip.mesh = sm
-		strip.material_override = glow
-		strip.position = Vector3(0, HALL_H - 0.06, side * (hw - 0.05))
-		hall.add_child(strip)
 	# (build 82) the SPECIAL BOARD: everyone's special things on one board (it
 	# was the PICKLES BOARD and the SPIRITB BOARD), each only for whoever it's
 	# for: Pickles' jar, spiritB's bananas, FIN's SHARK FIN; the owner (their
@@ -466,7 +370,7 @@ func _load_hall() -> void:
 	var dm := BoxMesh.new()
 	dm.size = Vector3(0.012, 0.66, 0.01)
 	div.mesh = dm
-	div.material_override = glow
+	div.material_override = Level.unshaded(DeathLook.EMBER)
 	div.position = Vector3(0, -0.1, 0.02)
 	board.add_child(div)
 	_btn(board, "death", "Entity 1 - DEATH", Vector2(-0.39, 0.1), Vector2(0.66, 0.14), Color("#ff8a1f"))
@@ -560,10 +464,7 @@ func _build_tv(hw: float) -> void:
 	tv_cam.cull_mask = Mirror.ALL_LAYERS & ~Mirror.EYES_ONLY & ~Mirror.BODY_LAYER
 	tv_view.add_child(tv_cam)
 	var sp: Vector3 = main.level.spawn
-	if main.level.map == "new":
-		tv_cam.look_at_from_position(sp + TV_NEW_FROM, sp + TV_NEW_AT, Vector3.UP)
-	else:
-		tv_cam.look_at_from_position(sp + TV_CAM_FROM, sp + TV_CAM_AT, Vector3.UP)
+	tv_cam.look_at_from_position(sp + TV_CAM_FROM, sp + TV_CAM_AT, Vector3.UP)
 	tv_cam.current = true
 	tv_screen = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -686,9 +587,8 @@ func _board(pos: Vector3, title: String, size: Vector2) -> Node3D:
 	var b := Node3D.new()
 	hall.add_child(b)
 	b.position = pos
-	if new_look:
-		NewLounge.frame(b, size)
-		b.position.z -= signf(pos.z) * 0.03
+	NewLounge.frame(b, size)
+	b.position.z -= signf(pos.z) * 0.03
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(size.x, size.y, 0.03)
@@ -1197,7 +1097,7 @@ func update(dt: float, now: float) -> void:
 		if modmenu_on:
 			set_modmenu(false)
 	door.visible = may_enter() and not inside and not under and not rising \
-		and not (main.death_dream != null and main.death_dream.blocks_world()) and not (main.xmas_end != null and main.xmas_end.active)
+		and not (main.death_dream != null and main.death_dream.blocks_world())
 	if under:
 		_under_step()
 	# (playing on the TV: the buttons and your hands are the game's)
@@ -1457,7 +1357,7 @@ func _paint_servers() -> void:
 		_sv_text(str(r["name"]), 0.00085, -0.86, y + 0.02, white)
 		var sub := "%s  ·  %d/%d%s" % [str(r["mode"]), int(r["n"]), int(r["max"]), "  ·  playing" if str(r["st"]) != "" else ""]
 		if not Net.same_version(r["v"]):
-			sub += "  ·  other map" if Net.other_map(r["v"]) else "  ·  other version"
+			sub += "  ·  other version"
 		_sv_text(sub, 0.00062, -0.86, y - 0.035, dim)
 		_sv_text("PRIVATE" if priv else "PUBLIC", 0.0007, 0.18, y, Color("#ffa94d") if priv else Color("#74c0fc"))
 		_btn(sv_rows, "sv_watch:" + id, "WATCH", Vector2(0.7, y), Vector2(0.3, 0.1), Color("#7bed9f"))

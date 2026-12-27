@@ -62,9 +62,6 @@ func there(id: String) -> bool:
 	if pretend:
 		return true
 	var now: float = main.identity.now_unix()
-	# (build 99: the owner, on his own headsets, sees them already before)
-	if not main.season_gone and now < Countdown.end_here() and not main.roles.main_owner():
-		return false
 	return now < until_here() or (mine(id) and not opened(id))
 
 
@@ -163,7 +160,7 @@ func update(dt: float, now: float) -> void:
 	if not tidied and testing():
 		_tidy()
 	_bows(dt, now)
-	if tell_after == INF or main.xmas_end.active:
+	if tell_after == INF:
 		tell_after = now + 8.0
 	_tell(now)
 	# (they appear while you're in there; at the end of the 31st they stay until
@@ -207,7 +204,7 @@ func update(dt: float, now: float) -> void:
 
 ## (once a game) There's one for you that you haven't opened: go and look.
 func _tell(now: float) -> void:
-	if told or now < tell_after or not here() or main.xmas_end.active or main.season_due >= 0.0 or main.mode == "attract" \
+	if told or now < tell_after or not here() or main.mode == "attract" \
 			or player.room_mode or main.vents.hidden():
 		return
 	told = true

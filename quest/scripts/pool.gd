@@ -1,24 +1,19 @@
 class_name Pool
 extends RefCounted
-## (build 93) The water you can swim in, on a Quest too: the pool under the new
-## map's waterfall, and (till it's gone) the old map's pond. The hole is a real
-## one: a ball rolled along x, taken out of what's solid (Phys: the bowl) and
+## (build 93) The water you can swim in, on a Quest too: the pool under the
+## waterfall. The hole is a real one: a ball rolled along x, taken out of what's solid (Phys: the bowl) and
 ## cut out of the ground you see (tools/map2/dig.mjs). In here: where the water
 ## is, how it holds you up, what pulling at it with your hands does, its bed,
 ## its top (from above and from below), what it's like with your eyes under it,
 ## and the splashes. (REAL SCRAMBLE has its own look for it: RealWater.)
-## (build 94) The new map's stream too: a trench from the pool to the island's
+## (build 94) The stream too: a trench from the pool to the island's
 ## edge (level2.json: places.stream, data/map2/stream.bin), and its current
 ## carries you along it. At its end it gets shallow and you stop: it doesn't
 ## throw you off the island.
 
 ## [middle x, middle z, half the way the ball's rolled, how big the ball is,
-## how high its middle is over the ground] (the same numbers: dig_old_pond.mjs
-## and layout.mjs)
-const PLACES := {
-	"old": [-14.6, 0.4, 0.65, 2.152, 0.1],
-	"new": [-10.9, -8.3, 0.9, 3.2, 0.35],
-}
+## how high its middle is over the ground] (the same numbers: layout.mjs)
+const PLACE := [-10.9, -8.3, 0.9, 3.2, 0.35]
 ## the water's top, over the ground
 const TOP := 0.05
 ## corners round the hole (dig.mjs: EDGE)
@@ -66,35 +61,32 @@ static var trench_at: Array = []
 static var pic_at := Vector4.ZERO
 
 
-## The water's here now (none: the map has no pool). st: the map's stream, if it
-## has one.
-static func put(p: Array, water := TOP, st := {}) -> void:
-	on = not p.is_empty()
-	stream = on and not st.is_empty()
-	if not on:
-		return
-	if stream:
-		line = PackedVector2Array()
-		var l: Array = st["line"]
-		var last := int(st["last"])
-		for i in range(0, last + 1, 2):
-			line.append(Vector2(l[i][0], l[i][1]))
-		if last % 2 == 1:
-			line.append(Vector2(l[last][0], l[last][1]))
-		half = st["half"]
-		speed = st["speed"]
-		trench_at = st["grid"]
-		pic_at = Vector4(st["pic"][0], st["pic"][1], st["pic"][2], st["pic"][3])
-		if trench.is_empty():
-			var f := FileAccess.get_file_as_bytes(STREAM_FILE).to_float32_array()
-			trench.resize(f.size() / 3)
-			for i in range(trench.size()):
-				trench[i] = Vector3(f[i * 3], f[i * 3 + 1], f[i * 3 + 2])
+## The water's here now. st: the stream.
+static func put(st: Dictionary) -> void:
+	var p: Array = PLACE
+	on = true
+	stream = true
+	line = PackedVector2Array()
+	var l: Array = st["line"]
+	var last := int(st["last"])
+	for i in range(0, last + 1, 2):
+		line.append(Vector2(l[i][0], l[i][1]))
+	if last % 2 == 1:
+		line.append(Vector2(l[last][0], l[last][1]))
+	half = st["half"]
+	speed = st["speed"]
+	trench_at = st["grid"]
+	pic_at = Vector4(st["pic"][0], st["pic"][1], st["pic"][2], st["pic"][3])
+	if trench.is_empty():
+		var f := FileAccess.get_file_as_bytes(STREAM_FILE).to_float32_array()
+		trench.resize(f.size() / 3)
+		for i in range(trench.size()):
+			trench[i] = Vector3(f[i * 3], f[i * 3 + 1], f[i * 3 + 2])
 	mid = Vector2(p[0], p[1])
 	roll = p[2]
 	ball = p[3]
 	lift = p[4]
-	top = water
+	top = TOP
 	rim = sqrt(maxf(ball * ball - (lift - top) * (lift - top), 0.0))
 
 
@@ -240,24 +232,17 @@ static func pull(hv: Vector3, look: Vector3, dt: float) -> Vector3:
 
 const WATER_SHADER := """
 shader_type spatial;
-//MAPPED
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
 // how light it is (1 day), Christmas (ice round the edge), the ERROR world
 uniform float light = 1.0;
 uniform float ice = 0.0;
 uniform float dead = 0.0;
 uniform vec3 low_sky = vec3(0.93, 0.80, 0.74);
-#ifdef MAPPED
-// (the new map) a little picture of the water: how deep, how far along the
+// a little picture of the water: how deep, how far along the
 // stream and across it, how far from the shore; where it is; how fast it runs
 uniform sampler2D map : filter_linear, repeat_disable;
 uniform vec4 map_at = vec4(0.0, 0.0, 1.0, 1.0);
 uniform float speed = 1.7;
-#else
-// middle x and z, half the roll, the ball; how high its middle is
-uniform vec4 hole = vec4(0.0, 0.0, 1.0, 3.0);
-uniform float hole_y = 0.3;
-#endif
 // rings on it: x, z, how old, how strong (and if there are any)
 uniform vec4 rings[8];
 uniform int ringing = 0;
@@ -275,7 +260,6 @@ vec3 waves(vec2 p, float t) {
 }
 void fragment() {
 	float t = TIME * (1.0 - dead);
-#ifdef MAPPED
 	vec4 m = texture(map, (wp.xz - map_at.xy) / map_at.zw);
 	float deep = max(m.r - 0.05, 0.0);
 	float shore_d = m.a;
@@ -295,14 +279,6 @@ void fragment() {
 		film = run * (1.0 - smoothstep(0.02, 0.40, deep));
 		foam = run * smoothstep(0.50, 0.95, f + 0.45 * film) * (1.0 - 0.35 * film);
 	}
-#else
-	float q = length(vec2(max(abs(wp.x - hole.x) - hole.z, 0.0), wp.z - hole.y));
-	float deep = max(wp.y - hole_y + sqrt(max(hole.w * hole.w - q * q, 0.0)), 0.0) * step(q, hole.w);
-	float shore_d = hole.w - q + 0.12;
-	vec3 w = waves(wp.xz, t);
-	float foam = 0.0;
-	float film = 0.0;
-#endif
 	vec2 s = w.xy;
 	float glint = w.z;
 	for (int i = 0; i < ringing; i++) {
@@ -415,7 +391,6 @@ const SEE_TO := 14.0
 
 var level
 ## the water's look without a stream (false) and with one (true)
-var shaders := {}
 var picture: ImageTexture
 var water: ShaderMaterial
 var bed_mat: ShaderMaterial
@@ -449,22 +424,15 @@ func setup(p_level) -> void:
 func tell() -> void:
 	if water == null or not on:
 		return
-	var sh: Shader = shaders.get(stream)
-	if sh == null:
-		sh = Shader.new()
-		sh.code = WATER_SHADER.replace("//MAPPED", "#define MAPPED") if stream else WATER_SHADER
-		shaders[stream] = sh
-	if water.shader != sh:
+	if water.shader == null:
+		var sh := Shader.new()
+		sh.code = WATER_SHADER
 		water.shader = sh
-	if stream:
-		if picture == null:
-			picture = ImageTexture.create_from_image(load(MAP_FILE))
-		water.set_shader_parameter("map", picture)
-		water.set_shader_parameter("map_at", pic_at)
-		water.set_shader_parameter("speed", speed)
-	else:
-		water.set_shader_parameter("hole", Vector4(mid.x, mid.y, roll, ball))
-		water.set_shader_parameter("hole_y", lift)
+	if picture == null:
+		picture = ImageTexture.create_from_image(load(MAP_FILE))
+	water.set_shader_parameter("map", picture)
+	water.set_shader_parameter("map_at", pic_at)
+	water.set_shader_parameter("speed", speed)
 	bed_mat.set_shader_parameter("top", top)
 
 
@@ -472,133 +440,6 @@ func set_dead(on_: bool) -> void:
 	for m in [water, bed_mat]:
 		if m:
 			m.set_shader_parameter("dead", 1.0 if on_ else 0.0)
-
-
-## (the old map's: the new one's comes ready-made, with the stream's)
-## Its bed: earth at the edge, rock, and sand at the bottom. Rings of corners,
-## fewer and fewer on the way down (so the pieces are all about as big); the
-## first one is the hole's edge in the ground.
-static func bed_mesh(p: Array) -> ArrayMesh:
-	var m := Vector3(p[0], p[4], p[1])
-	var half: float = p[2]
-	var r: float = p[3]
-	var a0 := acos(clampf(float(p[4]) / r, -1.0, 1.0))
-	var noise := FastNoiseLite.new()
-	noise.seed = 93
-	noise.frequency = 0.55
-	# a spot on the hole's side: how far round (0..1), how far down
-	var spot := func(u: float, f: float) -> Vector3:
-		var w := r * sin(f)
-		var long := PI * w + 2.0 * half
-		var at := fposmod(u, 1.0) * 2.0 * long
-		var back := at >= long
-		if back:
-			at -= long
-		# (half the round end on the right, along the front, the left one; and back)
-		var x: float
-		var z: float
-		var turn := PI * w * 0.5
-		if at < turn:
-			x = half + w * cos(at / maxf(w, 1e-5))
-			z = w * sin(at / maxf(w, 1e-5))
-		elif at < turn + 2.0 * half:
-			x = half - (at - turn)
-			z = w
-		else:
-			var a := (at - turn - 2.0 * half) / maxf(w, 1e-5) + PI * 0.5
-			x = -half + w * cos(a)
-			z = w * sin(a)
-		if back:
-			x = -x
-			z = -z
-		var q := m + Vector3(x, -r * cos(f), z)
-		var out := (q - Vector3(clampf(q.x, m.x - half, m.x + half), m.y, m.z)).normalized()
-		# (hardly any lumps: your hands feel the ball)
-		return q + out * noise.get_noise_3dv(q * 3.0) * 0.06
-	var rings_ := []
-	var first := PackedVector3Array()
-	for i in range(EDGE):
-		var a := (float(i) + 0.5) / EDGE * TAU
-		first.append(m + Vector3(signf(cos(a)) * half + cos(a) * r * sin(a0), -m.y, sin(a) * r * sin(a0)))
-	rings_.append(first)
-	var rows := int(ceil(a0 * r / 0.42))
-	for j in range(1, rows + 1):
-		var f := a0 * (1.0 - float(j) / rows)
-		var many := maxi(4, int(round((TAU * r * sin(f) + 4.0 * half) / 0.52)))
-		var ring_ := PackedVector3Array()
-		for i in range(many):
-			ring_.append(spot.call((i + 0.5 * (j % 2)) / many, f))
-		rings_.append(ring_)
-	var pick := func(q: Vector3, n: Vector3) -> Color:
-		var dirt := Color("#7a5234").srgb_to_linear()
-		var rock := Color("#a59fc2").srgb_to_linear().lerp(Color("#6d6594").srgb_to_linear(), clampf(0.5 + noise.get_noise_3dv(q * 2.2) * 1.4, 0.0, 1.0))
-		var sand := Color("#fbeed8").srgb_to_linear().lerp(Color("#dfc9a0").srgb_to_linear(), clampf(0.45 + noise.get_noise_3dv(q * 3.1 + Vector3(9, 0, 3)) * 1.2, 0.0, 1.0))
-		var c := rock.lerp(Color("#6fae4a").srgb_to_linear(), 0.7 if noise.get_noise_3dv(q * 1.3 + Vector3(4, 7, 1)) > 0.24 and n.y > 0.2 else 0.0)
-		# (how far down the ball's side)
-		var low := (m.y - q.y) / r + noise.get_noise_3dv(q * 1.1 + Vector3(1, 5, 8)) * 0.12
-		c = sand if low > 0.70 else c
-		return dirt.lerp(c, smoothstep(-0.10, -0.34, q.y + noise.get_noise_3dv(q * 2.0) * 0.10))
-	var v := PackedVector3Array()
-	var ns := PackedVector3Array()
-	var cs := PackedColorArray()
-	var put_ := func(a: Vector3, b: Vector3, c: Vector3) -> void:
-		var n := (c - a).cross(b - a)
-		if n.length() < 1e-5:
-			return
-		n = n.normalized()
-		var g := (a + b + c) / 3.0
-		# (seen from inside the hole)
-		if n.dot(Vector3(clampf(g.x, m.x - half, m.x + half), m.y, m.z) - g) < 0.0:
-			n = -n
-			var t := b
-			b = c
-			c = t
-		var col: Color = pick.call(g, n)
-		for q in [a, b, c]:
-			v.append(q)
-			ns.append(n)
-			cs.append(col)
-	for j in range(rows):
-		var o: PackedVector3Array = rings_[j]
-		var w: PackedVector3Array = rings_[j + 1]
-		# round both at once: always the next corner that's nearer
-		var at := func(q: Vector3) -> float:
-			return fposmod(atan2(q.z - m.z, (q.x - m.x) * 0.72), TAU)
-		var ow := PackedFloat32Array()
-		var ww := PackedFloat32Array()
-		for q in o:
-			ow.append(at.call(q))
-		for q in w:
-			ww.append(at.call(q))
-		var i0 := 0
-		var k0 := 0
-		for i in range(o.size()):
-			if ow[i] < ow[i0]:
-				i0 = i
-		for k in range(w.size()):
-			if ww[k] < ww[k0]:
-				k0 = k
-		var i := 0
-		var k := 0
-		while i < o.size() or k < w.size():
-			var na := ow[(i0 + i + 1) % o.size()] + (TAU if i0 + i + 1 >= o.size() + i0 else 0.0)
-			var nb := ww[(k0 + k + 1) % w.size()] + (TAU if k0 + k + 1 >= w.size() + k0 else 0.0)
-			var a := o[(i0 + i) % o.size()]
-			var b := w[(k0 + k) % w.size()]
-			if k >= w.size() or (i < o.size() and na <= nb):
-				put_.call(a, o[(i0 + i + 1) % o.size()], b)
-				i += 1
-			else:
-				put_.call(a, w[(k0 + k + 1) % w.size()], b)
-				k += 1
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = ns
-	arr[Mesh.ARRAY_COLOR] = cs
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return am
 
 
 # =================================================================== every step

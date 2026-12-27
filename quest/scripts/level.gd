@@ -70,9 +70,8 @@ void fragment() {
 }
 """
 
-## (build 89) which map: "old" (there from the start, until the Christmas
-## ending) or "new" (made by tools/map2, from then on)
-var map := "old"
+## the map: made by tools/map2 (build 103: the old one's gone)
+const MAP_FILES := ["solid", "glow", "cloud", "hardcloud", "water", "flow", "bed"]
 const NEW_MAP := "res://data/map2/"
 var data: Dictionary
 ## Christmas season look (snow) and a lighter version for the Quest 2
@@ -106,8 +105,8 @@ var sea_mat: StandardMaterial3D
 var fireflies: MultiMeshInstance3D
 ## 0 = day, 1 = night
 var night := 0.0
-## (build 86) you're on the island after the ending: only it and the sky, no
-## fireflies, no light from the lava of the map below
+## you're somewhere of its own under this sky (ShroomCraft): no fireflies, no
+## light from the lava of the map below
 var bare := false
 var lava_k := 0.0
 
@@ -138,7 +137,6 @@ const SHARK_FIN_MESH := "res://data/shark_fin.res"
 ## alpha: 0.5 + (class + 0.5) / 64 (class 15: no texture). Off with the
 ## STEAMVR tab's TEXTURES.
 const WORLD_TEX := "res://data/tex/world_tex.png"
-const WORLD_CLASSES := "res://data/tex/world_classes.bin"
 const TEX_FN := """// (SteamVR copy) the map's textures: a tint on each part's own color
 uniform sampler2DArray world_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_on = 1.0;
@@ -239,7 +237,7 @@ vec3 detailed(vec3 c, vec3 wn, vec3 wp, bool flowers) {
 	return c;
 }
 """
-## (build 90) The lamps shine at night: where their light falls on the new map
+## (build 90) The lamps shine at night: where their light falls on the map
 ## is a little 3D picture (tools/map2/light.mjs works it out, with shadows), and
 ## all it takes is looking it up: real lights would be far too much for a
 ## Quest. (Looked up a bit in front of a wall, so what's behind it stays dark.)
@@ -353,10 +351,10 @@ static func read_lamps(p_data: Dictionary) -> Array[Image]:
 	return out
 
 
-## The map's lamps (none on the old map).
+## The map's lamps.
 func _find_lamps(pics: Array[Image] = []) -> void:
 	lamps_tex = null
-	if map == "new" and data.has("light"):
+	if data.has("light"):
 		if pics.is_empty():
 			pics = read_lamps(data)
 		if not pics.is_empty():
@@ -522,7 +520,7 @@ var read_pics: Array[Image] = []
 
 
 func read_ahead() -> void:
-	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/level.json" if map == "old" else "res://data/level2.json"))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/level2.json"))
 	read_pics = read_lamps(d)
 	read = d
 
@@ -531,35 +529,29 @@ func read_ahead() -> void:
 func load_looks() -> void:
 	if meshes.is_empty():
 		_load_meshes()
-		_build_christmas_meshes()
 		# (build 82) FIN's SHARK FIN (from his model, already in the body's space)
 		meshes["hatonly_" + Vents.SHARK_FIN] = load(SHARK_FIN_MESH)
-		set_new_hats(map == "new")
+		_load_hats()
 
 
 ## The map, a piece at a time.
 func build_steps() -> Array:
 	return [
 		func() -> void:
-			Net.on_new = map == "new"
 			if read.is_empty():
 				read_ahead()
 			data = read
 			read = {}
 			phys.load_level(data)
-			set_pool(true),
+			set_pool(),
 		func() -> void:
 			nav.load_level(data)
-			if map == "old":
-				nav.round_the_pool()
 			var sp: Array = data["spawn"]
 			spawn = Vector3(sp[0], sp[1], sp[2])
 			var sd: Array = data["sunDir"]
 			sun_dir = Vector3(sd[0], sd[1], sd[2]).normalized(),
 		load_looks,
-		func() -> void:
-			if map == "new":
-				_load_new_map(),
+		_load_map,
 		_build_static,
 		_build_environment,
 	]
@@ -569,8 +561,6 @@ func _load_meshes() -> void:
 	var header: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/meshes.json"))
 	var bytes := FileAccess.get_file_as_bytes("res://data/meshes.bin")
 	for h in header:
-		if map == "new" and String(h["name"]).begins_with("world_"):
-			continue
 		var cnt := int(h["n"])
 		var off := int(h["off"])
 		var pa := bytes.slice(off, off + cnt * 12).to_float32_array()
@@ -582,30 +572,11 @@ func _load_meshes() -> void:
 		verts.resize(cnt)
 		norms.resize(cnt)
 		cols.resize(cnt)
-		# (SteamVR copy) which texture each triangle of the map gets
-		var cls := PackedByteArray()
-		if textured and String(h["name"]) == "world_solid":
-			cls = FileAccess.get_file_as_bytes(WORLD_CLASSES)
-			if cls.size() * 3 != cnt:
-				cls = PackedByteArray()
-		if cls.is_empty():
-			for i in range(cnt):
-				var j := i * 3
-				verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
-				norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
-				cols[i] = Color(ca[j], ca[j + 1], ca[j + 2])
-		else:
-			var alphas := PackedFloat32Array()
-			alphas.resize(256)
-			for c in range(256):
-				alphas[c] = 0.5 + (float(mini(c, 15)) + 0.5) / 64.0
-			for i in range(cnt):
-				var j := i * 3
-				verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
-				norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
-				cols[i] = Color(ca[j], ca[j + 1], ca[j + 2], alphas[cls[i / 3]])
-		if String(h["name"]) == "world_solid":
-			_dig_old_pond(verts, norms, cols, not cls.is_empty())
+		for i in range(cnt):
+			var j := i * 3
+			verts[i] = Vector3(pa[j], pa[j + 1], pa[j + 2])
+			norms[i] = Vector3(na[j], na[j + 1], na[j + 2])
+			cols[i] = Color(ca[j], ca[j + 1], ca[j + 2])
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
@@ -614,11 +585,7 @@ func _load_meshes() -> void:
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes[String(h["name"])] = am
-		if String(h["name"]) == "world_solid":
-			solid_verts = verts
-			solid_norms = norms
-			solid_cols = cols
-		elif String(h["name"]).begins_with("hat_"):
+		if String(h["name"]).begins_with("hat_"):
 			_split_hat(String(h["name"]).substr(4), verts, norms, cols)
 	# V2.0: the new fuzz (body, eyes, mouth, paws, arms with elbows) over the
 	# old web models (the old "mouth" stays: it's not used for the fuzz any more)
@@ -628,33 +595,14 @@ func _load_meshes() -> void:
 	meshes["player_mitt"] = fm["player_mitt_r"]
 
 
-## (build 93) The old map's pond is a pool you can swim in: its ground gets the
-## hole (tools/dig_old_pond.mjs worked it out: which triangles go, and the ones
-## round the hole, which come last, so every other piece keeps its number).
-func _dig_old_pond(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, classes: bool) -> void:
-	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/old_pool.json"))
-	for t in d["gone"]:
-		for k in range(1, 3):
-			verts[int(t) * 3 + k] = verts[int(t) * 3]
-	for i in range(d["ring"].size()):
-		var q: Array = d["ring"][i]
-		var c: Array = d["cols"][i]
-		var up := (float(q[2]) - float(q[0])) * (float(q[5]) - float(q[1])) - (float(q[3]) - float(q[1])) * (float(q[4]) - float(q[0])) > 0.0
-		for k in ([0, 1, 2] if up else [0, 2, 1]):
-			verts.append(Vector3(q[k * 2], 0.0, q[k * 2 + 1]))
-			norms.append(Vector3.UP)
-			cols.append(Color(c[0], c[1], c[2], 0.5 + 0.5 / 64.0 if classes else 1.0))
-
-
-## (build 93) The pool's water and the hole it's in (off: flat ground, like it
-## was: the ending's white map).
-func set_pool(there: bool) -> void:
-	Pool.put(Pool.PLACES[map] if there else [], Pool.TOP, data["places"]["stream"] if map == "new" else {})
+## (build 93) The pool's water and the hole it's in, and the stream.
+func set_pool() -> void:
+	Pool.put(data["places"]["stream"])
 	Pool.dig(phys)
 	pool.tell()
 
 
-## (build 89) Where something stands on the new map (on the floor), and which
+## (build 89) Where something stands on the map (on the floor), and which
 ## way it faces.
 func place(n: String) -> Transform3D:
 	return spot(data, n)
@@ -663,7 +611,7 @@ func place(n: String) -> Transform3D:
 ## Where the tutorial's elevator lets you out: over the spawn, or in front of
 ## the house if that has a roof over it.
 func drop_spot() -> Vector3:
-	return place("drop").origin if map == "new" else spawn
+	return place("drop").origin
 
 
 static func spot(d: Dictionary, n: String) -> Transform3D:
@@ -671,9 +619,9 @@ static func spot(d: Dictionary, n: String) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, float(p[3]) if p.size() > 3 else 0.0), Vector3(p[0], p[1], p[2]))
 
 
-## (build 89) The new map's meshes come ready-made.
-func _load_new_map() -> void:
-	for n in NextMap.FILES:
+## (build 89) The map's meshes come ready-made.
+func _load_map() -> void:
+	for n in MAP_FILES:
 		meshes["world_" + n] = load(NEW_MAP + n + ".res")
 	_keep_solid()
 
@@ -683,112 +631,6 @@ func _keep_solid() -> void:
 	solid_verts = arr[Mesh.ARRAY_VERTEX]
 	solid_norms = arr[Mesh.ARRAY_NORMAL]
 	solid_cols = arr[Mesh.ARRAY_COLOR]
-
-
-## (build 89) Another map while the game runs (NextMap): first what you see...
-func switch_meshes(ready: Dictionary) -> void:
-	for n in ready:
-		meshes[n] = ready[n]
-	_keep_solid()
-	_static_nodes()
-
-
-## ...then what's solid, the bots' paths and where things are. The main island
-## (the first KEEP colliders) is the same on both maps.
-const KEEP := 2
-var col_shift := 0
-
-
-func switch_map(to: String, p_data: Dictionary, lamp_pics: Array[Image] = []) -> void:
-	var was_hard := hard_on
-	set_hard(true)
-	map = to
-	Net.on_new = map == "new"
-	data = p_data
-	col_shift = phys.switch_level(data, KEEP)
-	set_pool(true)
-	nav.load_level(data)
-	for o in data.get("objects", []):
-		o["c"][0] = _col(int(o["c"][0]))
-	var sp: Array = data["spawn"]
-	spawn = Vector3(sp[0], sp[1], sp[2])
-	_find_lamps(lamp_pics)
-	_new_map_extras()
-	hard_cols = PackedInt32Array()
-	hard_nodes = PackedInt32Array()
-	hard_y = PackedFloat64Array()
-	hard_on = true
-	_find_hard_clouds()
-	set_hard(was_hard)
-
-
-## A collider's number, from its place in the map's own list.
-func _col(i: int) -> int:
-	return i if i < KEEP else i + col_shift
-
-
-## Christmas cosmetics (built every time, so owned ones work all year): a
-## Santa hat and a candy cane sticking up from the head, in body space like
-## the shrmonks' hats.
-func _build_christmas_meshes() -> void:
-	var red := Color("#d62828")
-	var white := Color("#f8f9fa")
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.25
-	cone.height = 0.36
-	cone.radial_segments = 14
-	var cx := Transform3D(Basis(Vector3.RIGHT, -0.4), Vector3(0, 0.45, -0.05))
-	_add_prim(st, cone, cx, red)
-	var band := TorusMesh.new()
-	band.inner_radius = 0.21
-	band.outer_radius = 0.31
-	band.rings = 18
-	band.ring_segments = 8
-	_add_prim(st, band, Transform3D(Basis(), Vector3(0, 0.29, -0.01)), white)
-	var pom := SphereMesh.new()
-	pom.radius = 0.06
-	pom.height = 0.12
-	pom.radial_segments = 10
-	pom.rings = 6
-	_add_prim(st, pom, Transform3D(Basis(), cx * Vector3(0, 0.19, 0)), white)
-	meshes["hatonly_santa"] = st.commit()
-	# candy cane: red and white bands up a stick, then round the hook
-	var st2 := SurfaceTool.new()
-	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var pts := PackedVector3Array()
-	for i in range(7):
-		pts.append(Vector3(0, 0.3 + i * 0.05, 0))
-	var c := Vector3(0.075, 0.6, 0)
-	for i in range(1, 9):
-		var a := PI - i * (PI + 0.5) / 8.0
-		pts.append(c + Vector3(cos(a), sin(a), 0) * 0.075)
-	var tilt := Transform3D(Basis(Vector3.FORWARD, 0.22), Vector3(0.05, 0.0, 0.0))
-	for i in range(pts.size() - 1):
-		var a: Vector3 = tilt * pts[i]
-		var b: Vector3 = tilt * pts[i + 1]
-		var seg := CylinderMesh.new()
-		seg.top_radius = 0.03
-		seg.bottom_radius = 0.03
-		seg.height = a.distance_to(b) + 0.012
-		seg.radial_segments = 10
-		seg.rings = 1
-		var d := (b - a).normalized()
-		_add_prim(st2, seg, Transform3D(Basis(Quaternion(Vector3.UP, d)), (a + b) * 0.5), red if i % 2 == 0 else white)
-	meshes["hatonly_candycane"] = st2.commit()
-
-
-func _add_prim(st: SurfaceTool, prim: PrimitiveMesh, xf: Transform3D, color: Color) -> void:
-	var arr := prim.get_mesh_arrays()
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-	for i in idx:
-		st.set_color(color)
-		st.set_normal((xf.basis * n[i]).normalized())
-		st.add_vertex(xf * v[i])
 
 
 ## The shrmonks' hat models carry their mouth too. Split them so a hat can be
@@ -815,9 +657,8 @@ func _split_hat(id: String, verts: PackedVector3Array, norms: PackedVector3Array
 		meshes["hatonly_" + id if i == 0 else "mouth"] = am
 
 
-## (build 91) The new map has new hats (tools/hats makes them): every one is a
+## (build 91) The hats (tools/hats makes them): every one is a
 ## single solid thing now. The shroom hat is still the same one, only bigger.
-## The old map keeps the old hats.
 const HAT_FILES := "res://data/hats/"
 const NEW_HATS := ["horns", "tuft", "leaf", "bow", "antenna", "santa", "candycane"]
 const SHROOM_BIGGER := 1.22
@@ -844,8 +685,6 @@ void fragment() {
 """
 static var hat_shader: Shader
 static var hat_plain: ShaderMaterial
-## the old map's hats, while the new ones are on
-var old_hats := {}
 
 
 static func hat_mat(tint := Color.WHITE) -> ShaderMaterial:
@@ -875,18 +714,7 @@ static func hat_ghost() -> ShaderMaterial:
 	return hat_see
 
 
-## The new hats on (the new map), or the old ones back.
-func set_new_hats(on: bool) -> void:
-	if on == not old_hats.is_empty():
-		return
-	if not on:
-		for k in old_hats:
-			meshes[k] = old_hats[k]
-		old_hats.clear()
-		Badges.new_cap = null
-		return
-	for id in NEW_HATS + ["cap"]:
-		old_hats["hatonly_" + id] = meshes["hatonly_" + id]
+func _load_hats() -> void:
 	for id in NEW_HATS:
 		var m: ArrayMesh = load(HAT_FILES + id + ".res")
 		m.surface_set_material(0, hat_mat())
@@ -1081,39 +909,6 @@ func _plain_look() -> ShaderMaterial:
 	return m
 
 
-## (build 84) The Christmas season just ended (XmasEnd): the snow's gone, the
-## pond's water and the lava's lava again.
-func end_christmas() -> void:
-	if not xmas:
-		return
-	xmas = false
-	var old := world_mat
-	tex_mats.erase(old)
-	tex_codes.erase(old)
-	world_mat = _plain_look()
-	_swap_look(self, old, world_mat)
-	if textured:
-		set_textures(textures_on)
-		set_realistic(realistic)
-	if water_mat:
-		water_mat.set_shader_parameter("ice", 0.0)
-	if snowfall:
-		snowfall.queue_free()
-		snowfall = null
-	var lmat := lava.material_override as ShaderMaterial
-	if lmat:
-		for k in ["col_a", "col_b", "col_c"]:
-			lmat.set_shader_parameter(k, null)
-	set_night(night)
-
-
-static func _swap_look(n: Node, old: Material, new_one: Material) -> void:
-	for c in n.get_children():
-		if c is GeometryInstance3D and (c as GeometryInstance3D).material_override == old:
-			(c as GeometryInstance3D).material_override = new_one
-		_swap_look(c, old, new_one)
-
-
 ## The map's meshes, each with its look (their nodes stay when the map changes).
 func _static_nodes() -> void:
 	for pair in [["world_solid", world_mat], ["world_glow", glow_mat], ["world_cloud", cloud_mat], ["world_hardcloud", cloud_mat], ["world_bed", pool.bed_mat], ["world_water", water_mat], ["world_flow", flow_mat]]:
@@ -1146,20 +941,17 @@ func _build_static() -> void:
 	cloud_mat = cloud
 	pool.setup(self)
 	water_mat = pool.water
-	if map == "old":
-		meshes["world_bed"] = Pool.bed_mesh(Pool.PLACES[map])
 	flow_mat = ShaderMaterial.new()
 	var flsh := Shader.new()
 	flsh.code = FLOW_SHADER
 	flow_mat.shader = flsh
 	_static_nodes()
-	if map == "new":
-		_new_map_extras()
+	_new_map_extras()
 	_find_hard_clouds()
 	set_hard(false)
 
 
-## (build 89) The new map's campfire burns, and its signs say where things are.
+## (build 89) The campfire burns, and its signs say where things are.
 const FIRE_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
@@ -1254,9 +1046,8 @@ func _find_hard_clouds() -> void:
 	var cols: Array = data["colliders"]
 	for k in range(cols.size()):
 		if String(cols[k].get("tag", "")) == "hardcloud":
-			var i := _col(k)
-			hard_cols.append(i)
-			hard_y.append(phys.cy[i])
+			hard_cols.append(k)
+			hard_y.append(phys.cy[k])
 	for j in range(nav.n):
 		for i in hard_cols:
 			var o := i * 13
