@@ -26,8 +26,8 @@ const SEND_EVERY := 1.0 / 15.0
 const DRAW_EVERY := 1.0 / 31.0
 ## someone we haven't heard from for this long is gone
 const GONE := 3.0
-const NAMES := ["PICKLE KART", "SPACE BLASTER"]
-const HOW := [["steer", "turbo", "Jars give you turbos. Watch out for the peppers!"], ["fly", "shoot (hold it)", "Shoot everything! A boss is coming..."]]
+const NAMES := ["TURBO KART", "SPACE BLASTER"]
+const HOW := [["steer", "turbo", "Grab the NITRO. Watch out for the bombs!"], ["fly", "shoot (hold it)", "Shoot everything! A boss is coming..."]]
 const KEYS := ["kart", "blaster"]
 const MENU := 0
 const COUNT := 1
@@ -692,7 +692,7 @@ func _how(c: Control, y: float) -> void:
 func _paint(c: Control) -> void:
 	var w := PAGE.x
 	var h := PAGE.y
-	var p1: Color = (TVWorlds.COLORS[0] as Color).lightened(0.35)
+	var p1: Color = (TVWorlds.COLORS[0] as Color).lightened(0.25)
 	var p2: Color = (TVWorlds.COLORS[1] as Color).lightened(0.25)
 	match screen:
 		MENU:

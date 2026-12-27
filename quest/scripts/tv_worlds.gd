@@ -3,9 +3,9 @@ extends RefCounted
 ## (build 101) The two games on the vents' TV, played with the 64 CONTROLLER,
 ## each with characters of its own, made of simple shapes like the games from
 ## back then:
-##   PICKLE KART    a race over three laps: a pickle (player 1), a banana
-##                  (player 2) and three more. Steer; jars give you turbos, hot
-##                  peppers spin you round, arrows on the road push you.
+##   TURBO KART     a race over three laps: a ninja (player 1), a robot (player
+##                  2), a knight, an astronaut and a racer. Steer; nitro gives
+##                  you turbos, bombs spin you round, arrows on the road push you.
 ##   SPACE BLASTER  left and right, and shoot: rocks, saucers, darts, and every
 ##                  now and then a boss. Three hearts.
 ## Both only need left, right and one button, so they work without the stick.
@@ -14,8 +14,8 @@ extends RefCounted
 ## they're the same on everyone's screen. Everybody's own game moves their own
 ## player; the rest is told (TVGames).
 
-const COLORS := [Color("#5fd35a"), Color("#ffd43b")]
-const NAMES := ["PICKLE", "BANANA"]
+const COLORS := [Color("#ff4b3e"), Color("#3f9bff")]
+const NAMES := ["RED", "BLUE"]
 
 
 ## A player as a game starts.
@@ -57,68 +57,98 @@ static func _egg(st: SurfaceTool, tr: Transform3D, c: Vector3, r: Vector3, color
 	_put(st, tr, GiftLooks.ball(1.0, segs), c, color, b * Basis.from_scale(r))
 
 
-## Two eyes looking forward (-z), a bit cross; or cool dark glasses.
-static func _eyes(st: SurfaceTool, tr: Transform3D, y: float, z: float, w: float, glasses: bool) -> void:
-	if glasses:
-		_put(st, tr, GiftLooks.box(Vector3(w * 3.6, 0.035, 0.05)), Vector3(0, y + 0.045, z), Color("#101018"))
+## A round bar from a to b.
+static func _rod(st: SurfaceTool, tr: Transform3D, a: Vector3, b: Vector3, r: float, color: Color) -> void:
+	var d := b - a
+	_put(st, tr, GiftLooks.can(r, d.length(), 8), (a + b) * 0.5, color, Basis(Quaternion(Vector3.UP, d.normalized())))
+
+
+## Somebody in a suit, hands on the wheel (no head yet).
+static func _suit(st: SurfaceTool, tr: Transform3D, main: Color, second: Color, gloves: Color, boxy := false) -> void:
+	if boxy:
+		_put(st, tr, GiftLooks.box(Vector3(0.44, 0.44, 0.32)), Vector3(0, 0.32, 0.04), main)
+		_put(st, tr, GiftLooks.box(Vector3(0.36, 0.10, 0.36)), Vector3(0, 0.13, 0.04), second)
+	else:
+		_egg(st, tr, Vector3(0, 0.30, 0.04), Vector3(0.235, 0.31, 0.185), main, 12)
+		_put(st, tr, GiftLooks.can(0.222, 0.075, 12), Vector3(0, 0.17, 0.04), second, Basis.from_scale(Vector3(1, 1, 0.82)))
 	for s in [-1.0, 1.0]:
-		if glasses:
-			_put(st, tr, GiftLooks.box(Vector3(w * 1.6, 0.11, 0.05)), Vector3(s * w, y, z - 0.01), Color("#15151f"))
-			_put(st, tr, GiftLooks.box(Vector3(w * 0.5, 0.03, 0.01)), Vector3(s * w - 0.02, y + 0.02, z - 0.037), Color("#9fd8ff"))
-		else:
-			_egg(st, tr, Vector3(s * w, y, z), Vector3(0.085, 0.10, 0.05), Color.WHITE, 8)
-			_egg(st, tr, Vector3(s * w * 0.85, y - 0.01, z - 0.04), Vector3(0.04, 0.055, 0.03), Color("#15101c"), 8)
-			_put(st, tr, GiftLooks.box(Vector3(0.17, 0.03, 0.05)), Vector3(s * w, y + 0.10, z - 0.02), Color("#2a1020"), Basis(Vector3.BACK, s * 0.35))
+		var sh := Vector3(s * 0.25, 0.46, 0.02)
+		var el := Vector3(s * 0.31, 0.30, -0.18)
+		var ha := Vector3(s * 0.14, 0.36, -0.42)
+		_egg(st, tr, sh, Vector3.ONE * 0.105, second, 9)
+		_rod(st, tr, sh, el, 0.068, main)
+		_rod(st, tr, el, ha, 0.062, main)
+		_egg(st, tr, el, Vector3.ONE * 0.07, main, 8)
+		_egg(st, tr, ha, Vector3.ONE * 0.082, gloves, 8)
 
 
-## Who's driving: 0 the pickle, 1 the banana, 2 a tomato, 3 a mushroom, 4 an
-## eggplant. Sitting on tr, looking along -z.
+## Who's driving: 0 a ninja, 1 a robot, 2 a knight, 3 an astronaut, 4 a racer.
+## Sitting on tr, looking along -z.
 static func driver(st: SurfaceTool, tr: Transform3D, who: int) -> void:
 	match who:
 		0:
-			for k in range(6):
-				_egg(st, tr, Vector3(0, 0.12 + k * 0.145, 0.03 * sin(k * 0.6)), Vector3.ONE * (0.27 - absf(k - 2.5) * 0.022), Color("#58a524"))
-			for k in range(13):
-				var a := k * 2.4
-				_egg(st, tr, Vector3(cos(a) * 0.255, 0.08 + k * 0.062, sin(a) * 0.255 + 0.01), Vector3.ONE * 0.036, Color("#8fd14a"), 6)
-			_eyes(st, tr, 0.66, -0.235, 0.105, true)
-			# his cap, the wrong way round
-			_put(st, tr, NewBoards.dome(0.255, 0.22, 14), Vector3(0, 0.80, 0.02), Color("#e63329"))
-			_put(st, tr, GiftLooks.can(0.20, 0.03, 12), Vector3(0, 0.82, 0.24), Color("#b81f1a"), Basis.from_scale(Vector3(0.9, 1, 1.1)))
-			_egg(st, tr, Vector3(0, 1.03, 0.02), Vector3(0.035, 0.03, 0.035), Color.WHITE, 6)
-			# a scarf in the wind
-			_put(st, tr, GiftLooks.can(0.262, 0.09, 14), Vector3(0, 0.42, 0.01), Color("#ffd43b"))
-			_put(st, tr, GiftLooks.box(Vector3(0.13, 0.05, 0.46)), Vector3(0.10, 0.45, 0.44), Color("#ffd43b"), Basis(Vector3.RIGHT, 0.25))
-		1:
-			for k in range(9):
-				var q := (k - 4) / 4.0
-				_egg(st, tr, Vector3(0, 0.12 + k * 0.105, 0.24 * q * q - 0.10), Vector3.ONE * (0.205 - 0.075 * absf(q) * absf(q)), Color("#ffd21f") if k > 0 and k < 8 else Color("#7a5320"), 10)
-			_eyes(st, tr, 0.66, -0.285, 0.085, true)
-			# headphones
-			_put(st, tr, GiftLooks.box(Vector3(0.44, 0.045, 0.06)), Vector3(0, 0.90, 0.0), Color("#2b6fe0"))
+			var black := Color("#20202b")
+			var red := Color("#ff2e22")
+			_suit(st, tr, black, red, red)
+			_egg(st, tr, Vector3(0, 0.80, 0.0), Vector3(0.205, 0.225, 0.205), black, 14)
+			_put(st, tr, GiftLooks.box(Vector3(0.27, 0.075, 0.08)), Vector3(0, 0.815, -0.165), Color("#f2c79b"))
 			for s in [-1.0, 1.0]:
-				_put(st, tr, GiftLooks.can(0.09, 0.07, 10), Vector3(s * 0.215, 0.74, -0.03), Color("#2b6fe0"), Basis(Vector3.BACK, PI * 0.5))
-				_put(st, tr, GiftLooks.box(Vector3(0.04, 0.17, 0.05)), Vector3(s * 0.215, 0.83, -0.01), Color("#2b6fe0"))
+				_put(st, tr, GiftLooks.box(Vector3(0.085, 0.038, 0.02)), Vector3(s * 0.070, 0.815, -0.208), Color.WHITE, Basis(Vector3.BACK, s * 0.22))
+				_put(st, tr, GiftLooks.box(Vector3(0.030, 0.038, 0.022)), Vector3(s * 0.062, 0.813, -0.210), Color("#0c0c12"))
+			_put(st, tr, GiftLooks.can(0.212, 0.060, 14), Vector3(0, 0.895, 0), red)
+			# the band's ends in the wind, and a sword on his back
+			for s in [-1.0, 1.0]:
+				_put(st, tr, GiftLooks.box(Vector3(0.075, 0.018, 0.46)), Vector3(s * 0.075, 0.90 + s * 0.035, 0.41), red, Basis.from_euler(Vector3(0.20 + s * 0.10, s * 0.20, 0)))
+			_rod(st, tr, Vector3(-0.24, 0.12, 0.25), Vector3(0.17, 0.70, 0.25), 0.030, Color("#4a4d63"))
+			_put(st, tr, GiftLooks.can(0.062, 0.025, 10), Vector3(0.17, 0.70, 0.25), Color("#ffd43b"), Basis(Vector3.BACK, -0.61))
+			_rod(st, tr, Vector3(0.17, 0.70, 0.25), Vector3(0.28, 0.86, 0.25), 0.026, red)
+		1:
+			var blue := Color("#2f7bff")
+			var steel := Color("#c3ccdc")
+			_suit(st, tr, blue, steel, Color("#454d63"), true)
+			_egg(st, tr, Vector3(0, 0.37, -0.125), Vector3(0.085, 0.085, 0.03), Color("#6dfcff"), 10)
+			_rod(st, tr, Vector3(0, 0.52, 0.02), Vector3(0, 0.66, 0.02), 0.07, Color("#454d63"))
+			_put(st, tr, GiftLooks.box(Vector3(0.42, 0.31, 0.34)), Vector3(0, 0.80, 0.0), steel)
+			_put(st, tr, GiftLooks.box(Vector3(0.36, 0.05, 0.28)), Vector3(0, 0.975, 0.0), blue)
+			_put(st, tr, GiftLooks.box(Vector3(0.35, 0.13, 0.03)), Vector3(0, 0.825, -0.17), Color("#11141f"))
+			for s in [-1.0, 1.0]:
+				_put(st, tr, GiftLooks.box(Vector3(0.095, 0.055, 0.02)), Vector3(s * 0.085, 0.830, -0.190), Color("#5dfbff"))
+				_put(st, tr, GiftLooks.can(0.085, 0.055, 10), Vector3(s * 0.235, 0.80, 0.0), blue, Basis(Vector3.BACK, PI * 0.5))
+			for k in range(4):
+				_put(st, tr, GiftLooks.box(Vector3(0.045, 0.030, 0.02)), Vector3((k - 1.5) * 0.062, 0.700, -0.172), Color("#454d63"))
+			_rod(st, tr, Vector3(0.12, 0.98, 0.05), Vector3(0.15, 1.17, 0.08), 0.013, Color("#454d63"))
+			_egg(st, tr, Vector3(0.15, 1.19, 0.08), Vector3.ONE * 0.045, Color("#ffd43b"), 8)
+			_put(st, tr, GiftLooks.box(Vector3(0.30, 0.30, 0.12)), Vector3(0, 0.34, 0.25), Color("#454d63"))
 		2:
-			_egg(st, tr, Vector3(0, 0.40, 0), Vector3(0.40, 0.36, 0.38), Color("#e8301f"), 14)
-			for k in range(5):
-				_put(st, tr, GiftLooks.box(Vector3(0.07, 0.03, 0.24)), Vector3(0, 0.755, 0) + Basis(Vector3.UP, k * TAU / 5.0) * Vector3(0, 0, 0.10), Color("#2f9e44"), Basis(Vector3.UP, k * TAU / 5.0))
-			_put(st, tr, GiftLooks.can(0.03, 0.14, 6), Vector3(0, 0.82, 0), Color("#2f9e44"))
-			_eyes(st, tr, 0.47, -0.355, 0.13, false)
+			var silver := Color("#cfd6e2")
+			_suit(st, tr, silver, Color("#7c879e"), Color("#7c879e"))
+			_put(st, tr, GiftLooks.can(0.205, 0.26, 14, 0.195), Vector3(0, 0.77, 0), silver)
+			_put(st, tr, NewBoards.dome(0.197, 0.17, 14), Vector3(0, 0.90, 0), silver)
+			_put(st, tr, GiftLooks.box(Vector3(0.30, 0.040, 0.06)), Vector3(0, 0.825, -0.185), Color("#10121a"))
+			_put(st, tr, GiftLooks.box(Vector3(0.035, 0.22, 0.05)), Vector3(0, 0.76, -0.195), Color("#ffd43b"))
+			for k in range(6):
+				_egg(st, tr, Vector3(0, 1.09 - k * k * 0.012, -0.04 + k * 0.085), Vector3(0.035, 0.085, 0.065), Color("#ff3b3b"), 8)
+			_put(st, tr, GiftLooks.box(Vector3(0.44, 0.52, 0.03)), Vector3(0, 0.30, 0.26), Color("#c21f2f"), Basis(Vector3.RIGHT, -0.18))
 		3:
-			_put(st, tr, GiftLooks.can(0.22, 0.50, 12, 0.19), Vector3(0, 0.28, 0), Color("#fbefd9"))
-			_put(st, tr, NewBoards.dome(0.46, 0.40, 16), Vector3(0, 0.50, 0), Color("#3f7df0"))
-			_put(st, tr, GiftLooks.can(0.45, 0.03, 16), Vector3(0, 0.495, 0), Color("#e6d2b0"))
-			for k in range(7):
-				var a := k * 0.95
-				_egg(st, tr, Vector3(cos(a) * 0.32, 0.72 if k % 2 == 0 else 0.62, sin(a) * 0.32) * Vector3(1.0 if k % 2 == 0 else 1.18, 1, 1.0 if k % 2 == 0 else 1.18), Vector3.ONE * 0.075, Color.WHITE, 7)
-			_eyes(st, tr, 0.36, -0.20, 0.085, false)
+			var white := Color("#f4f6fb")
+			_suit(st, tr, white, Color("#ff7a1a"), Color("#59617a"))
+			_egg(st, tr, Vector3(0, 0.82, 0.0), Vector3(0.265, 0.265, 0.255), white, 16)
+			_egg(st, tr, Vector3(0, 0.825, -0.100), Vector3(0.215, 0.180, 0.190), Color("#ffb21f"), 14)
+			_egg(st, tr, Vector3(-0.075, 0.88, -0.245), Vector3(0.050, 0.030, 0.02), Color("#fff3c4"), 8)
+			_put(st, tr, GiftLooks.can(0.20, 0.06, 14), Vector3(0, 0.59, 0.0), Color("#ff7a1a"))
+			_put(st, tr, GiftLooks.box(Vector3(0.40, 0.44, 0.17)), Vector3(0, 0.36, 0.27), Color("#dfe4ee"))
+			for s in [-1.0, 1.0]:
+				_put(st, tr, GiftLooks.can(0.065, 0.34, 9), Vector3(s * 0.11, 0.38, 0.385), Color("#8c95ab"))
 		_:
-			_egg(st, tr, Vector3(0, 0.40, 0), Vector3(0.31, 0.44, 0.31), Color("#6a35b8"), 14)
-			_egg(st, tr, Vector3(0, 0.22, 0), Vector3(0.35, 0.28, 0.35), Color("#5a2aa3"), 14)
-			_put(st, tr, GiftLooks.can(0.24, 0.10, 8, 0.12), Vector3(0, 0.80, 0), Color("#3fa34d"))
-			_put(st, tr, GiftLooks.can(0.035, 0.16, 6), Vector3(0.03, 0.90, 0), Color("#3fa34d"), Basis(Vector3.BACK, -0.3))
-			_eyes(st, tr, 0.52, -0.27, 0.11, false)
+			var c := Color("#9b3df0")
+			_suit(st, tr, c, Color.WHITE, Color("#17171f"))
+			_egg(st, tr, Vector3(0, 0.80, 0.01), Vector3(0.225, 0.225, 0.245), c, 16)
+			_egg(st, tr, Vector3(0, 0.825, -0.075), Vector3(0.195, 0.095, 0.185), Color("#12121c"), 12)
+			_put(st, tr, GiftLooks.box(Vector3(0.11, 0.03, 0.01)), Vector3(-0.06, 0.855, -0.252), Color("#8fd0ff"), Basis(Vector3.BACK, 0.1))
+			_put(st, tr, GiftLooks.box(Vector3(0.20, 0.07, 0.05)), Vector3(0, 0.665, -0.205), Color.WHITE)
+			for k in range(6):
+				var a := 0.35 + k * 0.42
+				_put(st, tr, GiftLooks.box(Vector3(0.055, 0.02, 0.11)), Vector3(0, 0.80 + sin(a) * 0.226, 0.01 - cos(a) * 0.246), Color.WHITE, Basis(Vector3.RIGHT, PI * 0.5 - a))
 
 
 ## A kart with its driver, on the ground, looking along -z. ("front": the front
@@ -128,7 +158,7 @@ static func kart(who: int) -> Node3D:
 	var body := Node3D.new()
 	body.name = "body"
 	root.add_child(body)
-	var c: Color = [Color("#e63329"), Color("#2b6fe0"), Color("#f2f2f2"), Color("#ff9f1c"), Color("#22b8a6")][who]
+	var c: Color = [Color("#e63329"), Color("#2b6fe0"), Color("#3d4459"), Color("#ff9f1c"), Color("#8f3be0")][who]
 	var d := c.darkened(0.35)
 	var st := GiftLooks._st()
 	var o := Transform3D.IDENTITY
@@ -166,7 +196,7 @@ static func kart(who: int) -> Node3D:
 	return root
 
 
-## A spaceship, flying along -z: 0 the pickle's, 1 the banana's.
+## A star fighter, flying along -z: 0 the red one, 1 the blue one.
 static func ship(who: int) -> Node3D:
 	var root := Node3D.new()
 	var body := Node3D.new()
@@ -174,26 +204,34 @@ static func ship(who: int) -> Node3D:
 	root.add_child(body)
 	var st := GiftLooks._st()
 	var o := Transform3D.IDENTITY
-	var wing := Color("#e63329") if who == 0 else Color("#2b6fe0")
-	if who == 0:
-		_egg(st, o, Vector3(0, 0, 0.05), Vector3(0.36, 0.32, 1.15), Color("#58a524"), 14)
-		for k in range(16):
-			var a := k * 2.4
-			var z := lerpf(-0.8, 0.95, k / 15.0)
-			var r := sqrt(maxf(0.0, 1.0 - pow((z - 0.05) / 1.15, 2.0)))
-			_egg(st, o, Vector3(cos(a) * 0.35 * r, absf(sin(a)) * 0.31 * r, z), Vector3.ONE * 0.055, Color("#8fd14a"), 6)
-	else:
-		for k in range(9):
-			var q := (k - 4) / 4.0
-			_egg(st, o, Vector3(0, 0.26 * q * q - 0.05, q * 0.95), Vector3(0.30 - 0.12 * q * q, 0.28 - 0.12 * q * q, 0.30), Color("#ffd21f") if k > 0 else Color("#7a5320"), 10)
-	_egg(st, o, Vector3(0, 0.26, -0.22), Vector3(0.20, 0.17, 0.40), Color("#8fe3ff"), 10)
+	var c := Color("#ee3527") if who == 0 else Color("#2f7bff")
+	var hull := Color("#eef1f7")
+	var dark := Color("#3b4257")
+	var gold := Color("#ffd43b")
+	# a long pointed nose, the body, a dark glass cockpit
+	_put(st, o, GiftLooks.can(0.235, 1.35, 10, 0.03), Vector3(0, -0.02, -1.02), hull, Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(1.0, 1.0, 0.72)))
+	_put(st, o, GiftLooks.can(0.245, 0.16, 10, 0.215), Vector3(0, -0.02, -0.52), c, Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(1.0, 1.0, 0.76)))
+	_egg(st, o, Vector3(0, 0.0, 0.25), Vector3(0.30, 0.22, 0.95), hull, 14)
+	_egg(st, o, Vector3(0, 0.17, -0.12), Vector3(0.155, 0.165, 0.42), Color("#16304f"), 12)
+	_egg(st, o, Vector3(-0.045, 0.285, -0.20), Vector3(0.035, 0.03, 0.18), Color("#9fdcff"), 7)
+	_put(st, o, GiftLooks.box(Vector3(0.15, 0.05, 0.80)), Vector3(0, 0.215, 0.62), c)
 	for s in [-1.0, 1.0]:
-		NewBoards.extrude(st, PackedVector2Array([Vector2(0.0, -0.15), Vector2(1.25, -0.72), Vector2(1.25, -0.42), Vector2(0.0, 0.62)]) if s > 0.0
-			else PackedVector2Array([Vector2(0.0, 0.62), Vector2(-1.25, -0.42), Vector2(-1.25, -0.72), Vector2(0.0, -0.15)]), 0.07,
-			Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis(Vector3.UP, s * 0.10), Vector3(0, -0.04, 0.05)), wing)
-		_put(st, o, GiftLooks.can(0.06, 1.0, 8), Vector3(s * 1.24, -0.12, 0.30), Color("#dfe3ec"), Basis(Vector3.RIGHT, PI * 0.5))
-		_put(st, o, GiftLooks.box(Vector3(0.05, 0.42, 0.42)), Vector3(s * 0.30, 0.30, 0.82), wing.darkened(0.15), Basis(Vector3.BACK, -s * 0.35))
-		_put(st, o, GiftLooks.can(0.15, 0.34, 12, 0.12), Vector3(s * 0.26, -0.04, 1.02), Color("#5d6478"), Basis(Vector3.RIGHT, PI * 0.5))
+		# red: swept back; blue: swept forward
+		var w := [Vector2(0.10, -0.10), Vector2(1.38, -0.86), Vector2(1.38, -0.60), Vector2(0.10, 0.62)] if who == 0 \
+			else [Vector2(0.10, 0.02), Vector2(1.30, 0.42), Vector2(1.30, 0.70), Vector2(0.10, -0.72)]
+		var pts := PackedVector2Array()
+		for q: Vector2 in w:
+			pts.append(Vector2(q.x * s, q.y))
+		if (s > 0.0) != (who == 0):
+			pts.reverse()
+		var lay := Transform3D(Basis(Vector3.BACK, -s * 0.10) * Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, -0.04, 0.10))
+		NewBoards.extrude(st, pts, 0.055, lay, c)
+		var tip := lay * Vector3(1.38 * s, -0.73, 0) if who == 0 else lay * Vector3(1.30 * s, 0.56, 0)
+		_put(st, o, GiftLooks.can(0.055, 1.15, 8), tip + Vector3(0, 0, -0.18), dark, Basis(Vector3.RIGHT, PI * 0.5))
+		_put(st, o, GiftLooks.can(0.030, 0.35, 6), tip + Vector3(0, 0, -0.88), gold, Basis(Vector3.RIGHT, PI * 0.5))
+		_put(st, o, GiftLooks.box(Vector3(0.05, 0.46, 0.44)), Vector3(s * 0.30, 0.30, 0.88), c, Basis(Vector3.BACK, -s * 0.38) * Basis(Vector3.RIGHT, 0.25))
+		_put(st, o, GiftLooks.can(0.16, 0.62, 12, 0.13), Vector3(s * 0.26, -0.04, 0.88), dark, Basis(Vector3.RIGHT, PI * 0.5))
+		_put(st, o, GiftLooks.can(0.175, 0.07, 12), Vector3(s * 0.26, -0.04, 1.17), gold, Basis(Vector3.RIGHT, PI * 0.5))
 	body.add_child(GiftLooks.node(st.commit(), _mat(0.30)))
 	var fl := GiftLooks._st()
 	for s in [-1.0, 1.0]:
@@ -328,7 +366,7 @@ class World extends Node3D:
 		pass
 
 
-# ================================================================= PICKLE KART
+# ================================================================== TURBO KART
 
 class Kart extends World:
 	const HALF := 4.6
@@ -344,14 +382,14 @@ class Kart extends World:
 	var bend := PackedFloat32Array()
 	var step := 1.0
 	var length := 340.0
-	## what's on the road: [how far, how far to the side, 0 a jar, 1 a pepper, 2 arrows]
+	## what's on the road: [how far, how far to the side, 0 nitro, 1 a bomb, 2 arrows]
 	var things: Array = []
 	var karts: Array[Node3D] = []
 	var phases := [0.0, 0.0, 0.0]
 	var ground: MeshInstance3D
 	var props: Array[MultiMeshInstance3D] = []
-	var jars: MultiMeshInstance3D
-	var peppers: MultiMeshInstance3D
+	var nitro: MultiMeshInstance3D
+	var bombs: MultiMeshInstance3D
 	var shades: MultiMeshInstance3D
 	var gate: Node3D
 	var eye := Transform3D.IDENTITY
@@ -370,7 +408,7 @@ class Kart extends World:
 		ground = MeshInstance3D.new()
 		ground.material_override = TVWorlds._mat(0.25)
 		add_child(ground)
-		# by the road: giant mushrooms, trees, pickle jars; high up: clouds
+		# by the road: giant mushrooms, trees, arrow boards; high up: clouds
 		var o := Transform3D.IDENTITY
 		var st := GiftLooks._st()
 		TVWorlds._put(st, o, GiftLooks.can(0.75, 3.4, 10, 0.55), Vector3(0, 1.5, 0), Color("#fbefd9"))
@@ -387,13 +425,14 @@ class Kart extends World:
 			TVWorlds._put(st, o, GiftLooks.can(2.1 - k * 0.5, 2.0, 8, 0.05), Vector3(0, 2.6 + k * 1.15, 0), Color("#2f9a44").lightened(k * 0.08))
 		props.append(TVWorlds.many(st.commit(), 34, TVWorlds._mat(0.25)))
 		st = GiftLooks._st()
-		TVWorlds._put(st, o, GiftLooks.can(1.7, 3.6, 14), Vector3(0, 1.8, 0), Color("#b9e8a8"))
-		TVWorlds._put(st, o, GiftLooks.can(1.8, 0.6, 14), Vector3(0, 3.8, 0), Color("#ffd43b"))
-		TVWorlds._put(st, o, GiftLooks.box(Vector3(2.4, 1.3, 2.75)), Vector3(0, 1.8, 0), Color("#58a524"))
-		TVWorlds._put(st, o, GiftLooks.box(Vector3(2.75, 1.3, 2.4)), Vector3(0, 1.8, 0), Color("#58a524"))
-		for k in range(4):
-			TVWorlds._egg(st, o, Vector3(0, 1.8, 0) + Basis(Vector3.UP, k * PI * 0.5) * Vector3(0, 0, 1.42), Vector3(0.62, 0.30, 0.14), Color("#e9ffd0"), 8, Basis(Vector3.UP, k * PI * 0.5) * Basis(Vector3.BACK, 0.5))
-		props.append(TVWorlds.many(st.commit(), 7, TVWorlds._mat(0.25)))
+		for x in [-1.9, 1.9]:
+			TVWorlds._put(st, o, GiftLooks.can(0.13, 2.6, 8), Vector3(x, 1.2, 0), Color("#6b7288"))
+		TVWorlds._put(st, o, GiftLooks.box(Vector3(5.2, 1.7, 0.18)), Vector3(0, 3.0, 0), Color("#1b1d29"))
+		for f in [-1.0, 1.0]:
+			for k in range(3):
+				for h in [-1.0, 1.0]:
+					TVWorlds._put(st, o, GiftLooks.box(Vector3(0.95, 0.36, 0.06)), Vector3((k - 1) * 1.55, 3.0 + h * 0.30, f * 0.10), Color("#ffd43b"), Basis(Vector3.BACK, -h * 0.72))
+		props.append(TVWorlds.many(st.commit(), 14, TVWorlds._mat(0.45)))
 		st = GiftLooks._st()
 		for k in range(4):
 			TVWorlds._egg(st, o, Vector3((k - 1.5) * 3.2, 0.7 if k in [1, 2] else 0.0, 0), Vector3(3.2, 1.7, 2.0), Color.WHITE, 8)
@@ -401,17 +440,27 @@ class Kart extends World:
 		for p in props:
 			add_child(p)
 		st = GiftLooks._st()
-		TVWorlds._put(st, o, GiftLooks.can(0.42, 0.85, 12), Vector3(0, 0.75, 0), Color("#a7e88a"))
-		TVWorlds._put(st, o, GiftLooks.can(0.46, 0.18, 12), Vector3(0, 1.25, 0), Color("#ffd43b"))
-		TVWorlds._egg(st, o, Vector3(0, 0.75, 0), Vector3(0.47, 0.17, 0.47), Color("#58a524"), 8)
-		jars = TVWorlds.many(st.commit(), 40, TVWorlds._mat(0.6))
-		add_child(jars)
+		TVWorlds._put(st, o, GiftLooks.can(0.33, 0.95, 14), Vector3(0, 0.72, 0), Color("#1fa2ff"))
+		TVWorlds._put(st, o, NewBoards.dome(0.33, 0.20, 14), Vector3(0, 1.19, 0), Color("#1fa2ff"))
+		TVWorlds._put(st, o, GiftLooks.can(0.345, 0.13, 14), Vector3(0, 0.36, 0), Color.WHITE)
+		TVWorlds._put(st, o, GiftLooks.can(0.345, 0.13, 14), Vector3(0, 1.10, 0), Color.WHITE)
+		TVWorlds._put(st, o, GiftLooks.can(0.10, 0.20, 8), Vector3(0, 1.47, 0), Color("#c8cedb"))
+		for f in [0.0, PI]:
+			var t := Transform3D(Basis(Vector3.UP, f), Vector3.ZERO)
+			NewBoards.extrude(st, PackedVector2Array([Vector2(0.10, 0.30), Vector2(-0.17, -0.04), Vector2(-0.01, -0.04), Vector2(-0.10, -0.30), Vector2(0.17, 0.06), Vector2(0.01, 0.06)]), 0.05,
+				t * Transform3D(Basis.IDENTITY, Vector3(0, 0.73, 0.34)), Color("#ffe94a"))
+		nitro = TVWorlds.many(st.commit(), 40, TVWorlds._mat(0.6))
+		add_child(nitro)
 		st = GiftLooks._st()
-		for k in range(6):
-			TVWorlds._egg(st, o, Vector3(k * k * 0.03 - 0.2, 0.42 + 0.10 * sin(k * 0.9), (k - 2.5) * 0.17), Vector3.ONE * (0.30 - k * 0.04), Color("#ff2a12").lerp(Color("#ff8a3a"), k / 7.0), 8)
-		TVWorlds._put(st, o, GiftLooks.can(0.10, 0.35, 6), Vector3(-0.2, 0.55, -0.62), Color("#2f9e44"), Basis(Vector3.RIGHT, 0.9))
-		peppers = TVWorlds.many(st.commit(), 40, TVWorlds._mat(0.6))
-		add_child(peppers)
+		TVWorlds._egg(st, o, Vector3(0, 0.55, 0), Vector3.ONE * 0.52, Color("#23232e"), 14)
+		TVWorlds._egg(st, o, Vector3(-0.17, 0.80, 0.30), Vector3(0.12, 0.09, 0.08), Color("#8a8fa3"), 7)
+		TVWorlds._put(st, o, GiftLooks.can(0.17, 0.16, 10), Vector3(0, 1.08, 0), Color("#5d6478"))
+		TVWorlds._rod(st, o, Vector3(0, 1.14, 0), Vector3(0.14, 1.36, 0), 0.035, Color("#e9d2a0"))
+		TVWorlds._egg(st, o, Vector3(0.17, 1.42, 0), Vector3.ONE * 0.13, Color("#ffb01f"), 8)
+		TVWorlds._egg(st, o, Vector3(0.17, 1.42, 0), Vector3(0.07, 0.19, 0.07), Color("#fff6b0"), 7)
+		TVWorlds._put(st, o, GiftLooks.can(0.527, 0.15, 14), Vector3(0, 0.55, 0), Color("#ff3b2f"))
+		bombs = TVWorlds.many(st.commit(), 40, TVWorlds._mat(0.6))
+		add_child(bombs)
 		shades = TVWorlds.many(GiftLooks.can(1.0, 0.01, 14), 8, TVWorlds.shadow_mat())
 		add_child(shades)
 		# the start: two posts and a checkered banner
@@ -696,13 +745,15 @@ class Kart extends World:
 				0:
 					p["hearts"] = mini(3, int(p["hearts"]) + 1)
 					tv.sound("tv_catch", 0.8)
-					puff(at(s) * Vector3(x, 1.0, -1.0), Color("#8ce96a"), 10, 6.0)
+					puff(at(s) * Vector3(x, 1.0, -1.0), Color("#4fc3ff"), 12, 6.0)
 				1:
-					puff(at(s) * Vector3(x, 0.8, -1.0), Color("#ff5a2a"), 14, 7.0)
+					puff(at(s) * Vector3(x, 0.8, -1.0), Color("#ff8a1f"), 26, 9.0)
+					puff(at(s) * Vector3(x, 1.2, -1.0), Color("#3a3a46"), 12, 6.0)
 					# (with a turbo on you go straight through them)
 					if float(p["turbo"]) <= 0.0:
 						p["stun"] = 0.85
-						tv.sound("tv_miss", 0.9)
+						tv.sound("tv_boom", 0.8, 1.1)
+						tv.sound("tv_miss", 0.7)
 					else:
 						tv.sound("tv_boom", 0.4, 1.6)
 				2:
@@ -810,8 +861,8 @@ class Kart extends World:
 				continue
 			var tr := at(s) * Transform3D(Basis(Vector3.UP, turn * (2.2 if int(th[2]) == 0 else 0.0) + k), Vector3(float(th[1]), 0.12 * sin(turn * 3.0 + k) + 0.1 if int(th[2]) == 0 else 0.0, 0))
 			(jl if int(th[2]) == 0 else pl).append(tr)
-		_show_all(jars, jl)
-		_show_all(peppers, pl)
+		_show_all(nitro, jl)
+		_show_all(bombs, pl)
 		_bits_step(dt)
 		# the camera: behind you; before the start it comes round from the front
 		var s0 := float(me_p["y"])
@@ -841,9 +892,9 @@ class Kart extends World:
 			var o := Vector2(w - 62 + k * 20, h - 24)
 			var full := k < int(p["hearts"])
 			c.draw_rect(Rect2(o - Vector2(1.5, 1.5), Vector2(17, 21)), Color(0.06, 0.03, 0.12))
-			c.draw_rect(Rect2(o + Vector2(0.5, 4), Vector2(13, 14)), Color("#7ed957") if full else Color("#3b3550"))
-			c.draw_rect(Rect2(o + Vector2(-0.5, 0), Vector2(15, 4)), Color("#ffd43b") if full else Color("#5a5273"))
-		tv._text(c, "TURBO", Vector2(w - 64, h - 30), 9, Color.WHITE, 0.0, 3)
+			c.draw_rect(Rect2(o + Vector2(0.5, 4), Vector2(13, 14)), Color("#2fb0ff") if full else Color("#3b3550"))
+			c.draw_rect(Rect2(o + Vector2(-0.5, 0), Vector2(15, 4)), Color.WHITE if full else Color("#5a5273"))
+		tv._text(c, "NITRO", Vector2(w - 62, h - 30), 9, Color.WHITE, 0.0, 3)
 		# the track from above
 		var mid := Vector2(w - 36, 38)
 		var line := PackedVector2Array()
@@ -853,7 +904,7 @@ class Kart extends World:
 		c.draw_polyline(line, Color.WHITE, 2.6)
 		for k in range(3):
 			var o := at(racer(k, gt).x).origin
-			c.draw_circle(mid + Vector2(o.x, o.z) * 0.34, 2.6, [Color("#ff5a4a"), Color("#5f93ff"), Color("#a56bff")][k])
+			c.draw_circle(mid + Vector2(o.x, o.z) * 0.34, 2.6, [Color("#8f98ad"), Color("#ffa52b"), Color("#b565ff")][k])
 		for i in range(2 if two else 1):
 			var o := at(float(ps[i]["y"])).origin
 			c.draw_circle(mid + Vector2(o.x, o.z) * 0.34, 4.6, Color(0.06, 0.03, 0.12))
@@ -953,8 +1004,8 @@ class Blaster extends World:
 			add_child(m)
 		for i in range(2):
 			st = GiftLooks._st()
-			TVWorlds._put(st, o, GiftLooks.box(Vector3(0.13, 0.13, 1.5)), Vector3.ZERO, Color("#a8ff5e") if i == 0 else Color("#ffe14a"))
-			TVWorlds._put(st, o, GiftLooks.box(Vector3(0.24, 0.24, 0.9)), Vector3(0, 0, 0.1), Color("#3fd24a") if i == 0 else Color("#ff9a1a"))
+			TVWorlds._put(st, o, GiftLooks.box(Vector3(0.13, 0.13, 1.5)), Vector3.ZERO, Color("#fff3a0") if i == 0 else Color("#c9fbff"))
+			TVWorlds._put(st, o, GiftLooks.box(Vector3(0.24, 0.24, 0.9)), Vector3(0, 0, 0.1), Color("#ff7a1a") if i == 0 else Color("#2f8bff"))
 			var q := TVWorlds.many(st.commit(), 60, TVWorlds._bright())
 			add_child(q)
 			shot_mm.append(q)

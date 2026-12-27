@@ -11755,7 +11755,7 @@ func _tv_check() -> Dictionary:
 	tap.call(true, false)
 	res["a_starts"] = t.me == 0 and t.on and t.screen == TVGames.MENU and P.room_mode and t.blocks()
 	res["games_on_the_tv"] = not v.tv_live and t.vp != null and (v.tv_screen.material_override as StandardMaterial3D).albedo_texture == t.vp.get_texture() and v.tv_label.text == "NOW PLAYING"
-	# --- PICKLE KART, driven by a robot
+	# --- TURBO KART, driven by a robot
 	res["kart_first"] = t.game == 0
 	hd.fake = [false, false]
 	tap.call(true, false)
@@ -12086,7 +12086,7 @@ func _mp15(who: String) -> Dictionary:
 			_mp2_run(1.0)
 			press.call(true, false)
 			res["player_2"] = t.me == 1
-	# PICKLE KART, both robots (Pickles' one never uses a turbo)
+	# TURBO KART, both robots (Pickles' one never uses a turbo)
 	res["round_starts"] = _mp2_run(12.0, func() -> bool: return t.screen == TVGames.PLAY and t.two)
 	res["same_track"] = str([(t.world as TVWorlds.Kart).pts[100], (t.world as TVWorlds.Kart).things[5]]).md5_text().substr(0, 8) if t.world is TVWorlds.Kart else "?"
 	var race := func() -> bool:
