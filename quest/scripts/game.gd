@@ -1155,7 +1155,7 @@ func _sword_hit(a, b, crit: bool, t: float) -> void:
 		b._start_jump(t, -1)
 	else:
 		b.vel += push * 2.0 + Vector3(0, 1.2, 0)
-	sfx._play3d("clink", b.body_pos, 0.9, 1.35 if crit else 1.0)
+	sfx._play3d("sword", b.body_pos, 0.9, 1.35 if crit else 1.0)
 	fx.burst(b.body_pos, Color("#ffd43b") if crit else Color("#fff7ec"), 18 if crit else 10, 3.0, 0.5)
 	_show_hp(b)
 	if b == player:

@@ -252,7 +252,7 @@ func spawn(id: String, at: Vector3) -> void:
 			sfx.tag("other", at)
 		"sword":
 			fx.burst(at, Color("#ffd43b"), 18, 3.0, 0.5)
-			sfx._play3d("clink", at, 0.9, 1.35)
+			sfx._play3d("sword", at, 0.9, 1.35)
 		"fanfare":
 			for c in ["#ff6b6b", "#ffd166", "#6dff7a", "#74c0fc", "#c59bff"]:
 				fx.burst(at + Vector3(randf_range(-0.3, 0.3), randf_range(0.0, 0.4), randf_range(-0.3, 0.3)), Color(c), 12, 3.2, 0.9)

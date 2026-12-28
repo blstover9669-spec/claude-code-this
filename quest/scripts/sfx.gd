@@ -8,13 +8,21 @@ extends Node
 const NAMES := ["tap_grass", "tap_wood", "tap_stone", "tap_cap", "tap_leaf", "tap_crystal", "tap_cloud",
 	"boing", "chirp", "tag_made", "tag_got", "tag_other", "orb", "sizzle", "click", "beep", "beep_go",
 	"horn", "fanfare_win", "fanfare_lose", "whoosh", "whoosh_up", "bird0", "bird1", "bird2", "loop_wind", "loop_rush",
-	"splash", "splash_big", "swish", "loop_under"]
+	"splash", "splash_big", "swish", "loop_under", "clink", "dig_earth", "sword", "chomp", "fatal"]
+## (P2) most sounds have a few versions (name.ogg, name_1.ogg...: made by
+## tools/make_p2_audio.py, each out of several layers): how many
+const VERSIONS := {"sizzle": 4, "tap_grass": 4, "tap_wood": 4, "tap_stone": 4, "tap_cap": 4, "tap_leaf": 4, "tap_crystal": 4, "tap_cloud": 3, "boing": 4, "chirp": 4,
+	"tag_made": 3, "tag_got": 3, "tag_other": 3, "orb": 4, "click": 4, "horn": 2, "whoosh": 3, "whoosh_up": 2, "splash": 4, "splash_big": 3, "swish": 3,
+	"clink": 4, "dig_earth": 3, "sword": 4, "chomp": 3}
 
 ## full volume this close to a sound (meters), and silent past FAR
 const UNIT := 2.5
 const FAR := 70.0
 
 var streams := {}
+## name -> all its versions, and the one that played last
+var kinds := {}
+var last := {}
 ## where you are (your head), for how loud things around you are
 var listener := Vector3.ZERO
 var pool3d: Array[AudioStreamPlayer] = []
@@ -51,6 +59,9 @@ func setup() -> void:
 		var s := MissingSound.of("res://data/sfx/%s.ogg" % n)
 		if s:
 			streams[n] = s
+			kinds[n] = [s]
+			for i in range(1, int(VERSIONS.get(n, 1))):
+				kinds[n].append(MissingSound.of("res://data/sfx/%s_%d.ogg" % [n, i]))
 	# (V2.5.2) the "Music" bus: the music and the background sounds (the
 	# SETTINGS MUSIC bar sets how loud it is)
 	if AudioServer.get_bus_index("Music") < 0:
@@ -227,18 +238,42 @@ func set_music(stream: AudioStream, db: float, p_plain := true) -> void:
 	wind.play()
 
 
+## Every sound's file (without .ogg), for loading them ahead.
+static func files() -> PackedStringArray:
+	var out := PackedStringArray()
+	for n in NAMES:
+		out.append(n)
+		for i in range(1, int(VERSIONS.get(n, 1))):
+			out.append("%s_%d" % [n, i])
+	return out
+
+
+## One of its versions, never the same twice in a row.
+func version(n: String) -> AudioStream:
+	var k: Array = kinds.get(n, [])
+	if k.size() < 2 or k[0] != streams[n]:
+		return streams[n]
+	var i := randi() % (k.size() - 1)
+	if i >= int(last.get(n, -1)):
+		i += 1
+	if not last.has(n):
+		i = randi() % k.size()
+	last[n] = i
+	return k[i]
+
+
 ## A sound at a spot in the world: 2D, as loud as it is from where you are.
 func _play3d(n: String, at: Vector3, gain: float, pitch := 1.0) -> void:
 	if not enabled or not streams.has(n):
 		return
-	if _is_real() and real.play(n, at, gain, pitch):
+	if _is_real() and real.play("clink" if n == "sword" else n, at, gain, pitch):
 		return
 	var g := gain * near(at)
 	if g <= 0.001:
 		return
 	var p := pool3d[i3]
 	i3 = (i3 + 1) % pool3d.size()
-	p.stream = streams[n]
+	p.stream = version(n)
 	p.volume_db = linear_to_db(g)
 	p.pitch_scale = pitch
 	p.play()
@@ -251,7 +286,7 @@ func _play2d(n: String, gain: float, pitch := 1.0) -> void:
 		return
 	var p := pool2d[i2]
 	i2 = (i2 + 1) % pool2d.size()
-	p.stream = streams[n]
+	p.stream = version(n)
 	p.volume_db = linear_to_db(gain)
 	p.pitch_scale = pitch
 	p.play()
@@ -293,7 +328,7 @@ func dig(at: Vector3, gain: float, pitch: float, earth := false) -> void:
 		if enabled:
 			real.dig(at, gain, pitch, earth)
 		return
-	_play3d("clink", at, gain, pitch)
+	_play3d("dig_earth" if earth else "clink", at, gain, pitch)
 
 
 func chirp(at: Vector3, pitch := 1.0) -> void:

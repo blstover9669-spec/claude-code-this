@@ -121,7 +121,6 @@ func setup(p_player: VRPlayer, p_nav: Nav, p_sfx: Sfx, p_fx: FX, p_phys: Phys, p
 	nav = p_nav
 	sfx = p_sfx
 	fx = p_fx
-	sfx.streams["chomp"] = _make_chomp()
 	var spots := []
 	for i in nav.good_list:
 		if nav.nkind[i] == 0:
@@ -473,31 +472,6 @@ func _load_music() -> void:
 		w.loop_begin = 0
 		w.loop_end = frames
 		tracks.append(w)
-
-
-## A crunchy two-bite chomp, made from shaped noise.
-func _make_chomp() -> AudioStreamWAV:
-	var rate := 22050
-	var n := int(rate * 0.36)
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var prev := 0.0
-	for i in range(n):
-		var t := float(i) / rate
-		var env := 0.0
-		for c in [0.0, 0.18]:
-			var u: float = t - c
-			if u >= 0.0 and u < 0.14:
-				env += exp(-u * 28.0) * (1.0 - exp(-u * 500.0))
-		prev = prev * 0.5 + rng.randf_range(-1.0, 1.0) * 0.5
-		data.encode_s16(i * 2, int(clampf(prev * env * 1.1, -1.0, 1.0) * 32000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = rate
-	w.data = data
-	return w
 
 
 func update(dt: float, now: float) -> void:

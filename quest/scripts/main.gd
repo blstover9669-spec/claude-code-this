@@ -758,7 +758,7 @@ func _so_far(k: float) -> void:
 ## sounds, the map's pieces and its list.
 func _load_ahead() -> Array:
 	var paths := PackedStringArray()
-	for n in Sfx.NAMES:
+	for n in Sfx.files():
 		paths.append("res://data/sfx/%s.ogg" % n)
 	paths.append("res://data/sfx/main_music.ogg")
 	# (what's gone isn't waited for: it's silence, or MISSING TEXTURE)

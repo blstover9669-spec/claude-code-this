@@ -148,7 +148,6 @@ func setup(p_player: VRPlayer, p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_level: Leve
 	fx = p_fx
 	level = p_level
 	crash_fn = _crash
-	sfx.streams["clink"] = _make_clink()
 	solid_mi = level.get_node("world_solid")
 	plain_mat = solid_mi.material_override
 	hole_mat = ShaderMaterial.new()
@@ -705,21 +704,3 @@ func _cast(o: Vector3, d: Vector3, max_t: float) -> float:
 	return best
 
 
-## A metal-on-rock clink, made from a few ringing tones and a scrape of noise.
-func _make_clink() -> AudioStreamWAV:
-	var rate := 22050
-	var n := int(rate * 0.32)
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	for i in range(n):
-		var t := float(i) / rate
-		var ring := (sin(TAU * 1250.0 * t) + 0.7 * sin(TAU * 2830.0 * t) + 0.5 * sin(TAU * 4170.0 * t)) * exp(-t * 18.0)
-		var chip := rng.randf_range(-1.0, 1.0) * exp(-t * 60.0)
-		data.encode_s16(i * 2, int(clampf((ring * 0.45 + chip * 0.6), -1.0, 1.0) * 30000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = rate
-	w.data = data
-	return w

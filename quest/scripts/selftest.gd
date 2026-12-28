@@ -7187,8 +7187,22 @@ func _audio_check() -> Dictionary:
 	var xs: AudioStream = load("res://data/sfx/xmas_music.ogg")
 	res["both_versions"] = ms != null and xs != null and absf(ms.get_length() - xs.get_length()) < 0.1
 	res["all_sounds_there"] = Sfx.NAMES.all(func(n): return m.sfx.streams.has(n))
-	res["new_sounds"] = absf((m.sfx.streams["tap_crystal"] as AudioStream).get_length() - 0.55) < 0.05 \
-		and absf((m.sfx.streams["fanfare_win"] as AudioStream).get_length() - 2.0) < 0.05
+	# (P2's are layered, so they ring longer than V2.0's: the lava hit 0.75 s before)
+	res["new_sounds"] = (m.sfx.streams["sizzle"] as AudioStream).get_length() > 1.3 and (m.sfx.streams["tap_crystal"] as AudioStream).get_length() > 0.9 and (m.sfx.streams["chomp"] as AudioStream).get_length() > 0.8
+	# (P2) versions: every one there, a different one each time, all of a kind
+	# about as loud
+	var sx: Sfx = m.sfx
+	res["every_version_there"] = Array(Sfx.files()).all(func(n: String) -> bool: return ResourceLoader.exists("res://data/sfx/%s.ogg" % n)) and Sfx.VERSIONS.keys().all(func(n: String) -> bool: return sx.kinds[n].size() == Sfx.VERSIONS[n])
+	var twice := false
+	var seen_v := {}
+	var before: AudioStream = null
+	for i in range(60):
+		var v := sx.version("sizzle")
+		twice = twice or v == before
+		before = v
+		seen_v[v] = true
+	res["never_the_same_twice_in_a_row"] = not twice and seen_v.size() == 4
+	res["one_version_ones_too"] = sx.version("beep") == sx.streams["beep"] and sx.streams.has("fatal")
 	return res
 
 

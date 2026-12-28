@@ -41,7 +41,7 @@ func enter() -> void:
 	cool = clock + 0.8
 	_write()
 	_put()
-	main.sfx.no()
+	main.sfx._play2d("fatal", 0.8)
 	print("FATAL_ERR: " + ", ".join(main.services.failed()))
 
 
