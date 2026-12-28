@@ -581,10 +581,16 @@ func _open() -> void:
 
 func _fuzz_spot() -> Vector3:
 	var floor_y := room_c.y - ROOM_HALF.y + fuzz_lift
+	# (never on the way out: none far enough from the door? The furthest of them)
 	var pick_l := Vector3.ZERO
-	for _i in range(12):
-		pick_l = Vector3(randf_range(-1.6, 1.6), 0.0, randf_range(-1.6, 1.6))
-		if Vector2(pick_l.x - door_local.x, pick_l.z - door_local.z).length() > 1.8:
+	var best := -1.0
+	for _i in range(24):
+		var q := Vector3(randf_range(-1.6, 1.6), 0.0, randf_range(-1.6, 1.6))
+		var d := Vector2(q.x - door_local.x, q.z - door_local.z).length()
+		if d > best:
+			best = d
+			pick_l = q
+		if best > 1.8:
 			break
 	var w := room_c + room_basis * pick_l
 	return Vector3(w.x, floor_y, w.z)

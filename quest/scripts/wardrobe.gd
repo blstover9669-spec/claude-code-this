@@ -30,9 +30,9 @@ const FACE_BADGES := ["xmas_badge", "owner_badge", "og_badge", "role_badge"]
 const TABS := {"HATS": ["horns", "cap", "tuft", "leaf", "bow", "antenna", "santa", "candycane", "role_hat", "sharkfin", "gift_box"],
 	"BADGES": ["badge", "xmas_badge", "owner_badge", "og_badge", "role_badge"], "NAMETAGS": ["nametag"]}
 ## the Terms of Service, shown once (and again whenever they change: bump this)
-const TOS_VERSION := 2
+const TOS_VERSION := 3
 const TOS_WAIT := 10.0
-const TOS_GAME := "-Shroom Scramble-TOS-\n\nThis game is made by AI to test if this AI called \"Claude\" can make APKs (Android Package Kits), which... turned out to become a game for the original prompter, who can be called \"he/him/person\".\n\nAny other APKs of this game from a different link can be a virus."
+const TOS_GAME := "-Shroom Scramble-TOS-\n\nThis game is made by AI to test if this AI called \"Claude\" can make APKs (Android Package Kits), which... turned out to become a game for the original prompter, who can be called \"he/him/person\".\n\nAny other APKs of this game from a different link can be a virus.\n\nYour save (ID, name, Shrooms, hats and settings) is also kept online on PlayFab, so you get it back if you install the game again."
 const TOS_MULTI := "-Shroom Scramble-Multiplayer TOS-\n\nAny mods that are used/abused in a server will result in a ban from that server. Doing it again can result in a 7-day tempBan \n\nMod checkers must be named ModChecker or TexturePack.\n\nRooms can be checked for moderation."
 ## the OWNER badge was free to grab in V1.0.2 only; it's out of the shop now
 ## (whoever got it keeps it: saves survive updates)

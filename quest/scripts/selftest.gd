@@ -5081,12 +5081,266 @@ func _leaderboard_check() -> Dictionary:
 	return res
 
 
+## (build 104) A PlayFab to play with: accounts, the headset each belongs to,
+## and what's kept on them.
+class FakePlayFab:
+	var accounts := {}
+	var signed := ""
+	var offline := false
+	var refuse := ""
+	var banned := ""
+	var ups := 0
+	var biggest := 0
+	var made := 0
+
+	func ok(data := {}) -> Dictionary:
+		return {"net": true, "code": 200, "json": {"code": 200, "data": data}}
+
+	func no(why: String) -> Dictionary:
+		return {"net": true, "code": 400, "json": {"error": why, "errorMessage": why}}
+
+	func of(headset: String) -> String:
+		for id in accounts:
+			if accounts[id]["headset"] == headset:
+				return id
+		return ""
+
+	func answer(url: String, body: Dictionary) -> Dictionary:
+		if offline:
+			return {"net": false, "why": "no internet"}
+		match url.get_file():
+			"LoginWithCustomID":
+				signed = body["CustomId"]
+				if not accounts.has(signed):
+					made += 1
+					accounts[signed] = {"data": {}, "headset": "", "name": ""}
+				var info := {"AccountInfo": {"AndroidDeviceInfo": {"AndroidDeviceId": accounts[signed]["headset"]}} if accounts[signed]["headset"] != "" else {}}
+				return ok({"SessionTicket": "T", "PlayFabId": "P", "InfoResultPayload": info})
+			"LoginWithAndroidDeviceID":
+				if body["AndroidDeviceId"] == banned:
+					return no("AccountBanned")
+				var id := of(body["AndroidDeviceId"])
+				if id == "":
+					if body.get("CreateAccount", true):
+						made += 1
+					return no("AccountNotFound")
+				var out := {}
+				for k in body["InfoRequestParameters"]["UserDataKeys"]:
+					if accounts[id]["data"].has(k):
+						out[k] = {"Value": accounts[id]["data"][k], "Permission": "Private"}
+				return ok({"SessionTicket": "T2", "InfoResultPayload": {"UserData": out}})
+			"UpdateUserData":
+				if refuse != "":
+					return no(refuse)
+				ups += 1
+				for k in body["Data"]:
+					biggest = maxi(biggest, str(body["Data"][k]).length())
+					accounts[signed]["data"][k] = body["Data"][k]
+				return ok()
+			"LinkAndroidDeviceID":
+				if accounts[signed]["headset"] != "" and accounts[signed]["headset"] != body["AndroidDeviceId"]:
+					return no("AccountAlreadyLinked")
+				var was := of(body["AndroidDeviceId"])
+				if was != "":
+					accounts[was]["headset"] = ""
+				accounts[signed]["headset"] = body["AndroidDeviceId"]
+				return ok()
+			"UnlinkAndroidDeviceID":
+				accounts[signed]["headset"] = ""
+				return ok()
+		return ok()
+
+
+## (build 104) Your save online: it goes up locked, a little after something
+## changes, and comes back when the game's installed again on the same headset;
+## not on another one; also when there was no internet at the first start.
+func _onlinesave_check() -> Dictionary:
+	var res := {}
+	var on: OnlineSave = m.online
+	var pf: PlayFab = m.playfab
+	var srv := FakePlayFab.new()
+	var was := [m.profile_path, m.profile, m.identity.key_path, m.identity.id, m.identity.key, m.identity.pub_pem, P.pname, pf.state, m.has_saved_name, m.roles.quit_fn]
+	res["off_in_tests_and_pictures"] = on.off()
+	OnlineSave.test_headset = "9f3b5c7d1e2a4b60"
+	on.test_run = true
+	pf.fake = srv.answer
+	m.profile_path = "user://ost_profile.cfg"
+	m.identity.key_path = "user://ost_key.pem"
+	# --- the lock
+	var sec := OnlineSave.secret()
+	var long := "Shrooms: 123 äöü " + "x7 ".repeat(9000)
+	var b := OnlineSave.lock(long, sec)
+	OnlineSave.test_headset = "0000aaaa1111bbbb"
+	var other := OnlineSave.secret()
+	OnlineSave.test_headset = "9f3b5c7d1e2a4b60"
+	res["opens_what_it_locked"] = OnlineSave.unlock(b, sec) == long and OnlineSave.lock(long, sec) != b
+	res["another_headset_cant"] = OnlineSave.unlock(b, other) == ""
+	res["changed_ones_dont_open"] = OnlineSave.unlock(("B" if b[40] == "A" else "A").join([b.left(40), b.substr(41)]), sec) == "" and OnlineSave.unlock("nonsense!", sec) == "" and OnlineSave.unlock("", sec) == ""
+	OnlineSave.test_headset = "0000000000000000"
+	res["no_real_number_no_save"] = OnlineSave.secret() == "" and on.off()
+	OnlineSave.test_headset = "9f3b5c7d1e2a4b60"
+	res["playfab_never_gets_the_number"] = not OnlineSave.box(sec).contains(sec) and not OnlineSave.box(sec).contains("9f3b5c7d") and OnlineSave.box(sec).length() <= 100
+	# --- a player with things to lose
+	var fresh := func() -> void:
+		for f in ["user://ost_profile.cfg", "user://ost_key.pem", OnlineSave.NOTES, OnlineSave.BACK]:
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(f)
+		on.notes = ConfigFile.new()
+		on.asked = false
+		on.sent = ""
+		on.sent_at = -INF
+		on.look_at = 0.0
+		on.restored = ""
+		on.hold = false
+		on.problem = ""
+	var be := func(k: CryptoKey, nm: String, shrooms: int, hats: Array) -> void:
+		k.save("user://ost_key.pem", false)
+		m.identity.id = Identity.id_of(k.save_to_string(true))
+		m.profile = ConfigFile.new()
+		m.profile.set_value("player", "name", nm)
+		m.profile.set_value("player", "color", 4)
+		m.profile.set_value("shop", "shrooms", shrooms)
+		m.profile.set_value("shop", "owned", PackedStringArray(hats))
+		m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+		m.profile.save(m.profile_path)
+		P.pname = nm
+		m.has_saved_name = nm != ""
+	var t := [1000.0]
+	var run := func(secs: float) -> void:
+		var till: float = t[0] + secs
+		while t[0] < till:
+			t[0] += 0.5
+			on.update(t[0])
+	fresh.call()
+	var key1 := Crypto.new().generate_rsa(1024)
+	be.call(key1, "BOBBY", 123, ["cap", "bow"])
+	var id1: String = m.identity.id
+	pf.state = "off"
+	await pf.sign_in()
+	run.call(20.0)
+	var acc: Dictionary = srv.accounts[id1]
+	res["goes_up"] = srv.ups == 1 and acc["headset"] == OnlineSave.box(sec) and on.sent != "" and on.problem == ""
+	res["asked_first"] = pf.calls.any(func(c: Array) -> bool: return str(c[0]).ends_with("LoginWithAndroidDeviceID") and c[1]["CreateAccount"] == false)
+	var all := JSON.stringify(acc["data"])
+	res["locked"] = all.length() > 500 and not all.contains("BOBBY") and not all.contains("PRIVATE") and not all.contains("9f3b5c7d")
+	res["pieces_fit"] = [srv.biggest, acc["data"].size()]
+	res["they_fit"] = srv.biggest <= 10000 and acc["data"].size() <= 10
+	res["board_says_so"] = pf.board_text().contains("your save is online") and pf.board_color() == PlayFab.GREEN
+	run.call(100.0)
+	res["only_when_something_changed"] = srv.ups == 1
+	m.profile.set_value("shop", "shrooms", 150)
+	m.profile.save(m.profile_path)
+	run.call(10.0)
+	var one := srv.ups
+	m.profile.set_value("shop", "shrooms", 151)
+	m.profile.save(m.profile_path)
+	run.call(30.0)
+	res["not_all_the_time"] = one == 2 and srv.ups == 2
+	run.call(40.0)
+	res["but_soon"] = srv.ups == 3
+	m.profile.set_value("shop", "shrooms", 152)
+	m.profile.save(m.profile_path)
+	on.hurry()
+	run.call(1.0)
+	res["at_once_when_the_headset_comes_off"] = srv.ups == 4
+	# --- PlayFab says no: it's on the board, and it tries again
+	srv.refuse = "ServiceUnavailable"
+	m.profile.set_value("shop", "shrooms", 153)
+	m.profile.save(m.profile_path)
+	run.call(70.0)
+	res["says_what_went_wrong"] = pf.board_text().contains("save not online: ServiceUnavailable") and pf.board_color() == PlayFab.YELLOW
+	srv.refuse = ""
+	run.call(130.0)
+	res["tries_again"] = srv.ups == 5 and on.problem == ""
+	# --- deleted, and installed again
+	fresh.call()
+	await on.first_look()
+	var idn := Identity.new()
+	idn.setup(false, "user://ost_key.pem")
+	var cf := ConfigFile.new()
+	cf.load("user://ost_profile.cfg")
+	res["all_back"] = on.restored == "BOBBY" and idn.id == id1 and int(cf.get_value("shop", "shrooms", 0)) == 153 and Array(cf.get_value("shop", "owned")) == ["cap", "bow"] and int(cf.get_value("player", "color", 0)) == 4 \
+		and int(cf.get_value("roles", "tos", 0)) == Wardrobe.TOS_VERSION
+	res["then_it_starts_as_always"] = on.asked and FileAccess.file_exists(OnlineSave.NOTES)
+	on.restored = ""
+	await on.first_look()
+	res["not_put_back_twice"] = on.restored == ""
+	# --- another headset: a new player
+	fresh.call()
+	OnlineSave.test_headset = "0000aaaa1111bbbb"
+	await on.first_look()
+	res["not_on_another_headset"] = on.restored == "" and on.asked and not FileAccess.file_exists("user://ost_key.pem") and srv.made == 1
+	OnlineSave.test_headset = "9f3b5c7d1e2a4b60"
+	# --- installed again without internet: a new player at first, who plays a
+	# bit; then the internet's back
+	fresh.call()
+	srv.offline = true
+	var ms := Time.get_ticks_msec()
+	await on.first_look()
+	res["starts_without_internet"] = not on.asked and on.restored == "" and Time.get_ticks_msec() - ms < 1500
+	var key2 := Crypto.new().generate_rsa(1024)
+	be.call(key2, "BOB", 7, ["bow", "tuft"])
+	var id2: String = m.identity.id
+	srv.offline = false
+	pf.state = "off"
+	pf.retry_at = 0.0
+	await pf.sign_in()
+	var ups := srv.ups
+	run.call(100.0)
+	res["finds_it_later"] = on.hold and FileAccess.file_exists(OnlineSave.BACK) and m.ui.toast_text.contains("old save") and srv.ups == ups and id2 != id1
+	on.hold = false
+	await on.first_look()
+	idn = Identity.new()
+	idn.setup(false, "user://ost_key.pem")
+	cf = ConfigFile.new()
+	cf.load("user://ost_profile.cfg")
+	res["back_next_time_and_nothing_lost"] = idn.id == id1 and str(cf.get_value("player", "name")) == "BOBBY" and int(cf.get_value("shop", "shrooms", 0)) == 160 and Array(cf.get_value("shop", "owned")) == ["cap", "bow", "tuft"] \
+		and not FileAccess.file_exists(OnlineSave.BACK)
+	# --- an account that was another headset's; and no name yet: nothing goes up
+	fresh.call()
+	be.call(key2, "BOB", 7, [])
+	srv.accounts[id2]["headset"] = "shroom-another"
+	OnlineSave.test_headset = "77778888aaaabbbb"
+	pf.state = "off"
+	await pf.sign_in()
+	run.call(20.0)
+	res["moves_to_this_headset"] = srv.accounts[id2]["headset"] == OnlineSave.box(OnlineSave.secret()) and on.problem == ""
+	ups = srv.ups
+	be.call(key2, "", 0, [])
+	run.call(100.0)
+	res["nothing_without_a_name"] = srv.ups == ups and on.collect() == ""
+	# --- a banned account doesn't come back as someone new
+	fresh.call()
+	srv.banned = OnlineSave.box(OnlineSave.secret())
+	m.roles.quit_fn = func() -> void: pass
+	await on.first_look()
+	on.update(t[0] + 1.0)
+	res["banned_stays_banned"] = pf.state == "banned" and m.roles.quit_at > 0.0 and not FileAccess.file_exists("user://ost_key.pem")
+	m.roles.quit_at = -1.0
+	m.nonsaver = true
+	res["never_in_the_nonsaver_copy"] = on.off()
+	m.nonsaver = false
+	res["rules_say_so"] = Wardrobe.TOS_GAME.contains("kept online") and Wardrobe.TOS_VERSION == 3
+	# (tidy up)
+	fresh.call()
+	OnlineSave.test_headset = ""
+	on.test_run = false
+	pf.fake = Callable()
+	m.profile_path = was[0]
+	m.profile = was[1]
+	m.identity.key_path = was[2]
+	m.identity.id = was[3]
+	P.pname = was[6]
+	pf.state = was[7]
+	m.has_saved_name = was[8]
+	m.roles.quit_fn = was[9]
+	return res
+
+
 ## PlayFab for real (through this computer's proxy, if it has one): signs in
 ## and puts a test name on the account, then reads it back from PlayFab.
 ## Makes (or reuses) one test player on the title.   -- --selftest --only=pflive
-func _playfab_live() -> Dictionary:
-	var res := {}
-	var pf: PlayFab = m.playfab
+func _through_proxy(pf: PlayFab) -> void:
 	var proxy := OS.get_environment("HTTPS_PROXY")
 	if proxy != "":
 		var hp := proxy.trim_prefix("http://").trim_prefix("https://").trim_suffix("/").split(":")
@@ -5095,6 +5349,24 @@ func _playfab_live() -> Dictionary:
 		var ca := X509Certificate.new()
 		if ca.load(OS.get_environment("SSL_CERT_FILE") if OS.get_environment("SSL_CERT_FILE") != "" else "/root/.ccr/ca-bundle.crt") == OK:
 			pf.tls = TLSOptions.client(ca)
+
+
+## The real PlayFab, asked for a headset nobody has (it only asks: no account
+## is made): -- --selftest --only=onlinelive
+func _onlinelive_check() -> Dictionary:
+	var pf: PlayFab = m.playfab
+	_through_proxy(pf)
+	OnlineSave.test_headset = Crypto.new().generate_random_bytes(8).hex_encode()
+	var r: Dictionary = await m.online._ask()
+	var a = m.online._answer(r)
+	OnlineSave.test_headset = ""
+	return {"reached_it": r.get("net", false), "code": r.get("code", 0), "says": str(PlayFab._dict(r.get("json")).get("error", r.get("why", ""))), "knows_nobody": typeof(a) == TYPE_STRING and a == ""}
+
+
+func _playfab_live() -> Dictionary:
+	var res := {}
+	var pf: PlayFab = m.playfab
+	_through_proxy(pf)
 	P.pname = "TESTFUZZ"
 	pf.state = "off"
 	pf.sign_in()
@@ -11513,7 +11785,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

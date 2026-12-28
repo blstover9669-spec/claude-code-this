@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds the Meta Quest APK from quest/ with Godot 4.4.1 + the OpenXR vendors plugin.
 # Expects: Godot at $GODOT, Android SDK at $ANDROID_HOME (build-tools 34, platform 34, NDK r23c),
-# JDK 17 at $JAVA_HOME, and Godot 4.4.1 export templates installed.
+# JDK 17 at $JAVA_HOME, and Godot 4.4.1 export templates installed (tools/setup.sh
+# gets them all).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GODOT="${GODOT:-/opt/qtools/godot}"
@@ -36,11 +37,15 @@ if [ ! -f "$KEYDIR/debug.keystore" ]; then
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYDIR/debug.keystore" -alias androiddebugkey -storepass android -keypass android \
     -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 fi
-if [ ! -f "$KEYDIR/release.keystore" ]; then
-  PASS="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
-  echo "$PASS" > "$KEYDIR/release.pass"; chmod 600 "$KEYDIR/release.pass"
-  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYDIR/release.keystore" -alias shroom -storepass "$PASS" -keypass "$PASS" \
-    -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Shroom Scramble" >/dev/null 2>&1
+# (build 104) never a new key by itself: an APK signed with another key doesn't
+# install over the game people have, and uninstalling costs them their save.
+# tools/signing_cert.txt says which one it has to be (that's its public half).
+# The owner has a copy of the key: ShroomScramble-key-KEEP-SAFE.zip.
+if [ ! -f "$KEYDIR/release.keystore" ] || [ ! -f "$KEYDIR/release.pass" ]; then
+  echo "build_apk: STOP: the signing key isn't in $KEYDIR. Ask the owner for ShroomScramble-key-KEEP-SAFE.zip."; exit 1
+fi
+if [ "$("$JAVA_HOME/bin/keytool" -list -v -keystore "$KEYDIR/release.keystore" -storepass:file "$KEYDIR/release.pass" 2>/dev/null | sed -n 's/.*SHA256: //p' | head -1)" != "$(cat "$ROOT/tools/signing_cert.txt")" ]; then
+  echo "build_apk: STOP: that's not the game's signing key (tools/signing_cert.txt)."; exit 1
 fi
 export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEYDIR/release.keystore"
 export GODOT_ANDROID_KEYSTORE_RELEASE_USER="shroom"

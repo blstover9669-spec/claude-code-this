@@ -47,6 +47,8 @@ var playfab_id := ""
 var name_sent := ""
 var role_sent := "?"
 var worker := ""
+## (build 104) the headset this account belongs to, as PlayFab knows it (OnlineSave)
+var headset_known := ""
 var busy := false
 var retry_at := 0.0
 ## (V2.6.1) when to try the role tag again after the Worker said no (only the
@@ -138,7 +140,7 @@ func sign_in() -> void:
 	state = "signing_in"
 	problem = ""
 	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.id,
-		"CreateAccount": true, "InfoRequestParameters": {"GetPlayerProfile": true, "GetTitleData": true,
+		"CreateAccount": true, "InfoRequestParameters": {"GetPlayerProfile": true, "GetUserAccountInfo": true, "GetTitleData": true,
 		"TitleDataKeys": ["worker_url"]}})
 	busy = false
 	if not r.get("net", false):
@@ -170,6 +172,7 @@ func sign_in() -> void:
 	var want := _want_name()
 	if name_sent.begins_with(want.substr(0, NAME_MAX - 5) + "-"):
 		name_sent = want
+	headset_known = str(_dict(_dict(info.get("AccountInfo")).get("AndroidDeviceInfo")).get("AndroidDeviceId", ""))
 	worker = str(_dict(info.get("TitleData")).get("worker_url", "")).strip_edges()
 	state = "in"
 	retry_at = 0.0
@@ -515,7 +518,8 @@ func board_text() -> String:
 	match state:
 		"in":
 			var t := "PlayFab: signed in" + (" as " + name_sent if name_sent != "" else "")
-			return t + ("  ·  " + problem if problem != "" else "")
+			var save: String = main.online.line() if main.online else ""
+			return t + ("  ·  " + save if save != "" else "") + ("  ·  " + problem if problem != "" else "")
 		"no_connection":
 			return "PlayFab: can't connect" + (" (" + problem + ")" if problem != "" else "") + ", trying again"
 		"failed":
@@ -532,7 +536,7 @@ func board_text() -> String:
 func board_color() -> Color:
 	match state:
 		"in":
-			return GREEN if problem == "" else YELLOW
+			return GREEN if problem == "" and (main.online == null or main.online.problem == "") else YELLOW
 		"no_connection", "failed", "banned":
 			return RED
 		"disabled":

@@ -146,6 +146,8 @@ var mine_island: MineIsland
 var horror: Horror
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
+## (build 104) your save, kept online too
+var online: OnlineSave
 ## the tutorial (the first time the game opens, once)
 var tutorial: Tutorial
 ## everything black for a while (the scare), on top of the quick blink
@@ -570,6 +572,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		if identity != null and identity.time_known:
 			identity.fetch_time(self)
+	elif (what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED) and online != null:
+		online.hurry()
 
 
 func _input(event: InputEvent) -> void:
@@ -687,6 +691,9 @@ func _desk_keys_text() -> String:
 
 
 func _hello() -> void:
+	if online.restored != "":
+		ui.toast("WELCOME BACK, %s! Your save is back." % online.restored, Color("#7bed9f"), true, 6.0)
+		return
 	ui.toast("Punch START to play!", Color("#ffd166"), true)
 
 
@@ -894,6 +901,13 @@ func _build() -> void:
 	for a in args:
 		if a.begins_with("--idkey="):
 			idkey = a.substr(8)
+	playfab = PlayFab.new()
+	add_child(playfab)
+	# (build 104) the first start on this headset: is there an old save online?
+	online = OnlineSave.new()
+	add_child(online)
+	online.setup(self, idkey == "")
+	await online.first_look()
 	identity.setup(OS.has_feature("web"), idkey)
 	level = Level.new()
 	add_child(level)
@@ -1106,8 +1120,6 @@ func _build() -> void:
 	tv_games = TVGames.new()
 	add_child(tv_games)
 	tv_games.setup(self)
-	playfab = PlayFab.new()
-	add_child(playfab)
 	playfab.setup(self)
 	tutorial = Tutorial.new()
 	add_child(tutorial)
@@ -1605,6 +1617,7 @@ func step(dt: float, now: float) -> void:
 		view_basis = camera.global_transform.basis
 	net.update(dt, now)
 	playfab.update(now)
+	online.update(now)
 	if mode == "vr" or mode == "vrsim" or mode == "desktop":
 		# (V2.8.1) your hands show over the menus they're at
 		player.menus = open_menus()

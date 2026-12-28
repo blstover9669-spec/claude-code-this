@@ -3,7 +3,9 @@ extends RefCounted
 ## Your player ID and your secret stamp.
 ##
 ## The first time the game starts, your headset makes a secret key (the
-## "secret stamp") that never leaves it, saved next to your save file. Your ID
+## "secret stamp") that never leaves it, saved next to your save file (build
+## 104: a copy only this headset can open goes online with your save, see
+## OnlineSave). Your ID
 ## is made from the stamp's public half: 20 letters and numbers, without the
 ## look-alikes (no O and 0, no I and 1). When you join a room the host asks
 ## your game to stamp a random number, and only the real stamp makes a mark
