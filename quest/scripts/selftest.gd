@@ -1300,7 +1300,7 @@ func _newmap_check() -> Dictionary:
 		m.mode = "vrsim"
 	res["slide_ride"] = ride
 	# rooms: only with others on this map
-	res["rooms"] = Net.my_version() == Net.PROTO + "-new" and Net.same_version(Net.PROTO + "-new") and not Net.same_version(Net.PROTO)
+	res["rooms"] = Net.my_version() == Net.PROTO and Net.same_version(Net.PROTO) and not Net.same_version("1.18.0-new")
 	_reset(keep)
 	return res
 
@@ -5205,6 +5205,14 @@ func _onlinesave_check() -> Dictionary:
 		m.profile.save(m.profile_path)
 		P.pname = nm
 		m.has_saved_name = nm != ""
+	# a start of the game: asks PlayFab, then takes the save if it should
+	var start := func() -> bool:
+		on.begin()
+		await on.wait(3.0)
+		var took := on.take()
+		if took:
+			m.identity.ready = true
+		return took
 	var t := [1000.0]
 	var run := func(secs: float) -> void:
 		var till: float = t[0] + secs
@@ -5254,7 +5262,7 @@ func _onlinesave_check() -> Dictionary:
 	res["tries_again"] = srv.ups == 5 and on.problem == ""
 	# --- deleted, and installed again
 	fresh.call()
-	await on.first_look()
+	await start.call()
 	var idn := Identity.new()
 	idn.setup(false, "user://ost_key.pem")
 	var cf := ConfigFile.new()
@@ -5263,12 +5271,23 @@ func _onlinesave_check() -> Dictionary:
 		and int(cf.get_value("roles", "tos", 0)) == Wardrobe.TOS_VERSION
 	res["then_it_starts_as_always"] = on.asked and FileAccess.file_exists(OnlineSave.NOTES)
 	on.restored = ""
-	await on.first_look()
-	res["not_put_back_twice"] = on.restored == ""
+	await start.call()
+	res["not_put_back_twice"] = on.restored == "" and not on.fresh
+	# --- PlayFab's is the main one: newer there, it's taken; newer here, it isn't
+	cf = ConfigFile.new()
+	cf.load("user://ost_profile.cfg")
+	cf.set_value("shop", "shrooms", 5)
+	cf.save("user://ost_profile.cfg")
+	res["newer_here_stays"] = not await start.call()
+	on.notes.set_value("save", "rev", 1)
+	on.notes.save(OnlineSave.NOTES)
+	var took: bool = await start.call()
+	cf.load("user://ost_profile.cfg")
+	res["newer_there_is_taken"] = took and int(cf.get_value("shop", "shrooms", 0)) == 153
 	# --- another headset: a new player
 	fresh.call()
 	OnlineSave.test_headset = "0000aaaa1111bbbb"
-	await on.first_look()
+	await start.call()
 	res["not_on_another_headset"] = on.restored == "" and on.asked and not FileAccess.file_exists("user://ost_key.pem") and srv.made == 1
 	OnlineSave.test_headset = "9f3b5c7d1e2a4b60"
 	# --- installed again without internet: a new player at first, who plays a
@@ -5276,8 +5295,8 @@ func _onlinesave_check() -> Dictionary:
 	fresh.call()
 	srv.offline = true
 	var ms := Time.get_ticks_msec()
-	await on.first_look()
-	res["starts_without_internet"] = not on.asked and on.restored == "" and Time.get_ticks_msec() - ms < 1500
+	await start.call()
+	res["starts_without_internet"] = not on.asked and on.restored == "" and on.got == null and on.why_not.contains("no internet") and Time.get_ticks_msec() - ms < 4000
 	var key2 := Crypto.new().generate_rsa(1024)
 	be.call(key2, "BOB", 7, ["bow", "tuft"])
 	var id2: String = m.identity.id
@@ -5289,7 +5308,7 @@ func _onlinesave_check() -> Dictionary:
 	run.call(100.0)
 	res["finds_it_later"] = on.hold and FileAccess.file_exists(OnlineSave.BACK) and m.ui.toast_text.contains("old save") and srv.ups == ups and id2 != id1
 	on.hold = false
-	await on.first_look()
+	await start.call()
 	idn = Identity.new()
 	idn.setup(false, "user://ost_key.pem")
 	cf = ConfigFile.new()
@@ -5313,7 +5332,7 @@ func _onlinesave_check() -> Dictionary:
 	fresh.call()
 	srv.banned = OnlineSave.box(OnlineSave.secret())
 	m.roles.quit_fn = func() -> void: pass
-	await on.first_look()
+	await start.call()
 	on.update(t[0] + 1.0)
 	res["banned_stays_banned"] = pf.state == "banned" and m.roles.quit_at > 0.0 and not FileAccess.file_exists("user://ost_key.pem")
 	m.roles.quit_at = -1.0
@@ -5340,6 +5359,192 @@ func _onlinesave_check() -> Dictionary:
 ## PlayFab for real (through this computer's proxy, if it has one): signs in
 ## and puts a test name on the account, then reads it back from PlayFab.
 ## Makes (or reuses) one test player on the title.   -- --selftest --only=pflive
+## (P2) What the loading screen loads: the three services, the
+## FATAL_ERR_SCREEN when one fails (TRY AGAIN, PLAY OFFLINE), the announcement
+## you see once, and the old save that's deleted.
+func _services_check() -> Dictionary:
+	var res := {}
+	var sv: Services = m.services
+	var fa: FatalScreen = m.fatal
+	var an: Announcement = m.announcement
+	var on: OnlineSave = m.online
+	var pf: PlayFab = m.playfab
+	var srv := FakePlayFab.new()
+	var was := [m.profile_path, m.profile, m.identity.key_path, m.identity.id, P.pname, pf.state, m.has_saved_name, m.net.fake_online, m.identity.key, m.identity.pub_pem]
+	var worker := {"up": true, "asked": 0}
+	res["off_in_tests_and_pictures"] = sv.ORDER.all(func(k: String) -> bool: return not sv.uses(k)) and sv.failed().is_empty()
+	OnlineSave.test_headset = "5e5e7a7a1b1b9c9c"
+	on.test_run = true
+	sv.test_run = true
+	sv.limit = 1.2
+	m.profile_path = "user://svt_profile.cfg"
+	m.identity.key_path = "user://svt_key.pem"
+	pf.fake = func(url: String, body: Dictionary) -> Dictionary:
+		if url.ends_with("/candy"):
+			worker["asked"] += 1
+			return srv.ok() if false else ({"net": true, "code": 200, "json": {"top": [{"name": "ANNA", "value": 9}]}} if worker["up"] else {"net": true, "code": 500, "json": {"problem": "Worker asleep"}})
+		var r := srv.answer(url, body)
+		if url.ends_with("LoginWithCustomID") and r.get("code", 0) == 200:
+			r["json"]["data"]["InfoResultPayload"]["TitleData"] = {"worker_url": "https://w.example"}
+		return r
+	var clean := func() -> void:
+		for f in ["user://svt_profile.cfg", "user://svt_key.pem", OnlineSave.NOTES, OnlineSave.BACK]:
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(f)
+		pf.state = "off"
+		pf.lb_state = ""
+		pf.worker = ""
+		pf.busy = false
+	# --- all three answer
+	clean.call()
+	m.profile = ConfigFile.new()
+	m.profile.set_value("player", "name", "BOBBY")
+	m.profile.save(m.profile_path)
+	Crypto.new().generate_rsa(1024).save("user://svt_key.pem", false)
+	P.pname = "BOBBY"
+	m.has_saved_name = true
+	m.net.fake_online = true
+	on.begin()
+	await on.wait(1.0)
+	await sv.run()
+	res["all_three_load"] = sv.state == {"mp": "ok", "pf": "ok", "lb": "ok"} and sv.failed().is_empty() and pf.state == "in" and worker["asked"] == 1 and pf.leaderboard.size() == 1
+	# --- a new player has no account yet: that's no failure
+	clean.call()
+	m.has_saved_name = false
+	on.begin()
+	await on.wait(1.0)
+	await sv.run()
+	res["new_players_get_in"] = sv.state == {"mp": "ok", "pf": "ok", "lb": "later"}
+	m.has_saved_name = true
+	# --- each one alone
+	m.net.fake_online = false
+	clean.call()
+	on.begin()
+	await on.wait(1.0)
+	await sv.run()
+	res["multiplayer_fails"] = sv.failed() == ["mp"] and sv.why["mp"].contains("no answer")
+	m.net.fake_online = true
+	worker["up"] = false
+	clean.call()
+	on.begin()
+	await on.wait(1.0)
+	await sv.run()
+	res["leaderboard_fails"] = sv.failed() == ["lb"] and sv.why["lb"].contains("Worker asleep")
+	worker["up"] = true
+	srv.offline = true
+	clean.call()
+	on.begin()
+	await on.wait(0.5)
+	await sv.run()
+	res["playfab_fails"] = sv.failed() == ["pf", "lb"] and sv.why["pf"].contains("no internet")
+	# --- the screen: nothing gets you out but its two buttons
+	var fresh_save := FileAccess.file_exists(OnlineSave.NOTES)
+	fa.fake_hands = [Vector3(0, -50, 0), Vector3(0, -50, 0)]
+	fa.enter()
+	var t := [fa.clock]
+	var step := func(n: int) -> void:
+		for i in range(n):
+			t[0] += 0.1
+			fa.update(0.1, t[0])
+	step.call(12)
+	res["the_screen_opens"] = fa.inside and fa.room.visible and P.room_mode and P.head.distance_to(FatalScreen.ROOM + FatalScreen.STAND) < 0.6 and fa.lines.text.contains("PLAYFAB") and fa.lines.text.contains("LEADERBOARD SERVICE") and not fa.lines.text.contains("MULTIPLAYER")
+	res["nothing_else_begins"] = not m._may_begin()
+	var reach: Array = FatalScreen.BUTTONS.keys().map(func(k: String) -> float: return snappedf(((FatalScreen.BUTTONS[k][0] as Vector3) - FatalScreen.STAND).length(), 0.01))
+	res["in_reach"] = reach.all(func(d: float) -> bool: return d < 0.75)
+	var poke := func(id: String) -> void:
+		fa.fake_hands[1] = FatalScreen.ROOM + (FatalScreen.BUTTONS[id][0] as Vector3) + Vector3(0, 0, 0.03)
+		step.call(1)
+		fa.fake_hands[1] = Vector3(0, -50, 0)
+		step.call(1)
+	sv.limit = 0.4
+	poke.call("again")
+	res["gray_while_it_tries"] = fa.trying and fa.lines.text == "Trying again..."
+	var t0 := Time.get_ticks_msec()
+	while fa.trying and Time.get_ticks_msec() - t0 < 30000:
+		await m.get_tree().process_frame
+	res["still_broken_still_here"] = fa.inside and not fa.trying and fa.lines.text.contains("PLAYFAB")
+	# --- and now it works
+	srv.offline = false
+	step.call(12)
+	sv.limit = 1.5
+	poke.call("again")
+	t0 = Time.get_ticks_msec()
+	while fa.trying and Time.get_ticks_msec() - t0 < 30000:
+		await m.get_tree().process_frame
+	res["try_again_gets_you_in"] = not fa.inside and not P.room_mode and P.needs_spawn and sv.failed().is_empty()
+	sv.state["pf"] = "fail"
+	fa.enter()
+	step.call(12)
+	poke.call("offline")
+	res["play_offline_gets_you_in"] = not fa.inside and P.needs_spawn
+	P.needs_spawn = false
+	# --- the announcement: once
+	m.profile = ConfigFile.new()
+	an.fake_hands = [Vector3(0, -50, 0), Vector3(0, -50, 0)]
+	var at := [an.clock]
+	var astep := func(n: int) -> void:
+		for i in range(n):
+			at[0] += 0.1
+			an.update(0.1, at[0])
+	_reset(m.level.spawn)
+	P.needs_spawn = false
+	astep.call(12)
+	var words := an.board.find_children("*", "Label3D", true, false).map(func(l) -> String: return l.text) if an.board else []
+	res["announcement_opens"] = an.open and an.board.visible and an.waiting() and not m._may_begin() and words.has("OK") and words.any(func(w: String) -> bool: return w.contains("save has been reset") and w.contains("APK key"))
+	res["white"] = an.board.get_children().any(func(c: Node) -> bool: return c is MeshInstance3D and ((c as MeshInstance3D).material_override as StandardMaterial3D).albedo_color == Color.WHITE)
+	an.fake_hands[0] = an.ok_key.global_position
+	astep.call(1)
+	res["ok_closes_it"] = not an.open and not an.board.visible and bool(m.profile.get_value("p2", "told", false)) and m._may_begin()
+	an.fake_hands[0] = Vector3(0, -50, 0)
+	astep.call(20)
+	res["only_once"] = not an.open and not an.waiting()
+	# --- the old save: gone at the first start, and only then
+	for f in Patch2.OLD:
+		var w := FileAccess.open(f, FileAccess.WRITE)
+		w.store_string("old")
+		w.close()
+	DirAccess.remove_absolute(Patch2.MARK)
+	var gone := Patch2.start_over()
+	res["old_save_deleted"] = gone and Patch2.OLD.all(func(f: String) -> bool: return not FileAccess.file_exists(f))
+	var w2 := FileAccess.open(Patch2.OLD[0], FileAccess.WRITE)
+	w2.store_string("new")
+	w2.close()
+	res["only_the_first_time"] = not Patch2.start_over() and FileAccess.file_exists(Patch2.OLD[0])
+	var kk := Crypto.new().generate_rsa(1024)
+	kk.save(Patch2.KEY, false)
+	DirAccess.remove_absolute(Patch2.MARK)
+	var keep_owner: String = Roles.test_owner_id
+	Roles.test_owner_id = Identity.id_of(kk.save_to_string(true))
+	Patch2.start_over()
+	res["owners_keep_their_id"] = FileAccess.file_exists(Patch2.KEY) and not FileAccess.file_exists(Patch2.OLD[0])
+	Roles.test_owner_id = keep_owner
+	DirAccess.remove_absolute(Patch2.KEY)
+	res["version"] = UpdateLock.VERSION == "P2-V1.0" and ProjectSettings.get_setting("application/config/version") == UpdateLock.VERSION
+	# (tidy up)
+	clean.call()
+	OnlineSave.test_headset = ""
+	on.test_run = false
+	sv.test_run = false
+	sv.limit = Services.LIMIT
+	for k in sv.ORDER:
+		sv.state[k] = "off"
+	pf.fake = Callable()
+	fa.fake_hands = []
+	an.fake_hands = []
+	m.profile_path = was[0]
+	m.profile = was[1]
+	m.identity.key_path = was[2]
+	m.identity.id = was[3]
+	P.pname = was[4]
+	pf.state = was[5]
+	m.has_saved_name = was[6]
+	m.net.fake_online = was[7]
+	m.identity.key = was[8]
+	m.identity.pub_pem = was[9]
+	m.identity.ready = true
+	return res
+
+
 func _through_proxy(pf: PlayFab) -> void:
 	var proxy := OS.get_environment("HTTPS_PROXY")
 	if proxy != "":
@@ -6946,7 +7151,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "1.18.0" and not Net.same_version("1.18.0") and Net.same_version("1.18.0-new") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "P2-1" and not Net.same_version("1.18.0") and not Net.same_version("1.18.0-new") and Net.same_version("P2-1") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -7188,7 +7393,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "1.18.0"
+	res["multiplayer_version"] = Net.PROTO == "P2-1"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -7618,7 +7823,7 @@ func _steamvr_check() -> Dictionary:
 		listed[int(e["slot"])] = e
 	m.net.players = keep_players
 	res["room_knows_steamvr"] = bool(sp["svr"]) and bool(listed.get(2, {}).get("svr", false)) and not bool(listed.get(0, {}).get("svr", true)) \
-		and m.net._profile_fields().has("svr") and Net.PROTO == "1.18.0"
+		and m.net._profile_fields().has("svr") and Net.PROTO == "P2-1"
 	return res
 
 
@@ -7816,7 +8021,7 @@ func _fin_check() -> Dictionary:
 	res["other_owners_owner_cap"] = av.cap_id.begins_with("OWNER|")
 	av.queue_free()
 	# multiplayer version 1.17.0 (build 82): FIN and the SHARK FIN
-	res["multiplayer_version"] = Net.PROTO == "1.18.0" and not Net.same_version("1.18.0") and Net.same_version("1.18.0-new") and not Net.same_version("1.17.0")
+	res["multiplayer_version"] = Net.PROTO == "P2-1" and not Net.same_version("1.18.0") and not Net.same_version("1.18.0-new") and Net.same_version("P2-1") and not Net.same_version("1.17.0")
 	# (tidy up)
 	Roles.test_fin_id = keep_fin
 	Roles.test_owner_id = keep_oid
@@ -11785,7 +11990,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

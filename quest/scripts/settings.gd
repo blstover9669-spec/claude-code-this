@@ -166,9 +166,15 @@ func setup(p_main) -> void:
 	main = p_main
 	player = main.player
 	for b in BARS:
-		var v := clampf(float(main.profile.get_value("settings", b[2], 1.0)), 0.0, 1.0)
-		bars.append({"value": v, "bus": b[3], "key": b[2]})
-		_apply(bars.size() - 1)
+		bars.append({"value": 1.0, "bus": b[3], "key": b[2]})
+	from_save()
+
+
+## How loud things are, out of your save.
+func from_save() -> void:
+	for i in range(bars.size()):
+		bars[i]["value"] = clampf(float(main.profile.get_value("settings", bars[i]["key"], 1.0)), 0.0, 1.0)
+		_apply(i)
 	if main.steamvr:
 		apply_steamvr()
 

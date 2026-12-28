@@ -29,11 +29,13 @@ signal changed
 ## his bans count, and bans say why; 1.17.0, build 82: FIN is an owner, and
 ## the SHARK FIN, which older games don't know; 1.18.0, build 83: who plays
 ## through SteamVR, with its logo over their name)
-const PROTO := "1.18.0"
+## "P2-1": patch 2 only plays with patch 2 (older games have the old IDs, roles
+## and saves)
+const PROTO := "P2-1"
 const OTHER_VERSION := "That room has a different version of the game"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8
-const PREFIX := "shroomscramble/v1/"
+const PREFIX := "shroomscramble/p2/"
 const BROKERS := ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"]
 const STUN := [["stun.l.google.com", 19302], ["stun1.l.google.com", 19302]]
 const ANNOUNCE_EVERY := 2.0
@@ -829,10 +831,8 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 
 
 ## Is that the same multiplayer version as ours? (older games sent a number)
-## ("-new": on the map since the Christmas ending; an older copy that's still on
-## the one before can't come in.)
 static func my_version() -> String:
-	return PROTO + "-new"
+	return PROTO
 
 
 static func same_version(v) -> bool:
@@ -1728,10 +1728,15 @@ func _fade_step(dt: float, now: float) -> void:
 
 # ==================================================================== update
 
-func update(dt: float, now: float) -> void:
-	clock = now
+## Just the message boards (while the loading screen's up, too).
+func pump(now: float) -> void:
 	for c in brokers:
 		c.poll(now)
+
+
+func update(dt: float, now: float) -> void:
+	clock = now
+	pump(now)
 	_bans_update(now)
 	for mid in seen.keys():
 		if now - float(seen[mid]) > 30.0:

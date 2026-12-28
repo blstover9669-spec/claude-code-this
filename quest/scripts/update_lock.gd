@@ -13,7 +13,9 @@ extends Node3D
 ## the internet said this time (never an old saved copy).
 
 ## this copy's build: export_presets.cfg's version/code (the self-test checks they match)
-const BUILD := 104
+const BUILD := 105
+## (P2) what it's called: export_presets.cfg's version/name
+const VERSION := "P2-V1.0"
 ## where the newest APK is, if the file doesn't say (only these places are opened)
 const APK_URL := "https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk"
 const SAFE := ["https://github.com/blstover9669-spec/", "https://raw.githubusercontent.com/blstover9669-spec/"]

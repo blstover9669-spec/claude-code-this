@@ -1,10 +1,12 @@
 class_name OnlineSave
 extends Node
-## (build 104) Your save is kept online too: a little after something changes,
-## your ID's stamp and everything in your profile (name, Shrooms, hats,
-## settings, role) go onto your PlayFab account. Whoever deletes the game and
-## installs it again on the same headset has it all back the first time it
-## starts, with nothing to type: PlayFab finds the account by the headset.
+## (build 104, P2) Your save is on PlayFab: at every start the loading screen
+## gets it from there (Services), and a little after something changes it goes
+## up again: your ID's stamp and everything in your profile (name, Shrooms,
+## hats, badges, role, bans, settings). The copy in the headset is for playing
+## without internet. Whoever deletes the game and installs it again on the same
+## headset has it all back at the first start, with nothing to type: PlayFab
+## finds the account by the headset.
 ## The save's locked, and only that headset can open it: the key is made from
 ## the headset's own number, which never leaves it (PlayFab only gets a code
 ## made from it). A headset's number stays the same for as long as the game's
@@ -21,8 +23,6 @@ const RETRY := 60.0
 ## PlayFab takes 10,000 letters in one piece, so a save goes up in pieces
 const PIECE := 9000
 const MOST := 6
-## the very first start waits this long for an answer
-const WAIT := 8.0
 
 var main
 var pf: PlayFab
@@ -44,6 +44,16 @@ var hold := false
 ## this headset's old account is banned
 var banned_here := false
 var clock := 0.0
+## at the start: the answer that's asked for while the map loads (null: none
+## yet), how often the save there has gone up, and why there's no answer
+var got = null
+var got_rev := 0
+var done := true
+var started := 0
+var fresh := false
+var why_not := ""
+## how often the save has gone up from here
+var rev := 0
 ## for the self-test: another headset, and running in it at all
 static var test_headset := ""
 var test_run := false
@@ -172,7 +182,10 @@ func _answer(r: Dictionary):
 		return null
 	var j := PlayFab._dict(r.get("json"))
 	if int(r.get("code", 0)) == 200:
-		return _pieces(PlayFab._dict(PlayFab._dict(PlayFab._dict(j.get("data")).get("InfoResultPayload")).get("UserData")))
+		var ud := PlayFab._dict(PlayFab._dict(PlayFab._dict(j.get("data")).get("InfoResultPayload")).get("UserData"))
+		var info = JSON.parse_string(str(PlayFab._dict(ud.get("save")).get("Value", "")))
+		got_rev = int(info.get("rev", 0)) if typeof(info) == TYPE_DICTIONARY else 0
+		return _pieces(ud)
 	match str(j.get("error", "")):
 		"AccountNotFound":
 			return ""
@@ -184,52 +197,107 @@ func _answer(r: Dictionary):
 
 # ============================================================== at the start
 
-## Before anything else, behind the loading screen. The very first start here:
-## has this headset played before? (It waits for the answer, but not for long:
-## without one the game starts, and asks again when it's signed in.)
-func first_look() -> void:
+## Right at the start: PlayFab's asked for this headset's save (it answers while
+## the map loads; Services waits for it).
+func begin() -> void:
+	got = null
+	got_rev = 0
+	why_not = ""
+	restored = ""
+	started = Time.get_ticks_msec()
 	if off():
+		done = true
 		return
+	notes = ConfigFile.new()
 	notes.load(NOTES)
 	asked = bool(notes.get_value("save", "asked", false))
 	sent = str(notes.get_value("save", "sent", ""))
+	rev = int(notes.get_value("save", "rev", 0))
 	if FileAccess.file_exists(BACK):
-		_put_back(open_save(FileAccess.get_file_as_string(BACK), secret()))
+		_put_back(open_save(FileAccess.get_file_as_string(BACK), secret()), true)
 		DirAccess.remove_absolute(BACK)
-		return
-	if FileAccess.file_exists(main.identity.key_path):
-		return
-	var got := [null]
-	var ask := func() -> void: got[0] = await _ask()
-	ask.call()
-	var t0 := Time.get_ticks_msec()
-	while got[0] == null and Time.get_ticks_msec() - t0 < WAIT * 1000.0:
+	fresh = not FileAccess.file_exists(main.identity.key_path)
+	_fetch()
+
+
+## Asks until there's an answer, or the time's up.
+func _fetch() -> void:
+	done = false
+	while got == null:
+		var r: Dictionary = await _ask()
+		var a = _answer(r)
+		if a != null:
+			got = a
+			break
+		why_not = tr(str(r.get("why", ""))) if not r.get("net", false) else pf._why(r)
+		if Time.get_ticks_msec() - started > (Services.LIMIT - Services.AGAIN) * 1000.0:
+			break
+		await get_tree().create_timer(Services.AGAIN).timeout
+	done = true
+
+
+## Has PlayFab answered? (Waits for it, but not longer than this.)
+func wait(secs: float) -> bool:
+	while not done and Time.get_ticks_msec() - started < secs * 1000.0:
 		await get_tree().process_frame
-	var a = _answer(got[0]) if got[0] != null else null
-	if a == null:
-		asked = false
-		return
+	return got != null or off()
+
+
+## Before the game reads your save: the one from PlayFab takes its place, if
+## there's none here or that one's newer. True: it did.
+func take() -> bool:
+	if off() or got == null:
+		return false
 	_know()
-	if a != "":
-		_put_back(open_save(a, secret()))
+	if got == "" or not (fresh or got_rev > rev):
+		return false
+	var d := open_save(got, secret())
+	if d.is_empty():
+		return false
+	main.identity.drop()
+	if not _put_back(d):
+		return false
+	rev = got_rev
+	sent = ""
+	_keep_notes()
+	fresh = false
+	return true
+
+
+## TRY AGAIN on the FATAL_ERR_SCREEN.
+func retry() -> void:
+	if off() or got != null:
+		return
+	started = Time.get_ticks_msec()
+	_fetch()
+	if await wait(Services.LIMIT) and take():
+		main.reload_save()
 
 
 ## PlayFab said it: not asked again.
 func _know() -> void:
+	if asked:
+		return
 	asked = true
-	notes.set_value("save", "asked", true)
+	_keep_notes()
+
+
+func _keep_notes() -> void:
+	notes.set_value("save", "asked", asked)
+	notes.set_value("save", "sent", sent)
+	notes.set_value("save", "rev", rev)
 	notes.save(NOTES)
 
 
-## The old save's files, before the game reads them. (Played here meanwhile?
-## Those Shrooms and hats are added to it.)
-func _put_back(d: Dictionary) -> bool:
+## The save's files, before the game reads them. add: you played here as
+## someone new meanwhile, so those Shrooms and hats are added to it.
+func _put_back(d: Dictionary, add := false) -> bool:
 	if d.is_empty():
 		return false
 	var cf := ConfigFile.new()
 	cf.parse(str(d["profile"]))
 	var here := ConfigFile.new()
-	if here.load(main.profile_path) == OK and str(here.get_value("player", "name", "")) != "":
+	if add and here.load(main.profile_path) == OK and str(here.get_value("player", "name", "")) != "":
 		DirAccess.copy_absolute(main.profile_path, "user://profile_before.cfg")
 		cf.set_value("shop", "shrooms", int(cf.get_value("shop", "shrooms", 0)) + int(here.get_value("shop", "shrooms", 0)))
 		var owned := PackedStringArray(cf.get_value("shop", "owned", PackedStringArray()))
@@ -292,8 +360,10 @@ func _ask_again() -> void:
 			f.store_string(a)
 			f.close()
 			hold = true
+			rev = got_rev
 			main.ui.toast("Found your old save! Close the game and open it again to get it back.", Color("#ffd43b"), true, 8.0)
 	_know()
+	_keep_notes()
 
 
 ## Up it goes (and PlayFab gets to know the headset).
@@ -305,7 +375,10 @@ func _send(text: String) -> void:
 		problem = "your save is too big"
 		look_at = INF
 		return
-	var data := {"save": JSON.stringify({"v": 1, "n": n, "build": UpdateLock.BUILD, "at": int(main.identity.now_unix())})}
+	# (counted up before it goes: if it doesn't get there, this one's newer)
+	rev += 1
+	_keep_notes()
+	var data := {"save": JSON.stringify({"v": 1, "n": n, "rev": rev, "build": UpdateLock.BUILD, "at": int(main.identity.now_unix())})}
 	for i in range(n):
 		data["save%d" % i] = b.substr(i * PIECE, PIECE)
 	pf.busy = true
@@ -328,8 +401,7 @@ func _send(text: String) -> void:
 		print("Your save is online")
 	problem = ""
 	sent = text.md5_text()
-	notes.set_value("save", "sent", sent)
-	notes.save(NOTES)
+	_keep_notes()
 
 
 func _fine(r: Dictionary) -> bool:

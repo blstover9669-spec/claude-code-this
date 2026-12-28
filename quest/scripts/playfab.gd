@@ -1,6 +1,7 @@
 class_name PlayFab
 extends Node
-## PlayFab (the game's online accounts, title 1A8E9A). When the game starts it
+## PlayFab (the game's online accounts, title 191F6D: new
+## in patch 2, everything started empty). When the game starts it
 ## signs in with your player ID (the same ID as before PlayFab, so everyone who
 ## played before keeps theirs and gets an account for it), and puts your name
 ## on your PlayFab account (PlayFab's Players page shows it). A new player gets
@@ -13,8 +14,8 @@ extends Node
 ## How it's going shows at the bottom of the SERVERS board: signed in, or that
 ## it can't connect or sign in (it keeps trying).
 
-const TITLE := "1A8E9A"
-const API := "https://1A8E9A.playfabapi.com/"
+const TITLE := "191F6D"
+const API := "https://191F6D.playfabapi.com/"
 ## try again this long after it couldn't connect (seconds)
 const RETRY := 30.0
 ## PlayFab's names are 3 to 25 letters long

@@ -320,6 +320,11 @@ func sizzle(at: Vector3) -> void:
 	_play3d("sizzle", at, 0.8)
 
 
+## (P2) no: it doesn't work.
+func no() -> void:
+	_play2d("gift_no", 0.8)
+
+
 func click(at: Vector3) -> void:
 	_play3d("click", at, 0.5)
 

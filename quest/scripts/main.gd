@@ -146,8 +146,13 @@ var mine_island: MineIsland
 var horror: Horror
 ## PlayFab: signs in with your player ID, your name and role go up there
 var playfab: PlayFab
-## (build 104) your save, kept online too
+## (P2) your save, on PlayFab
 var online: OnlineSave
+## (P2) what the loading screen loads besides the game's own files, what's there
+## instead of the game if that fails, and the announcement you see once
+var services: Services
+var fatal: FatalScreen
+var announcement: Announcement
 ## the tutorial (the first time the game opens, once)
 var tutorial: Tutorial
 ## everything black for a while (the scare), on top of the quick blink
@@ -165,6 +170,9 @@ func _ready() -> void:
 	owner_exe = OS.has_feature("owner_exe") or "--owner-exe" in args
 	if OS.has_feature("nonsaver") or "--nonsaver" in args:
 		nonsaver_start()
+	elif not web and not _is_shot() and not "--selftest" in args:
+		# (P2) everyone starts over
+		Patch2.start_over()
 	for a in args:
 		# (pictures) as if these texture files weren't there: --gone=metal,vent
 		if a.begins_with("--gone=") and _is_shot():
@@ -206,6 +214,7 @@ func _ready() -> void:
 		for i in range(4):
 			await get_tree().process_frame
 	await _build()
+	await services.run()
 	if start_title and not (_is_shot() and "--view=loading" in args):
 		await start_title.finish()
 	loaded = true
@@ -229,6 +238,8 @@ func _ready() -> void:
 			shot_path = a.substr(7)
 		elif a.begins_with("--view="):
 			shot_view = a.substr(7)
+	if not services.failed().is_empty():
+		fatal.enter()
 	if xr_on:
 		mode = "vr"
 		player.visible = true
@@ -426,7 +437,7 @@ func _start_desktop() -> void:
 	desk_capture_t = clock
 	if not has_saved_name or tos_needed() or tutorial_needed():
 		# first time: the TOS, then the tutorial (or a name in the dark room)
-		if under_construction.allows_play():
+		if _may_begin():
 			_first_room()
 		else:
 			pending_first_room = true
@@ -736,6 +747,8 @@ func _keep_look(now: float) -> void:
 ## (build 90) A bit of the loading is done: the bar goes on, and what's on the
 ## loading screen gets to move.
 func _so_far(k: float) -> void:
+	if net:
+		net.pump(clock)
 	if start_title:
 		start_title.goal = k
 		await get_tree().process_frame
@@ -903,11 +916,11 @@ func _build() -> void:
 			idkey = a.substr(8)
 	playfab = PlayFab.new()
 	add_child(playfab)
-	# (build 104) the first start on this headset: is there an old save online?
+	# (P2) your save: asked for right away, taken before the game reads it
 	online = OnlineSave.new()
 	add_child(online)
 	online.setup(self, idkey == "")
-	await online.first_look()
+	online.begin()
 	identity.setup(OS.has_feature("web"), idkey)
 	level = Level.new()
 	add_child(level)
@@ -1113,6 +1126,9 @@ func _build() -> void:
 	for o in [console, budget, testing, modmenu, advmenu]:
 		if o != null:
 			o.others.append(shroomcraft.build)
+	await online.wait(Services.LIMIT)
+	if online.take():
+		identity.setup(OS.has_feature("web"), idkey)
 	load_profile()
 	og_stand = OGStand.new()
 	add_child(og_stand)
@@ -1152,6 +1168,15 @@ func _build() -> void:
 	update_lock.name = "UpdateLock"
 	add_child(update_lock)
 	update_lock.setup(self)
+	services = Services.new()
+	add_child(services)
+	services.setup(self)
+	fatal = FatalScreen.new()
+	add_child(fatal)
+	fatal.setup(self)
+	announcement = Announcement.new()
+	add_child(announcement)
+	announcement.setup(self)
 	settings = Settings.new()
 	add_child(settings)
 	settings.setup(self)
@@ -1352,6 +1377,27 @@ func _tos_agreed() -> void:
 
 ## The first things at launch: the rules (once), then the tutorial (once);
 ## an old save without a name and the tutorial done: the name screen.
+## (P2) The rules and the tutorial wait for the FATAL_ERR_SCREEN and for OK on
+## the announcement.
+func _may_begin() -> bool:
+	return under_construction.allows_play() and not fatal.inside and not announcement.open and not announcement.waiting()
+
+
+## (P2) Out of the FATAL_ERR_SCREEN: like at a normal start.
+func after_services() -> void:
+	pending_first_room = not has_saved_name or tos_needed() or tutorial_needed()
+
+
+## (P2) Your save came back after the game had already started (TRY AGAIN on
+## the FATAL_ERR_SCREEN): it's read again.
+func reload_save() -> void:
+	identity.setup(OS.has_feature("web"))
+	ui.my_id = ""
+	profile = ConfigFile.new()
+	load_profile()
+	settings.from_save()
+
+
 func _first_room() -> void:
 	if tos_needed():
 		wardrobe.enter(false, true)
@@ -1545,7 +1591,7 @@ func step(dt: float, now: float) -> void:
 	roles.poll()
 	if mode == "vr":
 		player.read_xr()
-		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5) and under_construction.allows_play() \
+		if pending_first_room and (player.head_local.y > 0.3 or clock > 2.5) and _may_begin() \
 				and not (update_lock and update_lock.inside):
 			pending_first_room = false
 			_first_room()
@@ -1640,12 +1686,14 @@ func step(dt: float, now: float) -> void:
 		under_construction.update(dt, now)
 		if update_lock:
 			update_lock.update(dt, now)
+		fatal.update(dt, now)
+		announcement.update(dt, now)
 		settings.update(dt, now)
 		if real_gate:
 			real_gate.update(dt, now)
 		if not hollow.active:
 			mine_island.update(dt, now)
-		if pending_first_room and mode == "desktop" and under_construction.allows_play():
+		if pending_first_room and mode == "desktop" and _may_begin():
 			pending_first_room = false
 			_first_room()
 		tutorial.update(dt, now)
@@ -3078,6 +3126,34 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			var dl: Array = death_dream.debug_view(shot_view)
 			_look(dl[0], dl[1])
+		"fatal":
+			# (P2) the FATAL_ERR_SCREEN (--fail=pf,lb: these broke)
+			mode = "freecam"
+			var broke := ["pf"]
+			for a in args:
+				if a.begins_with("--fail="):
+					broke = Array(a.substr(7).split(","))
+			for k in Services.ORDER:
+				services.state[k] = "fail" if k in broke else "ok"
+				services.why[k] = (tr("it needs PlayFab") if k == "lb" and "pf" in broke else tr("no answer after %d seconds") % int(Services.LIMIT)) if k in broke else ""
+			fatal.enter()
+			player.visible = false
+			_look(FatalScreen.ROOM + FatalScreen.STAND, FatalScreen.ROOM + Vector3(0, 1.33, -0.55))
+		"announce":
+			# (P2) the announcement in the mushroom house
+			mode = "freecam"
+			player.visible = false
+			player.head = level.spawn + Vector3(0, 0.25, 0)
+			player.head_basis = Basis.IDENTITY
+			announcement.force = true
+			announcement._open()
+			_look(player.head, announcement.board.global_position + Vector3(0, 0.03, 0))
+		"icon", "splash":
+			# (P2) the game's icon, and the headset's splash screen (quest/tools)
+			mode = "freecam"
+			var ic: Node3D = load("res://tools/icon_scene.gd").new()
+			add_child(ic)
+			ic.build(self, shot_view == "splash")
 		"og_stand":
 			# the OG BADGE stand behind the spawn (as it reads on Dec 11th)
 			mode = "freecam"

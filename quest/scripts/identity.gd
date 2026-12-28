@@ -67,6 +67,17 @@ func setup(on_web: bool, path := "") -> void:
 	_start()
 
 
+## (P2) Your real one's come back from PlayFab: the new one's not needed.
+func drop() -> void:
+	if task >= 0:
+		WorkerThreadPool.wait_for_task_completion(task)
+	task = -1
+	made_key = null
+	key = null
+	ready = false
+	id = ""
+
+
 func _start() -> void:
 	task = WorkerThreadPool.add_task(_make_key, fails > 0)
 

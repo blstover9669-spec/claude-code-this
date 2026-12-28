@@ -27,6 +27,7 @@ const TITLE_Y := 0.78
 const TITLE_W := 2.55
 const LOAD_Y := 0.46
 const BAR_Y := 0.325
+const NOTE_Y := 0.208
 const BAR := Vector2(1.55, 0.085)
 ## the three of you (build 91: a bit lower, and the title and the bar a bit
 ## higher, so the new hats fit under them)
@@ -106,6 +107,7 @@ var title: Node3D
 var bar: Node3D
 var fill: MeshInstance3D
 var words: Label3D
+var note: Label3D
 var shroom: MeshInstance3D
 var shroom_mat: ShaderMaterial
 var bites := 0
@@ -381,7 +383,26 @@ func _bar() -> void:
 	words.modulate = Color("#fff7ec")
 	words.position = Vector3(0, LOAD_Y, 0)
 	bar.add_child(words)
+	# (P2) what it's loading now
+	note = Label3D.new()
+	note.text = "Map and sounds"
+	note.font = main.fonts["semibold"]
+	note.font_size = 64
+	note.pixel_size = 0.00115
+	note.outline_size = 10
+	note.outline_modulate = Color(0.02, 0.05, 0.16)
+	note.modulate = Color("#9fd0ff")
+	note.position = Vector3(0, NOTE_Y, 0)
+	bar.add_child(note)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--say="):
+			note.text = a.substr(6) # (pictures)
 	_set_fill(0.0)
+
+
+func say(text: String) -> void:
+	note.text = text
+	note.layers = ONLY
 
 
 func _set_fill(k: float) -> void:
