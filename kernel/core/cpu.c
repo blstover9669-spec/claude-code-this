@@ -39,7 +39,7 @@ void panic(const char *f, ...) {
 /* ---- GDT / IDT ---- */
 extern void gdt_load(void *);
 extern u32 isr_table[];
-static u64 gdt[3] = { 0, 0x00CF9A000000FFFFull, 0x00CF92000000FFFFull };
+static u64 gdt[5] = { 0, 0x00CF9A000000FFFFull, 0x00CF92000000FFFFull, 0x00009A000000FFFFull, 0x000092000000FFFFull };   /* last two: 16-bit, for BIOS calls */
 static struct { u16 lim; u32 base; } PACKED gdtr, idtr;
 static struct { u16 lo, sel; u8 z, type; u16 hi; } PACKED idt[256];
 

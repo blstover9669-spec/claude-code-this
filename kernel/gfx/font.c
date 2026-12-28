@@ -196,8 +196,14 @@ int text_para(gc_t *g, font_t *f, float size, rect_t r, const char *s, int al, u
     kfree(ln);
     return m * lh;
 }
-extern const u8 font_regular[], font_regular_end[], font_bold[], font_bold_end[], font_mono[], font_mono_end[];
-void fonts_init(void) {
-    F_REG = font_load(font_regular, font_regular_end - font_regular); F_BOLD = font_load(font_bold, font_bold_end - font_bold); F_MONO = font_load(font_mono, font_mono_end - font_mono);
-    KASSERT(F_REG && F_BOLD && F_MONO);
+/* The interface fonts live on the OSDrive, so they exist only after the system check has passed. */
+extern int vfs_read(const char *path, void **buf, u32 *len);
+bool fonts_load(void) {
+    static const char *const file[3] = { "/system/fonts/ui-regular.ttf", "/system/fonts/ui-bold.ttf", "/system/fonts/mono.ttf" }; font_t **slot[3] = { &F_REG, &F_BOLD, &F_MONO };
+    for (int i = 0; i < 3; i++) {
+        void *d; u32 n; if (vfs_read(file[i], &d, &n)) return false;
+        font_t *f = font_load(d, n); if (!f) { kfree(d); return false; }
+        mutex_lock(&lock); font_t *old = *slot[i]; *slot[i] = f; if (old) { cache_flush(); kfree((void *)old->d); kfree(old); } mutex_unlock(&lock);
+    }
+    return true;
 }

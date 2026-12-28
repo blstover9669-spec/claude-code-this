@@ -76,7 +76,7 @@ static inline u32 with_a(u32 c, int a) { return (c & 0xFFFFFF) | (u32)a << 24; }
 typedef struct font font_t;
 font_t *font_load(const u8 *ttf, u32 len);                                              /* data must stay alive */
 extern font_t *F_REG, *F_BOLD, *F_MONO;                                                 /* interface fonts */
-void  fonts_init(void);                                                                 /* from the copy inside the kernel */
+bool  fonts_load(void);                                                                 /* from /system/fonts on the OSDrive */
 float text_w(font_t *f, float size, const char *s, int len);                            /* len -1 = whole string */
 void  text_at(gc_t *g, font_t *f, float size, float x, float baseline, const char *s, int len, u32 c);
 void  text_path(font_t *f, float size, float x, float y, const char *s, int len, path_t *out);

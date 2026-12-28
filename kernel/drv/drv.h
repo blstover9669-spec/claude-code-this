@@ -19,6 +19,16 @@ void video_init(void);
 void video_canvas(int w, int h);
 void video_present(const u32 *px, int stride, int y0, int y1);
 
+/* ---- the unloaded screen: plain pixels, used until the system check has passed ---- */
+extern bool g_text_trace;
+void raw_init(void);
+void raw_clear(void);
+void raw_fill(int x, int y, int w, int h, u32 c);
+void raw_text(int x, int y, int k, u32 c, const char *s);     /* k = whole-number size */
+int  raw_para(int x, int y, int w, int k, u32 c, const char *s);
+void raw_warn(int x, int y, int k);                           /* the <!> sign */
+void raw_log(const char *s);                                  /* scrolling console line */
+
 /* ---- input ---- */
 enum { EV_NONE, EV_DOWN, EV_MOVE, EV_UP, EV_WHEEL, EV_KEY, EV_KEYUP };
 enum { KEY_NONE, KEY_BACKSPACE = 8, KEY_TAB = 9, KEY_ENTER = 13, KEY_ESC = 27, KEY_UP = 0x100, KEY_DOWN, KEY_LEFT, KEY_RIGHT,

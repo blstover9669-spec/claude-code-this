@@ -112,7 +112,6 @@ void set_dev_mode(bool on) { dev = on; conf_set_int("developer_mode", on); kprin
 static void status_bar(bool light) {
     u32 c = light ? 0xFFFFFFFF : T.text; datetime_t t; rtc_now(&t); char b[16]; snprintf(b, sizeof b, "%02d:%02d", t.hour, t.min);
     text_box(&U.g, F_BOLD, 15, R(18, 2, 80, SB - 2), b, TA_LEFT, c); int x = U.W - 18;
-    gfx_rrect_line(&U.g, R(x - 25, 11, 23, 12), 4, 1.5f, with_a(c, 170)); gfx_rrect(&U.g, R(x - 22, 14, 17, 6), 2, c); gfx_rrect(&U.g, R(x - 1, 15, 2, 5), 1, with_a(c, 170)); x -= 36;
     int ns = net_status(); if (ns) { icon_at(&U.g, ns == 2 ? IC_WIFI : IC_WIFI_OFF, x - 18, 8, 18, ns == 2 ? c : with_a(c, 140)); x -= 26; }
     if (dev_mode()) { icon_at(&U.g, IC_CODE, x - 18, 8, 18, c); x -= 26; }
     if (!shade && U.enabled && !nd && ((U.pressed && U.my < SB) || (U.down && U.py < SB && U.my > SB + 20))) { shade = true; shade_t = 0; U.active = 1; U.moved = true; }
@@ -290,7 +289,7 @@ int shell_run(void) {
         draw_toast(); ui_end();
         if (U.pressed && U.last_focus && U.focus == U.last_focus && !kb) U.touch_kb = true;
         reap_apps();
-        if (end_act == -1) { end_act = 0; int act = scr_system_menu(); U.dirty = true; if (act != ACT_CLOSE) end_act = act; }
+        if (end_act == -1) { end_act = 0; int act = scr_system_menu(); gfx_resume(); if (act != ACT_CLOSE) end_act = act; }
         if (end_act) { int act = end_act; close_all(); sleep_ms(120); return act; }
     }
 }

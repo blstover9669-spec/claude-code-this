@@ -57,12 +57,8 @@ void ui_begin(void) {
 void ui_end(void) {
     if (U.pressed || U.released || U.nkeys || U.wheel) U.dirty = true;                  /* show what the input changed */
     if (U.released) U.active = 0;
-    if (!(g_ptr.abs && g_ptr.hostcur)) {                                                                   /* own cursor only when the host does not draw one */
-        gc_t g = gc_for(U.scr); static const pt_t c[] = { {0,0}, {0,17}, {4,13.5f}, {6.800f,20}, {9.500f,18.800f}, {6.700f,12.500f}, {12,12} }; pt_t q[7];
-        for (int i = 0; i < 7; i++) q[i] = (pt_t){ c[i].x * 1.12f + g_ptr.x - 1, c[i].y * 1.12f + g_ptr.y - 1 };
-        gfx_poly(&g, q, 7, 0xFF000000);
-        for (int i = 0; i < 7; i++) q[i] = (pt_t){ c[i].x * 0.86f + g_ptr.x + 0.4f, c[i].y * 0.86f + g_ptr.y + 1.2f };
-        gfx_poly(&g, q, 7, 0xFFFFFFFF);
+    if (!(g_ptr.abs && g_ptr.hostcur)) {                                                /* a touch dot, unless the VM window draws it */
+        gc_t g = gc_for(U.scr); float r = U.down ? 9 : 11; gfx_circle(&g, g_ptr.x, g_ptr.y, r, U.down ? 0xB0FFFFFF : 0x60FFFFFF); gfx_ring(&g, g_ptr.x, g_ptr.y, r + 0.6f, 1.8f, 0xD0FFFFFF); gfx_ring(&g, g_ptr.x, g_ptr.y, r + 2, 1.2f, 0x80202430);
     }
     video_present(U.scr->px, U.scr->stride, 0, U.H);
 }

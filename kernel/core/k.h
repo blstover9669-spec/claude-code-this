@@ -110,6 +110,8 @@ typedef void (*irq_fn)(void *arg);
 void cpu_init(void);
 void irq_install(int irq, irq_fn fn, void *arg);          /* several handlers may share a line */
 void cpu_map_wc(u32 phys, u32 size);                      /* write-combining for the framebuffer */
+typedef struct { u32 eax, ebx, ecx, edx, esi, edi, ebp; u16 es, ds; } rm_t;
+void bios_int10(rm_t *r);                                /* video BIOS call through real mode; only on BIOS machines */
 extern volatile u32 g_ms;                                 /* milliseconds since boot */
 static inline u32 now_ms(void) { return g_ms; }
 u64  now_us(void);

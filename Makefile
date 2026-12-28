@@ -17,7 +17,7 @@ $B/%.o: %.c
 	@mkdir -p $(@D)
 	@echo "  CC   $<"
 	@$(CC) $(CFLAGS) $(EXTRA_$(notdir $*)) -MMD -MP -c $< -o $@
-$B/%.asm.o: %.asm $(wildcard assets/fonts/*.ttf)
+$B/%.asm.o: %.asm
 	@mkdir -p $(@D)
 	@echo "  ASM  $<"
 	@nasm -f elf32 $< -o $@

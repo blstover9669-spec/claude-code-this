@@ -46,7 +46,7 @@ void kmain(u32 magic, mbinfo_t *mb) {
     mem_init();
     sched_init();
     pci_init(); power_init(); video_init();
+    raw_init(); video_canvas(480, 800);                      /* phone-shaped screen, still nothing loaded */
     __asm__ volatile("sti");
-    fonts_init();
     boot_flow();
 }

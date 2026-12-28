@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild assets/fonts/*.ttf: subset the open-licensed source fonts and convert them to TrueType outlines.
+"""Rebuild system/fonts/*.ttf: subset the open-licensed source fonts and convert them to TrueType outlines.
 Only needed when changing the character set; the results are committed."""
 import sys, os
 from fontTools.ttLib import TTFont, newTable
@@ -7,7 +7,7 @@ from fontTools.subset import Subsetter, Options
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "fonts")
+OUT = os.path.join(os.path.dirname(__file__), "..", "system", "fonts")
 RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x192, 0x192), (0x2C6, 0x2DD), (0x384, 0x3CE), (0x400, 0x45F), (0x490, 0x491),
           (0x2010, 0x2026), (0x2030, 0x203A), (0x2044, 0x2044), (0x2070, 0x208E), (0x20A0, 0x20BF), (0x2113, 0x2122), (0x2190, 0x2199), (0x21A9, 0x21AA), (0x21BA, 0x21BB),
           (0x2200, 0x2265), (0x2318, 0x2318), (0x23CE, 0x23CE), (0x2500, 0x257F), (0x2580, 0x25FF), (0x2600, 0x2606), (0x2610, 0x2612), (0x2660, 0x2666), (0x2713, 0x2717), (0x2764, 0x2764), (0xFFFD, 0xFFFD)]

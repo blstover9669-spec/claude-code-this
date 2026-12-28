@@ -1,34 +1,45 @@
-/* The boot and recovery screens. They use only fonts and shapes compiled into the kernel, so they
- * work when the OSDrive is missing or damaged. Arrow keys = volume keys, Enter = power button. */
+/* Boot and recovery screens.
+ *
+ * Two kinds. The failure screens, the system menu and the reset log are "unloaded": drawn with raw_*()
+ * straight into the screen memory, before any smooth font or interface code is loaded.
+ * Boot, Erasing and Updating run with a checked system, so they may use its fonts and pictures.
+ * Buttons: volume up/down and power on a phone; arrow up/down and Enter in VirtualBox. */
 #include "sys.h"
+
+#define WHITE 0xFFFFFF
+#define GREY  0x8A8A8A
+#define YEL   0xFFC21A
+#define RED   0xFF5050
+enum { K_NONE, K_UP, K_DOWN, K_OK, K_BACK, K_MENU };
+static bool raw_on;                                                                     /* the raw screen is showing */
+
+static int raw_key(void) {                                                              /* waits for a button */
+    for (;;) {
+        event_t e; while (ev_pop(&e)) if (e.type == EV_KEY && !e.repeat) switch (e.key) {
+            case KEY_UP: case KEY_VOLUP: return K_UP; case KEY_DOWN: case KEY_VOLDOWN: return K_DOWN; case KEY_ENTER: case KEY_POWER: return K_OK; case KEY_ESC: return K_BACK; case KEY_F(2): return K_MENU; }
+        if ((inb(0x3FD) & 1) && inb(0x3FD) != 0xFF && inb(0x3F8) == 't') return K_NONE;  /* automated test asks what is on screen */
+        ev_wait(50);
+    }
+}
+static void raw_begin(void) { event_t e; while (ev_pop(&e)) {} raw_on = true; raw_clear(); }
+static void raw_hint(const char *s) { raw_text(24, g_vid.ch - 40, 1, GREY, s); }
+/* rows of plain text; the chosen one is inverted. Returns the row, or -1 for back */
+static int raw_menu(void (*draw)(void), const char *const *label, int n, int y) {
+    for (int sel = 0;;) {
+        for (int i = 0; i < n; i++) { raw_fill(16, y + i * 44, g_vid.cw - 32, 40, i == sel ? WHITE : 0); raw_text(24, y + i * 44 + 4, 2, i == sel ? 0 : WHITE, label[i]); }
+        int k = raw_key();
+        if (k == K_NONE) { g_text_trace = true; kprintf("[t-start]\n"); raw_clear(); draw(); for (int i = 0; i < n; i++) raw_text(24, y + i * 44 + 4, 2, WHITE, label[i]); kprintf("[t-end]\n"); g_text_trace = false; }
+        if (k == K_UP) sel = (sel + n - 1) % n;
+        if (k == K_DOWN) sel = (sel + 1) % n;
+        if (k == K_OK) return sel;
+        if (k == K_BACK || k == K_MENU) return -1;
+    }
+}
 
 #define BLUE_A 0xFF1557D6
 #define BLUE_B 0xFF0B2F8A
 static void blue_bg(void) { u32 c[2] = { BLUE_A, BLUE_B }; paint_t p = grad_v(0, U.H, c); gfx_fill_noaa(&U.g, R(0, 0, U.W, U.H), &p); }
 static void black_bg(void) { gfx_rect(&U.g, R(0, 0, U.W, U.H), 0xFF000000); }
-static bool key_up(void)   { return ui_key(KEY_UP) || ui_key(KEY_VOLUP); }
-static bool key_dn(void)   { return ui_key(KEY_DOWN) || ui_key(KEY_VOLDOWN) || ui_key(KEY_TAB); }
-static bool key_ok(void)   { return ui_key(KEY_ENTER) || ui_key(KEY_POWER); }
-static void hint(const char *s) { text_box(&U.g, F_REG, 13, R(20, U.H - 44, U.W - 40, 20), s, TA_CENTER, 0xFF7A8099); }
-
-/* vertical list of text buttons; returns the chosen index or -1 */
-static int buttons(const char *const *label, int n, int *sel, int x, int y, int w, int h, int gap) {
-    int hit = -1;
-    if (key_up()) *sel = (*sel + n - 1) % n;
-    if (key_dn()) *sel = (*sel + 1) % n;
-    if (key_ok()) hit = *sel;
-    for (int i = 0; i < n; i++) {
-        rect_t r = R(x, y + i * (h + gap), w, h);
-        if ((U.dx || U.dy || U.pressed) && in_rect(r, U.mx, U.my)) *sel = i;
-        if (ui_hit(ID(i), r)) hit = i;
-        bool on = *sel == i;
-        if (on) gfx_rrect(&U.g, r, 10, 0xFFFFFFFF); else gfx_rrect_line(&U.g, r, 10, 2, 0xFF4A5068);
-        text_box(&U.g, F_BOLD, 18, inset(r, 10), label[i], TA_CENTER, on ? 0xFF000000 : 0xFFFFFFFF);
-    }
-    return hit;
-}
-static void frame_wait(void) { ui_wait(500); ui_begin(); }
-
 /* ---- pictures ---- */
 void logo_draw(gc_t *g, float cx, float cy, float s) {
     rect_t r = R(cx - s / 2, cy - s / 2, s, s); gfx_rrect_grad(g, r, s * 0.27f, 0xFF4F6BFF, 0xFF18B9A6);
@@ -62,23 +73,6 @@ static void draw_boot(float prog, const char *st) {
     black_bg(); float cy = U.H * 0.4f; logo_draw(&U.g, U.W / 2.0f, cy, 128); text_box(&U.g, F_BOLD, 38, R(0, cy + 84, U.W, 52), "SansasOS", TA_CENTER, 0xFFFFFFFF);
     ui_progress(R(U.W / 2 - 90, U.H - 150, 180, 5), prog, 0xFF23273A, 0xFFFFFFFF); if (st) text_box(&U.g, F_REG, 13, R(20, U.H - 130, U.W - 40, 20), st, TA_CENTER, 0xFF7A8099);
 }
-static const char T_CORRUPT[] = "Your device is corrupt and cannot boot properly";
-static const char *const B_CORRUPT[] = { "Device reset(recommended)", "restart" };
-static int draw_corrupt(int *sel, const char *why) {
-    black_bg(); int y = U.H * 30 / 100; y += text_para(&U.g, F_REG, 24, R(36, y, U.W - 72, 200), T_CORRUPT, TA_LEFT, 0xFFFFFFFF, 1.35f) + 48;
-    int hit = buttons(B_CORRUPT, 2, sel, 36, y, U.W - 72, 56, 14);
-    if (why) text_box(&U.g, F_MONO, 12, R(20, U.H - 70, U.W - 40, 18), why, TA_CENTER, 0xFF5D6380);
-    hint("Arrow up / arrow down to choose, Enter to confirm"); return hit;
-}
-static void draw_bricked(void) {
-    black_bg(); int y = U.H * 30 / 100; text_at(&U.g, F_BOLD, 36, 36, y, "Failed to boot", -1, 0xFFFF5A5F);
-    text_para(&U.g, F_REG, 19, R(36, y + 34, U.W - 72, 400), "Your device may be bricked and cannot boot, This is mainly because you tried rooting or a system file has corrupted or not set properly.", TA_LEFT, 0xFFE8EAF2, 1.5f);
-}
-static const char *const B_MENU[] = { "Close", "Factory reset", "Device reset", "Image test" };
-static int draw_menu(int *sel) {
-    black_bg(); int y = U.H * 17 / 100; text_at(&U.g, F_BOLD, 34, 36, y, "System menu", -1, 0xFFFFFFFF); text_at(&U.g, F_MONO, 16, 37, y + 36, "version:" OS_VERSION, -1, 0xFF9BA3C4);
-    int hit = buttons(B_MENU, 4, sel, 36, y + 84, U.W - 72, 58, 14); hint("Arrow up / arrow down to choose, Enter to confirm"); return hit;
-}
 static void draw_erasing(float t, int pct) {
     blue_bg(); text_box(&U.g, F_BOLD, 38, R(0, U.H * 14 / 100, U.W, 50), "Erasing", TA_CENTER, 0xFFFFFFFF); art_erase(U.W / 2.0f, U.H * 0.48f, 220, t);
     if (pct >= 0) ui_progress(R(U.W / 2 - 110, U.H * 76 / 100, 220, 6), pct / 100.0f, 0x33FFFFFF, 0xFFFFFFFF);
@@ -89,77 +83,78 @@ static void draw_updating(float t, float prog) {
     float w = text_w(F_BOLD, 34, "Updating..", -1); text_at(&U.g, F_BOLD, 34, (U.W - w) / 2, U.H * 0.18f, b, -1, 0xFFFFFFFF); art_update(U.W / 2.0f, U.H * 0.46f, 220, t);
     ui_progress(R(U.W / 2 - 140, U.H * 72 / 100, 280, 12), prog, 0x33FFFFFF, 0xFFFFFFFF); text_box(&U.g, F_REG, 18, R(20, U.H * 76 / 100, U.W - 40, 28), "updating operating system", TA_CENTER, 0xFFFFFFFF);
 }
-static void draw_unverified(void) {
-    black_bg(); warn_icon(&U.g, 50, 52, 44);
-    text_para(&U.g, F_REG, 21, R(28, 104, U.W - 56, 500), "This operating system is unverified click power button, vol up to go ahead. Power button, vol down to exit out operating system", TA_LEFT, 0xFFFFFFFF, 1.5f);
-}
-static void draw_locked(void) {
-    black_bg(); gfx_circle(&U.g, U.W / 2.0f, U.H * 0.33f, 62, 0xFF1B1E2C); icon_at(&U.g, IC_LOCK, U.W / 2.0f - 32, U.H * 0.33f - 33, 64, 0xFFFFFFFF);
-    text_para(&U.g, F_REG, 21, R(36, U.H * 47 / 100, U.W - 72, 300), "Device locked. The OS does not think you are the original owner of this phone connect to PC to unlock device", TA_CENTER, 0xFFFFFFFF, 1.5f);
-}
-static void draw_no_drive(void) { black_bg(); warn_icon(&U.g, 50, 52, 44); text_para(&U.g, F_REG, 23, R(28, 104, U.W - 56, 400), "Cannot find OSDrive, Please Reset your device.", TA_LEFT, 0xFFFFFFFF, 1.45f); }
 
-/* install log, newest line at the bottom */
-enum { LOGN = 80 }; static char logl[LOGN][100]; static int logc;
-static void draw_log(void) {
-    black_bg(); int lh = 19, rows = (U.H - 24) / lh, first = MAX(0, logc - rows);
-    for (int i = first; i < logc; i++) { const char *s = logl[i % LOGN]; u32 c = str_starts(s, "fetching") ? 0xFF7FD6FF : str_starts(s, "installing") ? 0xFFFFFFFF : str_starts(s, "error") ? 0xFFFF6B6F : str_starts(s, "installation") ? 0xFF7CF0A8 : 0xFFFFD98A; text_box(&U.g, F_MONO, 13, R(12, 12 + (i - first) * lh, U.W - 24, lh), s, TA_LEFT, c); }
+/* Smooth graphics: only possible once the OSDrive has passed its check, because the fonts are on it. */
+bool gfx_start(void) {
+    if (!g_os.sys || !fonts_load()) { kprintf("graphics: no fonts, the system is not loaded\n"); return false; }
+    if (!U.scr) ui_init(480, 800);
+    raw_on = false; U.dirty = true; return true;
 }
-static void log_line(const char *s) { strlcpy(logl[logc++ % LOGN], s, 100); ui_begin(); draw_log(); ui_end(); sleep_ms(str_starts(s, "fetching") ? 25 : 45); }
+void gfx_resume(void) { raw_on = false; ui_flush_input(); U.dirty = true; }             /* back to the phone after a raw screen */
 
-/* ---- interactive screens ---- */
-void scr_boot(float p, const char *st) { ui_begin(); draw_boot(p, st); ui_end(); }
-void scr_factory_reset(int pct) { ui_begin(); draw_erasing(U.now / 1000.0f, pct); ui_end(); }
+/* ---- unloaded screens ---- */
+static const char *g_why;
+static void d_corrupt(void) { raw_para(24, 150, g_vid.cw - 48, 2, WHITE, "Your device is corrupt and cannot boot properly"); if (g_why) raw_text(24, g_vid.ch - 66, 1, 0x5A5A5A, g_why); raw_hint("Arrow up / arrow down, then Enter"); }
+static void d_bricked(void) { int y = raw_para(24, 150, g_vid.cw - 48, 2, RED, "Failed to boot"); raw_para(24, y + 24, g_vid.cw - 48, 1, WHITE, "Your device may be bricked and cannot boot, This is mainly because you tried rooting or a system file has corrupted or not set properly."); }
+static void d_menu(void) { raw_text(24, 80, 2, WHITE, "System menu"); raw_text(24, 130, 1, GREY, "version:" OS_VERSION); raw_hint("Arrow up / arrow down, then Enter"); }
+static void d_unverified(void) { raw_warn(20, 20, 3); raw_para(24, 96, g_vid.cw - 48, 2, WHITE, "This operating system is unverified click power button, vol up to go ahead. Power button, vol down to exit out operating system"); }
+static void d_locked(void) { raw_para(24, 150, g_vid.cw - 48, 2, WHITE, "Device locked. The OS does not think you are the original owner of this phone connect to PC to unlock device"); }
+static void d_no_drive(void) { raw_warn(20, 20, 3); raw_para(24, 96, g_vid.cw - 48, 2, WHITE, "Cannot find OSDrive, Please Reset your device."); }
+static void d_log(void) { static const char *const l[] = { "fetching iso://SANSASOS/boot/system.img", "creating partition system (48 MB)", "fetching iso://SANSASOS/system/build.prop", "installing build.prop (1 KB)" }; for (int i = 0; i < 4; i++) raw_log(l[i]); }
+
 int scr_device_corrupt(const char *why) {
-    kprintf("screen: DeviceCorrupt (%s)\n", why); ui_flush_input();
-    for (int sel = 0;;) { frame_wait(); int h = draw_corrupt(&sel, why); ui_end(); if (h == 0) return ACT_DEVICE; if (h == 1) return ACT_RESTART; if (ui_key(KEY_F(2))) return scr_system_menu(); }
+    static const char *const b[] = { "Device reset(recommended)", "restart" };
+    kprintf("screen: DeviceCorrupt (%s)\n", why); g_why = why; raw_begin(); d_corrupt();
+    for (;;) { int k = raw_menu(d_corrupt, b, 2, 300); if (k == 0) return ACT_DEVICE; if (k == 1) return ACT_RESTART; }
 }
-void scr_bricked(void) { kprintf("screen: BrickedDeathScreen\n"); for (;;) { frame_wait(); draw_bricked(); ui_end(); } }
+void scr_bricked(void) { kprintf("screen: BrickedDeathScreen\n"); raw_begin(); d_bricked(); for (;;) raw_key(); }
+static const char *ce_title, *ce_msg;
+static void d_confirm(void) { raw_text(24, 80, 2, WHITE, ce_title); raw_para(24, 130, g_vid.cw - 48, 1, 0xC8C8C8, ce_msg); raw_hint("Arrow up / arrow down, then Enter"); }
 bool confirm_erase(const char *title, const char *msg, const char *yes) {
-    const char *b[2] = { "Cancel", yes }; ui_flush_input(); u32 t0 = now_ms();
-    for (int sel = 0;;) {
-        frame_wait(); if (now_ms() - t0 < 700) U.pressed = U.released = false;             /* the second half of a double click must not confirm */
-        black_bg(); int y = U.H * 26 / 100; text_at(&U.g, F_BOLD, 30, 36, y, title, -1, 0xFFFFFFFF); y += 28; y += text_para(&U.g, F_REG, 18, R(36, y, U.W - 72, 300), msg, TA_LEFT, 0xFFC6CBDF, 1.45f) + 36;
-        int h = buttons(b, 2, &sel, 36, y, U.W - 72, 56, 14); hint("Arrow up / arrow down to choose, Enter to confirm"); bool esc = ui_key(KEY_ESC); ui_end();
-        if (h == 0 || esc) return false;
-        if (h == 1) return true;
-    }
+    const char *b[2] = { "Cancel", yes }; ce_title = title; ce_msg = msg; raw_begin(); d_confirm(); return raw_menu(d_confirm, b, 2, 260) == 1;
 }
 int scr_system_menu(void) {
-    kprintf("screen: SystemMenu\n"); ui_flush_input();
-    for (int sel = 0;;) {
-        frame_wait(); int h = draw_menu(&sel); bool esc = ui_key(KEY_ESC) || ui_key(KEY_F(2)); ui_end();
-        if (h == 0 || esc) { ui_flush_input(); return ACT_CLOSE; }
-        if (h == 1 && confirm_erase("Factory reset", "This erases your notes, downloads, installed apps and settings. SansasOS itself stays.", "Erase my data")) return ACT_FACTORY;
-        if (h == 2 && confirm_erase("Device reset", "This erases everything on the OSDrive and installs SansasOS again.", "Reset the device")) return ACT_DEVICE;
-        if (h == 3) image_test();
+    static const char *const b[] = { "Close", "Factory reset", "Device reset", "Image test" };
+    kprintf("screen: SystemMenu\n");
+    for (;;) {
+        raw_begin(); d_menu(); int k = raw_menu(d_menu, b, 4, 190);
+        if (k <= 0) return ACT_CLOSE;
+        if (k == 1 && confirm_erase("Factory reset", "This erases your notes, downloads, installed apps and settings. SansasOS itself stays.", "Erase my data")) return ACT_FACTORY;
+        if (k == 2 && confirm_erase("Device reset", "This erases everything on the OSDrive and installs SansasOS again.", "Reset the device")) return ACT_DEVICE;
+        if (k == 3) image_test();
     }
 }
 int scr_no_drive(void) {
-    kprintf("screen: Cannot find OSDrive\n"); ui_flush_input();
-    for (;;) { frame_wait(); draw_no_drive(); hint("Press Enter or click to reset the device"); bool go = key_ok() || (U.released && U.clicks), menu = ui_key(KEY_F(2)); ui_end(); if (go) return ACT_DEVICE; if (menu) return scr_system_menu(); }
+    kprintf("screen: Cannot find OSDrive\n"); raw_begin(); d_no_drive(); raw_hint("Press Enter to reset the device");
+    for (;;) { int k = raw_key(); if (k == K_OK) return ACT_DEVICE; if (k == K_MENU) return scr_system_menu(); }
 }
 
-/* ---- Image test: every picture and screen, including the phone-only ones ---- */
+/* ---- Image test: previews of every picture and screen, including the ones that cannot happen here ---- */
 void image_test(void) {
-    static const char *const nm[] = { "FactoryResetScreen", "updating operating system", "booting", "DeviceCorrupt", "BrickedDeathScreen", "unverified OS", "device locked", "Cannot find OSDrive", "device reset", "SystemMenu", "colours" }; const int N = ARRAY_LEN(nm);
-    kprintf("screen: Image test\n"); ui_flush_input(); u32 t0 = now_ms(); int sel = 0;
-    if (!logc) { static const char *const demo[] = { "fetching iso://SANSASOS/boot/system.img", "creating partition system (48 MB)", "fetching iso://SANSASOS/system/build.prop", "installing build.prop (1 KB)" }; for (int i = 0; i < 4; i++) strlcpy(logl[logc++], demo[i], 100); }
-    for (int i = 0;;) {
-        ui_wait(500); ui_begin(); float t = (now_ms() - t0) / 1000.0f; U.anim = i < 2;
-        bool next = key_ok() || ui_key(KEY_RIGHT) || key_dn() || (U.released && U.clicks), prev = ui_key(KEY_LEFT) || key_up(), quit = ui_key(KEY_ESC) || ui_key(KEY_F(2)); U.enabled = false; sel = 0;
-        switch (i) {
-        case 0: draw_erasing(t, -1); break; case 1: draw_updating(t, t / 6 - floorf(t / 6)); break; case 2: draw_boot(0.6f, NULL); break; case 3: draw_corrupt(&sel, NULL); break;
-        case 4: draw_bricked(); break; case 5: draw_unverified(); break; case 6: draw_locked(); break; case 7: draw_no_drive(); break; case 8: draw_log(); break; case 9: draw_menu(&sel); break;
-        default: { static const u32 c[] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF, 0xFFFFFF00, 0xFF00FFFF, 0xFFFF00FF, 0xFF000000 }; for (int k = 0; k < 8; k++) gfx_rect(&U.g, R(0, k * U.H / 8, U.W, U.H / 8 + 1), c[k]); }
+    static const struct { const char *n; void (*raw)(void); int gfx; } it[] = { { "FactoryResetScreen", NULL, 0 }, { "updating operating system", NULL, 1 }, { "booting", NULL, 2 }, { "DeviceCorrupt", d_corrupt, 0 }, { "BrickedDeathScreen", d_bricked, 0 }, { "unverified OS", d_unverified, 0 }, { "device locked", d_locked, 0 }, { "Cannot find OSDrive", d_no_drive, 0 }, { "device reset", d_log, 0 }, { "SystemMenu", d_menu, 0 }, { "colours", NULL, 3 } };
+    const int N = ARRAY_LEN(it); kprintf("screen: Image test\n"); bool smooth = F_REG && U.scr; g_why = NULL;
+    for (int i = 0; i < N;) {
+        char b[80]; snprintf(b, sizeof b, "Image test %d/%d  %s  Enter: next  Esc: close", i + 1, N, it[i].n); int k = K_NONE; kprintf("image test: %s\n", it[i].n);
+        if (it[i].raw) { raw_begin(); it[i].raw(); static const char *const c2[] = { "Device reset(recommended)", "restart" }, *const m4[] = { "Close", "Factory reset", "Device reset", "Image test" }; for (int q = 0; q < 2 && it[i].raw == d_corrupt; q++) raw_text(24, 304 + q * 44, 2, WHITE, c2[q]); for (int q = 0; q < 4 && it[i].raw == d_menu; q++) raw_text(24, 194 + q * 44, 2, WHITE, m4[q]); raw_fill(0, g_vid.ch - 24, g_vid.cw, 24, 0x202020); raw_text(4, g_vid.ch - 20, 1, GREY, b); do k = raw_key(); while (k == K_NONE); }
+        else if (!smooth) { i++; continue; }                                            /* these need the loaded system */
+        else {
+            u32 t0 = now_ms(); ui_flush_input();
+            while (k == K_NONE) {
+                float t = (now_ms() - t0) / 1000.0f; ui_begin(); U.nkeys = 0;
+                switch (it[i].gfx) { case 0: draw_erasing(t, -1); break; case 1: draw_updating(t, t / 6 - floorf(t / 6)); break; case 2: draw_boot(0.6f, NULL); break;
+                default: { static const u32 c[] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF, 0xFFFFFF00, 0xFF00FFFF, 0xFFFF00FF, 0xFF000000 }; for (int q = 0; q < 8; q++) gfx_rect(&U.g, R(0, q * U.H / 8, U.W, U.H / 8 + 1), c[q]); } }
+                gfx_rect(&U.g, R(0, U.H - 24, U.W, 24), 0xFF202020); text_box(&U.g, F_REG, 12, R(6, U.H - 24, U.W - 12, 24), b, TA_LEFT, 0xFF9A9A9A); ui_end();
+                event_t e; sleep_ms(15); while (ev_pop(&e)) if (e.type == EV_KEY && !e.repeat) k = e.key == KEY_ESC || e.key == KEY_F(2) ? K_BACK : e.key == KEY_UP || e.key == KEY_VOLUP || e.key == KEY_LEFT ? K_UP : K_OK;
+            }
         }
-        char b[96]; snprintf(b, sizeof b, "Image test %d/%d: %s   Enter next, Esc close", i + 1, N, nm[i]); gfx_rect(&U.g, R(0, U.H - 26, U.W, 26), 0xE0000000); text_box(&U.g, F_REG, 12, R(8, U.H - 26, U.W - 16, 26), b, TA_CENTER, 0xFFB9C0DA); ui_end();
-        if (quit || (next && i == N - 1)) break;
-        if (next) { i++; t0 = now_ms(); kprintf("image test: %s\n", nm[i]); } else if (prev && i) { i--; t0 = now_ms(); }
+        if (k == K_BACK || k == K_MENU) break;
+        if (k == K_UP) i = MAX(i - 1, 0); else i++;
     }
-    ui_flush_input();
 }
 
+/* ---- graphics screens ---- */
+void scr_boot(float p, const char *st) { ui_begin(); U.nkeys = 0; draw_boot(p, st); ui_end(); }
+static void log_line(const char *s) { raw_log(s); sleep_ms(str_starts(s, "fetching") ? 15 : 30); }              /* slow enough to read along */
 /* ---- the long-running jobs run on a worker so the pictures keep moving ---- */
 static volatile int job_pct, job_rc; static volatile bool job_done;
 static void job_prog(int d, int t) { job_pct = t ? d * 100 / t : 0; }
@@ -181,17 +176,14 @@ int do_device_reset(void) {
         char m[240]; snprintf(m, sizeof m, "The drive \"%s\" (%u MB) already holds something else. Device reset erases everything on it.", d->model[0] ? d->model : d->name, (u32)(d->sectors / 2048));
         if (!confirm_erase("Erase this drive?", m, "Erase and install")) return E_EXIST;
     }
-    kprintf("screen: device reset\n"); logc = 0;
-    if (!d) { log_line("no hard disk found, using memory (nothing is kept after power off)"); u32 mb = MIN(kmem_free() / 3 >> 20, 96u); d = ramdisk_new(mb << 20); if (!d) { log_line("error: not enough memory"); sleep_ms(3000); return E_NOMEM; } }
-    int r = osd_install(d, log_line, NULL); ui_flush_input();
-    if (r) { char m[80]; snprintf(m, sizeof m, "error: %s", err_text(r)); log_line(m); log_line("press Enter"); for (;;) { frame_wait(); draw_log(); bool k = key_ok(); ui_end(); if (k) break; } } else sleep_ms(700);
+    kprintf("screen: device reset\n"); raw_begin();
+    if (!d) { log_line("no drive found, using memory (gone after power off)"); u32 mb = MIN(kmem_free() / 3 >> 20, 96u); d = ramdisk_new(mb << 20); if (!d) { log_line("error: not enough memory"); sleep_ms(3000); return E_NOMEM; } }
+    int r = osd_install(d, log_line, NULL);
+    if (r) { char m[80]; snprintf(m, sizeof m, "error: %s", err_text(r)); log_line(m); log_line("press Enter"); while (raw_key() != K_OK) {} } else sleep_ms(500);
     return r;
 }
 
-/* ---- kernel panic: drawn without the scheduler ---- */
+/* ---- kernel panic: no scheduler, no fonts needed ---- */
 void panic_screen(const char *msg) {
-    if (!U.scr || !g_vid.lfb) return;
-    gc_t g = gc_for(U.scr); gfx_rect(&g, R(0, 0, U.W, U.H), 0xFF000000); text_at(&g, F_BOLD, 28, 30, 120, "SansasOS stopped", -1, 0xFFFFFFFF);
-    text_para(&g, F_REG, 16, R(30, 150, U.W - 60, 100), "Something went wrong inside the kernel. Restart the virtual machine to continue.", TA_LEFT, 0xFFC6CBDF, 1.4f); text_para(&g, F_MONO, 13, R(30, 230, U.W - 60, 300), msg, TA_LEFT, 0xFFFF9A9D, 1.4f);
-    video_present(U.scr->px, U.scr->stride, 0, U.H);
+    raw_clear(); int y = raw_para(24, 100, g_vid.cw - 48, 2, WHITE, "SansasOS stopped"); y = raw_para(24, y + 16, g_vid.cw - 48, 1, 0xC8C8C8, "Something went wrong inside the kernel. Restart the device to continue."); raw_para(24, y + 16, g_vid.cw - 48, 1, RED, msg);
 }

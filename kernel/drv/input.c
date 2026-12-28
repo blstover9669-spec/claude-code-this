@@ -95,14 +95,16 @@ static void vmmdev_init(void) {
     kprintf("vmmdev: port %x info rc %d mouse rc %d\n", vmm_port, a, b);
     if (b >= 0) { vmm_mouse = m; vmm_shape(); }
 }
-/* the host draws this arrow itself, so it never lags behind the mouse */
+/* the VM window draws this round touch dot itself, so it never lags behind the mouse */
 static void vmm_shape(void) {
-    enum { W = 20, HH = 24, AND = ((W + 7) / 8 * HH + 3) & ~3 };
+    enum { W = 28, HH = 28, AND = ((W + 7) / 8 * HH + 3) & ~3 };
     typedef struct { vmm_hdr_t h; u32 flags, xhot, yhot, w, hh; u8 data[AND + W * HH * 4]; } PACKED shape_t;
-    static const char *const art[] = { "X", "XX", "XoX", "XooX", "XoooX", "XooooX", "XoooooX", "XooooooX", "XoooooooX", "XooooooooX", "XoooooooooX", "XooooooXXXXX", "XoooXooX", "XooXXooX", "XoX  XooX", "XX   XooX", "X     XooX", "      XooX", "       XX" };
     shape_t *s = kmalloc_aligned(sizeof *s, 64); if (!s) return;
-    s->flags = 1 | 2 | 4; s->w = W; s->hh = HH; memset(s->data, 0xFF, AND); u32 *px = (u32 *)(s->data + AND);
-    for (int y = 0; y < ARRAY_LEN(art); y++) for (int x = 0; art[y][x]; x++) if (art[y][x] != ' ') { px[y * W + x] = art[y][x] == 'X' ? 0xFF000000 : 0xFFFFFFFF; s->data[y * ((W + 7) / 8) + x / 8] &= ~(0x80 >> (x & 7)); }
+    s->flags = 1 | 2 | 4; s->w = W; s->hh = HH; s->xhot = s->yhot = W / 2; memset(s->data, 0xFF, AND); u32 *px = (u32 *)(s->data + AND);
+    for (int y = 0; y < HH; y++) for (int x = 0; x < W; x++) {
+        float dx = x + 0.5f - W / 2.0f, dy = y + 0.5f - HH / 2.0f, d = sqrtf(dx * dx + dy * dy); u32 c = d < 10 ? 0x70FFFFFF : d < 12 ? 0xE0FFFFFF : d < 13.2f ? 0x90202430 : 0;
+        px[y * W + x] = c; if (c) s->data[y * ((W + 7) / 8) + x / 8] &= ~(0x80 >> (x & 7));
+    }
     int r = vmm_call(&s->h, 3, sizeof *s); g_ptr.hostcur = r >= 0; kprintf("vmmdev: pointer shape rc %d\n", r);
 }
 static bool vmm_pos(int *x, int *y) {

@@ -1,5 +1,6 @@
-/* Display output. GRUB hands over a linear framebuffer; on virtual machines the Bochs/VirtualBox
- * "DISPI" registers then switch to a portrait mode so the VM window itself is phone-shaped. */
+/* Display output. On virtual machines the Bochs/VirtualBox "DISPI" registers give a portrait mode, so the
+ * VM window itself is phone-shaped from the first moment; other machines use the video BIOS (VBE) or the
+ * framebuffer EFI starts with, and the phone screen is centred in it. */
 #include "drv.h"
 video_t g_vid;
 
@@ -24,7 +25,21 @@ void video_init(void) {
     if (lfb) cpu_map_wc(lfb, 16u << 20);
     kprintf("video: lfb %x %dx%dx%d pitch %u dispi %d\n", lfb, g_vid.pw, g_vid.ph, g_vid.bpp, g_vid.pitch, g_vid.dispi);
 }
+/* 1024x768 or 800x600 through VBE for BIOS machines without DISPI */
+static bool vbe_mode(void) {
+    typedef struct { char sig[4]; u16 ver; u32 oem, caps, modes; u8 rest[494]; } PACKED info_t; typedef struct { u8 a[16]; u16 pitch, w, h; u8 b[3], bpp; u8 c[14]; u32 lfb; u8 d[212]; } PACKED mode_t;
+    info_t *in = (info_t *)0x9000; mode_t *mi = (mode_t *)0x9200; static const u16 want[2][2] = { { 1024, 768 }, { 800, 600 } };
+    u8 a = inb(0x21), b = inb(0xA1); outb(0x21, 0xFF); outb(0xA1, 0xFF); bool ok = false;
+    memcpy(in->sig, "VBE2", 4); rm_t r = { .eax = 0x4F00, .es = 0x900 }; bios_int10(&r); u16 *l = (u16 *)((in->modes >> 16) * 16 + (in->modes & 0xFFFF));
+    if ((r.eax & 0xFFFF) == 0x4F && (u32)l > 0x1000 && (u32)l < 0x100000) for (int k = 0; k < 2 && !ok; k++) for (int i = 0; i < 200 && l[i] != 0xFFFF && !ok; i++) {
+        u16 m = l[i]; r = (rm_t){ .eax = 0x4F01, .ecx = m, .es = 0x920 }; bios_int10(&r);
+        if ((r.eax & 0xFFFF) != 0x4F || mi->w != want[k][0] || mi->h != want[k][1] || mi->bpp != 32 || !(mi->a[0] & 0x80)) continue;
+        g_vid.pw = mi->w; g_vid.ph = mi->h; g_vid.bpp = 32; g_vid.pitch = mi->pitch; g_vid.lfb = (u8 *)mi->lfb; r = (rm_t){ .eax = 0x4F02, .ebx = 0x4000u | m }; bios_int10(&r); ok = (r.eax & 0xFFFF) == 0x4F;
+    }
+    outb(0x21, a); outb(0xA1, b); return ok;
+}
 void video_canvas(int w, int h) {
+    if (!g_vid.dispi && !g_vid.lfb) { if (!vbe_mode()) { kprintf("video: no graphics mode found\n"); return; } cpu_map_wc((u32)g_vid.lfb, 16u << 20); }
     if (g_vid.dispi) {
         dispi_w(4, 0); dispi_w(1, (u16)w); dispi_w(2, (u16)h); dispi_w(3, 32); dispi_w(6, (u16)w); dispi_w(8, 0); dispi_w(9, 0); dispi_w(4, 0x41);
         if (dispi_r(1) == w && dispi_r(2) == h) {
