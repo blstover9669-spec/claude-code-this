@@ -628,6 +628,7 @@ func _btn(board: Node3D, id: String, text: String, at: Vector2, size: Vector2, c
 	l.position = Vector3(0, 0, BTN_D * 0.5 + 0.002)
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 	l.pixel_size = minf(size.y * 0.42 / 64.0, size.x * 0.86 / maxf(tw, 1.0))
+	l.set_meta("room", size.x * 0.88)
 	mesh.add_child(l)
 	buttons[id] = {"frame": board, "x": at.x, "y": at.y, "w": size.x, "h": size.y, "mesh": mesh, "mat": mat,
 		"label": l, "base": color, "inside": [false, false], "cool": 0.0, "depth": 0.015 + BTN_D}

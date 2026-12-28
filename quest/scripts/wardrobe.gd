@@ -159,6 +159,7 @@ func _build_room() -> void:
 	_build_tos_view()
 	name_label = _label("", 160, Vector3(0, 0.222, 0.012), INK, fonts["bold"], 0.00032)
 	name_label.reparent(view_nodes["name"], false)
+	name_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var scroll := Node3D.new()
 	add_child(scroll)
 	view_nodes["tos_scroll"] = scroll
@@ -224,6 +225,7 @@ func _tint(k: Dictionary, c: Color) -> void:
 
 ## The sign's letters (made the first time that view is opened).
 func _sign(text: String) -> void:
+	text = Lang.t(text)
 	text = text.trim_suffix("?") # (the font's ? doesn't work as a solid letter)
 	for t in signs:
 		(signs[t] as Node3D).visible = t == text
@@ -232,7 +234,7 @@ func _sign(text: String) -> void:
 	var parts := []
 	for word in text.split(" "):
 		parts.append([word, Color("#ffd166") if parts.size() % 2 == 0 else Color("#7bdff2")])
-	signs[text] = NewBoards.letters(self, fonts["bold"], parts, minf(1.42, 0.135 * text.length()), NewWardrobe.SIGN_AT + Vector3(0, 0.035, 0.0), 0.10)
+	signs[text] = NewBoards.letters(self, fonts["bold"], parts, minf(1.42, (0.19 if Lang.now == "ja" else 0.135) * text.length()), NewWardrobe.SIGN_AT + Vector3(0, 0.035, 0.0), 0.10)
 
 
 ## Your ID is ready (the first time it's made a moment after the game starts).
@@ -280,6 +282,7 @@ func _key(root: Node3D, view_name: String, id: String, text: String, x: float, y
 	label.position = Vector3(0, 0, KEY_D / 2.0 + 0.002)
 	var tw := (fonts["bold"] as Font).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 	label.pixel_size = text_px if text_px > 0.0 else minf(h * 0.5 / 64.0, w * 0.8 / maxf(tw, 1.0))
+	label.set_meta("room", w * 0.86)
 	mesh.add_child(label)
 	var k := {"id": id, "base": color, "view": view_name, "x": x, "y": y, "w": w, "h": h, "mesh": mesh, "mat": mat, "label": label,
 		"inside": [false, false], "cool": 0.0, "down_until": 0.0}
@@ -325,6 +328,7 @@ func _name_plate(root: Node3D, text: String, size: Vector2, at: Vector3, color: 
 	l.outline_size = 0
 	l.modulate = ink
 	l.pixel_size = minf(size.y * 0.5 / 64.0, size.x * 0.9 / maxf((l.font as Font).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x, 1.0))
+	l.set_meta("room", size.x * 0.92)
 	l.position = Vector3(0, 0, 0.003)
 	pl.add_child(l)
 	return pl
@@ -519,6 +523,7 @@ func _owns(id: String) -> bool:
 
 
 func _refresh_cosmetics() -> void:
+	Lang.again()
 	_refresh_role_cards()
 	for k in keys:
 		if str(k["id"]).begins_with("T:"):
@@ -728,6 +733,7 @@ func find_key(id: String):
 
 
 func _show_view(v: String) -> void:
+	Lang.again()
 	view = v
 	if said_no:
 		_say_no(false)

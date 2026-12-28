@@ -142,6 +142,7 @@ func _button(id: String, text: String, pos: Vector3, size: Vector2, color: Color
 	label.outline_size = 0
 	label.position = Vector3(0, 0, BTN_D * 0.5 + 0.003)
 	label.pixel_size = minf(size.y * 0.42 / 64.0, 0.0028)
+	label.set_meta("room", size.x * 0.9)
 	label.text = text
 	mesh.add_child(label)
 	buttons[id] = {"mesh": mesh, "mat": mat, "label": label, "x": pos.x, "y": pos.y, "w": size.x, "h": size.y,
@@ -154,6 +155,7 @@ func _show(id: String, on: bool) -> void:
 
 ## Redraw everything from the room state.
 func refresh() -> void:
+	Lang.again()
 	# banned: a red screen with the time left (counting down), and nothing else
 	var roles: Roles = net.main.roles
 	var left := roles.ban_left()
@@ -210,6 +212,7 @@ func refresh() -> void:
 		buttons["voice"]["mat"].set_shader_parameter("color", (Color("#51cf66") if vc.mic_on else Color("#ffd43b")) if vc.on else Color("#9e9aa8"))
 	_show("back", coding)
 	_show("leave", online)
+	info_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_INHERIT
 	info_label.text = ""
 	net_label.text = ""
 	if net.unavailable != "":
@@ -236,7 +239,8 @@ func refresh() -> void:
 				tag += " (away)"
 			elif p.get("wardrobe", false):
 				tag += " (In wardrobe)"
-			names.append(str(p.get("name", "?")) + tag + (" (you)" if s == net.my_slot else ""))
+			names.append(str(p.get("name", "?")) + Lang.tags(tag + (" (you)" if s == net.my_slot else "")))
+		info_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		info_label.text = "\n".join(names)
 		var line := ("Hosting " if net.mode == Net.HOSTING else ("Watching " if net.watching else "In ")) + net.room_name + "  ·  %d/%d" % [net.players.size(), Net.MAX_PLAYERS]
 		if net.mode == Net.HOSTING and net.private_room:
@@ -277,6 +281,7 @@ func refresh() -> void:
 
 ## The PlayFab line (a long one gets smaller to fit the board).
 func show_playfab() -> void:
+	Lang.again()
 	pf_label.text = playfab.board_text()
 	pf_label.modulate = playfab.board_color()
 	var tw := font.get_string_size(pf_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pf_label.font_size).x

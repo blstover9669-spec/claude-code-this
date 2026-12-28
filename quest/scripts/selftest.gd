@@ -5638,6 +5638,104 @@ func _names_check() -> Dictionary:
 	return res
 
 
+## (P2) English, Spanish, Russian, Japanese: every text is there in each, our
+## fonts have its letters, texts with names and numbers in them, nothing wider
+## than its button, and back in English everything's as it was.
+func _langs_check() -> Dictionary:
+	var res := {}
+	var was := Lang.now
+	Lang.set_to("en")
+	var all_labels: Array = m.get_tree().root.find_children("*", "Label3D", true, false)
+	var sizes := all_labels.map(func(l: Label3D) -> float: return l.pixel_size)
+	res["english_as_it_is"] = Lang.t("YOU'RE IT!") == "YOU'RE IT!" and Lang.labels.is_empty()
+	res["starts_in_yours"] = Lang.own() in Lang.LANGS
+	var keys: Array = []
+	var say := {
+		"es": {"YOU'RE IT!": "¡TÚ LA TRAES!", "TAG tagged BOSS": "TAG tocó a BOSS", "NEED 2 MORE PLAYERS": "FALTAN 2 JUGADORES", "+5 Shrooms · you survived the lava!": "+5 hongos · ¡sobreviviste a la lava!",
+			"PIP's room  ·  LAVA RISE (playing)  ·  5/8  ·  FULL": "Sala de PIP  ·  SUBE LA LAVA (jugando)  ·  5/8  ·  LLENA", "2d 5m": "2d 5min", "Dec 28, 2026": "28 dic 2026", "LOADING..": "CARGANDO.."},
+		"ru": {"YOU'RE IT!": "ТЫ ВОДИШЬ!", "PIP spored MOSS (3 left)": "PIP: споры у MOSS (осталось 3)", "SPORED! -3 orbs": "СПОРЫ! -3 орбов", "You got the CHRISTMAS HAT!": "Получено: НОВОГОДНЯЯ ШАПКА!",
+			"Hosting PIP's room  ·  2/8  ·  CODE AB12  ·  ping 40 ms": "Твоя: Комната PIP  ·  2/8  ·  КОД AB12  ·  пинг 40 мс", "PLAYFAB didn't load\nWhy: no answer after 15 seconds": "PLAYFAB: не загрузилось\nПочему: нет ответа 15 секунд"},
+		"ja": {"YOU'RE IT!": "きみが おに!", "You have 12 Shrooms": "キノコ 12こ", "1ST PLACE!": "1い!", "KICKABLE: ON": "キック: オン", "GAME OVER": "ゲームオーバー", "ZUZU is IT now": "ZUZUが おにに なった", "12.5s IT · fell": "おに 12.5びょう · おちた"}}
+	for l in ["es", "ru", "ja"]:
+		var q := {}
+		Lang.set_to(l)
+		q["all_texts"] = Lang.exact.size() + Lang.patterns.values().map(func(a: Array) -> int: return a.size()).reduce(func(a: int, b: int) -> int: return a + b, 0)
+		if keys.is_empty():
+			keys = Lang.exact.keys()
+		q["same_ones_as_the_others"] = Lang.exact.keys() == keys and int(q["all_texts"]) > 600
+		var bad := []
+		for f in ["regular", "semibold", "bold"]:
+			for to in Lang.exact.values():
+				for c in str(to):
+					if c != "\n" and not c in bad and not m.fonts[f].has_char(c.unicode_at(0)):
+						bad.append(c)
+		q["letters_we_dont_have"] = bad
+		q["fonts_have_every_letter"] = bad.is_empty()
+		var wrong := {}
+		for s in say[l]:
+			if Lang.t(s) != say[l][s]:
+				wrong[s] = Lang.t(s)
+		q["names_and_numbers"] = wrong.is_empty()
+		if not wrong.is_empty():
+			q["wrong"] = wrong
+		# Godot swaps what the labels show, names stay
+		q["godot_asks_us"] = str(TranslationServer.translate("START")) == Lang.t("START") and Lang.t("START") != "START" and P.name_tag.auto_translate_mode == Node.AUTO_TRANSLATE_MODE_DISABLED
+		# nothing's wider than there's room for it
+		m.ui._draw_labels()
+		m.server_board.refresh()
+		m.wardrobe._show_view("menu")
+		Lang.step()
+		var wider := []
+		var seen := 0
+		for lb in Lang.labels:
+			if not is_instance_valid(lb) or lb.auto_translate_mode == Node.AUTO_TRANSLATE_MODE_DISABLED or Lang.t(lb.text) == lb.text or lb.autowrap_mode != TextServer.AUTOWRAP_OFF:
+				continue
+			seen += 1
+			var f: Font = lb.font
+			var is_w := f.get_multiline_string_size(Lang.t(lb.text), lb.horizontal_alignment, -1, lb.font_size).x * lb.pixel_size
+			var i := Lang.labels.find(lb)
+			var most := maxf(f.get_multiline_string_size(lb.text, lb.horizontal_alignment, -1, lb.font_size).x * Lang.base[i] * Lang.LOOSE, float(lb.get_meta("room", 0.0)))
+			if is_w > most * 1.01:
+				wider.append([lb.text, is_w, most])
+		q["labels_seen"] = seen
+		q["nothing_too_wide"] = wider.is_empty() and seen > 60
+		if not wider.is_empty():
+			q["wider"] = wider.slice(0, 5)
+		res[l] = q
+	# --- LANGUAGE in SETTINGS: touch Español
+	Lang.set_to("en")
+	var st: Settings = m.settings
+	var had: String = m.profile_path
+	m.profile_path = "user://selftest_lang.cfg"
+	if not st.open:
+		st.toggle()
+	st.select_tab(0)
+	var at := Vector3(float(st.lang_buttons["es"]["x"]), Settings.LANG_Y, 0.0)
+	st._lang_touch(0, at, true)
+	var saved := ConfigFile.new()
+	saved.load(m.profile_path)
+	res["touch_a_language"] = Lang.now == "es" and str(saved.get_value("settings", "language", "")) == "es" and ((st.lang_buttons["es"]["label"] as Label3D).modulate == Settings.PANEL)
+	st._lang_touch(0, at + Vector3(0, 0, 1), false)
+	st._lang_touch(0, Vector3(float(st.lang_buttons["en"]["x"]), Settings.LANG_Y, 0.0), true)
+	res["and_back"] = Lang.now == "en" and str(m.profile.get_value("settings", "language", "")) == "en"
+	st.toggle()
+	m.profile.set_value("settings", "language", null)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = had
+	m.ui._draw_labels()
+	m.wardrobe.exit_room()
+	var off := []
+	for i in range(all_labels.size()):
+		var lb: Label3D = all_labels[i]
+		if is_instance_valid(lb) and absf(lb.pixel_size - float(sizes[i])) > 0.0000001 and not lb.text in ["", " "]:
+			off.append([lb.text, lb.pixel_size, sizes[i]])
+	res["english_like_before"] = off.is_empty()
+	if not off.is_empty():
+		res["not_like_before"] = off.slice(0, 5)
+	Lang.set_to(was)
+	return res
+
+
 func _through_proxy(pf: PlayFab) -> void:
 	var proxy := OS.get_environment("HTTPS_PROXY")
 	if proxy != "":
@@ -12103,7 +12201,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

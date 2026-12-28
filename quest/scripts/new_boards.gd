@@ -105,11 +105,30 @@ static func letters(parent: Node3D, font: Font, parts: Array, wide: float, c: Ve
 	var root := Node3D.new()
 	root.position = c
 	parent.add_child(root)
+	signs = signs.filter(func(q: Array) -> bool: return is_instance_valid(q[0]))
+	signs.append([root, font, parts, wide, depth])
+	_letters(root, font, parts, wide, depth)
+	return root
+
+
+## (P2) every sign made of letters: they're made again in another language
+static var signs: Array = []
+
+
+static func new_language() -> void:
+	for q in signs:
+		if is_instance_valid(q[0]):
+			for ch in (q[0] as Node3D).get_children():
+				ch.queue_free()
+			_letters(q[0], q[1], q[2], q[3], q[4])
+
+
+static func _letters(root: Node3D, font: Font, parts: Array, wide: float, depth: float) -> void:
 	var list := []
 	var x := 0.0
 	for p in parts:
 		var tm := TextMesh.new()
-		tm.text = p[0]
+		tm.text = Lang.t(p[0])
 		tm.font = font
 		tm.font_size = 64
 		tm.pixel_size = 0.01
@@ -133,7 +152,6 @@ static func letters(parent: Node3D, font: Font, parts: Array, wide: float, c: Ve
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
-	return root
 
 
 ## Glowing bulbs on a string that hangs from a to b.

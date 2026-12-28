@@ -17,7 +17,7 @@ if [ -n "${1:-}" ]; then go 1 "$@"; else cat <<'Q' | xargs -P 4 -L 1 bash -c 'go
 6 realrope,realsound,realeat,realfuzz,fuzz,audio,signedin,testplace,og,cc,construction,mineisland,hollow
 7 basics
 8 tv,newmap,startload,onlinesave,services
-10 names
+10 names,langs
 9 xmas --xmas
 Q
 fi

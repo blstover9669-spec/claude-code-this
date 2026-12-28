@@ -208,6 +208,7 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	tag_label.modulate = Color(1, 0.97, 0.93)
 	tag_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag_label.position.y = 0.82
+	tag_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(tag_label)
 	var hm := Level.lambert(color * 0.72)
 	limb_mat = hm

@@ -655,6 +655,8 @@ func _draw_step(dt: float) -> void:
 
 func _text(c: Control, s: String, at: Vector2, size: int, color: Color, wide := 0.0, line := 5) -> void:
 	var al := HORIZONTAL_ALIGNMENT_CENTER if wide > 0.0 else HORIZONTAL_ALIGNMENT_LEFT
+	size = Lang.fit(font, s, size, wide - 8.0 if wide > 0.0 else 0.0)
+	s = Lang.t(s)
 	c.draw_string_outline(font, at, s, al, wide if wide > 0.0 else -1.0, size, line, Color(0.06, 0.03, 0.12))
 	c.draw_string(font, at, s, al, wide if wide > 0.0 else -1.0, size, color)
 

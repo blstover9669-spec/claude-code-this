@@ -325,6 +325,7 @@ func _wall(id: String, z: float, mat: Material) -> Dictionary:
 			_board(f, Vector2(0, 1.27), Vector2(1.9, 1.6))
 			_text(f, "NAME", 0.0042, Vector3(0, 1.88, 0.03), Color("#ffd166"))
 			name_label = _text(f, "", 0.0026, Vector3(0, 1.6, 0.03), Color("#fff7ec"))
+			name_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			for r in range(KEYS.size()):
 				var row: String = KEYS[r]
 				var y := 1.35 - r * PITCH
@@ -781,6 +782,7 @@ func _btn(f: Node3D, id: String, text: String, at: Vector2, size: Vector2, color
 	l.position = Vector3(0, 0, BTN_D * 0.5 + 0.002)
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 	l.pixel_size = minf(size.y * 0.45 / 64.0, size.x * 0.86 / maxf(tw, 1.0))
+	l.set_meta("room", size.x * 0.88)
 	mesh.add_child(l)
 	buttons[id] = {"frame": f, "x": at.x, "y": at.y, "w": size.x, "h": size.y, "mesh": mesh, "mat": mat, "label": l,
 		"base": color, "inside": [false, false], "cool": 0.0}

@@ -401,11 +401,12 @@ func toast(text: String, color := Color("#fff7ec"), big := false, dur := 0.0) ->
 
 
 func _paint_toast(c: Control) -> void:
+	var words := Lang.t(toast_text)
 	var size := 118 if toast_big else 80
-	var w := font_bold.get_string_size(toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var w := font_bold.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	if w > 900.0:
 		size = int(size * 900.0 / w)
-		w = font_bold.get_string_size(toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		w = font_bold.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var bw := w + 90.0
 	var bh := size * 1.45
 	var rect := Rect2((1024.0 - bw) / 2.0, (256.0 - bh) / 2.0, bw, bh)
@@ -416,8 +417,8 @@ func _paint_toast(c: Control) -> void:
 	rr(c, rect, bh / 2.0, Color(0.11, 0.063, 0.2, 0.86), 6, edge)
 	rr(c, Rect2(rect.position + Vector2(6, 6), Vector2(rect.size.x - 12, rect.size.y * 0.45)), bh / 2.0 - 6.0, Color(1, 1, 1, 0.07))
 	var base := 128.0 + size * 0.36
-	c.draw_string_outline(font_bold, Vector2(0, base), toast_text, HORIZONTAL_ALIGNMENT_CENTER, 1024, size, 10, Color(0.08, 0.04, 0.16, 0.9))
-	c.draw_string(font_bold, Vector2(0, base), toast_text, HORIZONTAL_ALIGNMENT_CENTER, 1024, size, toast_color)
+	c.draw_string_outline(font_bold, Vector2(0, base), words, HORIZONTAL_ALIGNMENT_CENTER, 1024, size, 10, Color(0.08, 0.04, 0.16, 0.9))
+	c.draw_string(font_bold, Vector2(0, base), words, HORIZONTAL_ALIGNMENT_CENTER, 1024, size, toast_color)
 
 
 func _update_toast(dt: float, view_pos: Vector3, view_basis: Basis) -> void:
@@ -474,7 +475,7 @@ func _status() -> Array:
 func _paint_wrist(c: Control) -> void:
 	var st := _status()
 	rr(c, Rect2(6, 6, 244, 148), 26, Color(0.11, 0.063, 0.2, 0.9), 6, st[1])
-	c.draw_string(font_semi, Vector2(0, 40), game.mode()["name"], HORIZONTAL_ALIGNMENT_CENTER, 256, 24, Color("#e9d9ff"))
+	Lang.write(c, font_semi, Vector2(0, 40), game.mode()["name"], HORIZONTAL_ALIGNMENT_CENTER, 256, 24, Color("#e9d9ff"), 220)
 	var t := "--:--"
 	if game.state == "play":
 		t = Game.fmt_time(game.timer)
@@ -483,7 +484,7 @@ func _paint_wrist(c: Control) -> void:
 	elif game.state == "results":
 		t = Game.fmt_time(game.result_timer)
 	c.draw_string(font_bold, Vector2(0, 98), t, HORIZONTAL_ALIGNMENT_CENTER, 256, 52, Color("#fff7ec"))
-	c.draw_string(font_bold, Vector2(0, 138), st[0], HORIZONTAL_ALIGNMENT_CENTER, 256, 28, st[1])
+	Lang.write(c, font_bold, Vector2(0, 138), st[0], HORIZONTAL_ALIGNMENT_CENTER, 256, 28, st[1], 216)
 
 
 # --------------------------------------------------------------- board
@@ -507,12 +508,14 @@ func _label(id: String) -> String:
 
 
 func _draw_labels() -> void:
+	Lang.again()
 	for b in buttons:
 		var label: Label3D = b["label"]
 		var text := "ERROR" if error_mode else _label(b["id"])
 		label.text = text
 		var room: float = b["w"] * (0.55 if b["id"] in ["prev", "next", "color"] else 0.84)
 		var tw := font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+		label.set_meta("room", room)
 		label.pixel_size = minf(b["h"] * 0.42 / 64.0, room / maxf(tw, 1.0))
 		if error_mode:
 			b["mat"].set_shader_parameter("color", Color("#d61f1f"))
@@ -626,8 +629,8 @@ func _paint_board(c: Control) -> void:
 		c.draw_rect(Rect2(0, 0, W, H), Color("#120000"))
 		for i in range(14):
 			c.draw_rect(Rect2(0, randf() * H, W, 2.0 + randf() * 6.0), Color(1, 0.1, 0.1, 0.15 + randf() * 0.2))
-		c.draw_string_outline(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, 14, Color.BLACK)
-		c.draw_string(font_bold, Vector2(0, H * 0.5 + 60), "ERROR", HORIZONTAL_ALIGNMENT_CENTER, W, 190, Color("#ff2a2a"))
+		c.draw_string_outline(font_bold, Vector2(0, H * 0.5 + 60), Lang.t("ERROR"), HORIZONTAL_ALIGNMENT_CENTER, W, 190, 14, Color.BLACK)
+		c.draw_string(font_bold, Vector2(0, H * 0.5 + 60), Lang.t("ERROR"), HORIZONTAL_ALIGNMENT_CENTER, W, 190, Color("#ff2a2a"))
 		return
 	_paint_new(c, W, H)
 	if board_view == "candy":
@@ -723,19 +726,19 @@ func _paint_board(c: Control) -> void:
 		var badge: String = r.get("badge", "")
 		if badge != "":
 			var nw := font_semi.get_string_size(r["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
-			var bw := font_bold.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 18.0
+			var bw := font_bold.get_string_size(Lang.t(badge), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 18.0
 			var bcol := Color("#ff7a45") if badge == "IT" else (Color("#4cd964") if badge == "SPORED" else (Color("#d9ffe0") if badge == "MONSTER" else Color("#8a7aa8")))
 			rr(c, Rect2(x + 44 + nw, cy + 8, bw, 26), 13, bcol)
-			c.draw_string(font_bold, Vector2(x + 53 + nw, cy + 28), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("#1d1233"))
+			c.draw_string(font_bold, Vector2(x + 53 + nw, cy + 28), Lang.t(badge), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("#1d1233"))
 		var stat: String = r["stat"]
 		if stat != "":
 			# (left of the BAN and MUTE buttons, when they're on this row)
 			var room: float = r.get("room", ROW_BTNS_PX if r.get("btns", false) else 0.0)
-			c.draw_string(font_semi, Vector2(cx, cy + 29), stat, HORIZONTAL_ALIGNMENT_RIGHT, col_w - 20.0 - room, 24, Color("#cbb8f0"))
+			Lang.write(c, font_semi, Vector2(cx, cy + 29), stat, HORIZONTAL_ALIGNMENT_RIGHT, col_w - 20.0 - room, 24, Color("#cbb8f0"), 190.0)
 	for i in range(mini(game.feed.size(), 2)):
-		c.draw_string(font_reg, Vector2(40, 498 + i * 28), "• " + game.feed[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#9f8cc9") if i > 0 else Color("#cbb8f0"))
+		c.draw_string(font_reg, Vector2(40, 498 + i * 28), "• " + Lang.t(game.feed[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#9f8cc9") if i > 0 else Color("#cbb8f0"))
 	if game.human_active:
-		c.draw_string(font_reg, Vector2(0, 526), "Push off with your hands · let go to fling!", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"))
+		Lang.write(c, font_reg, Vector2(0, 526), "Push off with your hands · let go to fling!", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"), 520.0)
 
 
 ## (build 89) The scoreboard: a night sky over a mushroom field.
@@ -781,21 +784,23 @@ static func _little_shroom(c: Control, p: Vector2, r: float, color: Color, stem 
 func _paint_new_top(c: Control, W: float, line: String, sub: String, col: Color) -> void:
 	var mode: Dictionary = game.mode()
 	var mc := Color(MODE_COLORS.get(mode["id"], "#ffd166"))
-	var mw := maxf(300.0, font_bold.get_string_size(mode["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x + 130.0)
+	var mn := Lang.t(mode["name"])
+	var mw := minf(540.0, maxf(300.0, font_bold.get_string_size(mn, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x + 130.0))
 	rr(c, Rect2(28, 28, mw, 76), 38, mc.darkened(0.35))
 	rr(c, Rect2(28, 24, mw, 74), 37, mc)
 	rr(c, Rect2(44, 30, mw - 32, 22), 11, Color(1, 1, 1, 0.22))
 	tri(c, Vector2(62, 62), 13, -1.0, INK)
 	tri(c, Vector2(28 + mw - 34, 62), 13, 1.0, INK)
-	c.draw_string(font_bold, Vector2(28, 77), mode["name"], HORIZONTAL_ALIGNMENT_CENTER, mw, 46, INK)
+	Lang.write(c, font_bold, Vector2(28, 77), mode["name"], HORIZONTAL_ALIGNMENT_CENTER, mw, 46, INK, mw - 124.0)
 	var room := W - 28.0 - mw - 60.0
 	var size := 66
+	line = Lang.t(line)
 	var lw := font_bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	if lw > room:
 		size = int(size * room / lw)
 	c.draw_string(font_bold, Vector2(W - 32.0 - room, 86), line, HORIZONTAL_ALIGNMENT_RIGHT, room, size, col)
-	c.draw_string(font_semi, Vector2(36, 146), sub, HORIZONTAL_ALIGNMENT_LEFT, W - 72, 32, Color("#fff7ec"))
-	c.draw_string(font_reg, Vector2(36, 186), mode["desc"], HORIZONTAL_ALIGNMENT_LEFT, W - 72, 25, Color("#a9cfe8"))
+	Lang.write(c, font_semi, Vector2(36, 146), sub, HORIZONTAL_ALIGNMENT_LEFT, W - 72, 32, Color("#fff7ec"))
+	Lang.write(c, font_reg, Vector2(36, 186), mode["desc"], HORIZONTAL_ALIGNMENT_LEFT, W - 72, 25, Color("#a9cfe8"))
 	c.draw_line(Vector2(36, 210), Vector2(W - 36, 210), Color(1, 1, 1, 0.14), 2.0)
 
 
@@ -803,10 +808,10 @@ func _paint_new_top(c: Control, W: float, line: String, sub: String, col: Color)
 ## 30 minutes), 1st yellow, 2nd dark gray, 3rd dark yellow, the rest light gray.
 func _paint_leaderboard(c: Control, W: float) -> void:
 	var money := "CANDY CANES" if xmas else "SHROOMS"
-	c.draw_string(font_bold, Vector2(40, 80), ("CANDY CANE" if xmas else "SHROOM") + " LEADERBOARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 50,
-		Color("#ff8787") if xmas else Color("#ffb347"))
-	c.draw_string(font_semi, Vector2(40, 132), "Top 10 of everyone  ·  updates every 30 minutes", HORIZONTAL_ALIGNMENT_LEFT, -1, 30,
-		Color("#e9d9ff"))
+	Lang.write(c, font_bold, Vector2(40, 80), ("CANDY CANE" if xmas else "SHROOM") + " LEADERBOARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 50,
+		Color("#ff8787") if xmas else Color("#ffb347"), W - 80.0)
+	Lang.write(c, font_semi, Vector2(40, 132), "Top 10 of everyone  ·  updates every 30 minutes", HORIZONTAL_ALIGNMENT_LEFT, -1, 30,
+		Color("#e9d9ff"), W - 80.0)
 	var rows: Array = playfab.leaderboard if playfab else []
 	if rows.is_empty():
 		var note := "No one yet!"
@@ -818,7 +823,7 @@ func _paint_leaderboard(c: Control, W: float) -> void:
 			note = "Loading..."
 		elif playfab.lb_state == "failed":
 			note = "Couldn't get the leaderboard"
-		c.draw_string(font_bold, Vector2(0, 330), note, HORIZONTAL_ALIGNMENT_CENTER, W, 44, Color("#cbb8f0"))
+		Lang.write(c, font_bold, Vector2(0, 330), note, HORIZONTAL_ALIGNMENT_CENTER, W, 44, Color("#cbb8f0"), W - 80.0)
 	var col_w := (W - 100.0) / 2.0
 	var row_h := 46.0
 	for i in range(mini(rows.size(), 10)):
@@ -831,11 +836,11 @@ func _paint_leaderboard(c: Control, W: float) -> void:
 		c.draw_string(font_bold, Vector2(cx + 6, cy + 29), ordinal(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, ink)
 		c.draw_string(font_semi, Vector2(cx + 66, cy + 29), str(r.get("name", "?")), HORIZONTAL_ALIGNMENT_LEFT, col_w - 190.0, 26, ink)
 		c.draw_string(font_bold, Vector2(cx, cy + 29), str(r.get("value", 0)), HORIZONTAL_ALIGNMENT_RIGHT, col_w - 24.0, 26, ink)
-	c.draw_string(font_semi, Vector2(40, 452), "You: %d %s" % [player.shrooms, money.to_lower()], HORIZONTAL_ALIGNMENT_LEFT, -1, 28,
+	Lang.write(c, font_semi, Vector2(40, 452), "You: %d %s" % [player.shrooms, money.to_lower()], HORIZONTAL_ALIGNMENT_LEFT, -1, 28,
 		Color("#ffd166"))
 	if playfab and playfab.lb_problem != "":
-		c.draw_string(font_reg, Vector2(40, 494), playfab.lb_problem, HORIZONTAL_ALIGNMENT_LEFT, W - 80, 22, Color("#ff8787"))
-	c.draw_string(font_reg, Vector2(0, 526), "Press CLOSE to go back", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"))
+		Lang.write(c, font_reg, Vector2(40, 494), playfab.lb_problem, HORIZONTAL_ALIGNMENT_LEFT, W - 80, 22, Color("#ff8787"))
+	Lang.write(c, font_reg, Vector2(0, 526), "Press CLOSE to go back", HORIZONTAL_ALIGNMENT_RIGHT, W - 40, 22, Color("#9f8cc9"), 460.0)
 
 
 static func rank_color(i: int) -> Color:
@@ -843,6 +848,8 @@ static func rank_color(i: int) -> Color:
 
 
 static func ordinal(n: int) -> String:
+	if Lang.now != "en":
+		return {"es": "%d.º", "ru": "%d", "ja": "%dい"}[Lang.now] % n
 	if n % 100 in [11, 12, 13]:
 		return "%dth" % n
 	return "%d%s" % [n, {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")]

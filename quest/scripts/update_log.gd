@@ -170,7 +170,7 @@ func lines(font: Font, size: int, px: float, max_w: float) -> Array:
 	var out := []
 	if entries.is_empty():
 		var msg := "Loading the update log..." if state in ["", "loading"] else "Can't get the update log right now. Check your internet and open this tab again!"
-		for t in wrap_words(msg, font, size, px, max_w, ""):
+		for t in wrap_words(Lang.t(msg), font, size, px, max_w, ""):
 			out.append([t, "note"])
 		return out
 	var dash := font.get_string_size("-", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * px
@@ -187,7 +187,7 @@ func lines(font: Font, size: int, px: float, max_w: float) -> Array:
 		if not u.has("fixed"):
 			# (the first look, V2.6.0: a line each, then a line under them)
 			for l in u["lines"]:
-				for t in wrap_words("• " + str(l), font, size, px, max_w, "   "):
+				for t in wrap_words("• " + Lang.t(str(l)), font, size, px, max_w, "   "):
 					out.append([t, "item"])
 			out.append([rule, "rule"])
 			continue
@@ -198,7 +198,7 @@ func lines(font: Font, size: int, px: float, max_w: float) -> Array:
 				items = [sec[0] + " nothing yet"]
 			var rows := []
 			for it in items:
-				rows.append_array(wrap_words(sec[0] + ": " + str(it), font, size, px, max_w, "   "))
+				rows.append_array(wrap_words(Lang.t(sec[0]) + ": " + Lang.t(str(it)), font, size, px, max_w, "   "))
 			if sec[1] == "changed":
 				# (a line of dashes after what changed)
 				var last: String = rows[-1]
@@ -211,7 +211,7 @@ func lines(font: Font, size: int, px: float, max_w: float) -> Array:
 				out.append([t, "item"])
 		out.append(["", "gap"])
 		var d := str(u.get("date", ""))
-		out.append([dashed.call(d) if d != "" else rule, "rule"])
+		out.append([dashed.call(Lang.t(d)) if d != "" else rule, "rule"])
 	return out
 
 

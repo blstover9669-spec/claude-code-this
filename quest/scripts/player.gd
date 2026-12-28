@@ -316,6 +316,7 @@ func setup(p_phys: Phys, p_sfx: Sfx, p_fx: FX, p_origin: XROrigin3D, p_camera: X
 	name_tag.double_sided = true
 	name_tag.top_level = true
 	name_tag.layers = BODY_LAYER
+	name_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	body_root.add_child(name_tag)
 	# above your name: your role's nametag when you wear it; under it: your ID
 	role_tag = name_tag.duplicate()

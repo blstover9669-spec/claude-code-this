@@ -173,6 +173,8 @@ func _ready() -> void:
 	elif not web and not _is_shot() and not "--selftest" in args:
 		# (P2) everyone starts over
 		Patch2.start_over()
+	# (P2) the language you picked, or the headset's
+	Lang.start(get_tree(), _picked_language())
 	for a in args:
 		# (pictures) as if these texture files weren't there: --gone=metal,vent
 		if a.begins_with("--gone=") and _is_shot():
@@ -579,6 +581,11 @@ static func _modmenu_keys(x: bool, plat: bool) -> Dictionary:
 
 ## (build 77) Back from the headset sleeping (or the game in the background):
 ## the internet's time is asked again (this game's own clock stopped meanwhile).
+func _exit_tree() -> void:
+	Lang.stop()
+	Lang.tree = null
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		if identity != null and identity.time_known:
@@ -873,18 +880,44 @@ func _loading_tick(dt: float) -> void:
 			loading_spin = null
 
 
+func _picked_language() -> String:
+	for a in args:
+		if a.begins_with("--lang="):
+			return a.substr(7)
+	if "--selftest" in args or _is_shot():
+		return "en"
+	var f := ConfigFile.new()
+	return str(f.get_value("settings", "language", "")) if f.load(profile_path) == OK else ""
+
+
+## (P2) LANGUAGE in SETTINGS: everything changes right away.
+func set_language(l: String) -> void:
+	if l == Lang.now:
+		return
+	Lang.set_to(l)
+	if ui != null:
+		ui.dirty = true
+		ui.labels_dirty = true
+	if settings != null:
+		settings.log_key = ""
+	NewBoards.new_language()
+	if wardrobe != null and wardrobe.active:
+		wardrobe._sign(wardrobe.title.text)
+
+
 func _make_fonts() -> void:
 	var base: FontFile = load("res://data/fonts/Fredoka.ttf")
 	# symbols Fredoka hasn't got (like the Hollow One's badge) come from FreeSans
-	var fallback: Array[Font] = [load("res://data/fonts/FreeSans.ttf")]
-	base.fallbacks = fallback
+	var more: Font = load("res://data/fonts/FreeSans.ttf")
+	base.fallbacks = [load("res://data/fonts/ShroomRound-400.ttf"), more] as Array[Font]
 	# the variable font defaults to Light; the weight axis only takes its numeric OpenType tag
 	var wght := TextServerManager.get_primary_interface().name_to_tag("wght")
 	for pair in [["regular", 400], ["semibold", 600], ["bold", 700]]:
 		var fv := FontVariation.new()
 		fv.base_font = base
 		fv.variation_opentype = {wght: pair[1]}
-		fv.fallbacks = fallback
+		# (P2) our own font: the Russian and Japanese letters, as thick as these
+		fv.fallbacks = [load("res://data/fonts/ShroomRound-%d.ttf" % pair[1]), more] as Array[Font]
 		fonts[pair[0]] = fv
 
 
@@ -2665,6 +2698,7 @@ func _setup_shot() -> void:
 			# count, play or over, --at=seconds into it, --two (up: just the TV;
 			# side: how it looks to someone else in there)
 			mode = "vrsim"
+			identity.finish()
 			Roles.test_owner_id = identity.id
 			Roles.test_owner_name_sha = "bossy".sha256_text()
 			player.pname = "BOSSY"
@@ -3647,6 +3681,9 @@ func _shot_tick() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shot_path)
 		print("saved ", shot_path)
+		if Lang.now != "en" and not Lang.missing.is_empty():
+			# (tools/test/langs.sh: texts there's no translation for)
+			print("LANG_MISSING ", "\t".join(Lang.missing.keys().map(func(q: String) -> String: return q.c_escape())))
 		if "--real" in args:
 			OS.kill(OS.get_process_id()) # (tidying up takes ages without a graphics card)
 		get_tree().quit()

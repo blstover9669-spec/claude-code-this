@@ -36,7 +36,9 @@ extends Node3D
 ## again to close it. It works anywhere, even in the tutorial.
 
 const W := 0.6
-const H := 0.46
+const H := 0.53
+## (P2: longer at the bottom, for LANGUAGE)
+const MID_Y := -0.035
 const BAR_W := 0.3
 const BAR_H := 0.036
 const BAR_X := 0.03
@@ -78,6 +80,11 @@ const SVR_COUNTS := {"textures": 2, "msaa": 4, "shadows": 2, "turn": 3, "fps": 2
 const B_HOLD := 0.5
 const MSAA_NAMES := ["OFF", "2X", "4X", "8X"]
 const TURN_NAMES := ["SNAP", "SMOOTH", "OFF"]
+## (P2) LANGUAGE: four buttons in a row
+const LANG_Y := -0.105
+const LANG_X := -0.099
+const LANG_STEP := 0.109
+const LANG_W := 0.102
 const TAB_W := 0.27
 ## three tabs: narrower, smaller words
 const TAB_W3 := 0.185
@@ -85,9 +92,9 @@ const TAB_H := 0.052
 const TAB_Y := 0.186
 ## the UPDATE LOG: how many lines show, where the first and last are, how
 ## wide they can be, how big the letters are
-const LOG_LINES := 11
+const LOG_LINES := 13
 const LOG_TOP := 0.13
-const LOG_BOTTOM := -0.182
+const LOG_BOTTOM := -0.247
 const LOG_X := -0.272
 const LOG_W := 0.505
 const LOG_PX := 0.00038
@@ -157,6 +164,8 @@ var log_top := 0.0
 var log_key := ""
 var scroll_thumb: MeshInstance3D
 var scrolling := [false, false]
+var lang_buttons := {}
+var lang_touch := ["", ""]
 ## (self-test) presses, thumbsticks and hand positions instead of the controllers
 var fake := {}
 var fake_hands: Array = []
@@ -177,6 +186,10 @@ func from_save() -> void:
 		_apply(i)
 	if main.steamvr:
 		apply_steamvr()
+	# (P2) and the language you picked (it came with your save)
+	var l := str(main.profile.get_value("settings", "language", ""))
+	if l in Lang.LANGS and not "--selftest" in main.args and main.is_inside_tree() and not main._is_shot():
+		main.set_language(l)
 
 
 # ================================================= STEAMVR (SteamVR copy)
@@ -463,6 +476,7 @@ func update(dt: float, now: float) -> void:
 		match tab_name():
 			"SETTINGS":
 				_bars_touch(hi, lp, near_it, now)
+				_lang_touch(hi, lp, near_it)
 			"UPDATE LOG":
 				_scroll_touch(hi, lp, near_it)
 			SVR_TAB:
@@ -499,6 +513,30 @@ func _bars_touch(hi: int, lp: Vector3, near_it: bool, now: float) -> void:
 			main.profile.set_value("settings", b["key"], snappedf(v, 0.01))
 			save_at = now + 0.6
 	touching[hi] = on_bar >= 0
+
+
+## (P2) A hand on one of the languages: everything's in it right away, saved.
+func _lang_touch(hi: int, lp: Vector3, near_it: bool) -> void:
+	var on := ""
+	if near_it and absf(lp.y - LANG_Y) < 0.034:
+		for l in lang_buttons:
+			if absf(lp.x - float(lang_buttons[l]["x"])) < LANG_W * 0.5 + 0.004:
+				on = l
+	if on != "" and on != lang_touch[hi] and on != Lang.now:
+		main.set_language(on)
+		main.profile.set_value("settings", "language", on)
+		main.profile.save(main.profile_path)
+		_show_lang()
+		main.sfx.click(panel.global_position)
+		player.haptic(player.hands[hi], 0.35, 0.03)
+	lang_touch[hi] = on
+
+
+func _show_lang() -> void:
+	for l in lang_buttons:
+		var on: bool = l == Lang.now
+		((lang_buttons[l]["box"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = FILL if on else TRACK
+		(lang_buttons[l]["label"] as Label3D).modulate = PANEL if on else DIM
 
 
 ## A hand on the scroll bar drags the log along.
@@ -765,8 +803,8 @@ func _build() -> void:
 	tab_buttons.clear()
 	pages.clear()
 	log_labels.clear()
-	_box(panel, Vector3(W, H, 0.012), Vector3(0, 0, -0.008), PANEL)
-	_box(panel, Vector3(W + 0.016, H + 0.016, 0.008), Vector3(0, 0, -0.014), Color("#7bdff2"))
+	_box(panel, Vector3(W, H, 0.012), Vector3(0, MID_Y, -0.008), PANEL)
+	_box(panel, Vector3(W + 0.016, H + 0.016, 0.008), Vector3(0, MID_Y, -0.014), Color("#7bdff2"))
 	# the tabs
 	for i in range(built_tabs.size()):
 		var x := _tab_x(i)
@@ -794,8 +832,18 @@ func _build() -> void:
 		bars[i]["fill"] = fill
 		bars[i]["knob"] = knob
 		bars[i]["pct"] = pct
+	# (P2) LANGUAGE: a button each, in their own words
+	_label(sp, "LANGUAGE", 0.0004, Vector3(-0.22, LANG_Y, 0.002), TEXT)
+	lang_buttons = {}
+	for i in range(Lang.LANGS.size()):
+		var x := LANG_X + i * LANG_STEP
+		var bb := _box(sp, Vector3(LANG_W, 0.046, 0.01), Vector3(x, LANG_Y, 0.0), TRACK)
+		var bl := _label(sp, Lang.NAMES[Lang.LANGS[i]], 0.00034, Vector3(x, LANG_Y, 0.007), DIM)
+		bl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		lang_buttons[Lang.LANGS[i]] = {"box": bb, "label": bl, "x": x}
+	_show_lang()
 	# your IDs, a row each: the name, then the ID
-	var id_names := [["Your ID", -0.1], ["PlayFab ID", -0.15]]
+	var id_names := [["Your ID", -0.175], ["PlayFab ID", -0.22]]
 	var id_values: Array = []
 	for row in id_names:
 		var nl := _label(sp, row[0], 0.00042, Vector3(-0.125, row[1], 0.002), DIM)
@@ -811,6 +859,7 @@ func _build() -> void:
 	for i in range(LOG_LINES):
 		var l := _label(lg, "", LOG_PX, Vector3(LOG_X, LOG_TOP - step * i, 0.002), TEXT, _log_font())
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		log_labels.append(l)
 	_box(lg, Vector3(SCROLL_W, SCROLL_TOP - SCROLL_BOTTOM, 0.006), Vector3(SCROLL_X, (SCROLL_TOP + SCROLL_BOTTOM) * 0.5, 0.0), TRACK)
 	scroll_thumb = _box(lg, Vector3(SCROLL_W + 0.008, 1.0, 0.012), Vector3(SCROLL_X, SCROLL_TOP, 0.004), FILL)
@@ -869,4 +918,4 @@ func _build() -> void:
 		dev_note = _label(dp, "", 0.00042, Vector3(0, -0.04, 0.002), DIM)
 		_show_dev()
 	_label(panel, "Tap B or the menu button again to close" if main.steamvr and main.mode == "vr" else "Press the menu button again to close", 0.0004,
-		Vector3(0, -0.212, 0.002), Color("#9f8cc9"))
+		Vector3(0, -0.28, 0.002), Color("#9f8cc9"))

@@ -61,12 +61,12 @@ func _put() -> void:
 ## What broke, and why.
 func _write() -> void:
 	if trying:
-		lines.text = tr("Trying again...")
+		lines.text = "Trying again..."
 		return
 	var out := PackedStringArray()
 	for k in main.services.failed():
-		out.append(tr("%s didn't load") % tr(Services.NAMES[k]).to_upper())
-		out.append(tr("Why: %s") % main.services.why[k])
+		out.append("%s didn't load" % str(Services.NAMES[k]).to_upper())
+		out.append("Why: %s" % main.services.why[k])
 	lines.text = "\n".join(out)
 
 
@@ -172,8 +172,6 @@ func _build() -> void:
 	lines.width = 1420
 	lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lines.line_spacing = 10
-	for l in [title, ghost, lines]:
-		(l as Label3D).auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	for id in BUTTONS:
 		var q: Array = BUTTONS[id]
 		var box := MeshInstance3D.new()

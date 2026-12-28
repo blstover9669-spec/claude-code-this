@@ -319,7 +319,8 @@ func show_panel(what: String, card := "") -> void:
 		var px := 0.00046 if big else 0.0004
 		var wide := (main.fonts["semibold"] as Font).get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 		px = minf(px, (W - 0.05) / maxf(wide, 1.0))
-		_label(t, px, Vector3(0, y, 0.002), Color("#7bed9f") if big else (Color("#ffd43b") if l.contains("%s") else TEXT), main.fonts["bold" if big else "semibold"])
+		var rl: Label3D = _label(t, px, Vector3(0, y, 0.002), Color("#7bed9f") if big else (Color("#ffd43b") if l.contains("%s") else TEXT), main.fonts["bold" if big else "semibold"])
+		rl.set_meta("room", W - 0.05)
 		y -= 0.033
 	buttons = [["ok", "OK", Vector3(-0.13 if what == "warning" else 0.0, -H * 0.5 + 0.05, 0), GREEN]]
 	if what == "warning":
@@ -397,7 +398,7 @@ func _box(size: Vector3, pos: Vector3, col: Color) -> void:
 	panel.add_child(mi)
 
 
-func _label(text: String, px: float, pos: Vector3, col: Color, font: Font) -> void:
+func _label(text: String, px: float, pos: Vector3, col: Color, font: Font) -> Label3D:
 	var l := Label3D.new()
 	l.font = font
 	l.font_size = 64
@@ -408,3 +409,4 @@ func _label(text: String, px: float, pos: Vector3, col: Color, font: Font) -> vo
 	l.position = pos
 	l.layers = Mirror.EYES_ONLY | Horror.VISION
 	panel.add_child(l)
+	return l

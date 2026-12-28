@@ -1028,6 +1028,7 @@ func _new_map_extras() -> void:
 		l.text = ("%s >" if float(s["arrow"]) > 0.0 else "< %s") % s["t"]
 		l.modulate = Color("#fff3d6")
 		l.double_sided = false
+		l.set_meta("room", float(s["w"]))
 		l.pixel_size = minf(0.0040, float(s["w"]) / maxf(font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x, 1.0))
 		add_child(l)
 		var n := Vector3(s["n"][0], s["n"][1], s["n"][2])

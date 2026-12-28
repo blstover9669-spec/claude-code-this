@@ -1,0 +1,3356 @@
+# (P2) The game's texts: English, Spanish, Russian, Japanese, a line each, then
+# an empty line. \n is a new line. {n} is a name (stays as it is), {t} another
+# text from here, {d} a number; {1} {2} {3} say where they go.
+
+# ------------------------------------------------ starting, the one-time news
+LOADING
+CARGANDO
+ЗАГРУЗКА
+ロードちゅう
+
+LOADING...
+CARGANDO...
+ЗАГРУЗКА...
+ロードちゅう...
+
+Loading...
+Cargando...
+Загрузка...
+ロードちゅう...
+
+Map and sounds
+Mapa y sonidos
+Карта и звуки
+マップと おと
+
+Multiplayer service
+Servicio multijugador
+Сетевая игра
+マルチプレイ サービス
+
+Leaderboard service
+Servicio de clasificación
+Таблица лидеров
+ランキング サービス
+
+MULTIPLAYER SERVICE
+SERVICIO MULTIJUGADOR
+СЕТЕВАЯ ИГРА
+マルチプレイ サービス
+
+LEADERBOARD SERVICE
+SERVICIO DE CLASIFICACIÓN
+ТАБЛИЦА ЛИДЕРОВ
+ランキング サービス
+
+{t} didn't load
+{1} no cargó
+{1}: не загрузилось
+{1}が ロードできませんでした
+
+Why: {t}
+Motivo: {1}
+Почему: {1}
+りゆう: {1}
+
+no answer after {d} seconds
+sin respuesta en {1} segundos
+нет ответа {1} секунд
+{1}びょう まっても へんじが ありません
+
+it needs PlayFab
+necesita PlayFab
+нужен PlayFab
+PlayFabが ひつようです
+
+no connection
+sin conexión
+нет связи
+つながりません
+
+no internet
+sin internet
+нет интернета
+インターネットが ありません
+
+connection lost
+se perdió la conexión
+связь пропала
+せつぞくが きれました
+
+secure connection failed
+falló la conexión segura
+защищённая связь не удалась
+あんぜんな せつぞくが できません
+
+timed out
+tardó demasiado
+слишком долго
+じかんぎれです
+
+no answer
+sin respuesta
+нет ответа
+へんじが ありません
+
+unreadable answer
+respuesta ilegible
+ответ не читается
+へんじが よめません
+
+error {d}
+error {1}
+ошибка {1}
+エラー {1}
+
+request error {d}
+error de solicitud {1}
+ошибка запроса {1}
+リクエスト エラー {1}
+
+TRY AGAIN
+REINTENTAR
+ЕЩЁ РАЗ
+もういちど
+
+PLAY OFFLINE
+JUGAR SIN INTERNET
+ИГРАТЬ БЕЗ СЕТИ
+オフラインで あそぶ
+
+Trying again...
+Reintentando...
+Пробуем ещё раз...
+もういちど やっています...
+
+Your save has been reset\ndue to Claude's new computer update.\n\nOur APK key was lost,\nand then we renewed it.
+Tu partida se ha reiniciado\npor la nueva computadora de Claude.\n\nLa clave de nuestro APK se perdió,\ny luego la renovamos.
+Твоё сохранение сброшено:\nу Claude новый компьютер.\n\nКлюч нашего APK потерялся,\nи мы сделали новый.
+Claudeが あたらしい コンピューターに\nなったので、セーブが リセットされました。\n\nAPKの キーを なくしてしまい、\nあたらしい キーに しました。
+
+OK
+OK
+ОК
+OK
+
+Give me a second...
+Dame un segundo...
+Дай мне секунду...
+ちょっと まってね...
+
+cannot put gibberish in name
+no puedes poner un nombre sin sentido
+нельзя писать абракадабру в имени
+でたらめな なまえは つかえません
+
+# ---------------------------------------------------------------- the modes
+TAG
+LAS TRAES
+САЛКИ
+おにごっこ
+
+SPORE TAG
+ESPORAS
+СПОРЫ
+ほうし おにごっこ
+
+ORB RUSH
+CAZA DE ORBES
+ОХОТА НА ОРБЫ
+オーブ ラッシュ
+
+LAVA RISE
+SUBE LA LAVA
+ЛАВА РАСТЁТ
+ようがん ライズ
+
+COMBINED
+TODO JUNTO
+ВСЁ СРАЗУ
+ぜんぶ まとめて
+
+SWORD FIGHT
+DUELO DE ESPADAS
+БОЙ НА МЕЧАХ
+ソード バトル
+
+HORROR
+TERROR
+ХОРРОР
+ホラー
+
+One fuzzling is IT. Touch someone to pass it on. Least time as IT wins!
+Uno la trae. Toca a alguien para pasarla. ¡Gana quien la tenga menos tiempo!
+Один водит. Коснись другого, чтобы водил он. Кто водил меньше всех, победил!
+ひとりが おに。タッチで こうたい。おにの じかんが みじかい ひとの かち!
+
+Spores spread on touch. Stay clean until the timer runs out!
+Las esporas se contagian al tocar. ¡Sigue limpio hasta que acabe el tiempo!
+Споры передаются касанием. Останься чистым до конца времени!
+ほうしは タッチで うつる。じかんまで きれいな ままで いよう!
+
+Grab the glowing orbs scattered over the islands. Most orbs wins!
+Agarra los orbes brillantes de las islas. ¡Gana quien tenga más!
+Собирай светящиеся орбы на островах. Больше всех орбов: победа!
+しまに ある ひかる オーブを あつめよう。いちばん おおい ひとの かち!
+
+The lava is rising! Climb high and be the last one standing.
+¡La lava sube! Trepa alto y sé el último en pie.
+Лава поднимается! Лезь выше и останься последним.
+ようがんが あがってくる! たかく のぼって さいごまで のこれ!
+
+Everything at once! Rising lava, orbs, spores, and someone is IT. Survive with the most orbs!
+¡Todo a la vez! Lava, orbes, esporas y alguien la trae. ¡Sobrevive con más orbes!
+Всё сразу! Лава, орбы, споры, и кто-то водит. Выживи и собери больше орбов!
+ぜんぶ いっしょ! ようがん、オーブ、ほうし、おに。オーブを あつめて いきのこれ!
+
+Everyone gets 150 health and a sword. Swing hard for a crit! Last one standing wins!
+Todos tienen 150 de vida y una espada. ¡Golpea fuerte! ¡Gana el último en pie!
+У всех 150 здоровья и меч. Бей сильно: будет крит! Последний побеждает!
+みんな たいりょく 150と ソード。つよく ふると クリティカル! さいごの ひとりが かち!
+
+Pitch dark! The blind monster sees fuzzes and taps. Tagged? You're a monster!
+¡Oscuridad total! El monstruo ciego oye tus pasos. ¿Te tocó? ¡Eres un monstruo!
+Полная тьма! Слепой монстр слышит шаги. Поймали? Ты тоже монстр!
+まっくら! めの みえない モンスターは おとが わかる。つかまると きみも モンスター!
+
+EASY
+FÁCIL
+ЛЕГКО
+かんたん
+
+NORMAL
+NORMAL
+НОРМАЛЬНО
+ふつう
+
+HARD
+DIFÍCIL
+ТРУДНО
+むずかしい
+
+HARD: longer rounds, faster lava, sky stairs!
+DIFÍCIL: ¡rondas largas, lava rápida y escaleras al cielo!
+ТРУДНО: дольше раунды, быстрее лава, лестница в небо!
+むずかしい: ながい ラウンド、はやい ようがん、そらの かいだん!
+
+FREE PLAY
+JUEGO LIBRE
+СВОБОДНАЯ ИГРА
+フリープレイ
+
+GET READY
+¡LISTOS!
+ПРИГОТОВЬСЯ
+よーい
+
+GET READY… {d}
+¡LISTOS! {1}
+ПРИГОТОВЬСЯ… {1}
+よーい… {1}
+
+ROUND OVER
+FIN DE LA RONDA
+РАУНД ОКОНЧЕН
+ラウンド しゅうりょう
+
+Next round in {d}…
+Siguiente ronda en {1}…
+Новый раунд через {1}…
+つぎの ラウンドまで {1}…
+
+Punch START on the console to begin a round
+Golpea EMPEZAR en la consola para jugar una ronda
+Ударь СТАРТ на пульте, чтобы начать раунд
+スタートボタンを パンチして はじめよう
+
+Click START on the console!
+¡Haz clic en EMPEZAR en la consola!
+Нажми СТАРТ на пульте!
+スタートボタンを クリックしよう!
+
+Punch START to play!
+¡Golpea EMPEZAR para jugar!
+Ударь СТАРТ, чтобы играть!
+スタートを パンチして あそぼう!
+
+YOU'RE IT!
+¡TÚ LA TRAES!
+ТЫ ВОДИШЬ!
+きみが おに!
+
+YOU are IT
+TÚ la traes
+ТЫ водишь
+きみが おに
+
+{n} is IT
+{1} la trae
+{1} водит
+{1}が おに
+
+{n} is IT now
+Ahora {1} la trae
+Теперь водит {1}
+{1}が おにに なった
+
+{n} is IT — RUN!
+{1} la trae: ¡CORRE!
+{1} водит: БЕГИ!
+{1}が おに! にげろ!
+
+{n} has spores — RUN!
+{1} tiene esporas: ¡CORRE!
+У {1} споры: БЕГИ!
+{1}に ほうし! にげろ!
+
+{n} starts as IT
+{1} empieza con las traes
+Первым водит {1}
+さいしょの おには {1}
+
+{n} starts spored
+{1} empieza con esporas
+Споры сначала у {1}
+{1}に ほうしが ついた
+
+YOU HAVE SPORES!
+¡TIENES ESPORAS!
+У ТЕБЯ СПОРЫ!
+きみに ほうし!
+
+EVERYTHING AT ONCE!
+¡TODO A LA VEZ!
+ВСЁ СРАЗУ!
+ぜんぶ いっしょ!
+
+{n} carries the spores
+{1} lleva las esporas
+Споры у {1}
+{1}が ほうしを もっている
+
+YOU'RE THE MONSTER!
+¡ERES EL MONSTRUO!
+ТЫ МОНСТР!
+きみが モンスター!
+
+{n} is the MONSTER — HIDE!
+{1} es el MONSTRUO: ¡ESCÓNDETE!
+{1} МОНСТР: ПРЯЧЬСЯ!
+{1}が モンスター! かくれろ!
+
+{n} is the monster
+{1} es el monstruo
+{1} теперь монстр
+{1}が モンスター
+
+GRAB THE ORBS!
+¡AGARRA LOS ORBES!
+СОБИРАЙ ОРБЫ!
+オーブを あつめろ!
+
+Grab the orbs!
+¡Agarra los orbes!
+Собирай орбы!
+オーブを あつめろ!
+
+THE LAVA IS RISING!
+¡LA LAVA SUBE!
+ЛАВА ПОДНИМАЕТСЯ!
+ようがんが あがってくる!
+
+SWORDS OUT! Last one standing wins!
+¡ESPADAS! ¡Gana el último en pie!
+МЕЧИ В РУКИ! Последний побеждает!
+ソードを かまえろ! さいごの ひとりが かち!
+
+YOU WIN!
+¡GANASTE!
+ПОБЕДА!
+きみの かち!
+
+{n} WINS!
+¡GANA {1}!
+ПОБЕЖДАЕТ {1}!
+{1}の かち!
+
+you survived the lava!
+¡sobreviviste a la lava!
+ты спасся от лавы!
+ようがんから いきのこった!
+
+you survived COMBINED!
+¡sobreviviste a TODO JUNTO!
+ты прошёл ВСЁ СРАЗУ!
+ぜんぶ まとめてで いきのこった!
+
+you won the sword fight!
+¡ganaste el duelo de espadas!
+ты выиграл бой на мечах!
+ソード バトルに かった!
+
+{d}s IT
+{1} s con las traes
+водил {1} с
+おに {1}びょう
+
+spored {d}
+con esporas {1}
+споры {1}
+ほうし {1}
+
+CLEAN!
+¡LIMPIO!
+ЧИСТО!
+きれい!
+
+caught {d}
+atrapado {1}
+пойман {1}
+つかまった {1}
+
+SURVIVED!
+¡SOBREVIVIÓ!
+СПАССЯ!
+いきのこり!
+
+SURVIVED
+SOBREVIVIÓ
+СПАССЯ
+いきのこり
+
+{d} orbs
+{1} orbes
+орбов: {1}
+オーブ {1}
+
+{d} HP
+{1} HP
+{1} HP
+HP {1}
+
+poofed {d}
+¡puf! {1}
+пуф {1}
+ポン! {1}
+
+melted {d}
+derretido {1}
+расплавлен {1}
+とけた {1}
+
+frozen {d}
+congelado {1}
+замёрз {1}
+こおった {1}
+
+fell {d}
+cayó {1}
+упал {1}
+おちた {1}
+
+Time! The clean ones win.
+¡Tiempo! Ganan los limpios.
+Время! Победили чистые.
+タイムアップ! きれいな ひとの かち。
+
+Time! Survivors win.
+¡Tiempo! Ganan los sobrevivientes.
+Время! Победили выжившие.
+タイムアップ! いきのこりの かち。
+
+Time!
+¡Tiempo!
+Время!
+タイムアップ!
+
+NEED {d} MORE PLAYERS
+FALTAN {1} JUGADORES
+НУЖНО ЕЩЁ ИГРОКОВ: {1}
+あと {1}にん ひつよう
+
+NEED {d} MORE PLAYER
+FALTA {1} JUGADOR
+НУЖЕН ЕЩЁ {1} ИГРОК
+あと {1}にん ひつよう
+
+Everyone's a monster!
+¡Todos son monstruos!
+Все стали монстрами!
+みんな モンスター!
+
+Everyone got spored!
+¡Todos tienen esporas!
+Споры у всех!
+みんな ほうしだらけ!
+
+{n} is the last one standing!
+¡{1} es el último en pie!
+{1} остаётся последним!
+{1}が さいごの ひとり!
+
+Everyone melted!
+¡Todos se derritieron!
+Все расплавились!
+みんな とけた!
+
+Everyone fell!
+¡Todos se cayeron!
+Все упали!
+みんな おちた!
+
+The spores are gone! The clean ones win.
+¡No quedan esporas! Ganan los limpios.
+Спор больше нет! Победили чистые.
+ほうしが きえた! きれいな ひとの かち。
+
+The monsters are gone! Survivors win.
+¡No quedan monstruos! Ganan los sobrevivientes.
+Монстров больше нет! Победили выжившие.
+モンスターが きえた! いきのこりの かち。
+
+Tagged {n}!
+¡Tocaste a {1}!
+Есть! Водит {1}
+{1}に タッチ!
+
+3 tags!
+¡3 toques!
+3 касания!
+タッチ 3かい!
+
+{n} tagged {n}
+{1} tocó a {2}
+Водил {1}, теперь {2}
+{1}が {2}に タッチ
+
+SPORED! -{d} orbs
+¡ESPORAS! -{1} orbes
+СПОРЫ! -{1} орбов
+ほうし! オーブ -{1}
+
+SPORED! Go get them!
+¡TIENES ESPORAS! ¡A por ellos!
+СПОРЫ! Лови остальных!
+ほうしが ついた! みんなに うつせ!
+
+Spored {n}!
+¡Llenaste de esporas a {1}!
+Споры теперь у {1}!
+{1}に ほうしを つけた!
+
+3 spores!
+¡3 con esporas!
+3 со спорами!
+ほうし 3にん!
+
+{n} spored {n} ({d} left)
+{1} contagió a {2} (quedan {3})
+{1}: споры у {2} (осталось {3})
+{1}が {2}に ほうし (のこり {3})
+
+CAUGHT! You're a monster now!
+¡ATRAPADO! ¡Ahora eres un monstruo!
+ПОЙМАЛИ! Теперь ты монстр!
+つかまった! きみも モンスター!
+
+Caught {n}!
+¡Atrapaste a {1}!
+Есть! Пойман игрок {1}!
+{1}を つかまえた!
+
+3 caught!
+¡3 atrapados!
+Поймано 3!
+3にん つかまえた!
+
+{n} caught {n} ({d} left)
+{1} atrapó a {2} (quedan {3})
+{1} ловит {2} (осталось {3})
+{1}が {2}を つかまえた (のこり {3})
+
+{n} spored IT, {n} is IT now
+{1} contagió al que la trae; ahora {2} la trae
+{1} заражает водящего, теперь водит {2}
+{1}が おにに ほうし、{2}が おに
+
+CRIT! -{d}
+¡CRÍTICO! -{1}
+КРИТ! -{1}
+クリティカル! -{1}
+
+OUCH! -{d}
+¡AY! -{1}
+АЙ! -{1}
+いたい! -{1}
+
+CRIT! {n} -{d}
+¡CRÍTICO! {1} -{2}
+КРИТ! {1} -{2}
+クリティカル! {1} -{2}
+
+Hit {n} -{d}
+Golpe a {1} -{2}
+Удар! {1} -{2}
+ヒット! {1} -{2}
+
+YOU MELTED! Spectating…
+¡TE DERRETISTE! Mirando…
+ТЫ РАСПЛАВИЛСЯ! Смотришь…
+とけちゃった! かんせんちゅう…
+
+YOU FROZE! Spectating…
+¡TE CONGELASTE! Mirando…
+ТЫ ЗАМЁРЗ! Смотришь…
+こおっちゃった! かんせんちゅう…
+
+YOU GOT POOFED! Spectating…
+¡PUF! Mirando…
+ПУФ! Смотришь…
+ポン! かんせんちゅう…
+
+YOU FELL! Spectating…
+¡TE CAÍSTE! Mirando…
+ТЫ УПАЛ! Смотришь…
+おちちゃった! かんせんちゅう…
+
+{n} melted!
+¡{1} se derritió!
+{1} плавится!
+{1}が とけた!
+
+{n} froze!
+¡{1} se congeló!
+{1} замерзает!
+{1}が こおった!
+
+{n} got poofed!
+¡{1} hizo puf!
+{1}: пуф!
+{1}が ポン!
+
+{n} fell off!
+¡{1} se cayó!
+{1} падает!
+{1}が おちた!
+
++1 ORB  ({d})
++1 ORBE  ({1})
++1 ОРБ  ({1})
+オーブ +1  ({1})
+
+FUZZ DETECTED!
+¡FUZZ DETECTADO!
+НАЙДЕН ФАЗЗ!
+ファズ はっけん!
+
+No ground below your hand!
+¡No hay suelo bajo tu mano!
+Под рукой нет земли!
+ての したに じめんが ないよ!
+
+Place fuzz detectors: press R
+Pon detectores de fuzz: pulsa R
+Ставь детекторы фаззов: нажми R
+ファズたんちきを おく: Rキー
+
+Place fuzz detectors: RIGHT TRIGGER
+Pon detectores de fuzz: GATILLO DERECHO
+Ставь детекторы фаззов: ПРАВЫЙ КУРОК
+ファズたんちきを おく: みぎトリガー
+
+# ------------------------------------------------- the watch, the scoreboard
+ERROR
+ERROR
+ОШИБКА
+エラー
+
+POOFED
+¡PUF!
+ПУФ
+ポン!
+
+OUT
+FUERA
+ВЫБЫЛ
+アウト
+
+HP {d}
+HP {1}
+HP {1}
+HP {1}
+
+YOU FELL
+TE CAÍSTE
+УПАЛ
+おちた
+
+SAFE
+A SALVO
+СВОБОДЕН
+セーフ
+
+SPORED
+CON ESPORAS
+СПОРЫ
+ほうし
+
+CLEAN
+LIMPIO
+ЧИСТО
+きれい
+
+MONSTER
+MONSTRUO
+МОНСТР
+モンスター
+
+SURVIVOR
+SOBREVIVIENTE
+ВЫЖИВШИЙ
+いきのこり
+
+ORBS {d}
+ORBES {1}
+ОРБЫ {1}
+オーブ {1}
+
+SPORED · {d}
+CON ESPORAS · {1}
+СПОРЫ · {1}
+ほうし · {1}
+
+FELL
+CAÍSTE
+УПАЛ
+おちた
+
+MELTED
+DERRETIDO
+РАСПЛАВЛЕН
+とけた
+
+ALIVE
+VIVO
+ЖИВ
+いきてる
+
+IT
+LA TRAE
+ВОДИТ
+おに
+
+MODE
+MODO
+РЕЖИМ
+モード
+
+START
+EMPEZAR
+СТАРТ
+スタート
+
+STOP
+PARAR
+СТОП
+ストップ
+
+BOTS {d}
+BOTS {1}
+БОТЫ {1}
+ボット {1}
+
+{d} BOTS
+{1} BOTS
+БОТОВ: {1}
+ボット {1}にん
+
+WARDROBE
+ARMARIO
+ГАРДЕРОБ
+ワードローブ
+
+SMOOTH TURN
+GIRO SUAVE
+ПЛАВНО
+なめらか
+
+SNAP TURN
+GIRO A SALTOS
+РЫВКАМИ
+カクッと
+
+NO TURN
+SIN GIRO
+БЕЗ ПОВОРОТА
+まわらない
+
+SNAP TURN ON
+GIRO A SALTOS: SÍ
+ПОВОРОТ РЫВКАМИ ВКЛ
+カクッと まわる オン
+
+SNAP TURN OFF
+GIRO A SALTOS: NO
+ПОВОРОТ РЫВКАМИ ВЫКЛ
+カクッと まわる オフ
+
+CLOSE
+CERRAR
+ЗАКРЫТЬ
+とじる
+
+LEADERBOARDS
+CLASIFICACIÓN
+ЛИДЕРЫ
+ランキング
+
+SHROOM LEADERBOARD
+CLASIFICACIÓN DE HONGOS
+ЛИДЕРЫ ПО ГРИБАМ
+キノコ ランキング
+
+CANDY CANE LEADERBOARD
+CLASIFICACIÓN DE BASTONES
+ЛИДЕРЫ ПО КАРАМЕЛЬКАМ
+キャンディケイン ランキング
+
+Top 10 of everyone  ·  updates every 30 minutes
+Los 10 mejores  ·  cambia cada 30 minutos
+10 лучших  ·  обновляется каждые 30 минут
+トップ10  ·  30ぷんごとに こうしん
+
+No one yet!
+¡Nadie todavía!
+Пока никого!
+まだ だれも いません!
+
+No leaderboard in this copy
+Esta copia no tiene clasificación
+В этой копии нет таблицы
+この バージョンには ランキングが ありません
+
+Signing in to PlayFab...
+Entrando a PlayFab...
+Входим в PlayFab...
+PlayFabに サインインちゅう...
+
+Can't reach PlayFab right now
+No se puede llegar a PlayFab ahora
+PlayFab сейчас недоступен
+いま PlayFabに つながりません
+
+Couldn't get the leaderboard
+No se pudo cargar la clasificación
+Не удалось загрузить таблицу
+ランキングが とれませんでした
+
+You: {d} {t}
+Tú: {1} {2}
+У тебя {2}: {1}
+きみ: {2} {1}
+
+shrooms
+hongos
+грибов
+キノコ
+
+candy canes
+bastones de caramelo
+карамелек
+キャンディケイン
+
+Shrooms
+hongos
+грибов
+キノコ
+
+Candy Canes
+bastones de caramelo
+карамелек
+キャンディケイン
+
+Press CLOSE to go back
+Pulsa CERRAR para volver
+Нажми ЗАКРЫТЬ, чтобы вернуться
+とじるを おすと もどります
+
+{d} of {d} still clean
+{1} de {2} siguen limpios
+чистых: {1} из {2}
+きれいな ひと {2}にんちゅう {1}にん
+
+You have {d} orbs
+Tienes {1} orbes
+У тебя орбов: {1}
+オーブ {1}こ
+
+{d} standing · {d} clean · lava {d}m
+{1} en pie · {2} limpios · lava {3} m
+живы {1} · чистых {2} · лава {3} м
+のこり {1} · きれい {2} · ようがん {3}m
+
+{d} still standing · lava {d}m
+{1} en pie · lava {2} m
+живы {1} · лава {2} м
+のこり {1}にん · ようがん {2}m
+
+Push off with your hands · let go to fling!
+Empuja con las manos · ¡suelta para lanzarte!
+Отталкивайся руками · отпусти, чтобы взлететь!
+てで おして すすむ · はなすと とぶ!
+
+Only the host can change the round
+Solo el anfitrión puede cambiar la ronda
+Раунд меняет только хозяин комнаты
+ラウンドを かえられるのは ホストだけ
+
+# ---------------------------------------------------- the first steps (tutorial)
+NAME
+NOMBRE
+ИМЯ
+なまえ
+
+DEL
+BORRAR
+СТЕР.
+けす
+
+ENTER
+ENTRAR
+ВВОД
+けってい
+
+PICK YOUR COLOR
+ELIGE TU COLOR
+ВЫБЕРИ СВОЙ ЦВЕТ
+いろを えらぼう
+
+CONTINUE TUTORIAL
+SEGUIR CON EL TUTORIAL
+ПРОДОЛЖИТЬ ОБУЧЕНИЕ
+チュートリアルを つづける
+
+SKIP TUTORIAL
+SALTAR EL TUTORIAL
+ПРОПУСТИТЬ ОБУЧЕНИЕ
+チュートリアルを とばす
+
+LESSON {d} OF {d}
+LECCIÓN {1} DE {2}
+УРОК {1} ИЗ {2}
+レッスン {1} / {2}
+
+SKIP LESSON
+SALTAR LECCIÓN
+ПРОПУСТИТЬ УРОК
+レッスンを とばす
+
+MOVE
+MOVERSE
+ХОДЬБА
+うごく
+
+PUSH the grass with your hands to move.\nGo to the glowing ring!
+EMPUJA el pasto con las manos para moverte.\n¡Ve al anillo brillante!
+ТОЛКАЙ траву руками, чтобы двигаться.\nИди к светящемуся кольцу!
+くさを てで おして うごこう。\nひかる わまで いこう!
+
+Walk with W A S D.\nGo to the glowing ring!
+Camina con W A S D.\n¡Ve al anillo brillante!
+Ходи на W A S D.\nИди к светящемуся кольцу!
+W A S Dで あるこう。\nひかる わまで いこう!
+
+Push the grass to go!
+¡Empuja el pasto para avanzar!
+Толкай траву, чтобы идти!
+くさを おして すすもう!
+
+JUMP
+SALTAR
+ПРЫЖОК
+ジャンプ
+
+Push DOWN on the grass, then let go and\nswing your arms UP. Jump onto the step!
+Empuja el pasto hacia ABAJO, suelta y\nsube los brazos. ¡Salta al escalón!
+Толкни траву ВНИЗ, отпусти и\nвзмахни руками ВВЕРХ. Прыгни на ступеньку!
+くさを したに おして、はなして、\nうでを うえに ふろう。だんに ジャンプ!
+
+Press SPACE to jump.\nJump onto the step!
+Pulsa ESPACIO para saltar.\n¡Salta al escalón!
+Нажми ПРОБЕЛ, чтобы прыгнуть.\nПрыгни на ступеньку!
+スペースキーで ジャンプ。\nだんに とびのろう!
+
+Push down, then UP!
+¡Empuja abajo y luego ARRIBA!
+Толкни вниз, потом ВВЕРХ!
+したに おして、うえに!
+
+CLIMB
+TREPAR
+ЛАЗАНЬЕ
+のぼる
+
+GRAB the wall and pull yourself up,\none hand over the other!
+¡AGARRA la pared y sube,\nuna mano sobre la otra!
+ХВАТАЙСЯ за стену и лезь вверх,\nрука за рукой!
+かべを つかんで、\nかわりばんこに のぼろう!
+
+Walk into the wall\nto climb up it!
+¡Camina contra la pared\npara trepar!
+Иди прямо на стену,\nчтобы залезть!
+かべに むかって あるくと\nのぼれるよ!
+
+Pull, pull, pull!
+¡Jala, jala, jala!
+Тяни, тяни, тяни!
+ひっぱれ、ひっぱれ!
+
+BOUNCE
+REBOTAR
+ОТСКОК
+バウンド
+
+SLAP the pink mushroom to bounce\nup high. Bounce onto the ledge!
+GOLPEA el hongo rosa para rebotar\nbien alto. ¡Rebota hasta la repisa!
+ХЛОПНИ по розовому грибу,\nчтобы подлететь. Запрыгни на уступ!
+ピンクの キノコを たたくと\nたかく とぶよ。うえまで とぼう!
+
+Jump onto the pink mushroom to bounce.\nBounce onto the ledge!
+Salta al hongo rosa para rebotar.\n¡Rebota hasta la repisa!
+Прыгни на розовый гриб.\nЗапрыгни на уступ!
+ピンクの キノコに のって とぼう。\nうえまで とぼう!
+
+Slap it! BOING!
+¡Golpéalo! ¡BOING!
+Хлопни! БОИНГ!
+たたいて! ボヨーン!
+
+SWING
+COLUMPIARSE
+КАЧЕЛИ
+スイング
+
+Hold GRIP on the rope and swing over the\ngoo. Let go over the far side!
+Mantén GRIP en la cuerda y cruza la\nbaba. ¡Suelta al otro lado!
+Держи GRIP на верёвке и качнись над\nслизью. Отпусти на той стороне!
+ロープで GRIPを おしたまま、\nネバネバを こえよう。むこうで はなして!
+
+Run and JUMP over the goo\nto the far side!
+¡Corre y SALTA la baba\nhasta el otro lado!
+Разбегись и ПЕРЕПРЫГНИ слизь\nна ту сторону!
+はしって ジャンプで\nネバネバを こえよう!
+
+Grab, swing, let go!
+¡Agarra, columpia, suelta!
+Хватай, качайся, отпускай!
+つかんで、ゆれて、はなす!
+
+Nice!
+¡Bien!
+Класс!
+いいね!
+
+Great job!
+¡Buen trabajo!
+Молодец!
+よくできました!
+
+Awesome!
+¡Genial!
+Супер!
+すごい!
+
+You got it!
+¡Lo lograste!
+Получилось!
+できたね!
+
+Wow!
+¡Guau!
+Ух ты!
+わあ!
+
+Oops! Try again!
+¡Uy! ¡Otra vez!
+Ой! Ещё раз!
+おっと! もういちど!
+
+Hi! I'm Sprout!
+¡Hola! ¡Soy Sprout!
+Привет! Я Спраут!
+やあ! スプラウトだよ!
+
+Now pick your look!
+¡Ahora elige tu estilo!
+Теперь выбери свой вид!
+つぎは みためを えらぼう!
+
+Press START!
+¡Pulsa EMPEZAR!
+Нажми СТАРТ!
+スタートを おしてね!
+
+Press START
+Pulsa EMPEZAR
+Нажми СТАРТ
+スタートを おしてね
+
+Bye! Have fun!
+¡Adiós! ¡Diviértete!
+Пока! Веселись!
+バイバイ! たのしんでね!
+
+Click WARDROBE to open it and change your cosmetics, colors or name
+Haz clic en ARMARIO para cambiar tus cosméticos, colores o nombre
+Нажми ГАРДЕРОБ, чтобы сменить вещи, цвет или имя
+ワードローブを クリックして、アイテム、いろ、なまえを かえよう
+
+Type your name, then press ENTER
+Escribe tu nombre y pulsa ENTRAR
+Напиши имя и нажми ВВОД
+なまえを いれて、けっていを おしてね
+
+Type a name first!
+¡Primero escribe un nombre!
+Сначала напиши имя!
+さきに なまえを いれてね!
+
+# ------------------------------------------------------------- the wardrobe
+WHAT'S YOUR NAME?
+¿CÓMO TE LLAMAS?
+КАК ТЕБЯ ЗОВУТ?
+なまえは?
+
+CHANGE YOUR NAME
+CAMBIA TU NOMBRE
+СМЕНИ ИМЯ
+なまえを かえる
+
+Punch the keys · ENTER when done
+Golpea las teclas · ENTRAR al terminar
+Бей по клавишам · ВВОД в конце
+キーを パンチ · おわったら けってい
+
+Your Id: {n}
+Tu Id: {1}
+Твой Id: {1}
+きみの Id: {1}
+
+COLOR
+COLOR
+ЦВЕТ
+いろ
+
+COSMETICS
+COSMÉTICOS
+ВЕЩИ
+アイテム
+
+EXIT
+SALIR
+ВЫХОД
+でる
+
+TERMS OF SERVICE
+REGLAS DE USO
+УСЛОВИЯ ИГРЫ
+りようきやく
+
+GAME
+JUEGO
+ИГРА
+ゲーム
+
+MULTIPLAYER
+MULTIJUGADOR
+СЕТЕВАЯ ИГРА
+マルチプレイ
+
+I AGREE
+ACEPTO
+СОГЛАСЕН
+どういする
+
+I AGREE ({d})
+ACEPTO ({1})
+СОГЛАСЕН ({1})
+どういする ({1})
+
+BACK
+VOLVER
+НАЗАД
+もどる
+
+< BACK
+< VOLVER
+< НАЗАД
+< もどる
+
+HATS
+GORROS
+ШАПКИ
+ぼうし
+
+BADGES
+INSIGNIAS
+ЗНАЧКИ
+バッジ
+
+NAMETAGS
+ETIQUETAS
+ТАБЛИЧКИ
+ネームタグ
+
+CHRISTMAS HAT
+GORRO DE NAVIDAD
+НОВОГОДНЯЯ ШАПКА
+クリスマスの ぼうし
+
+CANDY CANE
+BASTÓN DE CARAMELO
+КАРАМЕЛЬНАЯ ТРОСТЬ
+キャンディケイン
+
+CHRISTMAS BADGE
+INSIGNIA DE NAVIDAD
+НОВОГОДНИЙ ЗНАЧОК
+クリスマスバッジ
+
+OWNER BADGE
+INSIGNIA OWNER
+ЗНАЧОК OWNER
+OWNERバッジ
+
+OG BADGE
+INSIGNIA OG
+ЗНАЧОК OG
+OGバッジ
+
+ROLE BADGE
+INSIGNIA DE ROL
+ЗНАЧОК РОЛИ
+ロールバッジ
+
+NAMETAG
+ETIQUETA
+ТАБЛИЧКА
+ネームタグ
+
+SHARK FIN
+ALETA DE TIBURÓN
+АКУЛИЙ ПЛАВНИК
+サメの ヒレ
+
+GIFT BOX
+CAJA DE REGALO
+ПОДАРОЧНАЯ КОРОБКА
+プレゼントばこ
+
+{n} CAP
+GORRA {1}
+КЕПКА {1}
+{1}キャップ
+
+EQUIPPED
+PUESTO
+НАДЕТО
+つけてる
+
+EQUIP
+PONER
+НАДЕТЬ
+つける
+
+LOCKED
+CERRADO
+ЗАКРЫТО
+ロック
+
+FREE
+GRATIS
+БЕСПЛАТНО
+ただ
+
+Buy {d}
+Comprar {1}
+Купить {1}
+かう {1}
+
+Nothing here yet
+Aún no hay nada
+Пока пусто
+まだ なにも ないよ
+
+You have {d} {t}
+Tienes {1} {2}
+У тебя {2}: {1}
+{2} {1}こ
+
+NAMETAG ON
+ETIQUETA PUESTA
+ТАБЛИЧКА ВКЛ
+ネームタグ オン
+
+NAMETAG OFF
+ETIQUETA QUITADA
+ТАБЛИЧКА ВЫКЛ
+ネームタグ オフ
+
+You're pitch black now...
+Ahora eres todo negro...
+Теперь ты чёрный-чёрный...
+まっくろに なった...
+
+Your color is back
+Tu color volvió
+Твой цвет вернулся
+いろが もどったよ
+
+Hold the pill to get it
+Mantén el botón para obtenerlo
+Держи кнопку, чтобы получить
+ボタンを おしつづけてね
+
+Trying on the {t}
+Probando: {1}
+Примеряем: {1}
+しちゃく: {1}
+
+You need {d} more {t}
+Te faltan {1} {2}
+Нужно ещё {2}: {1}
+{2}が あと {1}こ いるよ
+
+You got the {t}!
+¡Tienes: {1}!
+Получено: {1}!
+{1}を てにいれた!
+
+PICK A COLOR
+ELIGE UN COLOR
+ВЫБЕРИ ЦВЕТ
+いろを えらぼう
+
+Take off the badge to change color
+Quítate la insignia para cambiar de color
+Сними значок, чтобы сменить цвет
+バッジを はずすと いろを かえられるよ
+
+Take off the badge first
+Quítate la insignia primero
+Сначала сними значок
+さきに バッジを はずしてね
+
+Where to change name
+Aquí cambias el nombre
+Здесь меняют имя
+なまえは ここ
+
+Where to change color
+Aquí cambias el color
+Здесь меняют цвет
+いろは ここ
+
+Where to put stuff on
+Aquí te pones cosas
+Здесь надевают вещи
+アイテムは ここ
+
+To wear hats
+Para ponerte gorros
+Тут шапки
+ぼうしは ここ
+
+Badges has role badges
+Aquí hay insignias de rol
+Тут значки ролей
+ロールの バッジ
+
+Nametags has role nametags
+Aquí hay etiquetas de rol
+Тут таблички ролей
+ロールの なふだ
+
+Cosmetics
+Cosméticos
+Вещи
+アイテム
+
+The currency to buy stuff
+La moneda para comprar
+Деньги для покупок
+かいものに つかう おかね
+
+Read it first! ({d})
+¡Léelo primero! ({1})
+Сначала прочитай! ({1})
+さきに よんでね! ({1})
+
+NAME SAVED
+NOMBRE GUARDADO
+ИМЯ СОХРАНЕНО
+なまえを セーブしたよ
+
+You can always change your name by pressing WARDROBE
+Puedes cambiar tu nombre cuando quieras en ARMARIO
+Имя всегда можно сменить в ГАРДЕРОБЕ
+なまえは いつでも ワードローブで かえられるよ
+
+-Shroom Scramble-TOS-\n\nThis game is made by AI to test if this AI called "Claude" can make APKs (Android Package Kits), which... turned out to become a game for the original prompter, who can be called "he/him/person".\n\nAny other APKs of this game from a different link can be a virus.\n\nYour save (ID, name, Shrooms, hats and settings) is also kept online on PlayFab, so you get it back if you install the game again.
+-Reglas de Shroom Scramble-\n\nEste juego lo hizo una IA para probar si esa IA, llamada "Claude", puede hacer APKs (Android Package Kits), y... terminó siendo un juego para quien se lo pidió, a quien puedes llamar "él/persona".\n\nCualquier otro APK de este juego de un enlace distinto puede ser un virus.\n\nTu partida (ID, nombre, hongos, gorros y ajustes) también se guarda en línea en PlayFab, así que la recuperas si instalas el juego otra vez.
+-Условия Shroom Scramble-\n\nЭту игру сделал ИИ, чтобы проверить, может ли ИИ по имени "Claude" делать APK (Android Package Kit), и... получилась игра для того, кто её попросил (можно говорить "он" или "человек").\n\nЛюбой другой APK этой игры по другой ссылке может быть вирусом.\n\nТвоё сохранение (ID, имя, грибы, шапки и настройки) хранится ещё и онлайн в PlayFab, поэтому оно вернётся, если установить игру снова.
+-Shroom Scrambleの りようきやく-\n\nこの ゲームは、「Claude」という AIが APK (Android Package Kit)を つくれるか ためすために、AIが つくりました。そして... たのんだ ひと (「かれ」や「ひと」と よべます)の ゲームに なりました。\n\nべつの リンクに ある この ゲームの APKは、ウイルスかも しれません。\n\nセーブ (ID、なまえ、キノコ、ぼうし、せってい)は、オンラインの PlayFabにも ほぞんされます。ゲームを もういちど いれても もどってきます。
+
+-Shroom Scramble-Multiplayer TOS-\n\nAny mods that are used/abused in a server will result in a ban from that server. Doing it again can result in a 7-day tempBan \n\nMod checkers must be named ModChecker or TexturePack.\n\nRooms can be checked for moderation.
+-Reglas del multijugador de Shroom Scramble-\n\nUsar mods o abusar de ellos en un servidor te costará un ban de ese servidor. Si lo haces otra vez, puede ser un ban de 7 días.\n\nLos comprobadores de mods deben llamarse ModChecker o TexturePack.\n\nLas salas se pueden revisar para moderarlas.
+-Условия сетевой игры Shroom Scramble-\n\nЗа моды на сервере дают бан на этом сервере. Если повторить, можно получить бан на 7 дней.\n\nПрограммы для проверки модов должны называться ModChecker или TexturePack.\n\nКомнаты могут проверять модераторы.
+-Shroom Scramble マルチプレイの りようきやく-\n\nサーバーで モッドを つかうと、その サーバーから バンされます。また すると、7にちかんの バンに なることが あります。\n\nモッドチェッカーの なまえは ModCheckerか TexturePackに してください。\n\nルームは モデレーターが かくにんすることが あります。
+
+# ------------------------------------------------------- rooms, SERVERS board
+SERVERS
+SERVIDORES
+СЕРВЕРЫ
+サーバー
+
+HOST
+CREAR SALA
+СОЗДАТЬ
+ルームを つくる
+
+PRIVATE
+PRIVADA
+ЗАКРЫТАЯ
+プライベート
+
+PUBLIC
+PÚBLICA
+ОТКРЫТАЯ
+オープン
+
+CODE
+CÓDIGO
+КОД
+コード
+
+LEAVE
+SALIR
+ВЫЙТИ
+でる
+
+UNBAN
+QUITAR BAN
+СНЯТЬ БАН
+バンかいじょ
+
+VOICE ON
+VOZ: SÍ
+ГОЛОС ВКЛ
+ボイス オン
+
+VOICE OFF
+VOZ: NO
+ГОЛОС ВЫКЛ
+ボイス オフ
+
+MIC OFF
+MICRO: NO
+МИКРО ВЫКЛ
+マイク オフ
+
+Voice chat ON
+Chat de voz activado
+Голосовой чат включён
+ボイスチャット オン
+
+Voice chat OFF
+Chat de voz apagado
+Голосовой чат выключен
+ボイスチャット オフ
+
+Mic OFF: you hear everyone, nobody hears you
+Micro apagado: oyes a todos, nadie te oye
+Микрофон выключен: ты слышишь всех, тебя никто
+マイク オフ: みんなの こえは きこえるけど、きみの こえは とどかないよ
+
+MUTE
+SILENCIAR
+ЗАГЛУШИТЬ
+ミュート
+
+MUTED
+SILENCIADO
+ЗАГЛУШЁН
+ミュートちゅう
+
+Muted {n}
+Silenciaste a {1}
+Заглушён игрок {1}
+{1}を ミュート
+
+Unmuted {n}
+Vuelves a oír a {1}
+Снова слышно: {1}
+{1}の ミュートを かいじょ
+
+Type your friend's room code:   {n}
+Escribe el código de tu amigo:   {1}
+Введи код комнаты друга:   {1}
+ともだちの ルームコードを いれてね:   {1}
+
+(host)
+(anfitrión)
+(хозяин)
+(ホスト)
+
+(you)
+(tú)
+(ты)
+(きみ)
+
+(away)
+(ausente)
+(отошёл)
+(るす)
+
+(In wardrobe)
+(en el armario)
+(в гардеробе)
+(ワードローブ)
+
+{n}'s room
+Sala de {1}
+Комната {1}
+{1}の ルーム
+
+Hosting {t}
+Eres anfitrión: {1}
+Твоя: {1}
+ホストちゅう: {1}
+
+Watching {t}
+Mirando: {1}
+Смотришь: {1}
+みている: {1}
+
+In {t}
+En: {1}
+Ты здесь: {1}
+いま: {1}
+
+CODE {n}
+CÓDIGO {1}
+КОД {1}
+コード {1}
+
+ping {d} ms
+ping {1} ms
+пинг {1} мс
+ピン {1}ms
+
+{t} (playing)
+{1} (jugando)
+{1} (идёт игра)
+{1} (プレイちゅう)
+
+other version
+otra versión
+другая версия
+ちがう バージョン
+
+FULL
+LLENA
+НЕТ МЕСТ
+まんいん
+
+playing
+jugando
+идёт игра
+プレイちゅう
+
+No rooms open right now.\nPress HOST to open yours!
+No hay salas abiertas.\n¡Pulsa CREAR SALA para abrir la tuya!
+Сейчас нет открытых комнат.\nНажми СОЗДАТЬ и открой свою!
+いま あいている ルームは ありません。\n「ルームを つくる」を おしてね!
+
+Connecting...
+Conectando...
+Соединяемся...
+せつぞくちゅう...
+
+Poke a room to join it, or HOST your own.
+Toca una sala para entrar, o crea la tuya.
+Коснись комнаты, чтобы войти, или создай свою.
+ルームを タッチして はいるか、じぶんで つくろう。
+
+Connecting to the message boards...
+Conectando con los servidores...
+Соединяемся с серверами...
+サーバーに せつぞくちゅう...
+
+Checking your network...
+Revisando tu red...
+Проверяем сеть...
+ネットワークを しらべています...
+
+Network: direct connections should work
+Red: las conexiones directas deberían funcionar
+Сеть: прямые соединения должны работать
+ネットワーク: ちょくせつ つながりそうです
+
+Network: might block direct connections
+Red: puede bloquear conexiones directas
+Сеть: может не пускать прямые соединения
+ネットワーク: つながらないかも しれません
+
+Network: can't reach the internet
+Red: no hay internet
+Сеть: нет интернета
+ネットワーク: インターネットに つながりません
+
+Multiplayer v{n}
+Multijugador v{1}
+Сетевая игра v{1}
+マルチプレイ v{1}
+
+your save is online
+tu partida está en línea
+твоё сохранение онлайн
+セーブは オンラインです
+
+save not online: {t}
+partida no guardada en línea: {1}
+сохранение не онлайн: {1}
+セーブが オンラインに ありません: {1}
+
+your save is too big
+tu partida es muy grande
+сохранение слишком большое
+セーブが おおきすぎます
+
+That room has a different version of the game
+Esa sala tiene otra versión del juego
+В той комнате другая версия игры
+その ルームは ゲームの バージョンが ちがいます
+
+Couldn't join that room
+No se pudo entrar en esa sala
+Не удалось войти в комнату
+その ルームに はいれませんでした
+
+That room is full
+Esa sala está llena
+В комнате нет мест
+その ルームは まんいんです
+
+You're banned from multiplayer
+Tienes ban del multijugador
+Тебя забанили в сетевой игре
+マルチプレイから バンされています
+
+Your game {t}: restart the game
+Tu juego: {1}. Reinícialo
+Твоя игра: {1}. Перезапусти её
+ゲーム: {1}。さいきどうしてね
+
+({t}: restart the game)
+({1}: reinicia el juego)
+({1}: перезапусти игру)
+({1}: ゲームを さいきどう)
+
+couldn't make your ID
+no pudo crear tu ID
+не вышло создать твой ID
+IDを つくれませんでした
+
+Getting your ID ready... try again in a moment
+Preparando tu ID... prueba en un momento
+Готовим твой ID... попробуй чуть позже
+IDを よういしています... すこし まってね
+
+Starting your room...
+Abriendo tu sala...
+Открываем твою комнату...
+ルームを つくっています...
+
+Looking for room {n}...
+Buscando la sala {1}...
+Ищем комнату {1}...
+ルーム {1}を さがしています...
+
+Joining {t}...
+Entrando: {1}...
+Входим: {1}...
+{1}に はいっています...
+
+You left the room
+Saliste de la sala
+Ты вышел из комнаты
+ルームを でました
+
+You were away too long
+Estuviste ausente mucho tiempo
+Тебя слишком долго не было
+るすの じかんが ながすぎました
+
+Connection lost
+Se perdió la conexión
+Связь пропала
+せつぞくが きれました
+
+The room closed
+La sala se cerró
+Комната закрылась
+ルームが とじました
+
+Your room closed: connection lost
+Tu sala se cerró: se perdió la conexión
+Твоя комната закрылась: связь пропала
+せつぞくが きれて、ルームが とじました
+
+Couldn't open a network port
+No se pudo abrir un puerto de red
+Не удалось открыть сетевой порт
+ネットワークの ポートが ひらけませんでした
+
+Couldn't start the room
+No se pudo abrir la sala
+Не удалось открыть комнату
+ルームを つくれませんでした
+
+Room open! Code {n}
+¡Sala abierta! Código {1}
+Комната открыта! Код {1}
+ルームが できた! コード {1}
+
+Your room is open
+Tu sala está abierta
+Твоя комната открыта
+ルームが できたよ
+
+Player joined
+Entró un jugador
+Игрок вошёл
+だれかが はいってきた
+
+Player left
+Se fue un jugador
+Игрок вышел
+だれかが でていった
+
+Player kicked
+Jugador expulsado
+Игрока выгнали
+キックされた ひとが います
+
+Player banned
+Jugador con ban
+Игрока забанили
+バンされた ひとが います
+
+{n} joined
+Entró {1}
+Заходит {1}
+{1}が はいってきた
+
+You were kicked from the room
+Te expulsaron de la sala
+Тебя выгнали из комнаты
+ルームから キックされました
+
+You were kicked from this room
+Te expulsaron de esta sala
+Тебя выгнали из этой комнаты
+この ルームから キックされました
+
+You were removed from the room
+Te sacaron de la sala
+Тебя убрали из комнаты
+ルームから だされました
+
+Couldn't check who's hosting that room
+No se pudo comprobar quién abrió esa sala
+Не удалось проверить хозяина комнаты
+ルームの ホストを かくにんできませんでした
+
+Couldn't connect to that room
+No se pudo conectar con esa sala
+Не удалось соединиться с комнатой
+その ルームに つながりませんでした
+
+Couldn't check your ID
+No se pudo comprobar tu ID
+Не удалось проверить твой ID
+IDを かくにんできませんでした
+
+No room with that code
+No hay ninguna sala con ese código
+Комнаты с таким кодом нет
+その コードの ルームは ありません
+
+Watching {t}: nobody can see you
+Mirando: {1}. Nadie te ve
+Смотришь: {1}. Тебя никто не видит
+{1}を みている: だれにも みえません
+
+You joined {t}
+Entraste: {1}
+Ты здесь: {1}
+{1}に はいりました
+
+Reconnecting...
+Reconectando...
+Соединяемся снова...
+もういちど せつぞくちゅう...
+
+Back online
+De nuevo en línea
+Снова в сети
+オンラインに もどりました
+
+Welcome back!
+¡Hola de nuevo!
+С возвращением!
+おかえり!
+
+You're away, move to come back
+Estás ausente, muévete para volver
+Ты отошёл: пошевелись, чтобы вернуться
+るすに なっています。うごくと もどれるよ
+
+Online rooms are in the Quest app (APK) for now.
+Las salas en línea están en la app de Quest (APK).
+Онлайн-комнаты пока только в приложении для Quest (APK).
+オンラインルームは いま Questアプリ (APK)だけです。
+
+# -------------------------------------------------------------- bans, roles
+You have been banned
+Tienes un ban
+Тебя забанили
+バンされました
+
+BANNED
+BAN
+БАН
+バン
+
+You can not play until the ban expires\n\nReason: {t}\nTime: {t}
+No puedes jugar hasta que termine el ban\n\nMotivo: {1}\nTiempo: {2}
+Играть нельзя, пока бан не закончится\n\nПричина: {1}\nВремя: {2}
+バンが おわるまで あそべません\n\nりゆう: {1}\nのこり: {2}
+
+not given
+no se dijo
+не указана
+なし
+
+Swearing
+Malas palabras
+Ругательства
+わるい ことば
+
+Toxicity
+Toxicidad
+Токсичность
+いやがらせ
+
+Cheating
+Trampas
+Читерство
+ズル
+
+Harassment
+Acoso
+Травля
+いじめ
+
+You were unbanned!
+¡Te quitaron el ban!
+Бан сняли!
+バンが とけました!
+
+Unbanned
+Ban quitado
+Бан снят
+バンを かいじょしました
+
+You got {n}! Restart your game to receive it.
+¡Recibiste {1}! Reinicia el juego para tenerlo.
+Ты получаешь {1}! Перезапусти игру.
+{1}を もらいました! ゲームを さいきどうしてね。
+
+Your role was removed. Restart your game.
+Te quitaron el rol. Reinicia el juego.
+Твою роль убрали. Перезапусти игру.
+ロールが なくなりました。ゲームを さいきどうしてね。
+
+RULES
+REGLAS
+ПРАВИЛА
+ルール
+
+No racism
+No al racismo
+Без расизма
+じんしゅさべつ きんし
+
+No swearing
+Sin malas palabras
+Не ругаться
+わるい ことば きんし
+
+No toxicity
+Sin toxicidad
+Без токсичности
+いやがらせ きんし
+
+No cheating
+Sin trampas
+Не читерить
+ズル きんし
+
+No harassment
+Sin acoso
+Без травли
+いじめ きんし
+
+Break a rule and you can get banned
+Si rompes una regla, puedes recibir un ban
+Нарушишь правило, можешь получить бан
+ルールを やぶると バンされるかも
+
+# --------------------------------------------------------- menu and settings
+MUSIC
+MÚSICA
+МУЗЫКА
+おんがく
+
+SOUNDS
+SONIDOS
+ЗВУКИ
+こうかおん
+
+VOICES
+VOCES
+ГОЛОСА
+ボイス
+
+LANGUAGE
+IDIOMA
+ЯЗЫК
+げんご
+
+SETTINGS
+AJUSTES
+НАСТРОЙКИ
+せってい
+
+UPDATE LOG
+NOVEDADES
+ЧТО НОВОГО
+こうしんきろく
+
+BRIGHTNESS
+BRILLO
+ЯРКОСТЬ
+あかるさ
+
+TEXTURES
+TEXTURAS
+ТЕКСТУРЫ
+テクスチャ
+
+ANTI-ALIASING
+ANTIALIASING
+СГЛАЖИВАНИЕ
+アンチエイリアス
+
+SHADOWS
+SOMBRAS
+ТЕНИ
+かげ
+
+TURNING
+GIRO
+ПОВОРОТ
+まわりかた
+
+SHOW FPS
+MOSTRAR FPS
+ПОКАЗЫВАТЬ FPS
+FPSを だす
+
+MORE REALISTIC SHADERS
+GRÁFICOS MÁS REALISTAS
+РЕАЛИСТИЧНАЯ ГРАФИКА
+もっと リアルに
+
+SNAP
+A SALTOS
+РЫВКАМИ
+カクッと
+
+SMOOTH
+SUAVE
+ПЛАВНО
+なめらか
+
+ON
+SÍ
+ВКЛ
+オン
+
+OFF
+NO
+ВЫКЛ
+オフ
+
+PAGE {d} / {d}
+PÁGINA {1} / {2}
+СТРАНИЦА {1} / {2}
+ページ {1} / {2}
+
+(getting it...)
+(buscándolo...)
+(получаем...)
+(しらべています...)
+
+(not in this copy)
+(no en esta copia)
+(не в этой копии)
+(この バージョンには ありません)
+
+(signing in...)
+(entrando...)
+(входим...)
+(サインインちゅう...)
+
+(can't reach PlayFab)
+(no se llega a PlayFab)
+(PlayFab недоступен)
+(PlayFabに つながりません)
+
+(none)
+(ninguno)
+(нет)
+(なし)
+
+Your ID
+Tu ID
+Твой ID
+きみの ID
+
+for GTX 1080 Ti, RTX and up
+para GTX 1080 Ti, RTX o mejor
+для GTX 1080 Ti, RTX и лучше
+GTX 1080 Ti、RTX いじょう
+
+Real trees, real grass, real water with fish,
+Árboles, pasto y agua con peces de verdad,
+Настоящие деревья, трава, вода с рыбами
+ほんものみたいな き、くさ、さかなの いる みず、
+
+and a sun that moves with real shadows.
+y un sol que se mueve con sombras reales.
+и солнце, которое движется, с тенями.
+うごく たいようと ほんものみたいな かげ。
+
+Only for a GTX 1080 Ti and up.
+Solo para una GTX 1080 Ti o mejor.
+Только для GTX 1080 Ti и лучше.
+GTX 1080 Ti いじょう だけ。
+
+The game closes and opens again by itself.
+El juego se cierra y se abre solo.
+Игра сама закроется и откроется.
+ゲームは じぶんで とじて、また ひらきます。
+
+Tap B or the menu button again to close
+Toca B o el botón de menú para cerrar
+Нажми B или кнопку меню, чтобы закрыть
+Bか メニューボタンで とじる
+
+Press the menu button again to close
+Pulsa el botón de menú para cerrar
+Нажми кнопку меню, чтобы закрыть
+メニューボタンで とじる
+
+Loading the update log...
+Cargando las novedades...
+Загружаем список обновлений...
+こうしんきろくを ロードちゅう...
+
+Can't get the update log right now. Check your internet and open this tab again!
+No se pueden cargar las novedades. ¡Revisa tu internet y abre esta pestaña otra vez!
+Не удалось загрузить список. Проверь интернет и открой вкладку ещё раз!
+いま こうしんきろくを とれません。インターネットを たしかめて、もういちど ひらいてね!
+
+Fixed
+Arreglado
+Исправлено
+しゅうせい
+
+Changed
+Cambiado
+Изменено
+へんこう
+
+Removed
+Quitado
+Убрано
+さくじょ
+
+Fixed nothing yet
+nada por ahora
+пока ничего
+まだ なし
+
+Changed nothing yet
+nada por ahora
+пока ничего
+まだ なし
+
+Removed nothing yet
+nada por ahora
+пока ничего
+まだ なし
+
+PLEASE UPDATE YOUR GAME
+ACTUALIZA TU JUEGO
+ОБНОВИ ИГРУ
+ゲームを アップデートしてね
+
+UPDATE
+ACTUALIZAR
+ОБНОВИТЬ
+アップデート
+
+The new version is downloading in your browser.\nInstall it over this one (don't uninstall it).
+La nueva versión se descarga en tu navegador.\nInstálala encima de esta (no desinstales).
+Новая версия скачивается в браузере.\nУстанови её поверх этой (не удаляй игру).
+ブラウザで あたらしい バージョンを ダウンロードちゅう。\nこの うえから インストールしてね (アンインストールしないで)。
+
+UNDER CONSTRUCTION
+EN CONSTRUCCIÓN
+ИДЁТ СТРОЙКА
+こうじちゅう
+
+Install the old version
+Instala la versión anterior
+Установи старую версию
+ふるい バージョンを インストールしてね
+
+# ----------------------------------------------------------- around the island
+WELCOME BACK, {n}! Your save is back.
+¡HOLA DE NUEVO, {1}! Tu partida volvió.
+С ВОЗВРАЩЕНИЕМ, {1}! Твоё сохранение вернулось.
+おかえり、{1}! セーブが もどったよ。
+
+Whoops! Back to the mushroom house
+¡Uy! De vuelta a la casa del hongo
+Ой! Назад к грибному домику
+おっと! キノコの いえに もどります
+
+You got the Played in christmas update badge!
+¡Tienes la insignia de la Navidad!
+Ты получаешь новогодний значок!
+クリスマスの バッジを もらった!
+
++{d} {t}
++{1} {2}
+Получено {2}: {1}
+{2} +{1}
+
++{d} {t} ({t})
++{1} {2} ({3})
+Получено {2}: {1} ({3})
+{2} +{1} ({3})
+
+SHROOM MINE
+MINA DE HONGOS
+ГРИБНАЯ ШАХТА
+キノコ こうざん
+
+Iron 1   Gold 6   Emerald 10
+Hierro 1   Oro 6   Esmeralda 10
+Железо 1   Золото 6   Изумруд 10
+てつ 1   きん 6   エメラルド 10
+
+Diamond 20   Shroom ore 50
+Diamante 20   Mena de hongo 50
+Алмаз 20   Грибная руда 50
+ダイヤ 20   キノコこうせき 50
+
+Swing a pickaxe at the ground to dig!
+¡Golpea el suelo con un pico para cavar!
+Бей киркой по земле, чтобы копать!
+ツルハシで じめんを ほろう!
+
+Pile all 6 pickaxes: PickProfessor!
+¡Junta los 6 picos: PickProfessor!
+Сложи все 6 кирок: PickProfessor!
+ツルハシ 6ぽんを かさねると PickProfessor!
+
+Iron
+Hierro
+Железо
+てつ
+
+Gold
+Oro
+Золото
+きん
+
+Emerald
+Esmeralda
+Изумруд
+エメラルド
+
+Diamond
+Diamante
+Алмаз
+ダイヤ
+
+Shroom ore
+Mena de hongo
+Грибная руда
+キノコこうせき
+
+The ground opens up above you!
+¡El suelo se abre sobre ti!
+Земля над тобой раскрывается!
+うえの じめんが ひらいた!
+
+PickProfessor is here!
+¡Llegó PickProfessor!
+PickProfessor пришёл!
+PickProfessorが きた!
+
+PickProfessor mined {d} ores: +{d} {t}!
+PickProfessor sacó {1} menas: ¡+{2} {3}!
+PickProfessor добыл {1} руды: +{2} {3}!
+PickProfessorが こうせき {1}こ: {3} +{2}!
+
+FALLS
+CASCADA
+ВОДОПАД
+たき
+
+MINE
+MINA
+ШАХТА
+こうざん
+
+HOUSE
+CASA
+ДОМ
+いえ
+
+{t} >
+{1} >
+{1} >
+{1} >
+
+< {t}
+< {1}
+< {1}
+< {1}
+
+You woke up
+Despertaste
+Ты просыпаешься
+めが さめた
+
+CLAIMED
+YA LO TIENES
+ПОЛУЧЕНО
+もらったよ
+
+You have it: WARDROBE, COSMETICS, BADGES
+La tienes: ARMARIO, COSMÉTICOS, INSIGNIAS
+Он у тебя: ГАРДЕРОБ, ВЕЩИ, ЗНАЧКИ
+もっているよ: ワードローブ、アイテム、バッジ
+
+You got the OG BADGE! It's in your wardrobe (BADGES)
+¡Tienes la INSIGNIA OG! Está en tu armario (INSIGNIAS)
+ЗНАЧОК OG твой! Он в гардеробе (ЗНАЧКИ)
+OGバッジを もらった! ワードローブの バッジに あるよ
+
+# -------------------------------------------------------------- the vents
+THE VENTS
+LOS DUCTOS
+ВЕНТИЛЯЦИЯ
+つうふうこう
+
+VENTS
+DUCTOS
+ВЕНТИЛЯЦИЯ
+つうふうこう
+
+UNDERGROUND
+BAJO TIERRA
+ПОД ЗЕМЛЁЙ
+ちか
+
+UNDERGROUND: jump to pop up
+BAJO TIERRA: salta para salir
+ПОД ЗЕМЛЁЙ: прыгни, чтобы выйти
+ちか: ジャンプで そとに でる
+
+MOD BOARD
+TABLERO DE MODS
+ДОСКА МОДОВ
+モッド ボード
+
+SPECIAL BOARD
+TABLERO ESPECIAL
+ОСОБАЯ ДОСКА
+スペシャル ボード
+
+ENTITIES
+ENTIDADES
+СУЩНОСТИ
+エンティティ
+
+Entity 1 - DEATH
+Entidad 1 - DEATH
+Сущность 1 - DEATH
+エンティティ1 - DEATH
+
+DEATH: ON (poke to stop)
+DEATH: SÍ (toca para parar)
+DEATH: ВКЛ (коснись, чтобы убрать)
+DEATH: オン (タッチで とめる)
+
+MODMENU (ON)
+MODMENU (SÍ)
+MODMENU (ВКЛ)
+MODMENU (オン)
+
+{t} (ON)
+{1} (SÍ)
+{1} (ВКЛ)
+{1} (オン)
+
+SCYTHE (SMALL)
+GUADAÑA (CHICA)
+КОСА (МАЛАЯ)
+カマ (ちいさい)
+
+SCYTHE (MEDIUM)
+GUADAÑA (MEDIANA)
+КОСА (СРЕДНЯЯ)
+カマ (ふつう)
+
+JUMPSCARE
+SUSTO
+СКРИМЕР
+びっくり
+
+FLING HAMMER
+MARTILLO LANZADOR
+МОЛОТ-ШВЫРЯЛКА
+ふっとばしハンマー
+
+THE BANANA
+LA BANANA
+БАНАН
+ザ・バナナ
+
+SMILING BANANA
+BANANA FELIZ
+БАНАН С УЛЫБКОЙ
+えがおの バナナ
+
+JAR OF PICKLES
+FRASCO DE PEPINILLOS
+БАНКА ОГУРЧИКОВ
+ピクルスの びん
+
+64 CONTROLLER
+CONTROL 64
+ГЕЙМПАД 64
+64コントローラー
+
+KICKABLE: ON
+EXPULSABLE: SÍ
+МОЖНО ВЫГНАТЬ: ВКЛ
+キック: オン
+
+KICKABLE: OFF
+EXPULSABLE: NO
+МОЖНО ВЫГНАТЬ: ВЫКЛ
+キック: オフ
+
+KICKABLE: ON (mods can kick and fling you)
+EXPULSABLE: SÍ (los mods pueden echarte y lanzarte)
+МОЖНО ВЫГНАТЬ: ВКЛ (моды могут выгнать и швырнуть)
+キック: オン (モデレーターに キックされるよ)
+
+KICKABLE: OFF (you're safe)
+EXPULSABLE: NO (estás a salvo)
+МОЖНО ВЫГНАТЬ: ВЫКЛ (ты в безопасности)
+キック: オフ (あんぜん)
+
+MODMENU on: tap X to open it
+MODMENU activado: toca X para abrirlo
+MODMENU включено: нажми X, чтобы открыть
+MODMENU オン: Xで ひらく
+
+MODMENU on: press X to open it
+MODMENU activado: pulsa X para abrirlo
+MODMENU включено: нажми X, чтобы открыть
+MODMENU オン: Xで ひらく
+
+MODMENU off
+MODMENU apagado
+MODMENU выключено
+MODMENU オフ
+
+GHOSTFUZZ: press A to hide
+GHOSTFUZZ: pulsa A para esconderte
+GHOSTFUZZ: нажми A, чтобы спрятаться
+GHOSTFUZZ: Aで かくれる
+
+GHOSTFUZZ off
+GHOSTFUZZ apagado
+GHOSTFUZZ выключен
+GHOSTFUZZ オフ
+
+Hidden: nobody can see you
+Escondido: nadie te ve
+Ты спрятан: тебя никто не видит
+かくれた: だれにも みえないよ
+
+Visible again
+Visible otra vez
+Тебя снова видно
+また みえるように なった
+
+You are DEATH
+Eres DEATH
+Ты DEATH
+きみは DEATH
+
+You're you again
+Eres tú otra vez
+Ты снова ты
+もとに もどった
+
+Kicked {n}
+Expulsaste a {1}
+Выгнан игрок {1}
+{1}を キック
+
+KICKED
+EXPULSADO
+ВЫГНАЛИ
+キックされた
+
+FLUNG!
+¡A VOLAR!
+ШВЫРЬ!
+ふっとんだ!
+
+PLATFORMS
+PLATAFORMAS
+ПЛАТФОРМЫ
+あしば
+
+FLY
+VOLAR
+ПОЛЁТ
+とぶ
+
+NOCLIP
+ATRAVESAR
+СКВОЗЬ СТЕНЫ
+かべぬけ
+
+SIGNED IN
+JUGADORES
+ИГРОКИ
+プレイヤー
+
+PLAYFAB ID
+PLAYFAB ID
+PLAYFAB ID
+PLAYFAB ID
+
+FIRST SIGNED IN
+PRIMERA VEZ
+ПЕРВЫЙ ВХОД
+はじめての ひ
+
+REFRESH
+RECARGAR
+ОБНОВИТЬ
+こうしん
+
+YOU
+TÚ
+ТЫ
+きみ
+
+No players yet
+Aún no hay jugadores
+Игроков пока нет
+まだ だれも いません
+
+Couldn't get the players: {t}
+No se pudo cargar la lista: {1}
+Не удалось загрузить игроков: {1}
+プレイヤーが とれませんでした: {1}
+
+Getting the players from PlayFab...
+Buscando jugadores en PlayFab...
+Загружаем игроков из PlayFab...
+PlayFabから プレイヤーを とっています...
+
+PAGE {d}/{d}  ·  {d} players
+PÁGINA {1}/{2}  ·  {3} jugadores
+СТР. {1}/{2}  ·  игроков: {3}
+ページ {1}/{2}  ·  {3}にん
+
+PAGE {d}/{d}  ·  {d} player
+PÁGINA {1}/{2}  ·  {3} jugador
+СТР. {1}/{2}  ·  игроков: {3}
+ページ {1}/{2}  ·  {3}にん
+
+PAGE {d}/{d}  ·  {d} rooms
+PÁGINA {1}/{2}  ·  {3} salas
+СТР. {1}/{2}  ·  комнат: {3}
+ページ {1}/{2}  ·  ルーム {3}
+
+PAGE {d}/{d}  ·  {d} room
+PÁGINA {1}/{2}  ·  {3} sala
+СТР. {1}/{2}  ·  комнат: {3}
+ページ {1}/{2}  ·  ルーム {3}
+
+WATCHING: {t}
+MIRANDO: {1}
+СМОТРИШЬ: {1}
+みている: {1}
+
+Nobody can see you, and nothing said you came.
+Nadie te ve, y nada avisó que llegaste.
+Тебя никто не видит, и никто не узнал, что ты здесь.
+だれにも みえないし、きたことも しられていません。
+
+No rooms going right now
+No hay salas ahora
+Сейчас нет комнат
+いま ルームは ありません
+
+WATCH
+MIRAR
+СМОТРЕТЬ
+みる
+
+Leave your room first
+Primero sal de tu sala
+Сначала выйди из комнаты
+さきに ルームを でてね
+
+There's a PRESENT for you in the VENTS!
+¡Hay un REGALO para ti en los DUCTOS!
+В ВЕНТИЛЯЦИИ тебя ждёт ПОДАРОК!
+つうふうこうに きみの プレゼントが あるよ!
+
+NOT YOURS: it's {n}'s
+NO ES TUYO: es de {1}
+НЕ ТВОЁ: это для {1}
+きみのじゃないよ: {1}のだよ
+
+JUST A TEST, it doesn't count! It's in its holder by the TV
+¡SOLO UNA PRUEBA, no cuenta! Está en su soporte junto a la TV
+ЭТО ПРОВЕРКА, не считается! Он на подставке у телевизора
+ただの テストだよ! テレビの よこの ホルダーに あるよ
+
+YOU GOT THE 64 CONTROLLER! It's in its holder by the TV
+¡TIENES EL CONTROL 64! Está en su soporte junto a la TV
+ГЕЙМПАД 64 ТВОЙ! Он на подставке у телевизора
+64コントローラーを もらった! テレビの よこの ホルダーに あるよ
+
+JUST A TEST, it doesn't count! (Smack the bow on your head)
+¡SOLO UNA PRUEBA, no cuenta! (Golpea el moño de tu cabeza)
+ЭТО ПРОВЕРКА, не считается! (Хлопни по банту на голове)
+ただの テストだよ! (あたまの リボンを たたいてね)
+
+YOU GOT THE GIFT BOX! It's on your head: smack the bow
+¡TIENES LA CAJA DE REGALO! Está en tu cabeza: golpea el moño
+ПОДАРОЧНАЯ КОРОБКА ТВОЯ! Она на голове: хлопни по банту
+プレゼントばこを もらった! あたまの リボンを たたいてね
+
+HOLD GRIP TO TAKE IT
+MANTÉN GRIP PARA TOMARLO
+ДЕРЖИ GRIP, ЧТОБЫ ВЗЯТЬ
+GRIPを おして もつ
+
+HOLD F TO TAKE IT
+MANTÉN F PARA TOMARLO
+ДЕРЖИ F, ЧТОБЫ ВЗЯТЬ
+Fを おして もつ
+
+LIVE: SPAWN
+EN VIVO: INICIO
+ПРЯМОЙ ЭФИР: НАЧАЛО
+ライブ: スタートちてん
+
+NOW PLAYING
+JUGANDO AHORA
+СЕЙЧАС ИГРАЕТ
+いま プレイちゅう
+
+PRESS SPACE TO PLAY
+PULSA ESPACIO PARA JUGAR
+НАЖМИ ПРОБЕЛ, ЧТОБЫ ИГРАТЬ
+スペースキーで あそぶ
+
+PRESS A TO PLAY
+PULSA A PARA JUGAR
+НАЖМИ A, ЧТОБЫ ИГРАТЬ
+Aで あそぶ
+
+Testing place
+Lugar de pruebas
+Место для тестов
+テストの ばしょ
+
+# ----------------------------------------------------- the Testing place, craft
+TEST (BACK is behind you)
+PRUEBA (VOLVER está detrás de ti)
+ТЕСТ (НАЗАД позади тебя)
+テスト (もどるは うしろ)
+
+TEST
+PRUEBA
+ТЕСТ
+テスト
+
+EXAMPLE BUTTON
+BOTÓN DE EJEMPLO
+ПРИМЕР КНОПКИ
+おためしボタン
+
+Player model
+Modelo de jugador
+Модель игрока
+プレイヤーモデル
+
+Pressed {d} time
+Pulsado {1} vez
+Нажато раз: {1}
+{1}かい おした
+
+Pressed {d} times
+Pulsado {1} veces
+Нажато раз: {1}
+{1}かい おした
+
+You're the player model
+Eres el modelo de jugador
+Ты модель игрока
+プレイヤーモデルに なった
+
+You're your fuzz again
+Eres tu fuzz otra vez
+Ты снова свой фазз
+もとの ファズに もどった
+
+ShroomCraft BETA (EXIT is behind you)
+ShroomCraft BETA (SALIR está detrás de ti)
+ShroomCraft BETA (ВЫХОД позади тебя)
+ShroomCraft BETA (でるは うしろ)
+
+Click: break    Right click: place    Y: inventory
+Clic: romper    Clic derecho: poner    Y: inventario
+Клик: сломать    Правый клик: поставить    Y: инвентарь
+クリック: こわす    みぎクリック: おく    Y: もちもの
+
+Trigger: break    Grip: place    Y: inventory
+Gatillo: romper    Grip: poner    Y: inventario
+Курок: сломать    Grip: поставить    Y: инвентарь
+トリガー: こわす    グリップ: おく    Y: もちもの
+
+Break a block first
+Primero rompe un bloque
+Сначала сломай блок
+さきに ブロックを こわしてね
+
+No {t} left. Y: pick another block
+No queda {1}. Y: elige otro bloque
+Закончилось: {1}. Y: выбери другой блок
+{1}が ないよ。Y: ほかの ブロックを えらぶ
+
+Y: pick a block
+Y: elige un bloque
+Y: выбери блок
+Y: ブロックを えらぶ
+
+INVENTORY
+INVENTARIO
+ИНВЕНТАРЬ
+もちもの
+
+In your hand: {t}
+En tu mano: {1}
+У тебя в руке: {1}
+てに もっている: {1}
+
+Break blocks to fill it
+Rompe bloques para llenarlo
+Ломай блоки, чтобы заполнить
+ブロックを こわして あつめよう
+
+Grass
+Pasto
+Трава
+くさ
+
+Dirt
+Tierra
+Земля
+つち
+
+Stone
+Piedra
+Камень
+いし
+
+Wood
+Madera
+Дерево
+き
+
+Leaves
+Hojas
+Листья
+はっぱ
+
+grass
+pasto
+трава
+くさ
+
+dirt
+tierra
+земля
+つち
+
+stone
+piedra
+камень
+いし
+
+wood
+madera
+дерево
+き
+
+leaves
+hojas
+листья
+はっぱ
+
+# ------------------------------------------------------------ the TV's games
+PICK A GAME
+ELIGE UN JUEGO
+ВЫБЕРИ ИГРУ
+ゲームを えらぼう
+
+PLAY
+JUGAR
+ИГРАТЬ
+あそぶ
+
+2 PLAYERS
+2 JUGADORES
+2 ИГРОКА
+2にん プレイ
+
+PLAYER 2: PRESS A
+JUGADOR 2: PULSA A
+ИГРОК 2: НАЖМИ A
+プレイヤー2: Aを おす
+
+PLAYER 2 JOINED!
+¡ENTRÓ EL JUGADOR 2!
+ИГРОК 2 В ИГРЕ!
+プレイヤー2 さんか!
+
+PLAYER {d} LEFT
+SE FUE EL JUGADOR {1}
+ИГРОК {1} ВЫШЕЛ
+プレイヤー{1}が ぬけた
+
+Grab the NITRO. Watch out for the bombs!
+Agarra el NITRO. ¡Cuidado con las bombas!
+Бери НИТРО. Берегись бомб!
+ニトロを とろう。ばくだんに ちゅうい!
+
+Shoot everything! A boss is coming...
+¡Dispara a todo! Viene un jefe...
+Стреляй во всё! Скоро босс...
+ぜんぶ うて! ボスが くるぞ...
+
+FIRST ACROSS THE LINE WINS!
+¡GANA EL PRIMERO EN LA META!
+КТО ПЕРВЫЙ НА ФИНИШЕ, ПОБЕДИЛ!
+さきに ゴールした ほうが かち!
+
+MOST POINTS WINS!
+¡GANA QUIEN TENGA MÁS PUNTOS!
+ПОБЕЖДАЕТ, У КОГО БОЛЬШЕ ОЧКОВ!
+てんすうが おおい ほうが かち!
+
+steer
+girar
+рулить
+まがる
+
+turbo
+turbo
+турбо
+ターボ
+
+fly
+volar
+лететь
+とぶ
+
+shoot (hold it)
+disparar (mantén)
+стрелять (держи)
+うつ (おしたまま)
+
+GO!
+¡YA!
+ВПЕРЁД!
+ゴー!
+
+DRAW!
+¡EMPATE!
+НИЧЬЯ!
+ひきわけ!
+
+RED
+ROJO
+КРАСНЫЙ
+あか
+
+BLUE
+AZUL
+СИНИЙ
+あお
+
+RED WINS!
+¡GANA ROJO!
+ПОБЕДИЛ КРАСНЫЙ!
+あかの かち!
+
+BLUE WINS!
+¡GANA AZUL!
+ПОБЕДИЛ СИНИЙ!
+あおの かち!
+
+Id: {n}
+Id: {1}
+Id: {1}
+Id: {1}
+
+GAME OVER
+FIN DEL JUEGO
+КОНЕЦ ИГРЫ
+ゲームオーバー
+
+{t}   NEW BEST!
+{1}   ¡RÉCORD!
+{1}   РЕКОРД!
+{1}   しんきろく!
+
+{t}   BEST {t}
+{1}   RÉCORD {2}
+{1}   РЕКОРД {2}
+{1}   ベスト {2}
+
+BEST {d}
+RÉCORD {1}
+РЕКОРД {1}
+ベスト {1}
+
+AGAIN
+OTRA VEZ
+ЕЩЁ РАЗ
+もういちど
+
+MENU
+MENÚ
+МЕНЮ
+メニュー
+
+click the stick: move with X / A
+pulsa la palanca: moverte con X / A
+нажми на стик: ходить на X / A
+スティックを おす: X / Aで うごく
+
+click the stick: use the STICK
+pulsa la palanca: usar la PALANCA
+нажми на стик: ходить СТИКОМ
+スティックを おす: スティックで うごく
+
+X AND A MOVE YOU NOW
+AHORA TE MUEVES CON X Y A
+ТЕПЕРЬ ТЫ ХОДИШЬ НА X И A
+Xと Aで うごくよ
+
+THE STICK MOVES YOU NOW
+AHORA TE MUEVES CON LA PALANCA
+ТЕПЕРЬ ТЫ ХОДИШЬ СТИКОМ
+スティックで うごくよ
+
+the stick does nothing, the trigger is the button
+la palanca no hace nada, el gatillo es el botón
+стик не работает, курок теперь кнопка
+スティックは つかわない、トリガーが ボタン
+
+click it again for X and A
+púlsala otra vez para X y A
+нажми ещё раз, чтобы вернуть X и A
+もういちど おすと Xと A
+
+STICK
+PALANCA
+СТИК
+スティック
+
+FINAL LAP!
+¡ÚLTIMA VUELTA!
+ПОСЛЕДНИЙ КРУГ!
+ファイナルラップ!
+
+LAP {d}
+VUELTA {1}
+КРУГ {1}
+ラップ {1}
+
+LAP {d}/{d}
+VUELTA {1}/{2}
+КРУГ {1}/{2}
+ラップ {1}/{2}
+
+1ST PLACE!
+¡1.º LUGAR!
+1-Е МЕСТО!
+1い!
+
+2ND PLACE!
+¡2.º LUGAR!
+2-Е МЕСТО!
+2い!
+
+3RD PLACE!
+¡3.º LUGAR!
+3-Е МЕСТО!
+3い!
+
+4TH PLACE!
+¡4.º LUGAR!
+4-Е МЕСТО!
+4い!
+
+5TH PLACE!
+¡5.º LUGAR!
+5-Е МЕСТО!
+5い!
+
+1ST
+1.º
+1-Й
+1い
+
+2ND
+2.º
+2-Й
+2い
+
+3RD
+3.º
+3-Й
+3い
+
+4TH
+4.º
+4-Й
+4い
+
+5TH
+5.º
+5-Й
+5い
+
+NITRO
+NITRO
+НИТРО
+ニトロ
+
+TRIPLE SHOT!
+¡TRIPLE DISPARO!
+ТРОЙНОЙ ВЫСТРЕЛ!
+トリプルショット!
+
+WARNING! BOSS!
+¡CUIDADO! ¡JEFE!
+ВНИМАНИЕ! БОСС!
+けいこく! ボス!
+
+BOSS
+JEFE
+БОСС
+ボス
+
+BOSS DEFEATED! +200  +1 HEART
+¡JEFE VENCIDO! +200  +1 CORAZÓN
+БОСС ПОБЕЖДЁН! +200  +1 СЕРДЦЕ
+ボスを たおした! +200  ハート +1
+
+# ----------------------------------------------- on a computer, REAL SCRAMBLE
+On your computer: keyboard and mouse
+En tu computadora: teclado y ratón
+На компьютере: клавиатура и мышь
+パソコンで: キーボードと マウス
+
+VR didn't start.\n1. Put your headset on and connect it to SteamVR.\n2. In SteamVR: Settings, OpenXR, Set SteamVR as OpenXR runtime.\n3. Open the game again.\nOr press PLAY to play with keyboard and mouse.
+La VR no arrancó.\n1. Ponte el visor y conéctalo a SteamVR.\n2. En SteamVR: Settings, OpenXR, Set SteamVR as OpenXR runtime.\n3. Abre el juego otra vez.\nO pulsa JUGAR para usar teclado y ratón.
+VR не запустился.\n1. Надень шлем и подключи его к SteamVR.\n2. В SteamVR: Settings, OpenXR, Set SteamVR as OpenXR runtime.\n3. Открой игру ещё раз.\nИли нажми ИГРАТЬ: клавиатура и мышь.
+VRが はじまりませんでした。\n1. ヘッドセットを つけて SteamVRに つなぐ。\n2. SteamVRで: Settings、OpenXR、Set SteamVR as OpenXR runtime。\n3. ゲームを もういちど ひらく。\n「あそぶ」を おすと キーボードと マウスで あそべます。
+
+WASD moves, the mouse looks, click to poke. F11: full screen.
+WASD mueve, el ratón mira, clic para tocar. F11: pantalla completa.
+WASD: ходить, мышь: смотреть, клик: касаться. F11: полный экран.
+WASDで うごく、マウスで みる、クリックで タッチ。F11: ぜんがめん。
+
+QUIT
+SALIR
+ВЫЙТИ
+やめる
+
+Click to look around
+Haz clic para mirar
+Кликни, чтобы осмотреться
+クリックで まわりを みる
+
+Tab switches GAME / MULTIPLAYER · Enter = I AGREE (after 10 seconds) · mouse look
+Tab cambia JUEGO / MULTIJUGADOR · Enter = ACEPTO (tras 10 segundos) · ratón para mirar
+Tab: ИГРА / СЕТЕВАЯ ИГРА · Enter = СОГЛАСЕН (через 10 секунд) · мышь: смотреть
+Tab: ゲーム / マルチプレイ · Enter = どういする (10びょうご) · マウスで みる
+
+Type your name on the keyboard · Backspace deletes · Enter saves · mouse look
+Escribe tu nombre · Backspace borra · Enter guarda · ratón para mirar
+Напиши имя на клавиатуре · Backspace стирает · Enter сохраняет · мышь: смотреть
+キーボードで なまえを いれる · Backspaceで けす · Enterで ほぞん · マウスで みる
+
+F11 full screen
+F11 pantalla completa
+F11 полный экран
+F11 ぜんがめん
+
+WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+WASD moverse · ratón mirar · Espacio saltar · Shift correr · W en una pared trepar · clic tocar · F agarrar · Enter empezar · Q/E modo · M menú · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+WASD ходить · мышь смотреть · Пробел прыжок · Shift бег · W у стены лезть · клик касаться · F хватать · Enter старт · Q/E режим · M меню · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+WASD うごく · マウス みる · Space ジャンプ · Shift はしる · かべで W のぼる · クリック タッチ · F つかむ · Enter スタート · Q/E モード · M メニュー · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+
+REAL SCRAMBLE couldn't start on this PC, so it's off
+REAL SCRAMBLE no arrancó en esta PC, así que está apagado
+REAL SCRAMBLE не запустился на этом ПК, поэтому он выключен
+この PCでは REAL SCRAMBLEが うごかないので、オフに しました
+
+Couldn't open the game again: close it and open it yourself
+No se pudo abrir otra vez: ciérralo y ábrelo tú
+Не удалось открыть игру снова: закрой её и открой сам
+もういちど ひらけませんでした: じぶんで とじて ひらいてね
+
+PLEASE READ THIS WARNING
+LEE ESTE AVISO
+ПРОЧИТАЙ ЭТО
+よんでください
+
+This version has graphics way better than
+Esta versión tiene gráficos mucho mejores que
+В этой версии графика намного лучше, чем
+この バージョンは ふつうの Shroom Scrambleより
+
+normal Shroom Scramble. If you have a bad PC
+Shroom Scramble normal. Si tu PC es mala,
+в обычной Shroom Scramble. На слабом ПК
+グラフィックが ずっと きれいです。
+
+this may lag BADLY.
+puede ir MUY lento.
+она может СИЛЬНО лагать.
+よわい PCでは とても カクつきます。
+
+SUPPORTED GPUS:
+GPUS COMPATIBLES:
+ПОДХОДЯТ ВИДЕОКАРТЫ:
+つかえる GPU:
+
+and better
+y mejores
+и лучше
+と それいじょう
+
+and up
+y mejores
+и лучше
+と それいじょう
+
+On a laptop with an NVIDIA card that's not
+En una laptop con una NVIDIA que no sea
+На ноутбуке с NVIDIA не лучше этой
+これより よわい NVIDIAの ノートPCでは
+
+better than this, it will lag, so we block
+mejor que esta, irá lento, así que bloqueamos
+игра будет лагать, поэтому мы не пускаем
+カクつくので、これより したの GPUでは
+
+people with a GPU under the supported ones.
+a quien tenga una GPU más baja.
+тех, у кого видеокарта слабее.
+あそべないように しています。
+
+BLOCKED
+BLOQUEADO
+НЕЛЬЗЯ
+つかえません
+
+Your system does not support the requirement
+Tu sistema no cumple el requisito
+Твой компьютер не подходит под требование
+きみの PCは ひつような じょうけんに
+
+(yes, a single requirement) to turn this
+(sí, un solo requisito) para activar
+(да, оно всего одно), чтобы включить
+(そう、1つだけ) たりないので、
+
+setting on.
+este ajuste.
+эту настройку.
+この せっていは つかえません。
+
+Your graphics card:
+Tu tarjeta gráfica:
+Твоя видеокарта:
+きみの グラフィックカード:
+
+Once you have a better system you will be
+Cuando tengas una PC mejor podrás
+Когда компьютер будет лучше, ты сможешь
+もっと いい PCに なったら、
+
+able to play this setting.
+usar este ajuste.
+включить эту настройку.
+この せっていで あそべます。
+
+TURN IT OFF
+APAGARLO
+ВЫКЛЮЧИТЬ
+オフに する
+
+the light
+la luz
+свет
+ひかり
+
+bark, moss and stone
+corteza, musgo y piedra
+кора, мох и камень
+きの かわ、コケ、いし
+
+the trees
+los árboles
+деревья
+き
+
+every blade of grass
+cada hoja de pasto
+каждая травинка
+くさの 1ぽん 1ぽん
+
+the pond and its fish
+el estanque y sus peces
+пруд и рыбки
+いけと さかな
+
+the clouds
+las nubes
+облака
+くも
+
+the ropes
+las cuerdas
+верёвки
+ロープ
+
+fur and eyes
+pelo y ojos
+шерсть и глаза
+けと め
+
+listening to the birds
+escuchando a los pájaros
+слушаем птиц
+とりの こえを きく
+
+getting ready
+preparando
+готовимся
+じゅんびちゅう
+
+1 of 3   ENERGY!  Food makes you strong
+1 de 3   ¡ENERGÍA!  La comida te hace fuerte
+1 из 3   ЭНЕРГИЯ!  Еда делает сильным
+1/3   げんき!  たべると つよくなる
+
+2 of 3   TUMMY ACHE!  Raw mushrooms are hard to digest
+2 de 3   ¡DOLOR DE PANZA!  Los hongos crudos se digieren mal
+2 из 3   ЖИВОТ БОЛИТ!  Сырые грибы трудно переварить
+2/3   おなかが いたい!  なまの キノコは からだに よくない
+
+3 of 3   SLEEPY!  A full tummy wants a nap
+3 de 3   ¡SUEÑO!  Una panza llena quiere siesta
+3 из 3   ХОЧЕТСЯ СПАТЬ!  Полный живот хочет поспать
+3/3   ねむい!  おなか いっぱいで ひるねが したい
+
+Never eat wild mushrooms in real life: some are poison!
+¡Nunca comas hongos silvestres de verdad: algunos son venenosos!
+Никогда не ешь лесные грибы в жизни: некоторые ядовитые!
+ほんとうの せかいで やせいの キノコは ぜったい たべないで: どくが あるよ!
+
+You're still full from the last one
+Todavía estás lleno del último
+Ты ещё не голоден после прошлого
+まだ おなか いっぱいだよ
+
+WATERFALL
+CASCADA
+ВОДОПАД
+たき
+
+TREEHOUSES
+CASAS DEL ÁRBOL
+ДОМА НА ДЕРЕВЬЯХ
+ツリーハウス
+
+SHROOMSHIP
+SHROOMSHIP
+SHROOMSHIP
+SHROOMSHIP
+
+MODS
+MODS
+МОДЫ
+モッド
+
+GHOSTFUZZ
+GHOSTFUZZ
+GHOSTFUZZ
+GHOSTFUZZ
+
+You are in: DEATH
+Estás en: DEATH
+Ты здесь: DEATH
+ここは: DEATH
+
+Congrats you earned ⌋⌉⌟⌞⌢ badge
+Felicidades, ganaste la insignia ⌋⌉⌟⌞⌢
+Поздравляем, ты получаешь значок ⌋⌉⌟⌞⌢
+おめでとう、⌋⌉⌟⌞⌢ バッジを もらった
+
+PlayFab: signed in
+PlayFab: conectado
+PlayFab: вход выполнен
+PlayFab: サインインしました
+
+PlayFab: signed in as {n}
+PlayFab: conectado como {1}
+PlayFab: ты вошёл как {1}
+PlayFab: {1}で サインイン
+
+PlayFab: can't connect, trying again
+PlayFab: no conecta, reintentando
+PlayFab: нет связи, пробуем ещё раз
+PlayFab: つながりません、もういちど やります
+
+PlayFab: can't connect ({t}), trying again
+PlayFab: no conecta ({1}), reintentando
+PlayFab: нет связи ({1}), пробуем ещё раз
+PlayFab: つながりません ({1})、もういちど やります
+
+PlayFab: couldn't sign in: {t}
+PlayFab: no se pudo entrar: {1}
+PlayFab: не удалось войти: {1}
+PlayFab: サインインできません: {1}
+
+PlayFab: off in this copy
+PlayFab: apagado en esta copia
+PlayFab: выключен в этой копии
+PlayFab: この バージョンでは オフ
+
+PlayFab: this account is banned
+PlayFab: esta cuenta tiene un ban
+PlayFab: этот аккаунт забанен
+PlayFab: この アカウントは バンされています
+
+PlayFab: signs in once you have a name
+PlayFab: entra cuando tengas un nombre
+PlayFab: войдёт, когда у тебя будет имя
+PlayFab: なまえを きめると サインインします
+
+PlayFab: signing in...
+PlayFab: entrando...
+PlayFab: входим...
+PlayFab: サインインちゅう...
+
+{t} · F11 full screen
+{1} · F11 pantalla completa
+{1} · F11 полный экран
+{1} · F11 ぜんがめん
+
+Welcome to Shroom Scramble!
+¡Bienvenido a Shroom Scramble!
+Добро пожаловать в Shroom Scramble!
+Shroom Scrambleへ ようこそ!
+
+Missing texture
+Falta la textura
+Нет текстуры
+テクスチャが ない
+
+fell
+cayó
+упал
+おちた
+
+melted
+se derritió
+расплавлен
+とけた
+
+frozen
+se congeló
+замёрз
+こおった
+
+poofed
+¡puf!
+пуф
+ポン
+
+out
+fuera
+выбыл
+アウト

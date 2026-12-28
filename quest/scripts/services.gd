@@ -68,7 +68,7 @@ func _over(t0: int) -> bool:
 
 
 func _fail(k: String, reason: String) -> void:
-	why[k] = reason if reason != "" else tr("no answer after %d seconds") % int(limit)
+	why[k] = reason if reason != "" else "no answer after %d seconds" % int(limit)
 	state[k] = "fail"
 
 

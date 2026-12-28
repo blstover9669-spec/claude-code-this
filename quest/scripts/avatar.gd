@@ -219,6 +219,7 @@ func setup(p_meshes: Dictionary, fonts: Dictionary, p_phys: Phys, p_fx: FX) -> v
 	name_tag.modulate = Color(1, 0.97, 0.93)
 	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	name_tag.top_level = true
+	name_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(name_tag)
 	# their role's nametag above the name (when they wear it), their ID under it
 	role_tag = name_tag.duplicate()
@@ -377,7 +378,7 @@ func _name_text() -> void:
 	var tag := ""
 	if away:
 		tag = " (In wardrobe)" if in_wardrobe else " (away)"
-	name_tag.text = pname + tag
+	name_tag.text = pname + Lang.t(tag)
 
 
 ## Their color, greener while spored, purple after a glowshroom.
