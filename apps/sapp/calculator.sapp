@@ -1,0 +1,59 @@
+#sansas-app
+name: Calculator
+id: sansas.calculator
+version: 1.0
+icon: + #3654F0 #1E2F9E
+about: A pocket calculator. Works with the keyboard too.
+---
+var shown = "0", first = nil, op = "", fresh = true, note = ""
+var keys = ["C", "+/-", "%", "/", "7", "8", "9", "*", "4", "5", "6", "-", "1", "2", "3", "+", "0", ".", "<", "="]
+
+fn work(a, b, o) {
+  if o == "+" { return a + b }
+  if o == "-" { return a - b }
+  if o == "*" { return a * b }
+  if b == 0 { return nil }
+  return a / b
+}
+fn press(k) {
+  if k == "C" { shown = "0"; first = nil; op = ""; fresh = true; note = ""; return }
+  if k == "<" { if len(shown) > 1 and not fresh { shown = sub(shown, 0, len(shown) - 1) } else { shown = "0"; fresh = true }; return }
+  if k == "+/-" { shown = str(-num(shown)); return }
+  if k == "%" { shown = str(num(shown) / 100); fresh = true; return }
+  if find("0123456789.", k) >= 0 {
+    if fresh { shown = "0"; fresh = false }
+    if k == "." and find(shown, ".") >= 0 { return }
+    if shown == "0" and k != "." { shown = k } else { if len(shown) < 14 { shown = shown + k } }
+    return
+  }
+  if op != "" and not fresh {
+    var r = work(first, num(shown), op)
+    if r == nil { press("C"); shown = "Cannot divide by 0"; return }
+    shown = str(r)
+  }
+  first = num(shown)
+  fresh = true
+  op = k
+  note = shown + " " + k
+  if k == "=" { op = ""; note = "" }
+}
+fn key(k) {
+  if k == "enter" { k = "=" }
+  if k == "backspace" { k = "<" }
+  if k == "c" { k = "C" }
+  if find(keys, k) >= 0 { press(k) }
+}
+fn draw() {
+  clear("#10131F")
+  text(note, W - 28, 70, 22, "#7F8AB5", "right")
+  var size = 64
+  if len(shown) > 9 { size = 40 }
+  text(shown, W - 28, 140, size, "white", "right", "bold")
+  var top = 210, g = 12, bw = (W - 5 * g) / 4, bh = (H - top - 6 * g) / 5
+  for i in 0..20 {
+    var c = "#232842"
+    if i % 4 == 3 { c = "#3654F0" }
+    if i < 3 { c = "#3A4167" }
+    if button(keys[i], g + (i % 4) * (bw + g), top + g + floor(i / 4) * (bh + g), bw, bh, c, "white") { press(keys[i]) }
+  }
+}

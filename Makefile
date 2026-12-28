@@ -32,8 +32,9 @@ $B/kernel.elf: $B/kernel.sym.elf
 $B/system.img: tools/mksys.py $B/kernel.elf $(wildcard system/* system/*/*)
 	@python3 tools/mksys.py $B
 
-$(ISO): $B/kernel.elf $B/system.img boot/grub.cfg
-	@mkdir -p $B/iso/boot/grub dist
+$(ISO): $B/kernel.elf $B/system.img boot/grub.cfg $(wildcard apps/sapp/*.sapp apps/apk/*.apk)
+	@mkdir -p $B/iso/boot/grub $B/iso/apps dist
+	@rm -f $B/iso/apps/* && cp $(wildcard apps/sapp/*.sapp apps/apk/*.apk) $B/iso/apps/
 	@cp $B/kernel.elf $B/system.img $B/iso/boot/ && cp boot/grub.cfg $B/iso/boot/grub/
 	@grub-mkrescue -o $@ $B/iso -volid SANSASOS --fonts="" --locales="" --themes="" >/dev/null 2>$B/grub.log || (cat $B/grub.log; false)
 	@ls -la $@ | awk '{print "  ISO  " $$NF " " $$5 " bytes"}'

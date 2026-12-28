@@ -1,0 +1,26 @@
+#sansas-app
+name: Stopwatch
+id: sansas.stopwatch
+version: 1.0
+icon: S #14B8A6 #0F766E
+about: Start, stop and laps.
+---
+var on = false, total = 0, laps = []
+fn tick(dt) { if on { total += dt } }
+fn show(t) {
+  var m = floor(t / 60), s = floor(t % 60), c = floor(t * 100 % 100)
+  return sub("0" + m, len("0" + m) - 2) + ":" + sub("0" + s, len("0" + s) - 2) + "." + sub("0" + c, len("0" + c) - 2)
+}
+fn draw() {
+  clear("#0B1F1D")
+  ring(W / 2, 210, 150, 10, "#12403B")
+  for i in 0..60 { if i < total % 60 { var a = i * 6 * 0.0174533 - 1.5708; circle(W / 2 + cos(a) * 150, 210 + sin(a) * 150, 6, "#2DD4BF") } }
+  text(show(total), W / 2, 210, 50, "white", "center", "mono")
+  var name = "Start", col = "#14B8A6"
+  if on { name = "Stop"; col = "#E5484D" }
+  if button(name, 40, 400, W / 2 - 50, 62, col) { on = not on }
+  if button("Lap", W / 2 + 10, 400, W / 4 - 30, 62, "#1F4E49") { insert(laps, 0, total) }
+  if button("Reset", W * 3 / 4 - 10, 400, W / 4 - 30, 62, "#1F4E49") { on = false; total = 0; laps = [] }
+  var y = 500, n = len(laps)
+  for l in laps { if y < H { text("Lap " + n, 60, y, 20, "#7FB5AE"); text(show(l), W - 60, y, 20, "white", "right", "mono"); y += 34; n -= 1 } }
+}

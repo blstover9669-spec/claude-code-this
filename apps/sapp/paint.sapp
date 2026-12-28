@@ -1,0 +1,36 @@
+#sansas-app
+name: Paint
+id: sansas.paint
+version: 1.0
+icon: P #F97316 #DB2777
+about: Draw with your finger.
+---
+var lines = [], cur = nil, size = 8, pick = 0
+var pal = ["#14172B", "#E5484D", "#F76808", "#FFC53D", "#30A46C", "#22C3D6", "#3654F0", "#8E4EC6"]
+
+fn touch(kind, x, y) {
+  if y > H - 130 and cur == nil { return }
+  if kind == "down" { cur = {c: pal[pick], w: size, p: [x, y]}; push(lines, cur) }
+  if kind == "move" and cur != nil { push(cur.p, x, y) }
+  if kind == "up" { cur = nil }
+}
+fn draw() {
+  clear("white")
+  for l in lines {
+    var p = l.p, i = 2
+    circle(p[0], p[1], l.w / 2, l.c)
+    while i < len(p) { line(p[i - 2], p[i - 1], p[i], p[i + 1], l.w, l.c); i += 2 }
+  }
+  rect(0, H - 124, W, 124, "#EDF0F8")
+  for i in 0..8 {
+    var x = 32 + i * (W - 64) / 7
+    circle(x, H - 92, 20, pal[i])
+    if i == pick { ring(x, H - 92, 25, 3, "#14172B") }
+    if clicked(x - 26, H - 118, 52, 52) { pick = i }
+  }
+  if button("Thin", 14, H - 54, 80, 42, "#C9CEDD") { size = 4 }
+  if button("Medium", 102, H - 54, 100, 42, "#C9CEDD") { size = 8 }
+  if button("Thick", 210, H - 54, 80, 42, "#C9CEDD") { size = 18 }
+  if button("Undo", W - 176, H - 54, 78, 42, "#3654F0") { pop(lines) }
+  if button("Clear", W - 92, H - 54, 78, 42, "#E5484D") { lines = [] }
+}
