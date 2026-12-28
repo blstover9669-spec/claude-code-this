@@ -7,8 +7,10 @@ CFLAGS  := -m32 -march=pentium4 -msse2 -mfpmath=sse -mno-sse3 -O2 -g -std=gnu11 
            -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
            -Wno-misleading-indentation -Wno-sign-compare -Wno-unused-function -nostdlib
 SRC     := $(sort $(wildcard kernel/*/*.c))
+TP      := $(sort $(wildcard third_party/bearssl/src/*.c third_party/bearssl/src/*/*.c))
+EXTRA_tls := -Ithird_party/libc -Ithird_party/bearssl/inc
 ASM     := $(wildcard kernel/*/*.asm)
-OBJ     := $(SRC:%.c=$B/%.o) $(ASM:%.asm=$B/%.asm.o)
+OBJ     := $(SRC:%.c=$B/%.o) $(TP:%.c=$B/%.o) $(ASM:%.asm=$B/%.asm.o)
 EXTRA_interp := -Wno-override-init -fno-gcse
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
@@ -18,6 +20,9 @@ $B/%.o: %.c
 	@mkdir -p $(@D)
 	@echo "  CC   $<"
 	@$(CC) $(CFLAGS) $(EXTRA_$(notdir $*)) -MMD -MP -c $< -o $@
+$B/third_party/%.o: third_party/%.c
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -w -Ithird_party/libc -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -DBR_USE_URANDOM=0 -DBR_USE_UNIX_TIME=0 -DBR_RDRAND=0 -c $< -o $@
 $B/%.asm.o: %.asm
 	@mkdir -p $(@D)
 	@echo "  ASM  $<"

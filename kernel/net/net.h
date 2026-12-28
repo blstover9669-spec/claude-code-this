@@ -18,10 +18,17 @@ void   tcp_close(tcp_t *t); void tcp_shut(tcp_t *t);          /* shut: no more s
 int    tcp_avail(tcp_t *t); bool tcp_ended(tcp_t *t);
 typedef struct udps udps_t; udps_t *udp_open(u16 port); int udp_port(udps_t *s); void udp_close(udps_t *s); int udp_to(udps_t *s, u32 ip, u16 port, const void *d, int n); int udp_from(udps_t *s, void *b, int max, u32 *ip, u16 *port, u32 ms);
 
+/* secure connection over a TCP one (which stays the caller's) */
+typedef struct tls tls_t;
+tls_t *tls_open(tcp_t *t, const char *host, u32 timeout_ms, char *err, int cap); int tls_send(tls_t *s, const void *d, int n); int tls_recv(tls_t *s, void *b, int max); void tls_close(tls_t *s); void tls_forget(void);
+
+#define HTTP_AGENT "Mozilla/5.0 (Linux; Android 6.0.1; SansasOS) SansasOS/" OS_VERSION
+void url_join(const char *base, const char *rel, char *out, int cap);
 /* HTTP; follows redirects, understands chunked and gzip */
 typedef struct {
     char url[1024], type[80], file[100], err[120]; int status; u8 *body; u32 len;
-    volatile u32 got, total; volatile bool cancel; const char *post; u32 max; char stage[60]; str_t *cookies;
+    volatile u32 got, total; volatile bool cancel; const char *post; int post_len; u32 max; char stage[60]; str_t *cookies;
+    const char *method, *headers; bool keep_headers, no_redirect; str_t reply; char reason[60];      /* headers: complete lines to add; reply: the answer's headers */
 } http_t;
 int  http_get(http_t *h);                                 /* 0 on success; h->url becomes the final address */
 void http_free(http_t *h);

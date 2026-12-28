@@ -50,7 +50,7 @@ static void unk_frame(app_t *a, rect_t r) {
     text_box(&U.g, F_REG, 13, R(x + 18, y + 100, w - 36, 20), net_text(), TA_LEFT, T.sub);
     if (u->dl) {
         dl_t *d = u->dl; char s[160], b1[16], b2[16];
-        if (!d->done) { if (d->total) snprintf(s, sizeof s, "%s  %s of %s", d->name, fmt_size(d->got, b1, 16), fmt_size(d->total, b2, 16)); else snprintf(s, sizeof s, "%s  %s", d->status, d->got ? fmt_size(d->got, b1, 16) : ""); ui_progress(R(x + 18, y + 156, w - 36, 6), d->total ? (float)d->got / d->total : 0, T.line, T.accent); U.anim = true; }
+        if (!d->done) { if (d->total) snprintf(s, sizeof s, "%s  %s of %s", d->name, fmt_size(d->got, b1, 16), fmt_size(d->total, b2, 16)); else snprintf(s, sizeof s, "%s  %s", d->h.stage[0] ? d->h.stage : "Starting", d->got ? fmt_size(d->got, b1, 16) : ""); ui_progress(R(x + 18, y + 156, w - 36, 6), d->total ? (float)d->got / d->total : 0, T.line, T.accent); U.anim = true; }
         else if (d->rc) snprintf(s, sizeof s, "Failed: %s", d->status); else snprintf(s, sizeof s, "Saved %s", d->name);
         text_box(&U.g, F_REG, 14, R(x + 18, y + 128, w - 36, 22), s, TA_LEFT, d->done && d->rc ? T.danger : T.text);
         static dl_t *seen; if (d->done && !d->rc && seen != d) { seen = d; int keep = u->sel; rescan(u); u->sel = keep; for (int i = 0; i < u->n; i++) if (!strcmp(u->it[i].name, d->name) && !u->it[i].place) u->sel = i; toast("Downloaded %s", d->name); }

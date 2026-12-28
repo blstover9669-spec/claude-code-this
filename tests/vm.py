@@ -8,7 +8,7 @@ KEYS = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "c
 SHIFT = {"!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=", ":": ";", '"': "'", "?": "/", "<": ",", ">": ".", "{": "[", "}": "]", "|": "\\", "~": "`"}
 
 class VM:
-    def __init__(self, disk=None, iso=ISO, mem=512, bus="ide", net="pcnet", extra=(), w=480, h=800, boot="d", vga="std"):
+    def __init__(self, disk=None, iso=ISO, mem=512, bus="ide", net="pcnet", extra=(), w=480, h=800, boot="d", vga="std", resolv=None):
         self.dir = tempfile.mkdtemp(prefix="sansas-"); self.w, self.h = w, h
         self.log = os.path.join(self.dir, "serial.log"); qmp = os.path.join(self.dir, "qmp")
         a = ["qemu-system-i386", "-m", str(mem), "-cpu", "max", "-display", "none", "-vga", vga, "-chardev", "socket,id=ser,path=%s,server=on,wait=off,logfile=%s" % (os.path.join(self.dir, "ser"), self.log), "-serial", "chardev:ser", "-qmp", "unix:%s,server,nowait" % qmp, "-boot", boot, "-no-reboot" if "-reboot-ok" not in extra else "-no-shutdown", "-rtc", "base=localtime"]
@@ -17,6 +17,7 @@ class VM:
         if disk and bus == "ide": a += ["-drive", "file=%s,format=raw,if=ide,index=0,cache=unsafe" % disk]
         elif disk: a += ([] if iso else ["-device", "ich9-ahci,id=ahci"]) + ["-drive", "id=hd,file=%s,format=raw,if=none,cache=unsafe" % disk, "-device", "ide-hd,drive=hd,bus=ahci.0"]
         a += ["-netdev", "user,id=n0" + (net[1] if isinstance(net, tuple) else ""), "-device", (net[0] if isinstance(net, tuple) else net) + ",netdev=n0"] if net else ["-nic", "none"]
+        if resolv: a = ["unshare", "-m", "sh", "-c", "mount --bind %s /etc/resolv.conf && exec \"$@\"" % resolv, "sh"] + a    # the guest's names are answered by our own test server
         self.p = subprocess.Popen(a + list(extra), stdout=subprocess.DEVNULL, stderr=open(os.path.join(self.dir, "err"), "w"))
         for _ in range(100):
             if os.path.exists(qmp): break

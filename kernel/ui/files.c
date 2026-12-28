@@ -6,7 +6,14 @@ typedef struct { char dir[200]; dirent_t *d; int n; scroll_t sc; char clip[260];
 static bool is_text(const char *n) { static const char *const e[] = { ".txt", ".sas", ".md", ".conf", ".prop", ".json", ".xml", ".html", ".htm", ".log", ".csv", ".java", ".c", ".h", "meta" }; for (int i = 0; i < ARRAY_LEN(e); i++) if (str_ends(n, e[i])) return true; return false; }
 static bool is_image(const char *n) { return str_ends(n, ".png") || str_ends(n, ".jpg") || str_ends(n, ".jpeg") || str_ends(n, ".gif") || str_ends(n, ".bmp"); }
 static bool sysfile(const char *p) { return str_starts(p, "/system"); }
-void open_path(const char *p) { if (is_package(p)) open_package(p); else if (is_text(p) || is_image(p)) app_open(&APP_VIEWER, p); else app_open(&APP_VIEWER, p); }
+/* certificates that the owner of the phone trusts in addition to the built-in authorities */
+static bool is_cert(const char *n) { return str_ends(n, ".der") || str_ends(n, ".crt") || str_ends(n, ".cer") || str_ends(n, ".pem"); }
+static void cert_cb(void *arg, int b) {
+    const char *p = arg; u8 *d; u32 n; char o[300]; if (b == 1 && !vfs_read(p, (void **)&d, &n)) {
+        char *q = strstr((char *)d, "-----BEGIN CERTIFICATE-----"); if (q) { u32 v = 0, k = 0, m = 0; for (q += 27; *q && *q != '-'; q++) { const char *t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", *c = strchr(t, *q); if (!c || *q == '=') continue; v = v << 6 | (u32)(c - t); if (++k % 4 == 0) { d[m++] = (u8)(v >> 16); d[m++] = (u8)(v >> 8); d[m++] = (u8)v; } } if (k % 4 == 3) { d[m++] = (u8)(v >> 10); d[m++] = (u8)(v >> 2); } else if (k % 4 == 2) d[m++] = (u8)(v >> 4); n = m; }
+        snprintf(o, sizeof o, "/data/certs/%s", path_base(p)); int r = n > 100 && d[0] == 0x30 ? vfs_write(o, d, n) : E_INVAL; if (r) toast("This is not a certificate"); else { extern void tls_forget(void); tls_forget(); toast("Certificate installed"); } kfree(d); } kfree(arg);
+}
+void open_path(const char *p) { if (is_cert(p)) { dialog("Install certificate", "Whoever made this certificate will be able to read and change your secure connections. Only install it if you fully trust where it came from.", "Cancel", "Install", cert_cb, kstrdup(p)); return; } if (is_package(p)) open_package(p); else if (is_text(p) || is_image(p)) app_open(&APP_VIEWER, p); else app_open(&APP_VIEWER, p); }
 static void load(fb_t *f) { kfree(f->d); f->d = NULL; f->n = MAX(vfs_list(f->dir[0] ? f->dir : "/", &f->d), 0); }
 static void go(fb_t *f, const char *dir) { strlcpy(f->dir, dir, sizeof f->dir); f->sc = (scroll_t){0}; load(f); }
 static void fb_open(app_t *a, const char *arg) { if (!a->st) { a->st = kzalloc(sizeof(fb_t)); iso_refresh(); go(a->st, arg ? arg : ""); } else if (arg) go(a->st, arg); else load(a->st); }
