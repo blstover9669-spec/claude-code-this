@@ -1,0 +1,5 @@
+#!/bin/bash
+# build.sh OUT MAIN.c... : compile the APK engine for the host (32-bit)
+cd "$(dirname "$0")/../.."; O=$1; shift; F="-m32 -DHOST -msse2 -mfpmath=sse -O1 -g -std=gnu11 -fno-builtin -fno-stack-protector -fno-pie -fno-pic -fno-strict-aliasing -fwrapv -w -D_FORTIFY_SOURCE=0"; T=/tmp/claude-0/s/942485882499/scratchpad/hobj; mkdir -p $T
+for f in kernel/core/string.c kernel/core/math.c kernel/core/lib.c kernel/gfx/*.c kernel/fs/zip.c kernel/apk/*.c tools/host/host.c "$@"; do o=$T/$(echo $f | tr / _).o; [ $o -nt $f ] && [ $o -nt kernel/apk/vm.h ] && [ $o -nt kernel/core/k.h ] && [ $o -nt kernel/apk/nat.h ] || echo "gcc $F -c $f -o $o || echo FAILED $f"; L="$L $o"; done | xargs -P4 -I{} sh -c "{}"
+L=; for f in kernel/core/string.c kernel/core/math.c kernel/core/lib.c kernel/gfx/*.c kernel/fs/zip.c kernel/apk/*.c tools/host/host.c "$@"; do L="$L $T/$(echo $f | tr / _).o"; done; gcc -m32 -no-pie -o $O $L -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all 2>&1 | grep -v -E 'warning|NOTE' | head

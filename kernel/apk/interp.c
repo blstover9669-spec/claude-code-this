@@ -57,7 +57,7 @@ op_05: { u32 a = v[pc[1]], b = v[pc[1] + 1]; v[AA] = a; v[AA + 1] = b; NEXT(2); 
 op_06: { u32 a = v[pc[2]], b = v[pc[2] + 1]; v[pc[1]] = a; v[pc[1] + 1] = b; NEXT(3); }
 op_0a: op_0c: v[AA] = ret[0]; NEXT(1);
 op_0b: v[AA] = ret[0]; v[AA + 1] = ret[1]; NEXT(1);
-op_0d: v[AA] = (u32)t->exc; t->exc = NULL; NEXT(1);
+op_0d: v[AA] = (u32)t->caught; t->caught = NULL; NEXT(1);
 op_0e: goto do_return;
 op_0f: op_11: ret[0] = v[AA]; goto do_return;
 op_10: ret[0] = v[AA]; ret[1] = v[AA + 1]; goto do_return;
@@ -180,7 +180,7 @@ S2(d8, x + (u32)y) S2(d9, (u32)y - x) S2(da, x * (u32)y) op_db: { i32 x = (i32)v
 
 exc:                                                                                      /* t->exc is set; fp->pc points at the faulting instruction */
     for (;;) {
-        t->fp = fp; npc = find_handler(t, fp); if (npc) { pc = npc; v = fp->v; d = fp->m->dex; GO; }
+        t->fp = fp; npc = find_handler(t, fp); if (npc) { t->caught = t->exc; t->exc = NULL; pc = npc; v = fp->v; d = fp->m->dex; GO; }
         bool e = fp->entry; fp = fp->prev; t->fp = fp; if (e) return false;
     }
 }
@@ -228,5 +228,12 @@ void exc_text(jthread *t, jobj *e, char *o, int cap) {                          
     for (int k = 0; k < 4 && e; k++) {
         char b[200]; strlcpy(b, e->cls->desc + 1, sizeof b); b[strlen(b) - 1] = 0; for (char *p = b; *p; p++) if (*p == '/') *p = '.'; if (k) strlcat(o, "\ncaused by ", cap); strlcat(o, b, cap);
         jobj *m = REF(get_i(e, "detailMessage", "Ljava/lang/String;")); if (m) { str_utf8(m, b, sizeof b); strlcat(o, ": ", cap); strlcat(o, b, cap); } jobj *c = REF(get_i(e, "cause", "Ljava/lang/Throwable;")); e = c == e ? NULL : c;
+    }
+}
+void exc_dump(jthread *t, jobj *e) {                                                      /* stack trace into the log */
+    for (int k = 0; k < 4 && e; k++) {
+        char b[300]; b[0] = 0; jobj *m = REF(get_i(e, "detailMessage", "Ljava/lang/String;")); if (m) str_utf8(m, b, sizeof b); kprintf("apk: %s%s: %s\n", k ? "caused by " : "", e->cls->desc, b);
+        jarr *s = ARR(get_i(e, "stackState", NULL)); if (s && s->cls == t->vm->c_ints) for (u32 i = 0; i + 1 < s->len && i < 50; i += 2) { jmethod *q = (jmethod *)s->u[i]; kprintf("apk:   at %s.%s:%d\n", q->cls->desc, q->name, q->insns ? line_of(q, (const u16 *)s->u[i + 1]) : -2); }
+        jobj *c = REF(get_i(e, "cause", "Ljava/lang/Throwable;")); e = c == e ? NULL : c;
     }
 }

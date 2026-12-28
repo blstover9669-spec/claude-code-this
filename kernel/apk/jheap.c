@@ -69,7 +69,7 @@ static u32 sweep_all(jvm *vm) {
 static void __attribute__((noinline)) collect(jthread *t) {
     jvm *vm = t->vm; u32 t0 = now_ms(), was = vm->used; void *sp = __builtin_frame_address(0); vm->nweak = 0; for (big_t *b = vm->bigs; b; b = b->next) b->mark = 1;
     for (jthread *k = vm->threads; k; k = k->next) {
-        mark(vm, (u32)k->obj); mark(vm, (u32)k->exc); mark(vm, k->ret[0]); mark(vm, (u32)k->wait_obj);
+        mark(vm, (u32)k->obj); mark(vm, (u32)k->exc); mark(vm, (u32)k->caught); mark(vm, k->ret[0]); mark(vm, (u32)k->wait_obj);
         if (k->fp) { u32 *top = k->fp->v + MAX(k->fp->m->nregs, k->fp->m->nins) + 48; scan(vm, k->stk, MIN(top, k->stk_end)); }
         scan(vm, k == t ? sp : k->c_sp, k->c_hi);
     }
@@ -98,15 +98,15 @@ jarr *arr_prim(jthread *t, char k, u32 n) { char d[2] = { k, 0 }; jclass *e = cl
 void pin(jvm *vm, jobj *o) { if (o) add(&vm->pins, &vm->npins, &vm->cappins, o); }
 void unpin(jvm *vm, jobj *o) { for (int i = vm->npins - 1; i >= 0 && o; i--) if (vm->pins[i] == o) { vm->pins[i] = vm->pins[--vm->npins]; return; } }
 
-/* ---- strings: value (char[]), count, hash ---- */
-jobj *str_new16(jthread *t, const u16 *s, u32 n) { jarr *a = arr_new(t, t->vm->c_chars, n); if (!a) return NULL; if (s) memcpy(a->c, s, n * 2); volatile u32 keep = (u32)a; jobj *o = obj_new(t, t->vm->c_String); if (!o) return NULL; o->f[0] = keep; o->f[1] = n; return o; }
+/* ---- strings ---- */
+jobj *str_new16(jthread *t, const u16 *s, u32 n) { jarr *a = arr_new(t, t->vm->c_chars, n); if (!a) return NULL; if (s) memcpy(a->c, s, n * 2); volatile u32 keep = (u32)a; jobj *o = obj_new(t, t->vm->c_String); if (!o) return NULL; o->f[2] = keep; o->f[0] = n; return o; }
 jobj *str_newn(jthread *t, const char *s, int len) {
     const char *p = s, *e = s + len; u32 n = 0; while (p < e) { int c = (u8)*p; if (c < 0x80) { p++; n++; } else { c = utf8_next(&p, e); n += c > 0xFFFF ? 2 : 1; } }
-    jobj *o = str_new16(t, NULL, n); if (!o) return NULL; u16 *d = ((jarr *)o->f[0])->c; p = s; while (p < e) { int c = (u8)*p; if (c < 0x80) { p++; *d++ = (u16)c; } else { c = utf8_next(&p, e); if (c > 0xFFFF) { c -= 0x10000; *d++ = (u16)(0xD800 | c >> 10); *d++ = (u16)(0xDC00 | (c & 1023)); } else *d++ = (u16)c; } } return o;
+    jobj *o = str_new16(t, NULL, n); if (!o) return NULL; u16 *d = ((jarr *)o->f[2])->c; p = s; while (p < e) { int c = (u8)*p; if (c < 0x80) { p++; *d++ = (u16)c; } else { c = utf8_next(&p, e); if (c > 0xFFFF) { c -= 0x10000; *d++ = (u16)(0xD800 | c >> 10); *d++ = (u16)(0xDC00 | (c & 1023)); } else *d++ = (u16)c; } } return o;
 }
 /* class-file strings store U+0000 as C0 80 and surrogates one by one; decode those here */
 jobj *str_new8(jthread *t, const char *s) {
-    u32 n = 0; for (const u8 *p = (const u8 *)s; *p; n++) p += *p < 0x80 ? 1 : *p < 0xE0 ? 2 : *p < 0xF0 ? 3 : 4; jobj *o = str_new16(t, NULL, n); if (!o) return NULL; u16 *d = ((jarr *)o->f[0])->c;
+    u32 n = 0; for (const u8 *p = (const u8 *)s; *p; n++) p += *p < 0x80 ? 1 : *p < 0xE0 ? 2 : *p < 0xF0 ? 3 : 4; jobj *o = str_new16(t, NULL, n); if (!o) return NULL; u16 *d = ((jarr *)o->f[2])->c;
     for (const u8 *p = (const u8 *)s; *p;) { if (*p < 0x80) *d++ = *p++; else if (*p < 0xE0) { *d++ = (u16)((p[0] & 31) << 6 | (p[1] & 63)); p += 2; } else if (*p < 0xF0) { *d++ = (u16)((p[0] & 15) << 12 | (p[1] & 63) << 6 | (p[2] & 63)); p += 3; } else { *d++ = '?'; p += 4; } } return o;
 }
 int str_utf8(jobj *s, char *b, int cap) {

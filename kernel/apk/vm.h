@@ -22,7 +22,7 @@ struct jclass {
 enum { CS_LINKED, CS_INITING, CS_READY, CS_ERROR };
 typedef struct frame { struct frame *prev; jmethod *m; const u16 *pc; u32 *v; bool entry; } frame_t;
 struct jthread {
-    jvm *vm; jthread *next; jobj *obj, *exc; u32 ret[2]; frame_t *fp; u32 *stk, *stk_end; thread_t *kt; u8 *c_hi; void *c_sp; int budget, depth; bool interrupted, daemon, parked, permit, ended, in_vm; u32 id; jobj *wait_obj; jmethod *nm; int nest; char tname[24];                /* nm: method whose native code runs */
+    jvm *vm; jthread *next; jobj *obj, *exc, *caught; u32 ret[2]; frame_t *fp; u32 *stk, *stk_end; thread_t *kt; u8 *c_hi; void *c_sp; int budget, depth; bool interrupted, daemon, parked, permit, ended, in_vm; u32 id; jobj *wait_obj; jmethod *nm; int nest; char tname[24];                /* nm: method whose native code runs */
 };
 struct dex { const u8 *d; u32 len; const u32 *sid, *tid; const u32 *pid; const u32 *fid, *mid; const u32 *cdef; u32 ns, nt, np, nf, nm, nc; const char **sym, **sig; jobj **str; jclass **cls; jmethod **meth; jfield **fld; int *hash; u32 hmask; bool app; dex_t *next; };
 typedef struct { const char *cls, *name; nat_t fn; } natdef_j;                            /* name may carry a signature: "wait(JI)V" */
@@ -36,7 +36,7 @@ struct jvm {
     u8 **chunks; int nchunk; struct blk *blkmap[65536], *part[80]; struct big *bigs, **bigh; jobj **weak; int nweak, capweak; u32 nbig, bigcap; u32 used, limit, gc_at, gcs; jobj **ms; int nms, capms; jobj **refq; int nrefq, caprefq;
     jobj **fin; int nfin, capfin; jobj **finq; int nfinq, capfinq; jobj **istr; u32 nistr, capistr; jobj **pins; int npins, cappins; jmon *mfree; jclass *c_Reference; int ref_slot, refq_slot;
     /* files, handles and graphics objects owned by native code */
-    void *res, *os; u32 t0;
+    void *res, *os; u32 t0; char pkg[100], lasterr[300]; int uid; bool verbose;
 };
 
 /* dex.c */
@@ -65,15 +65,16 @@ bool    jcalls(jthread *t, const char *cname, const char *name, const char *sig,
 void    jthrow(jthread *t, const char *cname, const char *f, ...) PRINTF(3, 4);
 jobj   *jnew(jthread *t, const char *cname, const char *sig, ...);
 int     sig_words(const char *sig);
-void    exc_text(jthread *t, jobj *e, char *out, int cap);
+void    exc_text(jthread *t, jobj *e, char *out, int cap); void exc_dump(jthread *t, jobj *e);
 /* jheap.c */
 jobj   *obj_new(jthread *t, jclass *c);
 jarr   *arr_new(jthread *t, jclass *arrcls, u32 n);
 jarr   *arr_prim(jthread *t, char kind, u32 n);                                           /* 'C', 'B', 'I', ... */
 jobj   *str_new8(jthread *t, const char *s); jobj *str_new16(jthread *t, const u16 *s, u32 n); jobj *str_newn(jthread *t, const char *s, int n);
 jobj   *str_intern(jthread *t, jobj *s);
-static inline u32 str_len(jobj *s) { return s->f[1]; }
-static inline const u16 *str_ch(jobj *s) { return ((jarr *)s->f[0])->c; }
+/* DEX orders fields by name: count, hashCode, value */
+static inline u32 str_len(jobj *s) { return s->f[0]; }
+static inline const u16 *str_ch(jobj *s) { return ((jarr *)s->f[2])->c; }
 int     str_utf8(jobj *s, char *b, int cap); char *str_dup8(jobj *s);                      /* kmalloc'd */
 void    gc_run(jthread *t);
 void    pin(jvm *vm, jobj *o); void unpin(jvm *vm, jobj *o);                              /* extra GC roots held by native code */

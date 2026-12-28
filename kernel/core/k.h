@@ -31,8 +31,13 @@ static inline void insw(u16 p, void *b, u32 n)        { __asm__ volatile("cld; r
 static inline void outsw(u16 p, const void *b, u32 n) { __asm__ volatile("cld; rep outsw" : "+S"(b), "+c"(n) : "d"(p) : "memory"); }
 static inline void io_wait(void) { outb(0x80, 0); }
 static inline u64 rdtsc(void) { u64 v; __asm__ volatile("rdtsc" : "=A"(v)); return v; }
+#ifdef HOST                          /* tools/host: the APK engine as a Linux program */
+static inline u32 irq_save(void) { return 0; }
+static inline void irq_restore(u32 f) { (void)f; }
+#else
 static inline u32 irq_save(void) { u32 f; __asm__ volatile("pushfl; popl %0; cli" : "=r"(f) :: "memory"); return f; }
 static inline void irq_restore(u32 f) { __asm__ volatile("pushl %0; popfl" :: "r"(f) : "memory", "cc"); }
+#endif
 static inline void cpuid(u32 leaf, u32 *a, u32 *b, u32 *c, u32 *d) {
     __asm__ volatile("cpuid" : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d) : "a"(leaf), "c"(0));
 }

@@ -1,0 +1,41 @@
+package sansas.app;
+import android.app.*; import android.content.*; import android.content.pm.*; import android.net.Uri; import android.os.*; import android.util.*; import java.io.File; import java.util.*;
+/** The package manager: knows this app (read from its manifest by Android's own parser) and a stand-in for "android". */
+final class Packages extends Services.Svc {
+    static final Packages I = new Packages(); static PackageParser.Package p; private static final PackageUserState st = new PackageUserState(); private static final ArrayMap<ComponentName, Integer> comp = new ArrayMap<ComponentName, Integer>();
+    static void load() throws Exception {
+        PackageParser q = new PackageParser(); DisplayMetrics m = new DisplayMetrics(); m.setToDefaults(); m.density = m.scaledDensity = Main.DPI / 160f; m.densityDpi = Main.DPI; m.widthPixels = Main.W; m.heightPixels = Main.H; q.setDisplayMetrics(m); p = q.parsePackage(new File(Main.apk), 0);
+        ApplicationInfo a = p.applicationInfo; a.uid = android.os.Process.myUid(); a.sourceDir = a.publicSourceDir = Main.apk; a.scanSourceDir = a.scanPublicSourceDir = Main.apk; a.dataDir = "/data/data/" + p.packageName; a.nativeLibraryDir = a.dataDir + "/lib"; a.nativeLibraryRootDir = a.dataDir + "/lib"; a.primaryCpuAbi = null; a.enabled = true; if (a.processName == null) a.processName = p.packageName; new File(a.dataDir).mkdirs();
+    }
+    private static boolean me(String n) { return p != null && p.packageName.equals(n); }
+    static ActivityInfo activity(ComponentName c, int f, boolean receiver) { if (c == null || !me(c.getPackageName())) return null; for (PackageParser.Activity x : receiver ? p.receivers : p.activities) if (x.className.equals(c.getClassName())) return PackageParser.generateActivityInfo(x, f, st, 0); return null; }
+    static ServiceInfo service(ComponentName c, int f) { if (c == null || !me(c.getPackageName())) return null; for (PackageParser.Service x : p.services) if (x.className.equals(c.getClassName())) return PackageParser.generateServiceInfo(x, f, st, 0); return null; }
+    static List<ProviderInfo> providers() { ArrayList<ProviderInfo> l = new ArrayList<ProviderInfo>(); for (PackageParser.Provider x : p.providers) { ProviderInfo i = PackageParser.generateProviderInfo(x, 0, st, 0); if (i != null && i.enabled) l.add(i); } Collections.sort(l, new Comparator<ProviderInfo>() { public int compare(ProviderInfo a, ProviderInfo b) { return b.initOrder - a.initOrder; } }); return l; }
+    private static boolean match(IntentFilter f, Intent i, String type) { return f.match(i.getAction(), type != null ? type : i.getType(), i.getScheme(), i.getData(), i.getCategories(), "pkg") >= 0; }
+    static List<ResolveInfo> query(Intent i, String type, int f, int kind) {
+        if (i.getComponent() == null && i.getSelector() != null) i = i.getSelector(); ArrayList<ResolveInfo> l = new ArrayList<ResolveInfo>(); ComponentName c = i.getComponent(); if (c == null && i.getPackage() != null && !me(i.getPackage())) return l; if (c != null && !me(c.getPackageName())) return l;
+        if (kind == 2) { for (PackageParser.Service x : p.services) if (c != null) { if (x.className.equals(c.getClassName())) l.add(info(null, x, null, f)); } else for (PackageParser.ServiceIntentInfo q : x.intents) if (match(q, i, type)) { l.add(info(null, x, q, f)); break; } }
+        else for (PackageParser.Activity x : kind == 1 ? p.receivers : p.activities) if (c != null) { if (x.className.equals(c.getClassName())) l.add(info(x, null, null, f)); } else for (PackageParser.ActivityIntentInfo q : x.intents) if (match(q, i, type) && ((f & PackageManager.MATCH_DEFAULT_ONLY) == 0 || q.hasCategory(Intent.CATEGORY_DEFAULT))) { l.add(info(x, null, q, f)); break; }
+        return l;
+    }
+    private static ResolveInfo info(PackageParser.Activity a, PackageParser.Service s, IntentFilter q, int f) { ResolveInfo r = new ResolveInfo(); if (a != null) r.activityInfo = PackageParser.generateActivityInfo(a, f, st, 0); else r.serviceInfo = PackageParser.generateServiceInfo(s, f, st, 0); r.filter = q; r.isDefault = true; r.match = IntentFilter.MATCH_CATEGORY_SCHEME; PackageParser.IntentInfo i = q instanceof PackageParser.IntentInfo ? (PackageParser.IntentInfo) q : null; if (i != null) { r.labelRes = i.labelRes; r.nonLocalizedLabel = i.nonLocalizedLabel; r.icon = i.icon; r.priority = q.getPriority(); } r.resolvePackageName = null; return r; }
+    private static ApplicationInfo android() { ApplicationInfo a = new ApplicationInfo(); a.packageName = "android"; a.processName = "system"; a.uid = 1000; a.sourceDir = a.publicSourceDir = "/system/framework/framework-res.apk"; a.dataDir = "/data/system"; a.enabled = true; a.targetSdkVersion = 23; a.flags = ApplicationInfo.FLAG_SYSTEM; return a; }
+    private static PackageInfo pkg(int f) { ArraySet<String> g = new ArraySet<String>(p.requestedPermissions); PackageInfo i = PackageParser.generatePackageInfo(p, null, f, 1767225600000L, 1767225600000L, g, st, 0); if ((f & PackageManager.GET_SIGNATURES) != 0) { byte[] c = Native.certificate(Main.apk); i.signatures = new Signature[] { new Signature(c == null ? new byte[] { 0x30, 0 } : c) }; } return i; }
+    private static final String[] FEATURES = { "android.hardware.touchscreen", "android.hardware.faketouch", "android.hardware.screen.portrait", "android.software.input_methods" };
+    static boolean asked(String perm) { return p.requestedPermissions.contains(perm); }
+
+    Object call(String m, Object[] a) throws RemoteException {
+        switch (m) {
+        case "getPackageInfo": return me((String) a[0]) ? pkg((Integer) a[1]) : null;
+        case "getApplicationInfo": return me((String) a[0]) ? PackageParser.generateApplicationInfo(p, (Integer) a[1], st, 0) : "android".equals(a[0]) ? android() : null;
+        case "getActivityInfo": return activity((ComponentName) a[0], (Integer) a[1], false); case "getReceiverInfo": return activity((ComponentName) a[0], (Integer) a[1], true); case "getServiceInfo": return service((ComponentName) a[0], (Integer) a[1]);
+        case "getProviderInfo": for (PackageParser.Provider x : p.providers) if (x.className.equals(((ComponentName) a[0]).getClassName())) return PackageParser.generateProviderInfo(x, (Integer) a[1], st, 0); return null;
+        case "resolveContentProvider": for (ProviderInfo i : providers()) if (i.authority != null && Arrays.asList(i.authority.split(";")).contains(a[0])) return i; return null;
+        case "queryIntentActivities": return query((Intent) a[0], (String) a[1], (Integer) a[2], 0); case "queryIntentReceivers": return query((Intent) a[0], (String) a[1], (Integer) a[2], 1); case "queryIntentServices": return query((Intent) a[0], (String) a[1], (Integer) a[2], 2);
+        case "resolveIntent": { List<ResolveInfo> l = query((Intent) a[0], (String) a[1], (Integer) a[2], 0); return l.isEmpty() ? null : l.get(0); } case "resolveService": { List<ResolveInfo> l = query((Intent) a[0], (String) a[1], (Integer) a[2], 2); return l.isEmpty() ? null : l.get(0); }
+        case "checkPermission": return me((String) a[1]) && asked((String) a[0]) ? 0 : -1; case "getPackagesForUid": return new String[] { p.packageName }; case "getNameForUid": return p.packageName; case "getPackageUid": return me((String) a[0]) ? android.os.Process.myUid() : -1; case "isPackageAvailable": return me((String) a[0]);
+        case "hasSystemFeature": return Arrays.asList(FEATURES).contains(a[0]); case "getSystemAvailableFeatures": { FeatureInfo[] f = new FeatureInfo[FEATURES.length]; for (int i = 0; i < f.length; i++) { f[i] = new FeatureInfo(); f[i].name = FEATURES[i]; } return f; }
+        case "getInstalledPackages": return new ParceledListSlice<PackageInfo>(new ArrayList<PackageInfo>(Collections.singletonList(pkg((Integer) a[0])))); case "getInstalledApplications": return new ParceledListSlice<ApplicationInfo>(new ArrayList<ApplicationInfo>(Collections.singletonList(PackageParser.generateApplicationInfo(p, (Integer) a[0], st, 0))));
+        case "getComponentEnabledSetting": { Integer i = comp.get(a[0]); return i == null ? 0 : i; } case "setComponentEnabledSetting": comp.put((ComponentName) a[0], (Integer) a[1]); return null; case "getInstallerPackageName": return null; } return Services.NONE;
+    }
+}

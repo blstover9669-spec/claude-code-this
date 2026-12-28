@@ -15,6 +15,7 @@ public final class System {
     private static final class Log extends OutputStream { private final byte[] b = new byte[400]; private int n; public synchronized void write(int c) { if (c == '\n' || n == b.length) { print(b, n); n = 0; if (c == '\n') return; } b[n++] = (byte) c; } }
     private static native void print(byte[] b, int n);
     public static native void arraycopy(Object s, int sp, Object d, int dp, int n);
+    public static native void arraycopy(char[] s, int a, char[] d, int b, int n); public static native void arraycopy(byte[] s, int a, byte[] d, int b, int n); public static native void arraycopy(short[] s, int a, short[] d, int b, int n); public static native void arraycopy(int[] s, int a, int[] d, int b, int n); public static native void arraycopy(long[] s, int a, long[] d, int b, int n); public static native void arraycopy(float[] s, int a, float[] d, int b, int n); public static native void arraycopy(double[] s, int a, double[] d, int b, int n); public static native void arraycopy(boolean[] s, int a, boolean[] d, int b, int n);
     public static native long currentTimeMillis();
     public static native long nanoTime();
     public static native int identityHashCode(Object o);

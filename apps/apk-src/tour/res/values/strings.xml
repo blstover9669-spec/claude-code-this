@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Android Tour</string>
+    <string name="list_title">Long list</string>
+    <string name="hello">This is a real APK, built with Google\'s own Android tools and running on SansasOS.</string>
+    <string name="taps">Tapped %1$d times</string>
+    <string name="press">Tap me</string>
+    <string name="dialog">Show a dialog</string>
+    <string name="list">Open the long list</string>
+    <string name="name_hint">Type your name</string>
+    <string name="notify">Tell me more</string>
+</resources>

@@ -139,7 +139,7 @@ bool class_ready(jthread *t, jclass *c) {
     if (c->state == CS_READY) return true;
     c->state = CS_INITING; c->initer = t; if (c->super && !class_ready(t, c->super)) { c->state = CS_ERROR; return false; }
     jmethod *m = method_own(c, "<clinit>", "()V"); if (m && !jcall(t, m, NULL, 0, NULL)) {
-        c->state = CS_ERROR; char b[300]; exc_text(t, t->exc, b, sizeof b); kprintf("apk: <clinit> of %s failed: %s\n", c->desc, b); jobj *e = t->exc; t->exc = NULL; jclass *er = cls(t, "java/lang/Error");
+        c->state = CS_ERROR; kprintf("apk: <clinit> of %s failed\n", c->desc); jobj *e = t->exc; exc_dump(t, e); t->exc = NULL; jclass *er = cls(t, "java/lang/Error");
         if (er && is_sub(e->cls, er)) t->exc = e; else { t->exc = NULL; jobj *x = jnew(t, "java/lang/ExceptionInInitializerError", "(Ljava/lang/Throwable;)V", e); if (x) t->exc = x; } return false;
     }
     c->state = CS_READY; c->initer = NULL; return true;
