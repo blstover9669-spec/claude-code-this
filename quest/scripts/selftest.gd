@@ -2803,12 +2803,6 @@ func _roles_check() -> Dictionary:
 	res["new_owner_id_puzzle_solved"] = Identity.is_id(Roles.owner_id()) and Roles.owner_id().sha256_text() == "0481f7c022e4af5f20832db8505e9866473a3112c7a77dccb4511c1e252eee74" \
 		and Roles.is_owner_id(Roles.owner_id()) and Roles.is_owner_id(Roles.first_owner_id()) and not Roles.is_owner_id("") \
 		and not Roles.is_owner_id("ABCDEFGHJKLMNPQRSTUV")
-	# (build 82: five with FIN's)
-	res["owner_name_is_a_fingerprint"] = Roles.OWNER_NAME_SHAS.size() == 5 and Roles.OWNER_NAME_SHAS.all(func(h): return str(h).length() == 64) \
-		and not Roles.owner_name("FUZZY")
-	Roles.test_owner_name_sha = "fuzzy".sha256_text()
-	res["owner_name_checks"] = Roles.owner_name("FUZZY") and Roles.owner_name(" fuzzy ") and not Roles.owner_name("FUZZYS")
-	Roles.test_owner_name_sha = ""
 	var paths := ["user://selftest_owner.pem", "user://selftest_mod.pem", "user://selftest_co.pem"]
 	var ids := []
 	for p in paths:
@@ -2846,7 +2840,7 @@ func _roles_check() -> Dictionary:
 	Roles.test_owner_id = ""
 	res["pickles_is_an_owner"] = Identity.is_id(Roles.pickles_id()) \
 		and Roles.pickles_id().sha256_text() == "c358a78c601c71b623ae59679a8467ec190a2fd9cddbd8931b79fa08e7f4780a" \
-		and Roles.is_owner_id(Roles.pickles_id()) and Roles.owner_name("PICKLES") and not Roles.is_main_owner_id(Roles.pickles_id())
+		and Roles.is_owner_id(Roles.pickles_id()) and not Roles.is_main_owner_id(Roles.pickles_id())
 	res["developer_is_your_headset"] = Roles.is_developer_id(Roles.owner_id()) and not Roles.is_developer_id(Roles.pickles_id()) \
 		and not Roles.is_developer_id(Roles.first_owner_id()) and not Roles.is_developer_id("")
 	Roles.test_owner_id = keep_t
@@ -2941,12 +2935,10 @@ func _roles_check() -> Dictionary:
 	res["host_dev_objects_and_cap"] = bool(hp_dev["devobj"]) and hp_dev["hat"] == "role_hat" and hp_dev["badge"] == "role_badge" \
 		and bool(hp_dev["tag"]) and not bool(hp_fake["devobj"]) and hp_fake["hat"] == ""
 	# the developer's own game (the owner's headset): the room keeps their cap
-	Roles.test_owner_name_sha = "devy".sha256_text()
 	var hp_own := {"pid": own.id}
 	m.net._apply_profile(hp_own, {"name": "DEVY", "hat": "role_hat", "badge": "role_badge", "owned": ["owner_badge", "role_hat", "role_badge"]})
 	res["host_keeps_developer_cap"] = bool(hp_own["owner"]) and hp_own["role"] == "DEVELOPER" and hp_own["hat"] == "role_hat" \
 		and hp_own["badge"] == "role_badge" and bool(hp_own["devobj"])
-	Roles.test_owner_name_sha = ""
 	# (V2.9.1) an owner who isn't the developer (build 77: the owner's first
 	# headset; a stand-in here) can be made a DEVELOPER or CO-DEVELOPER by the
 	# developer, and shows as that
@@ -2966,9 +2958,7 @@ func _roles_check() -> Dictionary:
 	var pk_body := Roles.check_pass(pk_dev, co.id)
 	var hp_pk := {"pid": co.id, "pass_rtype": "DEVELOPER", "pass_role": Roles.display(pk_body), "pass_rc": Roles.color_of(pk_body).to_html(false),
 		"pass_perms": Roles.perms_of(pk_body), "pass_owner": false}
-	Roles.test_owner_name_sha = "oldset".sha256_text()
 	m.net._apply_profile(hp_pk, {"name": "OLDSET", "hat": "role_hat", "badge": "role_badge", "owned": ["owner_badge", "role_hat", "role_badge"]})
-	Roles.test_owner_name_sha = ""
 	res["host_shows_owner_developer"] = bool(hp_pk["owner"]) and hp_pk["role"] == "DEVELOPER" and hp_pk["rc"] == Roles.DEV_COLOR.to_html(false) \
 		and bool(hp_pk["devobj"]) and hp_pk["hat"] == "role_hat"
 	# the room's list: owners' IDs only in the developer's copy
@@ -5760,7 +5750,7 @@ func _tied_check() -> Dictionary:
 	var r: Roles = m.roles
 	var idn: Identity = m.identity
 	idn.finish()
-	var was := [Roles.test_owner_id, Roles.test_owner_name_sha, Roles.test_pickles_id, P.pname, P.owned, P.hat, P.face_badge, m.profile, m.profile_path, idn.id, idn.raw]
+	var was := [Roles.test_owner_id, Roles.test_pickles_id, P.pname, P.owned, P.hat, P.face_badge, m.profile, m.profile_path, idn.id, idn.raw]
 	# the real table: only fingerprints, and the Worker reads the same one
 	var there = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tools/ties.json")))
 	res["only_fingerprints"] = Identity.TIED.size() >= 1 and Identity.TIED.keys().all(func(k: String) -> bool: return k.length() == 64 and k.is_valid_hex_number()) \
@@ -5770,7 +5760,6 @@ func _tied_check() -> Dictionary:
 	var own_id := "WN3K7Q9X4RT8ZB3WP6HD"
 	Roles.test_owner_id = own_id
 	Roles.test_pickles_id = "PC3K7Q9X4RT8ZB3WP6HD"
-	Roles.test_owner_name_sha = "fuzzy".sha256_text()
 	m.profile_path = "user://selftest_tied.cfg"
 	m.profile = ConfigFile.new()
 	var pem := idn.pub_pem
@@ -5779,7 +5768,9 @@ func _tied_check() -> Dictionary:
 	P.pname = "FUZZY"
 	P.owned = PackedStringArray(["cap"])
 	r.load_saved()
-	res["not_tied_nobody"] = idn.id == raw and idn.raw == raw and not r.is_owner and P.owned == PackedStringArray(["cap"])
+	m.vents.update(0.0, m.clock)
+	res["not_tied_nobody"] = idn.id == raw and idn.raw == raw and not r.is_owner and P.owned == PackedStringArray(["cap"]) \
+		and not m.vents.may_enter() and not m.vents.door.visible
 	# tied: the owner's own ID, everything the owner had
 	Identity.test_tied = {raw: "owner"}
 	idn._use(idn.key)
@@ -5794,6 +5785,32 @@ func _tied_check() -> Dictionary:
 	P.set_hat("candycane")
 	P.set_face_badge("og_badge")
 	res["and_you_can_wear_them"] = P.hat == "candycane" and P.face_badge == "og_badge"
+	# (build 107) with a name nobody had before (in Patch 2 everyone types a new
+	# one): the vents' door, the nametag and the developer's things are there
+	P.pname = "MOSSY"
+	P.owned = PackedStringArray(["cap"])
+	r.load_saved()
+	m.vents.update(0.0, m.clock)
+	res["any_name_is_the_owner"] = r.is_owner and r.is_developer and r.can_vent() and r.can_dev() and r.can_give()
+	res["any_name_sees_the_vents"] = m.vents.may_enter() and m.vents.door.visible
+	m.wardrobe._refresh_cosmetics()
+	res["any_name_has_the_nametag"] = P.owned.has("nametag") and m.wardrobe._available("nametag") and m.wardrobe.nametag_label.text == "DEVELOPER"
+	# another one typed in the wardrobe: still the owner, now and at the next start
+	NameCheck.ready()
+	m.wardrobe.looked_name = "LUNA"
+	m.wardrobe._looked()
+	m.vents.update(0.0, m.clock)
+	var now_ok: bool = P.pname == "LUNA" and r.is_owner and m.vents.door.visible
+	r.load_saved()
+	res["a_new_name_changes_nothing"] = now_ok and r.is_owner and r.is_developer and P.owned.has("nametag")
+	# a room sees the owner by the ID, not someone else with the same name
+	var things := {"name": "LUNA", "owned": ["owner_badge", "nametag", "role_hat"], "tag": true, "hat": "role_hat", "badge": "owner_badge"}
+	var seen := {"pid": own_id}
+	var copycat := {"pid": "C7M2X9QP4RT8ZB3WN6HD"}
+	m.net._apply_profile(seen, things)
+	m.net._apply_profile(copycat, things)
+	res["a_room_sees_the_owner"] = bool(seen["owner"]) and seen["role"] == "DEVELOPER" and bool(seen["tag"]) and seen["hat"] == "role_hat"
+	res["not_someone_with_that_name"] = not bool(copycat["owner"]) and copycat["role"] == "" and not bool(copycat["tag"]) and copycat["hat"] == "" and copycat["badge"] == ""
 	# what the new stamp marks counts as the owner's: roles, bans, rooms
 	var them := "K7M2X9QP4RT8ZB3WN6HD"
 	res["roles_and_bans_count"] = str(Roles.check_pass(r.make_pass(them, "MODERATOR"), them).get("role", "")) == "MODERATOR" and str(Roles.check_pass(r.make_pass(them, "DEVELOPER"), them).get("role", "")) == "DEVELOPER" \
@@ -5834,16 +5851,15 @@ func _tied_check() -> Dictionary:
 	# --- as it was
 	Identity.test_tied = {}
 	Roles.test_owner_id = was[0]
-	Roles.test_owner_name_sha = was[1]
-	Roles.test_pickles_id = was[2]
-	P.pname = was[3]
-	P.owned = was[4]
-	P.set_hat(was[5])
-	P.set_face_badge(was[6])
+	Roles.test_pickles_id = was[1]
+	P.pname = was[2]
+	P.owned = was[3]
+	P.set_hat(was[4])
+	P.set_face_badge(was[5])
 	if FileAccess.file_exists("user://selftest_tied.cfg"):
 		DirAccess.remove_absolute("user://selftest_tied.cfg")
-	m.profile = was[7]
-	m.profile_path = was[8]
+	m.profile = was[6]
+	m.profile_path = was[7]
 	idn._use(idn.key)
 	r.load_saved()
 	return res
@@ -6338,7 +6354,6 @@ func _mp7_host() -> Dictionary:
 			box["id"] = f.get_as_text().strip_edges()
 		return Identity.is_id(str(box["id"])))
 	Roles.test_owner_id = str(box["id"])
-	Roles.test_owner_name_sha = "target".sha256_text()
 	net.host_room(false)
 	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
 	res["someone_joined"] = _mp2_run(60.0, func() -> bool: return net.players.size() >= 2)
@@ -6378,7 +6393,6 @@ func _mp7_host() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.0)
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -6398,7 +6412,6 @@ func _mp7_join() -> Dictionary:
 	_mp2_setup("TARGET", Vector3(3.0, 1.5, 12.0))
 	# we're the owner here (KICKABLE off), and the host gets our ID
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "target".sha256_text()
 	if not P.owned.has("owner_badge"):
 		P.owned.append("owner_badge")
 	m.roles.load_saved()
@@ -6445,7 +6458,6 @@ func _mp7_join() -> Dictionary:
 	_mp2_run(2.0)
 	P.owned.remove_at(P.owned.find("owner_badge"))
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -6573,7 +6585,6 @@ func _mp9_watch() -> Dictionary:
 	vc.test_mode = true
 	# (this copy's stamp stands in for the owner's)
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "watchy".sha256_text()
 	if not P.owned.has("owner_badge"):
 		P.owned.append("owner_badge")
 	_mp2_setup("WATCHY", Vector3(3.0, 1.5, 12.0))
@@ -6601,7 +6612,6 @@ func _mp9_watch() -> Dictionary:
 	res["left"] = _mp2_run(5.0, func() -> bool: return net.mode == Net.OFFLINE) and not net.watching
 	vc.test_mode = false
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -6870,7 +6880,6 @@ func _mp2_join() -> Dictionary:
 ## bans them for a minute: their game "closes" and the board turns red.
 func _mp3_owner_setup(owner_id: String) -> void:
 	Roles.test_owner_id = owner_id
-	Roles.test_owner_name_sha = "hosty".sha256_text()
 
 
 func _mp3_host() -> Dictionary:
@@ -8167,7 +8176,6 @@ func _fin_check() -> Dictionary:
 		"tag": pl.nametag_on, "rb": Badges.role_badge.duplicate(), "only": w.only, "fin_hat_ok": w.fin_hat_ok, "item": v.item}
 	var keep_fin := Roles.test_fin_id
 	var keep_oid := Roles.test_owner_id
-	var keep_osha := Roles.test_owner_name_sha
 	var keep_pid := Roles.test_pickles_id
 	# 1. the model: his fin, gray-blue, on top of the head (the body's space)
 	var mesh: ArrayMesh = load(Level.SHARK_FIN_MESH)
@@ -8178,9 +8186,8 @@ func _fin_check() -> Dictionary:
 		and not cols.is_empty() and cols[0].is_equal_approx(Color("#62747e"))
 	res["fin_is_a_hat"] = m.level.meshes.get("hatonly_" + Vents.SHARK_FIN) == mesh and Wardrobe.TABS["HATS"].has(Vents.SHARK_FIN) \
 		and Wardrobe.ITEMS.has(Vents.SHARK_FIN) and not Wardrobe.PRICES.has(Vents.SHARK_FIN)
-	# 2. his ID and name (fingerprints only: neither is in the game as it is)
-	res["fin_id_hidden"] = Roles.FIN_ID_SHA.length() == 64 and Roles.owner_name("FIN") and Roles.owner_name(" fin ") \
-		and not Roles.owner_name("FINN") and not Roles.is_fin_id("") and not Roles.is_fin_id("Q5HW2N8YD3RJ6KP4TZ9C")
+	# 2. his ID (a fingerprint only: it isn't in the game as it is)
+	res["fin_id_hidden"] = Roles.FIN_ID_SHA.length() == 64 and not Roles.is_fin_id("") and not Roles.is_fin_id("Q5HW2N8YD3RJ6KP4TZ9C")
 	Roles.test_fin_id = "FN7K2Q9X4RT8ZB3WP6HD"
 	res["fin_is_an_owner_id"] = Roles.is_owner_id("FN7K2Q9X4RT8ZB3WP6HD") and Roles.is_fin_id("FN7K2Q9X4RT8ZB3WP6HD") \
 		and not Roles.is_main_owner_id("FN7K2Q9X4RT8ZB3WP6HD") and not Roles.is_developer_id("FN7K2Q9X4RT8ZB3WP6HD")
@@ -8193,6 +8200,12 @@ func _fin_check() -> Dictionary:
 	pl.set_face_badge("og_badge")
 	r.load_saved()
 	res["fin_owner"] = r.is_owner and r.is_fin and not r.is_developer and not r.main_owner() and pl.owned.has("owner_badge")
+	# (build 107: by the ID, whatever the name)
+	pl.pname = "SHARKY"
+	r.refresh()
+	res["fin_any_name"] = r.is_owner and r.is_fin
+	pl.pname = "FIN"
+	r.refresh()
 	res["fin_shown_as_owner"] = r.role_name() == "OWNER" and r.role_color() == Roles.ROLE_INFO["OWNER"]["color"]
 	res["fin_developer_cap"] = r.cap_text() == "DEVELOPER" and r.cap_color() == Roles.DEV_COLOR \
 		and str(Badges.role_badge.get("cap", "")) == "DEVELOPER" and str(Badges.role_badge.get("text", "")) == "OWNER" \
@@ -8270,7 +8283,6 @@ func _fin_check() -> Dictionary:
 	pf.playfab_id = "SOMEONEELSE"
 	# 7. the owner (their own headset): everything on the SPECIAL BOARD
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "ownertest".sha256_text()
 	pl.pname = "OWNERTEST"
 	pl.owned = PackedStringArray(["owner_badge"])
 	r.load_saved()
@@ -8282,7 +8294,6 @@ func _fin_check() -> Dictionary:
 		and pl.owned.has(Vents.SHARK_FIN) and w._available(Vents.SHARK_FIN) and w._available("horns")
 	v._unload_hall()
 	Roles.test_owner_id = keep_oid
-	Roles.test_owner_name_sha = keep_osha
 	# Pickles: only his jar; spiritB: only the bananas
 	r.is_owner = false
 	r.role = {}
@@ -8347,7 +8358,6 @@ func _fin_check() -> Dictionary:
 	# (tidy up)
 	Roles.test_fin_id = keep_fin
 	Roles.test_owner_id = keep_oid
-	Roles.test_owner_name_sha = keep_osha
 	Roles.test_pickles_id = keep_pid
 	pf.playfab_id = keep["pf"]
 	v.fin_pf = keep["fin_pf"]
@@ -10342,8 +10352,19 @@ func _cc_check() -> Dictionary:
 		and found["G:CONTENT CREATOR+"][0] == "CC (15 likes 500 views)" \
 		and (found["G:CONTENT CREATOR"][1] as Color).is_equal_approx(g["color"]) and (found["G:CONTENT CREATOR+"][1] as Color).is_equal_approx(red["color"])
 	rg._show("list")
-	# a pass stamped by the owner, for this game: the role, its badge, cap and nametag
-	var pk := r.make_pass(m.identity.id, "CONTENT CREATOR")
+	# a pass stamped by the owner (someone else now), for this game: the role,
+	# its badge, cap and nametag
+	var boss := Identity.new()
+	boss.setup(false, "user://selftest_cc_boss.pem")
+	boss.finish()
+	Roles.test_owner_id = boss.id
+	r.refresh()
+	var rb := Roles.new()
+	rb.main = m
+	rb.identity = boss
+	rb.player = P
+	rb.is_owner = true
+	var pk := rb.make_pass(m.identity.id, "CONTENT CREATOR")
 	var body := Roles.check_pass(pk, m.identity.id)
 	res["pass_checks_out"] = not body.is_empty() and bool((body["perms"] as Dictionary).get("hat", false))
 	m.profile.set_value("roles", "pass", JSON.stringify(pk))
@@ -10382,6 +10403,7 @@ func _cc_check() -> Dictionary:
 	P.set_hat(keep_hat)
 	P.set_face_badge(keep_face)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	DirAccess.remove_absolute("user://selftest_cc_boss.pem")
 	m.profile_path = keep_path
 	return res
 
@@ -11831,7 +11853,6 @@ func _tv_check() -> Dictionary:
 	Roles.test_pickles_id = "BBBBBBBBBBBBBBBBBBBB"
 	# --- the owner (their ID, their name, the OWNER badge)
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "bossy".sha256_text()
 	P.pname = "BOSSY"
 	P.owned = PackedStringArray(["owner_badge"])
 	m.roles.refresh()
@@ -12139,7 +12160,6 @@ func _tv_check() -> Dictionary:
 	m.profile_path = keep_path
 	Roles.test_owner_id = was
 	Roles.test_pickles_id = was_p
-	Roles.test_owner_name_sha = ""
 	P.pname = "YOU"
 	m.roles.refresh()
 	return res
@@ -12166,7 +12186,6 @@ func _mp15(who: String) -> Dictionary:
 	_mp2_run(0.3)
 	Roles.test_owner_id = FileAccess.get_file_as_string(dir + "/boss")
 	Roles.test_pickles_id = FileAccess.get_file_as_string(dir + "/pickles")
-	Roles.test_owner_name_sha = "bossy".sha256_text()
 	P.owned = PackedStringArray(["owner_badge"]) if who == "boss" else PackedStringArray()
 	_mp2_setup(names[who], m.level.spawn + Vector3({"boss": 0.0, "pickles": 1.0, "watch": -1.0}[who], 0, 0))
 	m.roles.refresh()
@@ -12208,6 +12227,8 @@ func _mp15(who: String) -> Dictionary:
 			m.gifts.tried[Pad64.ITEM] = true
 		else:
 			m.profile.set_value("gifts", Pad64.ITEM, true)
+		# (the holder puts it there on the next frame)
+		_mp2_run(0.3)
 		v.fake_hands = [Vector3(0, -50, 0), v.holder.pad.global_position]
 		v.holder.fake = [false, false]
 		_mp2_run(0.2)
@@ -13157,7 +13178,6 @@ func _mp10_host() -> Dictionary:
 		dk = Crypto.new().generate_rsa(2048)
 		dk.save("user://mp10_dev.pem")
 	Roles.test_owner_id = Identity.id_of(dk.save_to_string(true))
-	Roles.test_owner_name_sha = "devy".sha256_text()
 	var ids := _mp10_objs(ob)
 	var i: int = ids[0]
 	var base_i: Vector3 = ob.base(i)["p"]
@@ -13194,7 +13214,6 @@ func _mp10_host() -> Dictionary:
 	_mp2_run(1.5)
 	res["map_back_after"] = ob.states.is_empty() and ob.parts.is_empty()
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -13203,7 +13222,6 @@ func _mp10_dev() -> Dictionary:
 	var net: Net = m.net
 	var ob: DevObjects = m.devmenu.objects
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "devy".sha256_text()
 	if not P.owned.has("owner_badge"):
 		P.owned.append("owner_badge")
 	_mp2_setup("DEVY", Vector3(3.0, 1.5, 12.0))
@@ -13246,7 +13264,6 @@ func _mp10_dev() -> Dictionary:
 	_mp2_run(1.5)
 	res["my_map_back"] = ob.states.is_empty() and ob.parts.is_empty()
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -13302,7 +13319,6 @@ func _mp11_pickles() -> Dictionary:
 		dk = Crypto.new().generate_rsa(2048)
 		dk.save("user://mp11_dev.pem")
 	Roles.test_owner_id = Identity.id_of(dk.save_to_string(true))
-	Roles.test_owner_name_sha = "devy".sha256_text()
 	Roles.test_pickles_id = m.identity.id
 	if not P.owned.has("owner_badge"):
 		P.owned.append("owner_badge")
@@ -13335,7 +13351,6 @@ func _mp11_pickles() -> Dictionary:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	Roles.test_pickles_id = ""
 	return res
 
@@ -13347,7 +13362,6 @@ func _mp11_dev() -> Dictionary:
 	res["pickles_key"] = hk.load("user://mp11_pk.pem") == OK
 	var pk_id := Identity.id_of(hk.save_to_string(true)) if res["pickles_key"] else ""
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "devy".sha256_text()
 	Roles.test_pickles_id = pk_id
 	if not P.owned.has("owner_badge"):
 		P.owned.append("owner_badge")
@@ -13378,7 +13392,6 @@ func _mp11_dev() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.0)
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	Roles.test_pickles_id = ""
 	return res
 
@@ -13981,7 +13994,6 @@ func _mp12_boss() -> Dictionary:
 	var res := {}
 	var net: Net = m.net
 	Roles.test_owner_id = m.identity.id
-	Roles.test_owner_name_sha = "bossy".sha256_text()
 	if not P.owned.has("owner_badge"):
 		P.owned.append("owner_badge")
 	_mp2_setup("BOSSY", Vector3(0.0, 1.5, 15.0))
@@ -14011,7 +14023,6 @@ func _mp12_boss() -> Dictionary:
 		net.leave("")
 	_mp2_run(1.0)
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -14021,7 +14032,6 @@ func _mp12_play() -> Dictionary:
 	var bk := CryptoKey.new()
 	res["boss_key"] = _mp2_run(20.0, func() -> bool: return bk.load("user://mp12_boss.pem") == OK)
 	Roles.test_owner_id = Identity.id_of(bk.save_to_string(true))
-	Roles.test_owner_name_sha = "bossy".sha256_text()
 	var keep_quit: Callable = m.roles.quit_fn
 	m.roles.quit_fn = func() -> void: pass
 	var keep_path: String = m.profile_path
@@ -14052,7 +14062,6 @@ func _mp12_play() -> Dictionary:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res
 
 
@@ -14062,7 +14071,6 @@ func _mp12_dev() -> Dictionary:
 	var bk := CryptoKey.new()
 	res["boss_key"] = _mp2_run(20.0, func() -> bool: return bk.load("user://mp12_boss.pem") == OK)
 	Roles.test_owner_id = Identity.id_of(bk.save_to_string(true))
-	Roles.test_owner_name_sha = "bossy".sha256_text()
 	# a CO-DEVELOPER: a pass from the developer's (BOSSY's) stamp
 	var bi := Identity.new()
 	bi.setup(false, "user://mp12_boss.pem")
@@ -14099,5 +14107,4 @@ func _mp12_dev() -> Dictionary:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
 	Roles.test_owner_id = ""
-	Roles.test_owner_name_sha = ""
 	return res

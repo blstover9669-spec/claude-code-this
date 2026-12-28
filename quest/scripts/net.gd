@@ -759,8 +759,8 @@ func _me_entry() -> Dictionary:
 
 
 ## Hosting: what someone's hello or profile says, checked. Their role comes
-## from their pass (stamped by the owner); the owner is the owner's ID with
-## the owner's name and badge. Badges and nametags they aren't allowed fall off.
+## from their pass (stamped by the owner); the owner is the owner's ID, proven
+## with its stamp. Badges and nametags they aren't allowed fall off.
 func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	p["name"] = clean_name(str(ev.get("name", p.get("name", "?"))))
 	p["color"] = int(ev.get("color", p.get("color", 0)))
@@ -769,7 +769,7 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var owned = ev.get("owned", p.get("owned", []))
 	p["owned"] = owned if typeof(owned) == TYPE_ARRAY else []
 	var pid := str(p.get("pid", ""))
-	p["owner"] = Roles.is_owner_id(pid) and Roles.owner_name(str(p["name"])) and p["owned"].has("owner_badge")
+	p["owner"] = Roles.is_owner_id(pid)
 	var dev: bool = p["owner"] and Roles.is_developer_id(pid)
 	# (build 82) FIN, as an owner: the developer's perms (the Developer menu,
 	# the DEVELOPER cap), shown as OWNER

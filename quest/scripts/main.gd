@@ -2680,7 +2680,6 @@ func _setup_shot() -> void:
 			# Pickles' just opened)
 			mode = "freecam"
 			Roles.test_owner_id = identity.id
-			Roles.test_owner_name_sha = "bossy".sha256_text()
 			player.pname = "BOSSY"
 			player.owned = PackedStringArray(["owner_badge"])
 			roles.refresh()
@@ -2700,7 +2699,6 @@ func _setup_shot() -> void:
 			mode = "vrsim"
 			identity.finish()
 			Roles.test_owner_id = identity.id
-			Roles.test_owner_name_sha = "bossy".sha256_text()
 			player.pname = "BOSSY"
 			player.owned = PackedStringArray(["owner_badge"])
 			roles.refresh()
@@ -3354,7 +3352,6 @@ func _setup_shot() -> void:
 				identity.finish()
 				ui.my_id = identity.id
 				Roles.test_owner_id = identity.id
-				Roles.test_owner_name_sha = "ownershot".sha256_text()
 				player.pname = "OWNERSHOT"
 				player.owned = PackedStringArray(["owner_badge"])
 				roles.load_saved()

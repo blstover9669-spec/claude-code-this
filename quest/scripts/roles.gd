@@ -2,9 +2,10 @@ class_name Roles
 extends RefCounted
 ## Who's who: the OWNER, roles (CO-OWNER, MODERATOR and custom ones) and bans.
 ##
-## The owner is whoever has all four: the owner's ID (below, as a puzzle),
-## the owner's name (below, as a fingerprint), the OWNER badge, and the
-## secret stamp that ID is made from.
+## The owner is whoever has the owner's ID (below, as a puzzle), so the secret
+## stamp that ID is made from: nobody else can have it, and rooms check it.
+## (Until build 106 the owner's name counted too, from before IDs were stamps:
+## with a new name the owner lost the vents and the nametag.)
 ##
 ## Roles are passes the owner's game stamps: "this ID is a MODERATOR". Nobody
 ## can fake one without the owner's stamp. A pass you get is saved and counts
@@ -100,13 +101,6 @@ const R17 := "X8"
 const R18 := "X7"
 const R19 := "P11"
 const R20 := "J9"
-## the owner's names as fingerprints (the names themselves aren't in here):
-## the first one, the next one, and the one they use now; and PICKLES (build
-## 77 took his out with his owner rank, build 80 put both back); and (build
-## 82) FIN
-const OWNER_NAME_SHAS := ["88fa0d759f845b47c044c2cd44e29082cf6fea665c30c146374ec7c8f3d699e3", "6c68e16f074654de78d2e0fa84fc22d14cf6e7c4593ec13e52e1bbd7fff65018",
-	"2274009ac3b05646f3f586a519e786bc5d6845542272f3c2170a316f3833b0df", "3614e3639c0a98b1006a50ffe5744f054cf4499592fe8ef1b339601208e80066",
-	"a383bcb77c832a8ff52caace0f4efa8f1639b56b3ad5e32df3c35e8e2ca88f92"]
 ## (build 82) FIN is an owner like PICKLES: his in-game ID, as a fingerprint
 ## (the ID itself isn't in here). Here in the game only (no pass to give him,
 ## nothing on the Worker). He has the Developer menu (its Objects tab too) and
@@ -192,7 +186,6 @@ const UNIT_ORDER := ["y", "mo", "d", "h", "m", "s"]
 ## owner's first headset on its own: an owner who isn't the developer)
 static var test_owner_id := ""
 static var test_first_owner_id := ""
-static var test_owner_name_sha := ""
 static var _owner_cache := ""
 static var _first_cache := ""
 static var _pickles_cache := ""
@@ -309,15 +302,6 @@ static func _solve(pieces: Array) -> String:
 	return "".join(spots)
 
 
-## Is this the owner's name (upper or lower case)?
-static func owner_name(n: String) -> bool:
-	var h := n.strip_edges().to_lower().sha256_text()
-	# (the self-test's stand-in name counts too, alongside the real ones)
-	if test_owner_name_sha != "" and h == test_owner_name_sha:
-		return true
-	return h in OWNER_NAME_SHAS
-
-
 ## Every frame: once the internet's time is known, keep it for offline days.
 func poll() -> void:
 	# banned: the game closes a moment after the BANNED message
@@ -346,10 +330,9 @@ func poll() -> void:
 		main.profile.save(main.profile_path)
 
 
-## Who you are, checked again (your name or badge may have changed).
+## Who you are, checked again: by your ID alone, whatever your name is.
 func refresh() -> void:
-	is_owner = identity.ready and identity.key != null and is_owner_id(identity.id) \
-		and owner_name(player.pname) and player.owned.has("owner_badge")
+	is_owner = identity.ready and identity.key != null and is_owner_id(identity.id)
 	is_developer = is_owner and is_developer_id(identity.id)
 	is_fin = is_owner and is_fin_id(identity.id)
 

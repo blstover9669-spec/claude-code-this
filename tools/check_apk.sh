@@ -64,9 +64,10 @@ for h in horns tuft leaf bow antenna santa candycane role_cap; do
 done
 for l in en es ru ja; do [ -s "data/names/names_$l.txt" ] || { echo "check_apk: BROKEN: no names_$l.txt"; exit 1; }; done
 [ -s data/lang/texts.txt ] || { echo "check_apk: BROKEN: no texts in the other languages"; exit 1; }
-go start 16 first --flat &
-go old 16 old --flat --lang=ja &
-go again 16 saved --flat --lang=ru &
+# (without the internet the services are waited for: 15 s until it has started)
+go start 24 first --flat &
+go old 24 old --flat --lang=ja &
+go again 24 saved --flat --lang=ru &
 wait
 # (the services don't answer: FATAL_ERR_SCREEN, after 15 s at most)
 go fatal 38 saved --flat --lang=es &
