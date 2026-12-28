@@ -6,20 +6,33 @@
 # anywhere. (Every start has a save folder of its own; three at a time.)
 #   tools/check_apk.sh releases/ShroomScramble-quest.apk [picture of the new map]
 set -uo pipefail
-APK="$1"; PIC="${2:-}"
+APK="$(realpath "$1")"; PIC="${2:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"
 GODOT="${GODOT:-/opt/qtools/godot}"
 D="$(mktemp -d)"; trap 'rm -rf "$D"' EXIT
 unzip -q "$APK" 'assets/*' -d "$D" || exit 1
 cd "$D/assets"
 export XR_RUNTIME_JSON=/nonexistent
 
-# one start of the game: go NAME SECONDS first|saved [options] (saved: with a
-# save of build 102, from after the Christmas ending); what it says goes to
+# (P2) the version, the icon, Meta's splash screen
+TOOLS="$(ls -d "${ANDROID_HOME:-/opt/qtools/android-sdk}"/build-tools/* 2>/dev/null | tail -1)"
+if [ -x "$TOOLS/aapt2" ]; then
+  B="$("$TOOLS/aapt2" dump badging "$APK" 2>/dev/null)"
+  V="$(sed -n 's/^const VERSION := "\(.*\)"/\1/p' "$HERE/../quest/scripts/update_lock.gd")"; C="$(sed -n 's/^const BUILD := //p' "$HERE/../quest/scripts/update_lock.gd")"
+  grep -q "versionCode='$C' versionName='$V'" <<< "$B" || { echo "check_apk: BROKEN: it isn't $V, build $C: $(head -1 <<< "$B")"; exit 1; }
+  M="$("$TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$APK" 2>/dev/null)"
+  grep -q "com.oculus.ossplash" <<< "$M" || { echo "check_apk: BROKEN: no splash screen for the Quest"; exit 1; }
+fi
+[ -s "$D/assets/vr_splash.png" ] || { echo "check_apk: BROKEN: the splash screen's picture isn't in it"; exit 1; }
+cd "$D/assets"
+
+# one start of the game: go NAME SECONDS first|old|saved [options] (old: with a
+# save from before Patch 2; saved: with one of Patch 2's); what it says goes to
 # NAME.txt. see: the same with a window, its picture NAME.png.
 go() {
   local n=$1 t=$2 when=$3; shift 3
   local p="$D/home_$n/godot/app_userdata/Shroom Scramble"; mkdir -p "$p"
-  [ "$when" = saved ] && printf '[season]\n\ngone=2026\nall=2026\n\n[shop]\n\nshrooms=77\n\n[tutorial]\n\ndone=true\nversion=99\n' > "$p/profile.cfg"
+  [ "$when" = saved ] && echo P2 > "$p/patch2"
+  [ "$when" != first ] && printf '[season]\n\ngone=2026\nall=2026\n\n[shop]\n\nshrooms=77\n\n[tutorial]\n\ndone=true\nversion=99\n' > "$p/profile.cfg"
   XDG_DATA_HOME="$D/home_$n" XDG_CONFIG_HOME="$D/home_$n" timeout "$t" unshare -n ${WITH:-} "$GODOT" ${HOW:---headless} --path . -- "$@" > "$D/$n.txt" 2>&1
 }
 see() {
@@ -49,15 +62,26 @@ grep -q '"world_' data/meshes.json && { echo "check_apk: BROKEN: the old map's m
 for h in horns tuft leaf bow antenna santa candycane role_cap; do
   [ -s "data/hats/$h.res" ] || { echo "check_apk: BROKEN: the hats aren't all in it (data/hats/$h.res)"; exit 1; }
 done
+for l in en es ru ja; do [ -s "data/names/names_$l.txt" ] || { echo "check_apk: BROKEN: no names_$l.txt"; exit 1; }; done
+[ -s data/lang/texts.txt ] || { echo "check_apk: BROKEN: no texts in the other languages"; exit 1; }
 go start 16 first --flat &
-go again 16 saved --flat &
-go load 24 saved --flat --view=loading &
+go old 16 old --flat --lang=ja &
+go again 16 saved --flat --lang=ru &
+wait
+# (the services don't answer: FATAL_ERR_SCREEN, after 15 s at most)
+go fatal 38 saved --flat --lang=es &
+go load 24 saved --flat --view=loading --noservices &
 wait
 errors start "it starts with errors"
 grep -a -q "Shroom Scramble started" "$D/start.txt" || broken "it doesn't start" start
-errors again "it starts with errors with an older build's save"
-grep -a -q "Shroom Scramble started" "$D/again.txt" || broken "it doesn't start with an older build's save" again
-grep -a -q "Profile loaded: 77 Shrooms" "$D/again.txt" || broken "an older build's save isn't there any more" again
+errors old "it starts with errors with an older build's save"
+grep -a -q "Patch 2: the old save's deleted" "$D/old.txt" || broken "Patch 2 doesn't delete the old save" old
+grep -a -q "Profile loaded: 77 Shrooms" "$D/old.txt" && broken "the old save's still there" old
+errors again "it starts with errors with a save"
+grep -a -q "Shroom Scramble started" "$D/again.txt" || broken "it doesn't start with a save" again
+grep -a -q "Profile loaded: 77 Shrooms" "$D/again.txt" || broken "the save isn't there any more" again
+errors fatal "FATAL_ERR_SCREEN has errors"
+grep -a -q "^FATAL_ERR: " "$D/fatal.txt" || broken "no FATAL_ERR_SCREEN without internet" fatal
 errors load "the loading screen has errors"
 grep -a -q "^Loaded in" "$D/load.txt" || broken "the loading screen never ends" load
 
@@ -77,4 +101,4 @@ if command -v xvfb-run > /dev/null; then
   wait
   for n in map swim vents wardrobe craft_day craft_night; do errors $n "errors in the picture of: $n"; picture $n "no picture of: $n"; done
 fi
-echo "check_apk: OK: nothing of the old map is in it, it starts (with its loading screen, and with an older build's save), you can swim, the vents open, the wardrobe has its hats, and ShroomCraft makes its world and builds in it, out of the APK's own files, no errors"
+echo "check_apk: OK: nothing of the old map is in it, it is the right version with its icon and splash screen, it starts (with its loading screen, in every language), old saves are deleted, new ones stay, without internet it says FATAL_ERR, you can swim, the vents open, the wardrobe has its hats, and ShroomCraft makes its world and builds in it, out of the APK's own files, no errors"

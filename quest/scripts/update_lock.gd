@@ -23,7 +23,9 @@ const ROOM := Vector3(0, 300, -320)
 const RED := Color("#c81414")
 const TITLE := "PLEASE UPDATE YOUR GAME"
 ## the UPDATE button, on the front of the red box
-const BTN_AT := Vector3(0, 1.1, -0.5)
+## (P2: in front of you, where your hands are; it was on the wall, and you
+## stand still in here)
+const BTN_AT := Vector3(0, 1.08, 0.66)
 const BTN_SIZE := Vector3(0.78, 0.22, 0.08)
 
 var main
@@ -196,4 +198,4 @@ func _build() -> void:
 	room.add_child(button)
 	var bl := _label("UPDATE", 0.0016, BTN_AT + Vector3(0, 0, BTN_SIZE.z * 0.5 + 0.004), RED)
 	bl.outline_size = 0
-	hint = _label("", 0.0011, Vector3(0, 0.86, -0.535))
+	hint = _label("", 0.0011, Vector3(0, 1.4, -0.535))

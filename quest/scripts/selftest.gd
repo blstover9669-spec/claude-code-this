@@ -82,6 +82,7 @@ func _tap_key(w: Wardrobe, id: String) -> bool:
 	now += 0.25
 	# (P2: a name's looked at for a second)
 	while w.looking >= 0.0:
+		NameCheck.ready()
 		w.update(DT, now)
 		now += DT
 	return true
@@ -845,7 +846,7 @@ func _hollow_check() -> Dictionary:
 	_place(Vector3(2, 0.95, 9), 0.0)
 	_steps(0.3, func(_t): pass)
 	var fb: Array = (m.fonts["bold"] as Font).fallbacks
-	res["badge_symbols_in_font"] = fb.size() > 0 and (fb[0] as Font).has_char(0x230B) and (fb[0] as Font).has_char(0x2322)
+	res["badge_symbols_in_font"] = [0x230B, 0x2322].all(func(c: int) -> bool: return fb.any(func(f: Font) -> bool: return f.has_char(c)))
 	m.mining.crash_fn.call() # what getting close to the black fuzz does now
 	res["blackout"] = h.active and h.phase == "black"
 	var scream_at := -1.0
@@ -5580,6 +5581,9 @@ func _names_check() -> Dictionary:
 	res["ms_each"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0 / (some as Dictionary).size(), 0.01)
 	res["same_as_the_tool"] = (some as Dictionary).size() > 200 and off.is_empty()
 	res["not_the_same"] = off
+	# (they're only there while a name keyboard's open)
+	NameCheck.forget()
+	res["forgotten_after"] = NameCheck.lists.is_empty() and NameCheck.task < 0
 	# --- the wardrobe's keyboard
 	var was := [m.profile_path, P.pname]
 	m.profile_path = "user://selftest_names.cfg"
@@ -5587,6 +5591,8 @@ func _names_check() -> Dictionary:
 	w.enter(false)
 	_tap_key(w, "NAME")
 	w.typed = "UAGSISCSJG"
+	res["read_when_it_opens"] = NameCheck.task >= 0 or not NameCheck.lists.is_empty()
+	NameCheck.ready()
 	var gray := func(want: bool) -> bool: return w.keys.filter(func(k: Dictionary) -> bool: return k["view"] == "name").all(func(k: Dictionary) -> bool: return ((k["mat"] as ShaderMaterial).get_shader_parameter("tint") == NameCheck.GRAY) == want)
 	var before: bool = gray.call(false)
 	w._press(w.find_key("ENTER"), now, null)
@@ -5606,7 +5612,7 @@ func _names_check() -> Dictionary:
 	w._press(w.find_key("ENTER"), now, null)
 	now += 1.1
 	w.update(DT, now)
-	res["a_good_one_is_yours"] = P.pname == "SAKURA" and w.view == "menu"
+	res["a_good_one_is_yours"] = P.pname == "SAKURA" and w.view == "menu" and NameCheck.lists.is_empty()
 	w.exit_room()
 	# --- the tutorial's
 	var tu: Tutorial = m.tutorial
@@ -5615,6 +5621,7 @@ func _names_check() -> Dictionary:
 	tu.start()
 	tu.update(DT, now)
 	tu.typed = "HJKDFSGH"
+	NameCheck.ready()
 	tu.press("ENTER")
 	var g1: bool = tu.looking >= 0.0 and tu.wait_plate.visible and (tu.buttons["K:A"]["mat"] as ShaderMaterial).get_shader_parameter("color") == NameCheck.GRAY
 	tu.press("DEL")
@@ -6896,6 +6903,7 @@ func _real_keys(w: Wardrobe) -> bool:
 	var typed: String = w.typed
 	key.call(KEY_ENTER)
 	while w.looking >= 0.0:
+		NameCheck.ready()
 		m.clock += DT
 		w.update(DT, m.clock)
 	var ok: bool = tabbed and named and typed == "BO7" and P.pname == "BO7" and not w.active
@@ -10743,6 +10751,7 @@ func _tut_poke(id: String) -> bool:
 	t.update(DT, now)
 	now += 0.35
 	while t.looking >= 0.0:
+		NameCheck.ready()
 		t.update(DT, now)
 		now += DT
 	t.fake_hands = []
@@ -11690,6 +11699,7 @@ func _xr_check() -> Dictionary:
 ## (build 84) The 64 CONTROLLER: who may have it, and really playing both games
 ## with it: a robot that only has the stick and A, like you.
 func _tv_check() -> Dictionary:
+	seed(7) # (the same roads and bombs every time)
 	var res := {}
 	var v: Vents = m.vents
 	var t: TVGames = m.tv_games

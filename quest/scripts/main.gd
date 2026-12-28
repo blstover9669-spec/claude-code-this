@@ -954,7 +954,6 @@ func _build() -> void:
 	add_child(online)
 	online.setup(self, idkey == "")
 	online.begin()
-	NameCheck.read_ahead()
 	identity.setup(OS.has_feature("web"), idkey)
 	level = Level.new()
 	add_child(level)
@@ -2039,6 +2038,7 @@ func _shot_typed(k) -> void:
 			k.looking = 1e12
 			if a.ends_with("no"):
 				k.is_gibberish = true
+				NameCheck.ready()
 				k._looked()
 
 
@@ -3151,6 +3151,9 @@ func _setup_shot() -> void:
 			update_log.newest_build = UpdateLock.BUILD + 1
 			update_lock.enter()
 			_look(UpdateLock.ROOM + Vector3(0, 1.4, 1.6), UpdateLock.ROOM + Vector3(0, 1.35, -0.6))
+			if "--pressed" in args:
+				update_lock.opener = func(_u: String) -> void: pass
+				update_lock.press()
 		"uc_room":
 			# Under construction: the room and its red box (as it is for players)
 			mode = "freecam"

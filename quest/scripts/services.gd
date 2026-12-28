@@ -29,7 +29,7 @@ func setup(p_main) -> void:
 
 
 func uses(k: String) -> bool:
-	if (("--selftest" in main.args or main._is_shot()) and not test_run) or main.web:
+	if (("--selftest" in main.args or main._is_shot()) and not test_run) or main.web or "--noservices" in main.args:
 		return false
 	return k == "mp" or not main.nonsaver
 

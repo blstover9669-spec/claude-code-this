@@ -1,0 +1,20 @@
+{
+  "version": "P2-V1.0",
+  "date": "",
+  "fixed": [
+    "The UPDATE button on the red screen was too far away to touch"
+  ],
+  "changed": [
+    "Everyone starts over: all saves are reset",
+    "Everything you have is saved online now",
+    "The game speaks English, Spanish, Russian and Japanese (LANGUAGE in SETTINGS)",
+    "Every sound is new, and most have a few versions",
+    "The loading screen really loads everything, and says what",
+    "No more gibberish names",
+    "New game icon and start picture",
+    "Everyone needs P2-V1.0 to play together"
+  ],
+  "removed": [
+    "Old saves, old roles and old bans"
+  ]
+}

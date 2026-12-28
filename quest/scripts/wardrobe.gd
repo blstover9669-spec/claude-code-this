@@ -737,6 +737,10 @@ func _show_view(v: String) -> void:
 	view = v
 	if said_no:
 		_say_no(false)
+	if v == "name":
+		NameCheck.read_ahead()
+	else:
+		NameCheck.forget()
 	for vname in view_nodes:
 		view_nodes[vname].visible = vname == v or str(vname) == v + "_scroll"
 	# (a button that comes up right under your hand isn't pressed by that)
@@ -905,6 +909,7 @@ func enter(first: bool, tos := false) -> void:
 
 func exit_room() -> void:
 	_stop_trying()
+	NameCheck.forget()
 	hold_id = ""
 	active = false
 	visible = false
@@ -1005,17 +1010,19 @@ func _look_at_name(nm: String, t: float) -> void:
 		if k["view"] == "name":
 			_tint(k, NameCheck.GRAY)
 	wait_plate.visible = true
-	is_gibberish = NameCheck.gibberish(nm)
+	NameCheck.read_ahead()
 
 
 func _looked() -> void:
 	looking = -1.0
+	is_gibberish = is_gibberish or NameCheck.gibberish(looked_name)
 	wait_plate.visible = false
 	for k in keys:
 		if k["view"] == "name":
 			_tint(k, k["base"])
 			k["inside"] = [true, true]
 	if is_gibberish:
+		is_gibberish = false
 		_say_no(true)
 		sfx.no()
 		return
@@ -1048,7 +1055,7 @@ func update(dt: float, t: float) -> void:
 	if own_light() and level.sun.visible:
 		level.sun.visible = false # (REAL SCRAMBLE just put it back)
 	var inv := panel.global_transform.affine_inverse()
-	if looking >= 0.0 and t - looking >= NameCheck.LOOKS:
+	if looking >= 0.0 and t - looking >= NameCheck.LOOKS and NameCheck.done():
 		_looked()
 	for hi in ([] if looking >= 0.0 else [0, 1]):
 		var h = player.hands[hi]

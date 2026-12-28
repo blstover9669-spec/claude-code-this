@@ -219,6 +219,7 @@ func start() -> void:
 	_snow(true)
 	player.needs_spawn = false
 	_move_to(ROOM + Vector3(0, FALL_Y, FALL_Z))
+	NameCheck.read_ahead()
 	print("Tutorial started")
 
 
@@ -232,6 +233,7 @@ func skip() -> void:
 
 func _finish() -> void:
 	active = false
+	NameCheck.forget()
 	phase = ""
 	main.profile.set_value("tutorial", "done", true)
 	main.profile.set_value("tutorial", "version", VERSION)
@@ -876,7 +878,7 @@ func update(dt: float, now: float) -> void:
 	if name_label:
 		name_label.text = typed + ("_" if fmod(now, 1.0) < 0.55 else " ")
 	if looking >= 0.0:
-		if now - looking >= NameCheck.LOOKS:
+		if now - looking >= NameCheck.LOOKS and NameCheck.done():
 			_looked()
 	else:
 		_pokes(now)
@@ -942,10 +944,12 @@ func _looked() -> void:
 	looking = -1.0
 	wait_plate.visible = false
 	_gray(false)
-	if is_gibberish:
+	if is_gibberish or NameCheck.gibberish(looked_name):
+		is_gibberish = false
 		no_label.visible = true
 		sfx.no()
 		return
+	NameCheck.forget()
 	player.pname = looked_name
 	main.save_profile()
 	_open(_find("name"))
@@ -971,7 +975,7 @@ func press(id: String) -> void:
 				return
 			looking = clock
 			looked_name = nm
-			is_gibberish = NameCheck.gibberish(nm)
+			NameCheck.read_ahead()
 			wait_plate.visible = true
 			_gray(true)
 		"OK":

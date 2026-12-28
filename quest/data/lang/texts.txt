@@ -3354,3 +3354,54 @@ out
 fuera
 выбыл
 アウト
+
+# --------------------------------------------------- the update log, P2-V1.0
+The UPDATE button on the red screen was too far away to touch
+El botón ACTUALIZAR de la pantalla roja estaba muy lejos
+Кнопка ОБНОВИТЬ на красном экране была слишком далеко
+あかい がめんの アップデートボタンが とおすぎた
+
+Everyone starts over: all saves are reset
+Todos empiezan de nuevo: se reiniciaron las partidas
+Все начинают заново: сохранения сброшены
+みんな さいしょから: セーブを リセット
+
+Everything you have is saved online now
+Ahora todo lo que tienes se guarda en línea
+Теперь всё твоё сохраняется онлайн
+もっている ものは ぜんぶ オンラインに セーブ
+
+The game speaks English, Spanish, Russian and Japanese (LANGUAGE in SETTINGS)
+El juego habla inglés, español, ruso y japonés (IDIOMA en AJUSTES)
+Игра говорит на английском, испанском, русском и японском (ЯЗЫК в НАСТРОЙКАХ)
+えいご、スペインご、ロシアご、にほんごで あそべる (せっていの げんご)
+
+Every sound is new, and most have a few versions
+Todos los sonidos son nuevos, y casi todos tienen varias versiones
+Все звуки новые, у многих несколько вариантов
+おとが ぜんぶ あたらしい。いくつも しゅるいが ある
+
+The loading screen really loads everything, and says what
+La pantalla de carga carga todo de verdad y dice qué
+Экран загрузки правда всё загружает и пишет, что именно
+ロードがめんが ほんとうに ぜんぶ ロードして、なにかも わかる
+
+No more gibberish names
+Se acabaron los nombres sin sentido
+Больше никакой абракадабры в именах
+でたらめな なまえは もう つかえない
+
+New game icon and start picture
+Nuevo icono y nueva imagen de inicio
+Новая иконка и новая заставка
+あたらしい アイコンと スタートがめん
+
+Everyone needs P2-V1.0 to play together
+Todos necesitan P2-V1.0 para jugar juntos
+Чтобы играть вместе, всем нужна P2-V1.0
+いっしょに あそぶには みんな P2-V1.0が ひつよう
+
+Old saves, old roles and old bans
+Partidas, roles y bans viejos
+Старые сохранения, роли и баны
+ふるい セーブ、ロール、バン

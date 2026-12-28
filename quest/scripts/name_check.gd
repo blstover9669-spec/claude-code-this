@@ -29,7 +29,8 @@ static var lists := {}
 static var task := -1
 
 
-## All four, in the background, while the loading screen's up.
+## All four, in the background, as soon as a name keyboard's open (they take
+## about 40 MB then, so forget() them afterwards).
 static func read_ahead() -> void:
 	if lists.is_empty() and task < 0:
 		task = WorkerThreadPool.add_task(_read)
@@ -54,6 +55,16 @@ static func _read() -> void:
 			out[l] = {"common": t.slice(1, 1 + c), "all": t.slice(2 + c), "pairs": p, "m": PackedFloat64Array(q["m"]), "s": PackedFloat64Array(q["s"]),
 				"w": PackedFloat64Array(q["w"]), "limit": float(q["limit"])}
 	lists = out
+
+
+## They're read (or being read by nobody).
+static func done() -> bool:
+	return task < 0 or WorkerThreadPool.is_task_completed(task)
+
+
+static func forget() -> void:
+	ready()
+	lists = {}
 
 
 static func ready() -> bool:
