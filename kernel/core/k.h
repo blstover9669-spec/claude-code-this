@@ -10,7 +10,7 @@ typedef int8_t  i8;   typedef int16_t  i16; typedef int32_t  i32; typedef int64_
 
 #define OS_NAME      "SansasOS"
 #define OS_VERSION   "0.0.1.0"
-#define OS_BUILD     1            /* bumped for every system image; drives "Updating" */
+#define OS_BUILD     2            /* bumped for every system image; drives "Updating" */
 
 #define ARRAY_LEN(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define MIN(a, b)    ((a) < (b) ? (a) : (b))
@@ -181,6 +181,7 @@ void sha256_final(sha256_t *s, u8 out[32]);
 void sha1(const void *data, size_t n, u8 out[20]);
 int  inflate_raw(const u8 *in, u32 in_len, u8 *out, u32 out_len, u32 *consumed); /* returns bytes written or <0 */
 int  inflate_grow(const u8 *in, u32 in_len, u8 **out, u32 max_len);              /* allocates; returns length or <0 */
+int  deflate_raw(const u8 *in, u32 in_len, u8 **out);                             /* allocates; returns length or <0 */
 u32  rand32(void);                                        /* not for keys */
 void rand_seed_mix(u32 v);
 void rand_bytes(void *out, size_t n);                     /* hardware RNG when present */

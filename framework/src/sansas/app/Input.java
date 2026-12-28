@@ -8,8 +8,8 @@ final class Input extends Services.Svc {
     private InputBindResult bind(EditorInfo e, IInputContext c) { editor = e; target = e != null && c != null ? c : null; if (target == null) Native.keyboard(false); return new InputBindResult(session, null, "sansas/keyboard", ++seq, 1); }
     Object call(String m, Object[] a) throws RemoteException {
         switch (m) {
-        case "startInput": return bind((EditorInfo) a[2], (IInputContext) a[1]);
-        case "windowGainedFocus": { InputBindResult r = bind((EditorInfo) a[5], (IInputContext) a[6]); int st = (Integer) a[3] & 15; if (target != null && (st == 4 || st == 5)) Native.keyboard(true); return r; }
+        case "startInput": ((IInputMethodClient) a[0]).setActive(true); return bind((EditorInfo) a[2], (IInputContext) a[1]);
+        case "windowGainedFocus": { ((IInputMethodClient) a[0]).setActive(true); InputBindResult r = bind((EditorInfo) a[5], (IInputContext) a[6]); int st = (Integer) a[3] & 15; if (target != null && (st == 4 || st == 5)) Native.keyboard(true); return r; }
         case "showSoftInput": if (a[2] != null) ((ResultReceiver) a[2]).send(InputMethodManager.RESULT_SHOWN, null); Native.keyboard(true); return true;
         case "hideSoftInput": if (a[2] != null) ((ResultReceiver) a[2]).send(InputMethodManager.RESULT_HIDDEN, null); Native.keyboard(false); return true;
         case "getInputMethodList": case "getEnabledInputMethodList": return new ArrayList<InputMethodInfo>(); } return Services.NONE;

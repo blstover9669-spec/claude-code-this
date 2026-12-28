@@ -31,7 +31,7 @@ struct blk; struct big;
 struct jvm {
     mutex_t gil; volatile int want; dex_t *dex[8]; int ndex; const char **symt; u32 symn, symcap; jclass **ct; u32 ctn, ctcap; jclass *all;
     jclass *c_Object, *c_Class, *c_String, *c_chars, *c_bytes, *c_ints, *c_objs, *c_strs, *c_Throwable, *prims[9];
-    jthread *threads; u32 nthread; void *surf; void *app; volatile bool *stop; char fatal[400]; bool dying;
+    jthread *threads; u32 nthread; volatile u32 nlive; void *surf; void *app; volatile bool *stop; char fatal[400]; bool dying;
     /* heap */
     u8 **chunks; int nchunk; struct blk *blkmap[65536], *part[80]; struct big *bigs, **bigh; jobj **weak; int nweak, capweak; u32 nbig, bigcap; u32 used, limit, gc_at, gcs; jobj **ms; int nms, capms; jobj **refq; int nrefq, caprefq;
     jobj **fin; int nfin, capfin; jobj **finq; int nfinq, capfinq; jobj **istr; u32 nistr, capistr; jobj **pins; int npins, cappins; jmon *mfree; jclass *c_Reference; int ref_slot, refq_slot;

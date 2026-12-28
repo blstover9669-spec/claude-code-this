@@ -231,3 +231,12 @@ bitmap_t *img_scale(const bitmap_t *s, int w, int h) {                          
     }
     return b;
 }
+
+/* ---- PNG writer ---- */
+static void put32(str_t *o, u32 v) { char b[4] = { (char)(v >> 24), (char)(v >> 16), (char)(v >> 8), (char)v }; str_putn(o, b, 4); }
+static void chunk(str_t *o, const char *ty, const void *d, u32 n) { put32(o, n); int at = o->len; str_putn(o, ty, 4); str_putn(o, d, (int)n); put32(o, crc32(0, o->s + at, n + 4)); }
+bool img_png(const bitmap_t *b, str_t *o) {                                               /* appends a PNG file */
+    u32 bpp = b->opaque ? 3 : 4, row = b->w * bpp + 1; u8 *raw = kmalloc(row * b->h + 8), *z; if (!raw) return false; for (int y = 0; y < b->h; y++) { u8 *q = raw + y * row; *q++ = 1; u8 pv[4] = {0}; for (int x = 0; x < b->w; x++) { u32 c = b->px[y * b->stride + x], a = b->opaque ? 255 : c >> 24; u8 v[4] = { (u8)(c >> 16), (u8)(c >> 8), (u8)c, (u8)a }; if (a && a < 255) for (int k = 0; k < 3; k++) v[k] = (u8)MIN((v[k] * 255 + a / 2) / a, 255u); for (u32 k = 0; k < bpp; k++) { *q++ = (u8)(v[k] - pv[k]); pv[k] = v[k]; } } }
+    int n = deflate_raw(raw, row * b->h, &z); u32 s1 = 1, s2 = 0; for (u32 i = 0; i < row * b->h; i++) { s1 = (s1 + raw[i]) % 65521; s2 = (s2 + s1) % 65521; } kfree(raw); if (n < 0) return false; u8 *zz = kmalloc(n + 6); if (!zz) { kfree(z); return false; } zz[0] = 0x78; zz[1] = 0x01; memcpy(zz + 2, z, n); u32 ad = s2 << 16 | s1; for (int i = 0; i < 4; i++) zz[n + 2 + i] = (u8)(ad >> (24 - 8 * i)); kfree(z);
+    str_putn(o, "\x89PNG\r\n\x1a\n", 8); u8 h[13] = { (u8)(b->w >> 24), (u8)(b->w >> 16), (u8)(b->w >> 8), (u8)b->w, (u8)(b->h >> 24), (u8)(b->h >> 16), (u8)(b->h >> 8), (u8)b->h, 8, (u8)(bpp == 4 ? 6 : 2), 0, 0, 0 }; chunk(o, "IHDR", h, 13); chunk(o, "IDAT", zz, (u32)n + 6); chunk(o, "IEND", "", 0); kfree(zz); return true;
+}

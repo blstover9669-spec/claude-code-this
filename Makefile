@@ -5,7 +5,7 @@ ISO     := dist/SansasOS.iso
 CFLAGS  := -m32 -march=pentium4 -msse2 -mfpmath=sse -mno-sse3 -O2 -g -std=gnu11 -ffreestanding -fno-builtin-printf \
            -fno-stack-protector -fno-pic -fno-pie -fno-strict-aliasing -fno-asynchronous-unwind-tables -fwrapv \
            -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
-           -Wno-misleading-indentation -Wno-sign-compare -nostdlib
+           -Wno-misleading-indentation -Wno-sign-compare -Wno-unused-function -nostdlib
 SRC     := $(sort $(wildcard kernel/*/*.c))
 ASM     := $(wildcard kernel/*/*.asm)
 OBJ     := $(SRC:%.c=$B/%.o) $(ASM:%.asm=$B/%.asm.o)
@@ -30,7 +30,10 @@ $B/kernel.elf: $B/kernel.sym.elf
 	@objcopy --strip-all $< $@
 	@grub-file --is-x86-multiboot $@
 
-$B/system.img: tools/mksys.py $B/kernel.elf $(wildcard system/* system/*/*)
+FW := $B/system/framework/core.dex
+$(FW): $(shell find framework -type f)
+	@framework/make.sh $(@D) && touch $@
+$B/system.img: tools/mksys.py $B/kernel.elf $(FW) $(shell find system -type f)
 	@python3 tools/mksys.py $B
 
 $(ISO): $B/kernel.elf $B/system.img boot/grub.cfg $(wildcard apps/sapp/*.sapp apps/apk/*.apk)

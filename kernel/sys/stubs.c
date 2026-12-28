@@ -1,7 +1,6 @@
 /* Parts that are not finished yet. They say so on screen instead of pretending to work. */
 #include "../ui/shell.h"
 #include "../net/net.h"
-void net_start(void) {} int net_status(void) { return 0; } const char *net_text(void) { return "Network is not finished in this build"; } void net_info(netinfo_t *o) { memset(o, 0, sizeof *o); }
 dl_t *dl_start(const char *u, const char *d) { return NULL; } void dl_cancel(dl_t *d) {}
 bool phone_open_link(const char *url) { return false; }
 int http_get(http_t *h) { return -1; } void http_free(http_t *h) {}

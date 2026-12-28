@@ -1,0 +1,25 @@
+-dontobfuscate
+-dontoptimize
+-dontwarn **
+-ignorewarnings
+-keepattributes InnerClasses,EnclosingMethod,Signature,Exceptions,*Annotation*,SourceFile,LineNumberTable
+-keep public class android.** { public protected *; }
+-keep public class java.** { public protected *; }
+-keep public class javax.xml.**,javax.net.**,javax.crypto.**,javax.security.**,org.json.**,org.xmlpull.**,org.w3c.dom.**,org.xml.sax.** { public protected *; }
+-keep class libcore.** { *; }
+-keep class dalvik.** { *; }
+-keep class sun.** { *; }
+-keep class android.app.** { *; }
+-keep class android.view.** { *; }
+-keep class android.content.** { *; }
+-keep class android.os.** { *; }
+-keep class android.graphics.** { *; }
+-keep class android.text.** { *; }
+-keep class android.widget.** { *; }
+-keep class android.util.** { *; }
+-keep class com.android.internal.policy.** { *; }
+-keep class com.android.internal.app.** { *; }
+-keep class com.android.internal.view.** { *; }
+-keep class com.android.internal.widget.** { *; }
+-keep class com.android.internal.R$* { *; }
+-keepclassmembers enum * { *; }

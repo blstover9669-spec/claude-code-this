@@ -165,3 +165,19 @@ void rand_bytes(void *out, size_t n) {
         u8 h[32]; sha256_final(&s, h); size_t k = MIN(n, 32u); memcpy(o, h, k); o += k; n -= k;
     }
 }
+
+/* ---- deflate: LZ77 with fixed Huffman codes; small and quick rather than tight ---- */
+typedef struct { u8 *o; u32 n, cap, bits; int nb; } bw_t;
+static void bw_put(bw_t *w, u32 v, int n) { w->bits |= v << w->nb; w->nb += n; while (w->nb >= 8) { if (w->n == w->cap) { u32 c = w->cap * 2 + 64; u8 *p = krealloc(w->o, c); if (!p) { w->nb -= 8; w->bits >>= 8; continue; } w->o = p; w->cap = c; } w->o[w->n++] = (u8)w->bits; w->bits >>= 8; w->nb -= 8; } }
+static void bw_code(bw_t *w, u32 c, int n) { u32 r = 0; for (int i = 0; i < n; i++) r |= (c >> i & 1) << (n - 1 - i); bw_put(w, r, n); }
+static void bw_sym(bw_t *w, int s) { if (s < 144) bw_code(w, 0x30 + s, 8); else if (s < 256) bw_code(w, 0x190 + s - 144, 9); else if (s < 280) bw_code(w, s - 256, 7); else bw_code(w, 0xC0 + s - 280, 8); }
+int deflate_raw(const u8 *d, u32 n, u8 **out) {                                           /* returns the length; caller frees */
+    static const u16 LB[] = { 3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258 }, DB[] = { 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577 }; static const u8 LX[] = { 0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0 }, DX[] = { 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13 };
+    bw_t w = {0}; u32 *hd = kmalloc(4 * 32768), *pv = kmalloc(4 * 32768); if (!hd || !pv) { kfree(hd); kfree(pv); return -1; } memset(hd, 255, 4 * 32768); bw_put(&w, 3, 3);
+    for (u32 i = 0; i < n;) {
+        u32 best = 0, dist = 0, lim = MIN(n - i, 258u); if (lim >= 3) { u32 h = (d[i] * 0x9E5Fu ^ d[i + 1] * 0x3D4Du ^ d[i + 2] * 0x1F35u) & 32767, p = hd[h]; for (int k = 0; k < 24 && p != 0xFFFFFFFFu && i - p <= 32000; k++, p = pv[p & 32767]) { u32 l = 0; while (l < lim && d[p + l] == d[i + l]) l++; if (l > best) { best = l; dist = i - p; if (l == lim) break; } if (pv[p & 32767] >= p) break; } }
+        u32 step = 1; if (best >= 3) { int c = 28; while (LB[c] > best) c--; bw_sym(&w, 257 + c); bw_put(&w, best - LB[c], LX[c]); c = 29; while (DB[c] > dist) c--; bw_code(&w, (u32)c, 5); bw_put(&w, dist - DB[c], DX[c]); step = best; } else bw_sym(&w, d[i]);
+        for (u32 k = 0; k < step; k++, i++) if (i + 2 < n) { u32 h = (d[i] * 0x9E5Fu ^ d[i + 1] * 0x3D4Du ^ d[i + 2] * 0x1F35u) & 32767; pv[i & 32767] = hd[h]; hd[h] = i; }
+    }
+    bw_sym(&w, 256); if (w.nb) bw_put(&w, 0, 8 - w.nb); kfree(hd); kfree(pv); *out = w.o; return (int)w.n;
+}

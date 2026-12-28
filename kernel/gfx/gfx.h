@@ -92,3 +92,4 @@ int   text_para(gc_t *g, font_t *f, float size, rect_t r, const char *s, int ali
 /* ---- images ---- */
 bitmap_t *img_decode(const u8 *data, u32 len);                                          /* PNG, JPEG, BMP, GIF (first frame) */
 bitmap_t *img_scale(const bitmap_t *b, int w, int h);
+bool      img_png(const bitmap_t *b, str_t *out);                                         /* appends a PNG file */

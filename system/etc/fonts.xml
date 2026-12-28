@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's list of fonts, pointing at the ones SansasOS ships (Inter and JetBrains Mono) -->
+<familyset version="22">
+    <family name="sans-serif"><font weight="400" style="normal">ui-regular.ttf</font><font weight="700" style="normal">ui-bold.ttf</font></family>
+    <alias name="sans-serif-thin" to="sans-serif" weight="100" /><alias name="sans-serif-light" to="sans-serif" weight="300" /><alias name="sans-serif-medium" to="sans-serif" weight="500" /><alias name="sans-serif-black" to="sans-serif" weight="900" />
+    <alias name="arial" to="sans-serif" /><alias name="helvetica" to="sans-serif" /><alias name="tahoma" to="sans-serif" /><alias name="verdana" to="sans-serif" />
+    <family name="sans-serif-condensed"><font weight="400" style="normal">ui-regular.ttf</font><font weight="700" style="normal">ui-bold.ttf</font></family>
+    <family name="serif"><font weight="400" style="normal">ui-regular.ttf</font><font weight="700" style="normal">ui-bold.ttf</font></family>
+    <alias name="times" to="serif" /><alias name="georgia" to="serif" />
+    <family name="monospace"><font weight="400" style="normal">mono.ttf</font></family>
+    <alias name="courier" to="monospace" /><alias name="sans-serif-monospace" to="monospace" /><alias name="serif-monospace" to="monospace" /><alias name="monaco" to="monospace" />
+    <family name="casual"><font weight="400" style="normal">ui-regular.ttf</font></family><family name="cursive"><font weight="400" style="normal">ui-regular.ttf</font></family><family name="sans-serif-smallcaps"><font weight="400" style="normal">ui-regular.ttf</font></family>
+</familyset>

@@ -14,7 +14,9 @@ u32    dns_lookup(const char *host, u32 timeout_ms);      /* 0 = not found; netw
 tcp_t *tcp_connect(u32 ip, u16 port, u32 timeout_ms, volatile bool *cancel);
 int    tcp_send(tcp_t *t, const void *data, int len);
 int    tcp_recv(tcp_t *t, void *buf, int max, u32 timeout_ms);  /* 0 = closed by the other side */
-void   tcp_close(tcp_t *t);
+void   tcp_close(tcp_t *t); void tcp_shut(tcp_t *t);          /* shut: no more sending */
+int    tcp_avail(tcp_t *t); bool tcp_ended(tcp_t *t);
+typedef struct udps udps_t; udps_t *udp_open(u16 port); int udp_port(udps_t *s); void udp_close(udps_t *s); int udp_to(udps_t *s, u32 ip, u16 port, const void *d, int n); int udp_from(udps_t *s, void *b, int max, u32 *ip, u16 *port, u32 ms);
 
 /* HTTP; follows redirects, understands chunked and gzip */
 typedef struct {

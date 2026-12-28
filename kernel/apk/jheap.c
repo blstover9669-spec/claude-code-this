@@ -152,10 +152,10 @@ void mon_notify(jthread *t, jobj *o) { jmon *m = o->mon; if (!m || m->owner != t
 /* ---- threads and lifetime ---- */
 jthread *thread_attach(jvm *vm, const char *name, u32 words) {
     jthread *t = kzalloc(sizeof *t); if (!t) return NULL; t->stk = kmalloc(words * 4); if (!t->stk) { kfree(t); return NULL; }
-    t->vm = vm; t->stk_end = t->stk + words; t->budget = 20000; t->id = ++vm->nthread; strlcpy(t->tname, name, sizeof t->tname); t->kt = thread_cur(); if (t->kt) t->kt->user = t; t->c_hi = t->kt && t->kt->stack ? t->kt->stack + t->kt->stack_size : (u8 *)__builtin_frame_address(0) + 256; t->c_sp = t->c_hi;
+    t->vm = vm; t->stk_end = t->stk + words; t->budget = 20000; t->id = ++vm->nthread; vm->nlive++; strlcpy(t->tname, name, sizeof t->tname); t->kt = thread_cur(); if (t->kt) t->kt->user = t; t->c_hi = t->kt && t->kt->stack ? t->kt->stack + t->kt->stack_size : (u8 *)__builtin_frame_address(0) + 256; t->c_sp = t->c_hi;
     gil_lock(t); t->next = vm->threads; vm->threads = t; return t;
 }
-void thread_detach(jthread *t) { jvm *vm = t->vm; for (jthread **p = &vm->threads; *p; p = &(*p)->next) if (*p == t) { *p = t->next; break; } gil_unlock(t); wake(&vm->threads); kfree(t->stk); kfree(t); }
+void thread_detach(jthread *t) { t->vm->nlive--; jvm *vm = t->vm; for (jthread **p = &vm->threads; *p; p = &(*p)->next) if (*p == t) { *p = t->next; break; } gil_unlock(t); wake(&vm->threads); kfree(t->stk); kfree(t); }
 void heap_free_all(jvm *vm) {
     for (u32 k = 0; k < 65536; k++) { blk_t *b = vm->blkmap[k]; for (u32 i = 0; b && i < b->count; i++) if (b->st[i]) kfree(((jobj *)(b->base + i * b->osize))->mon); }
     while (vm->bigs) { big_t *b = vm->bigs; vm->bigs = b->next; kfree(((jobj *)(b + 1))->mon); kfree(b); }

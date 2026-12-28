@@ -68,9 +68,10 @@ static void apk_main(void *arg) {
     if (t->exc && !vm->dying && !s->quit) { exc_dump(t, t->exc); if (!s->crash[0]) exc_text(t, t->exc, s->crash, sizeof s->crash); }
 end:
     if (h->vm) {
-        jvm *vm = h->vm; bool q = s->quit; s->quit = true; vm->dying = true; if (t) { gil_unlock(t); for (int i = 0; i < 400 && vm->nthread > 1; i++) { for (jthread *k = vm->threads; k; k = k->next) { if (k->wait_obj && k->wait_obj->mon) wake(&k->wait_obj->mon->waiting); wake(&k->interrupted); wake(&k->parked); } sleep_ms(5); } gil_lock(t); }
-        kprintf("apk: %s ended, %u KB used, %u collections, %u threads left\n", vm->pkg, vm->used >> 10, vm->gcs, vm->nthread - 1); (void)q;
-        if (vm->nthread <= 1) { os_end(vm); res_end(vm); for (int k = 0; k < 2; k++) for (win_t *w = k ? h->all : h->wins, *n; w; w = n) { n = w->next; if (w->bmh) gfx_bitmap_drop(w->bmh); kfree(w); } thread_detach(t); jvm_free(vm); for (int i = 0; i < h->ndex; i++) kfree(h->dex[i]); } else { g_app_stuck = true; os_end(vm); s->th = NULL; s->dead = true; ev_kick(); return; }
+        jvm *vm = h->vm; bool q = s->quit; s->quit = true; vm->dying = true; if (t) { gil_unlock(t); for (int i = 0; i < 400 && vm->nlive > 1; i++) { for (jthread *k = vm->threads; k; k = k->next) { if (k->wait_obj && k->wait_obj->mon) wake(&k->wait_obj->mon->waiting); wake(&k->interrupted); wake(&k->parked); } sleep_ms(5); } gil_lock(t); }
+        for (jthread *k = vm->threads; k; k = k->next) if (k != t) kprintf("apk: thread %s still here: %s%s\n", k->tname, k->wait_obj ? "waits on " : "runs ", k->wait_obj ? k->wait_obj->cls->desc : k->fp && k->fp->m ? k->fp->m->name : "?");
+        kprintf("apk: %s ended, %u KB used, %u collections, %u threads left\n", vm->pkg, vm->used >> 10, vm->gcs, vm->nlive - 1); (void)q;
+        if (vm->nlive <= 1) { os_end(vm); res_end(vm); for (int k = 0; k < 2; k++) for (win_t *w = k ? h->all : h->wins, *n; w; w = n) { n = w->next; if (w->bmh) gfx_bitmap_drop(w->bmh); kfree(w); } thread_detach(t); jvm_free(vm); for (int i = 0; i < h->ndex; i++) kfree(h->dex[i]); } else { g_app_stuck = true; os_end(vm); s->th = NULL; s->dead = true; ev_kick(); return; }
     }
     zip_close(&h->z); kfree(h->apk); kfree(h); s->th = NULL; s->dead = true; ev_kick();
 }
