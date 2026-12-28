@@ -1,0 +1,72 @@
+#sansas-app
+name: Bricks
+id: sansas.bricks
+version: 1.0
+type: game
+icon: O #F472B6 #BE185D
+about: Bounce the ball and clear every brick.
+---
+var pad, bx, by, vx, vy, bricks, lives, score, level, stuck, best, state, bits
+fn start() { best = load("best", 0); reset() }
+fn reset() { level = 1; lives = 3; score = 0; state = "play"; pad = W / 2; bits = []; build(); serve() }
+fn build() {
+  bricks = []
+  var rows = min(4 + level, 8)
+  for r in 0..rows { for c in 0..8 { push(bricks, {x: 12 + c * (W - 24) / 8, y: 84 + r * 28, hue: r * 38 + level * 30, on: true}) } }
+}
+fn serve() { stuck = true; vx = 150; vy = -(330 + level * 25) }
+fn touch(kind, x, y) { pad = clamp(x, 50, W - 50); if kind == "up" and stuck and state == "play" { stuck = false } }
+fn key(k) { if k == "space" or k == "enter" { if state == "play" { stuck = false } else { reset() } } }
+fn tick(dt) {
+  if keydown("left") { pad -= 520 * dt }
+  if keydown("right") { pad += 520 * dt }
+  pad = clamp(pad, 50, W - 50)
+  var keep = []
+  for b in bits { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 700 * dt; b.t -= dt; if b.t > 0 { push(keep, b) } }
+  bits = keep
+  if state != "play" { return }
+  var py = H - 60
+  if stuck { bx = pad; by = py - 12; return }
+  bx += vx * dt
+  by += vy * dt
+  if bx < 9 { bx = 9; vx = abs(vx); beep(420, 20) }
+  if bx > W - 9 { bx = W - 9; vx = -abs(vx); beep(420, 20) }
+  if by < 60 { by = 60; vy = abs(vy); beep(420, 20) }
+  if vy > 0 and by > py - 10 and by < py + 12 and abs(bx - pad) < 60 { vy = -abs(vy); vx = (bx - pad) * 7; beep(300, 30) }
+  if by > H + 20 {
+    lives -= 1
+    beep(140, 220, "square")
+    if lives == 0 { state = "over"; if score > best { best = score; save("best", best) } } else { serve() }
+  }
+  var left = 0, w = (W - 24) / 8
+  for b in bricks {
+    if not b.on { continue }
+    if bx > b.x - 7 and bx < b.x + w + 5 and by > b.y - 8 and by < b.y + 32 {
+      b.on = false
+      score += 10
+      beep(600 + b.hue, 35)
+      if bx < b.x or bx > b.x + w - 2 { vx = -vx } else { vy = -vy }
+      for i in 0..6 { push(bits, {x: b.x + w / 2, y: b.y + 12, vx: rnd(-120, 120), vy: rnd(-200, 20), t: 0.5, c: hsv(b.hue, 0.7, 1)}) }
+      for q in bricks { if q.on { left += 1 } }
+      if left == 0 { level += 1; build(); serve() }
+      return
+    }
+  }
+}
+fn draw() {
+  gradient(0, 0, W, H, "#2A0A24", "#0F0A1E")
+  text("" + score, 18, 32, 26, "white", "bold")
+  text("Level " + level, W / 2, 32, 17, "#E9A8D0", "center")
+  for i in 0..lives { circle(W - 24 - i * 24, 32, 8, "#F472B6") }
+  var w = (W - 24) / 8
+  for b in bricks { if b.on { rect(b.x + 2, b.y + 2, w - 4, 24, hsv(b.hue, 0.62, 0.98), 7) } }
+  for b in bits { rect(b.x, b.y, 6, 6, b.c, 2) }
+  rect(pad - 50, H - 60, 100, 16, "#FBCFE8", 8)
+  if state == "play" { circle(bx, by, 9, "white") }
+  if stuck and state == "play" { text("Tap or press space to start", W / 2, H / 2 + 60, 18, "#E9A8D0", "center") }
+  if state == "over" {
+    text("Game over", W / 2, H / 2, 40, "white", "center", "bold")
+    text("Best " + best, W / 2, H / 2 + 40, 18, "#E9A8D0", "center")
+    if button("Play again", W / 2 - 90, H / 2 + 70, 180, 52, "#F472B6") { reset() }
+  }
+}

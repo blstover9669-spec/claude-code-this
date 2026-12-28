@@ -1,0 +1,59 @@
+#sansas-app
+name: Hopper
+id: sansas.hopper
+version: 1.0
+type: game
+icon: H #38BDF8 #0369A1
+about: Tap to hop through the gaps.
+---
+var y, v, gates, score, best, state, dist, wing
+fn start() { best = load("best", 0); reset() }
+fn reset() { y = H * 0.42; v = 0; gates = []; score = 0; state = "ready"; dist = 0; wing = 0 }
+fn hop() {
+  if state == "ready" { state = "play" }
+  if state == "play" { v = -390; wing = 0.2; beep(520, 40) }
+}
+fn touch(kind, a, b) { if kind == "down" { hop() } }
+fn key(k) { if k == "space" or k == "up" or k == "enter" { if state == "over" { reset() } else { hop() } } }
+fn tick(dt) {
+  wing = max(0, wing - dt)
+  if state == "ready" { y = H * 0.42 + sin(time() * 4) * 8; return }
+  if state == "over" { if y < H - 90 { v += 1300 * dt; y += v * dt }; return }
+  v += 1250 * dt
+  y += v * dt
+  dist -= dt * 175
+  if dist <= 0 { dist = 230; push(gates, {x: W + 40, gap: rnd(150, H - 270), done: false}) }
+  for g in gates {
+    g.x -= dt * 175
+    if not g.done and g.x < 92 { g.done = true; score += 1; beep(780, 50) }
+    if g.x < 158 and g.x > 62 and (y < g.gap - 72 or y > g.gap + 72) { crash() }
+  }
+  if len(gates) > 0 and gates[0].x < -80 { remove(gates, 0) }
+  if y > H - 84 or y < 0 { crash() }
+}
+fn crash() { if state != "play" { return }; state = "over"; beep(130, 260, "noise"); if score > best { best = score; save("best", best) } }
+fn draw() {
+  gradient(0, 0, W, H, "#7DD3FC", "#E0F2FE")
+  for i in 0..4 { var cx = (i * 170 - time() * 14) % (W + 160) - 80; circle(cx, 120 + i * 46, 26, "#B0FFFFFF"); circle(cx + 28, 126 + i * 46, 20, "#B0FFFFFF"); circle(cx - 26, 128 + i * 46, 18, "#B0FFFFFF") }
+  for g in gates {
+    gradient(g.x - 32, -20, 64, g.gap - 66, "#22A06B", "#4ADE80", 12)
+    rect(g.x - 38, g.gap - 112, 76, 26, "#16855A", 8)
+    gradient(g.x - 32, g.gap + 86, 64, H - g.gap - 100, "#4ADE80", "#22A06B", 12)
+    rect(g.x - 38, g.gap + 86, 76, 26, "#16855A", 8)
+  }
+  rect(0, H - 66, W, 66, "#E7C98B")
+  rect(0, H - 66, W, 10, "#7CB342")
+  circle(110, y, 20, "#FACC15")
+  circle(100, y + 4 - wing * 60, 10, "#F59E0B")
+  circle(118, y - 6, 6, "white")
+  circle(120, y - 6, 3, "black")
+  poly([128, y - 2, 144, y + 3, 128, y + 8], "#F97316")
+  text("" + score, W / 2, 60, 54, "white", "center", "bold")
+  if state == "ready" { text("Tap or press space", W / 2, H * 0.6, 22, "#0369A1", "center", "bold") }
+  if state == "over" {
+    rect(W / 2 - 140, H / 2 - 100, 280, 200, "#F2FFFFFF", 26)
+    text("Score " + score, W / 2, H / 2 - 54, 32, "#0F172A", "center", "bold")
+    text("Best " + best, W / 2, H / 2 - 16, 18, "#64748B", "center")
+    if button("Play again", W / 2 - 90, H / 2 + 20, 180, 54, "#0EA5E9") { reset() }
+  }
+}

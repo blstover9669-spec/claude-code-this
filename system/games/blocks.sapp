@@ -1,0 +1,115 @@
+#sansas-app
+name: Blocks
+id: sansas.blocks
+version: 1.0
+type: game
+icon: B #6366F1 #4338CA
+about: Fill whole rows with falling blocks.
+---
+var BW = 10, BH = 18
+var board, kind, rot, px, py, nextk, fall, score, lines, over, best, paused, rep
+var shapes = [
+  [[0,1],[1,1],[2,1],[3,1]], [[1,0],[2,0],[1,1],[2,1]], [[1,0],[0,1],[1,1],[2,1]],
+  [[1,0],[2,0],[0,1],[1,1]], [[0,0],[1,0],[1,1],[2,1]], [[0,0],[0,1],[1,1],[2,1]], [[2,0],[0,1],[1,1],[2,1]]
+]
+var tint = ["#22D3EE", "#FACC15", "#C084FC", "#4ADE80", "#F87171", "#60A5FA", "#FB923C"]
+
+fn start() { best = load("best", 0); reset() }
+fn reset() { board = list(BW * BH, -1); score = 0; lines = 0; over = false; paused = false; rep = 0; nextk = rnd(7); spawn() }
+fn cells(k, r, x, y) {
+  var out = []
+  for c in shapes[k] {
+    var a = c[0], b = c[1]
+    for i in 0..r { var t = a; if k == 0 { a = 3 - b; b = t } else { if k != 1 { a = 2 - b; b = t } } }
+    push(out, [a + x, b + y])
+  }
+  return out
+}
+fn fits(k, r, x, y) {
+  for c in cells(k, r, x, y) {
+    if c[0] < 0 or c[0] >= BW or c[1] >= BH { return false }
+    if c[1] >= 0 and board[c[1] * BW + c[0]] >= 0 { return false }
+  }
+  return true
+}
+fn spawn() {
+  kind = nextk
+  nextk = rnd(7)
+  rot = 0
+  px = 3
+  py = -1
+  fall = 0
+  if not fits(kind, rot, px, py + 1) { over = true; beep(140, 300, "square"); if score > best { best = score; save("best", best) } }
+}
+fn lock() {
+  for c in cells(kind, rot, px, py) { if c[1] >= 0 { board[c[1] * BW + c[0]] = kind } }
+  var got = 0
+  for y in 0..BH {
+    var full = true
+    for x in 0..BW { if board[y * BW + x] < 0 { full = false } }
+    if full {
+      got += 1
+      for yy in 0..y { var t = y - yy; for x in 0..BW { board[t * BW + x] = board[(t - 1) * BW + x] } }
+      for x in 0..BW { board[x] = -1 }
+    }
+  }
+  if got > 0 { lines += got; score += [0, 100, 300, 500, 800][got]; beep(520 + got * 120, 110) } else { beep(200, 20) }
+  spawn()
+}
+fn shift(d) { if fits(kind, rot, px + d, py) { px += d } }
+fn turn() {
+  var r = (rot + 1) % 4
+  for d in [0, -1, 1, -2, 2] { if fits(kind, r, px + d, py) { rot = r; px += d; return } }
+}
+fn down() { if fits(kind, rot, px, py + 1) { py += 1 } else { lock() } fall = 0 }
+fn drop() { while fits(kind, rot, px, py + 1) { py += 1; score += 1 } lock() }
+fn key(k) {
+  if over { if k == "enter" or k == "space" { reset() }; return }
+  if k == "p" { paused = not paused }
+  if paused { return }
+  if k == "left" { shift(-1) }
+  if k == "right" { shift(1) }
+  if k == "up" { turn() }
+  if k == "down" { down() }
+  if k == "space" { drop() }
+}
+fn tick(dt) {
+  if over or paused { return }
+  fall += dt
+  if fall > max(0.09, 0.62 - floor(lines / 8) * 0.06) { down() }
+}
+fn cell(x, y, s, c) { rect(x + 1, y + 1, s - 2, s - 2, c, 5); rect(x + 4, y + 4, s - 8, 3, "#50FFFFFF", 1) }
+fn draw() {
+  clear("#12122B")
+  var s = floor((H - 140) / BH), ox = 16, oy = 14
+  if s * BW > W - 130 { s = floor((W - 130) / BW) }
+  rect(ox - 3, oy - 3, s * BW + 6, s * BH + 6, "#1E1E45", 8)
+  for y in 0..BH { for x in 0..BW { var v = board[y * BW + x]; if v >= 0 { cell(ox + x * s, oy + y * s, s, tint[v]) } else { circle(ox + (x + 0.5) * s, oy + (y + 0.5) * s, 1.3, "#34346A") } } }
+  if not over {
+    var gy = py
+    while fits(kind, rot, px, gy + 1) { gy += 1 }
+    for c in cells(kind, rot, px, gy) { if c[1] >= 0 { box(ox + c[0] * s + 2, oy + c[1] * s + 2, s - 4, s - 4, "#70FFFFFF", 1, 4) } }
+    for c in cells(kind, rot, px, py) { if c[1] >= 0 { cell(ox + c[0] * s, oy + c[1] * s, s, tint[kind]) } }
+  }
+  var rx = ox + s * BW + 16
+  text("Next", rx, 28, 15, "#A5A5D8")
+  for c in cells(nextk, 0, 0, 0) { cell(rx + c[0] * 20, 46 + c[1] * 20, 20, tint[nextk]) }
+  text("Score", rx, 128, 15, "#A5A5D8")
+  text("" + score, rx, 152, 24, "white", "bold")
+  text("Rows", rx, 192, 15, "#A5A5D8")
+  text("" + lines, rx, 216, 24, "white", "bold")
+  text("Best", rx, 256, 15, "#A5A5D8")
+  text("" + best, rx, 280, 24, "white", "bold")
+  var y = H - 96, w = (W - 32 - 4 * 8) / 5
+  if button("<", 16, y, w, 72, "#34346A") { shift(-1) }
+  if button(">", 16 + (w + 8), y, w, 72, "#34346A") { shift(1) }
+  if button("Turn", 16 + (w + 8) * 2, y, w, 72, "#6366F1") { turn() }
+  if button("Down", 16 + (w + 8) * 3, y, w, 72, "#34346A") { down() }
+  if button("Drop", 16 + (w + 8) * 4, y, w, 72, "#34346A") { drop() }
+  if over {
+    rect(ox, oy + s * 6, s * BW, 150, "#E612122B", 16)
+    text("Game over", ox + s * BW / 2, oy + s * 6 + 42, 30, "white", "center", "bold")
+    if button("Play again", ox + s * BW / 2 - 80, oy + s * 6 + 78, 160, 48, "#6366F1") { reset() }
+  }
+  if paused { text("Paused", ox + s * BW / 2, oy + s * 8, 34, "white", "center", "bold") }
+}

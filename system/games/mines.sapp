@@ -1,0 +1,71 @@
+#sansas-app
+name: Mines
+id: sansas.mines
+version: 1.0
+type: game
+icon: M #94A3B8 #334155
+about: Open every safe square. Numbers count the mines next door.
+---
+var C = 9, D = 11, M = 14
+var mine, open, flag, first, state, flagging, t0, took
+var nc = ["", "#3B82F6", "#16A34A", "#EF4444", "#7C3AED", "#B45309", "#0891B2", "#111827", "#6B7280"]
+fn start() { reset() }
+fn reset() { mine = list(C * D, false); open = list(C * D, false); flag = list(C * D, false); first = true; state = "play"; flagging = false; took = 0 }
+fn around(i) {
+  var out = [], x = i % C, y = floor(i / C)
+  for dy in -1..2 { for dx in -1..2 { var a = x + dx, b = y + dy; if (dx != 0 or dy != 0) and a >= 0 and b >= 0 and a < C and b < D { push(out, b * C + a) } } }
+  return out
+}
+fn count(i) { var n = 0; for j in around(i) { if mine[j] { n += 1 } } return n }
+fn lay(safe) {
+  var n = 0, near = around(safe)
+  while n < M { var i = rnd(C * D); if not mine[i] and i != safe and find(near, i) < 0 { mine[i] = true; n += 1 } }
+  t0 = time()
+}
+fn reveal(i) {
+  if open[i] or flag[i] { return }
+  if first { first = false; lay(i) }
+  if mine[i] { state = "lost"; took = time() - t0; beep(110, 400, "noise"); return }
+  var todo = [i]
+  while len(todo) > 0 {
+    var k = pop(todo)
+    if open[k] { continue }
+    open[k] = true
+    if count(k) == 0 { for j in around(k) { if not open[j] and not flag[j] { push(todo, j) } } }
+  }
+  beep(500, 20)
+  var left = 0
+  for j in 0..C * D { if not open[j] and not mine[j] { left += 1 } }
+  if left == 0 { state = "won"; took = time() - t0; beep(880, 200); var b = load("best", 9999); if took < b { save("best", took) } }
+}
+fn draw() {
+  clear("#E2E8F0")
+  var s = floor((W - 28) / C), ox = (W - s * C) / 2, oy = 84, flags = 0
+  for f in flag { if f { flags += 1 } }
+  text("Mines", ox, 42, 28, "#0F172A", "bold")
+  text((M - flags) + " left", W - ox, 42, 20, "#EF4444", "right", "bold")
+  for i in 0..C * D {
+    var x = ox + (i % C) * s, y = oy + floor(i / C) * s
+    if open[i] {
+      rect(x + 1, y + 1, s - 2, s - 2, "#F8FAFC", 7)
+      var n = count(i)
+      if n > 0 { text("" + n, x + s / 2, y + s / 2, 24, nc[n], "center", "bold") }
+    } else {
+      rect(x + 1, y + 1, s - 2, s - 2, "#94A3B8", 7)
+      rect(x + 1, y + 1, s - 2, s - 6, "#B6C2D2", 7)
+      if flag[i] { line(x + s * 0.4, y + s * 0.25, x + s * 0.4, y + s * 0.75, 3, "#334155"); poly([x + s * 0.4, y + s * 0.22, x + s * 0.76, y + s * 0.37, x + s * 0.4, y + s * 0.52], "#EF4444") }
+      if state != "play" and mine[i] { circle(x + s / 2, y + s / 2, s * 0.24, "#0F172A") }
+      if state == "play" and clicked(x, y, s, s) { if flagging { flag[i] = not flag[i] } else { reveal(i) } }
+    }
+  }
+  var y = oy + s * D + 18
+  if state == "play" {
+    var c = "#64748B"
+    if flagging { c = "#EF4444" }
+    if button("Flag mode", ox, y, 180, 54, c) { flagging = not flagging }
+    if button("New game", W - ox - 180, y, 180, 54, "#334155") { reset() }
+  } else {
+    if state == "won" { text("Cleared in " + floor(took) + " s", ox, y + 26, 22, "#16A34A", "bold") } else { text("You hit a mine", ox, y + 26, 22, "#EF4444", "bold") }
+    if button("New game", W - ox - 180, y, 180, 54, "#334155") { reset() }
+  }
+}

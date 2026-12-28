@@ -1,0 +1,108 @@
+#sansas-app
+name: 2048
+id: sansas.2048
+version: 1.0
+type: game
+icon: 2048 #F59E0B #D9480F
+about: Slide the tiles, join equal numbers, reach 2048.
+---
+var g, score, best, over, won, sx, sy, moved, pops
+var colors = {"2": "#EEE4DA", "4": "#EDE0C8", "8": "#F2B179", "16": "#F59563", "32": "#F67C5F", "64": "#F65E3B", "128": "#EDCF72", "256": "#EDCC61", "512": "#EDC850", "1024": "#EDC53F", "2048": "#EDC22E"}
+
+fn start() { best = load("best", 0); g = load("grid"); score = load("score", 0); over = false; won = false; pops = list(16); if g == nil { reset() } }
+fn reset() { g = list(16); score = 0; over = false; won = false; pops = list(16); add(); add(); keep() }
+fn keep() { save("grid", g); save("score", score) }
+fn add() {
+  var free = []
+  for i in 0..16 { if g[i] == 0 { push(free, i) } }
+  if len(free) == 0 { return }
+  var i = free[rnd(len(free))]
+  g[i] = 2
+  if rnd(10) == 0 { g[i] = 4 }
+  pops[i] = 1
+}
+fn line(a, b, c, d) {
+  var ix = [a, b, c, d], v = [], out = [], did = false
+  for i in ix { if g[i] > 0 { push(v, g[i]) } }
+  var k = 0
+  while k < len(v) {
+    if k + 1 < len(v) and v[k] == v[k + 1] {
+      push(out, v[k] * 2)
+      score += v[k] * 2
+      if v[k] == 1024 { won = true }
+      k += 2
+    } else { push(out, v[k]); k += 1 }
+  }
+  while len(out) < 4 { push(out, 0) }
+  for j in 0..4 { if g[ix[j]] != out[j] { did = true; g[ix[j]] = out[j] } }
+  return did
+}
+fn move(d) {
+  if over { return }
+  var did = false
+  for i in 0..4 {
+    var r = false
+    if d == "left" { r = line(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3) }
+    if d == "right" { r = line(i * 4 + 3, i * 4 + 2, i * 4 + 1, i * 4) }
+    if d == "up" { r = line(i, i + 4, i + 8, i + 12) }
+    if d == "down" { r = line(i + 12, i + 8, i + 4, i) }
+    if r { did = true }
+  }
+  if not did { return }
+  beep(300, 25)
+  add()
+  if score > best { best = score; save("best", best) }
+  over = stuck()
+  keep()
+}
+fn stuck() {
+  for i in 0..16 {
+    if g[i] == 0 { return false }
+    if i % 4 < 3 and g[i] == g[i + 1] { return false }
+    if i < 12 and g[i] == g[i + 4] { return false }
+  }
+  return true
+}
+fn key(k) { move(k) }
+fn touch(kind, x, y) {
+  if kind == "down" { sx = x; sy = y; moved = false }
+  if kind == "move" and not moved {
+    var dx = x - sx, dy = y - sy
+    if abs(dx) > 34 or abs(dy) > 34 {
+      moved = true
+      if abs(dx) > abs(dy) { if dx > 0 { move("right") } else { move("left") } } else { if dy > 0 { move("down") } else { move("up") } }
+    }
+  }
+}
+fn draw() {
+  clear("#FAF8EF")
+  text("2048", 24, 54, 52, "#776E65", "bold")
+  rect(W - 214, 26, 92, 58, "#BBADA0", 10)
+  text("SCORE", W - 168, 42, 12, "#EEE4DA", "center", "bold")
+  text("" + score, W - 168, 63, 21, "white", "center", "bold")
+  rect(W - 114, 26, 92, 58, "#BBADA0", 10)
+  text("BEST", W - 68, 42, 12, "#EEE4DA", "center", "bold")
+  text("" + best, W - 68, 63, 21, "white", "center", "bold")
+  text("Swipe or use the arrow keys", 24, 116, 15, "#8F857B")
+  if button("New", W - 114, 96, 92, 40, "#8F7A66") { reset() }
+  var s = W - 40, p = 12, c = (s - p * 5) / 4, oy = 156
+  rect(20, oy, s, s, "#BBADA0", 16)
+  for i in 0..16 {
+    var x = 20 + p + (i % 4) * (c + p), y = oy + p + floor(i / 4) * (c + p), v = g[i]
+    if v == 0 { rect(x, y, c, c, "#CDC1B4", 10) } else {
+      var col = colors["" + v]
+      if col == nil { col = "#3C3A32" }
+      rect(x, y, c, c, col, 10)
+      var size = 44
+      if v > 99 { size = 36 }
+      if v > 999 { size = 28 }
+      if v < 8 { text("" + v, x + c / 2, y + c / 2, size, "#776E65", "center", "bold") } else { text("" + v, x + c / 2, y + c / 2, size, "white", "center", "bold") }
+    }
+  }
+  if over {
+    rect(20, oy, s, s, "#CCFAF8EF", 16)
+    text("No moves left", W / 2, oy + s / 2 - 30, 36, "#776E65", "center", "bold")
+    if button("Try again", W / 2 - 90, oy + s / 2 + 10, 180, 52, "#8F7A66") { reset() }
+  }
+  if won { text("You reached 2048!", W / 2, oy + s + 40, 24, "#D9480F", "center", "bold") }
+}

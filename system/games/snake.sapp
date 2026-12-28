@@ -1,0 +1,102 @@
+#sansas-app
+name: Snake
+id: sansas.snake
+version: 1.0
+type: game
+icon: S #34D399 #0F766E
+about: Eat the fruit, do not hit yourself. Swipe or use the arrow keys.
+---
+var N = 16
+var cell, ox, oy
+var snake, dir, want, food, wait, score, best, over, started
+var sx, sy, eaten
+
+fn reset() {
+  snake = [[8, 9], [7, 9], [6, 9]]
+  dir = [1, 0]
+  want = [1, 0]
+  score = 0
+  over = false
+  started = false
+  wait = 0
+  eaten = 0
+  place()
+}
+fn start() { best = load("best", 0); reset() }
+fn on_snake(x, y) {
+  for s in snake { if s[0] == x and s[1] == y { return true } }
+  return false
+}
+fn place() {
+  while true {
+    food = [rnd(N), rnd(N)]
+    if not on_snake(food[0], food[1]) { return }
+  }
+}
+fn turn(x, y) {
+  if x == -dir[0] and y == -dir[1] { return }
+  want = [x, y]
+  started = true
+}
+fn key(k) {
+  if over { if k == "space" or k == "enter" { reset() }; return }
+  if k == "left" or k == "a" { turn(-1, 0) }
+  if k == "right" or k == "d" { turn(1, 0) }
+  if k == "up" or k == "w" { turn(0, -1) }
+  if k == "down" or k == "s" { turn(0, 1) }
+}
+fn touch(kind, x, y) {
+  if kind == "down" { sx = x; sy = y; return }
+  if kind == "move" {
+    var dx = x - sx, dy = y - sy
+    if abs(dx) < 26 and abs(dy) < 26 { return }
+    if abs(dx) > abs(dy) { turn(sign(dx), 0) } else { turn(0, sign(dy)) }
+    sx = x
+    sy = y
+  }
+}
+fn tick(dt) {
+  eaten = max(0, eaten - dt)
+  if over or not started { return }
+  wait += dt
+  var step = max(0.075, 0.17 - score * 0.003)
+  if wait < step { return }
+  wait = 0
+  dir = want
+  var hx = snake[0][0] + dir[0], hy = snake[0][1] + dir[1]
+  if hx < 0 or hy < 0 or hx >= N or hy >= N or on_snake(hx, hy) {
+    over = true
+    beep(150, 250, "square")
+    if score > best { best = score; save("best", best) }
+    return
+  }
+  insert(snake, 0, [hx, hy])
+  if hx == food[0] and hy == food[1] { score += 1; eaten = 0.2; beep(660, 60); place() } else { pop(snake) }
+}
+fn draw() {
+  clear("#0B1F1B")
+  cell = floor((W - 32) / N)
+  ox = (W - cell * N) / 2
+  oy = 96
+  text("Snake", ox, 46, 28, "white", "bold")
+  text("" + score, W - ox, 36, 30, "#34D399", "right", "bold")
+  text("best " + best, W - ox, 64, 14, "#7FB5A5", "right")
+  rect(ox - 4, oy - 4, cell * N + 8, cell * N + 8, "#12302A", 14)
+  for y in 0..N { for x in 0..N { if (x + y) % 2 == 0 { rect(ox + x * cell, oy + y * cell, cell, cell, "#163A32") } } }
+  circle(ox + (food[0] + 0.5) * cell, oy + (food[1] + 0.5) * cell, cell * 0.38, "#FF6B6B")
+  circle(ox + (food[0] + 0.62) * cell, oy + (food[1] + 0.3) * cell, cell * 0.1, "#8BE28B")
+  var i = 0
+  for s in snake {
+    rect(ox + s[0] * cell + 1, oy + s[1] * cell + 1, cell - 2, cell - 2, hsv(158 - min(i, 40), 0.72, 0.86), 8)
+    i += 1
+  }
+  var h = snake[0]
+  rect(ox + h[0] * cell - 1, oy + h[1] * cell - 1, cell + 2, cell + 2, "#A7F3D0", 10)
+  circle(ox + (h[0] + 0.5 + dir[0] * 0.18 + dir[1] * 0.2) * cell, oy + (h[1] + 0.5 + dir[1] * 0.18 + dir[0] * 0.2) * cell, 3, "#0B1F1B")
+  circle(ox + (h[0] + 0.5 + dir[0] * 0.18 - dir[1] * 0.2) * cell, oy + (h[1] + 0.5 + dir[1] * 0.18 - dir[0] * 0.2) * cell, 3, "#0B1F1B")
+  if over {
+    rect(ox, oy + cell * 5, cell * N, cell * 5, "#CC0B1F1B", 18)
+    text("Game over", W / 2, oy + cell * 6.4, 34, "white", "center", "bold")
+    if button("Play again", W / 2 - 90, oy + cell * 7.6, 180, 50, "#34D399") { reset() }
+  } else { if not started { text("Swipe or press an arrow key", W / 2, oy + cell * N + 40, 17, "#7FB5A5", "center") } }
+}

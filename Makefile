@@ -1,0 +1,46 @@
+# SansasOS build. `make` produces dist/SansasOS.iso; `make run` starts it in QEMU.
+CC      := gcc
+B       := build
+ISO     := dist/SansasOS.iso
+CFLAGS  := -m32 -march=pentium4 -msse2 -mfpmath=sse -mno-sse3 -O2 -g -std=gnu11 -ffreestanding -fno-builtin-printf \
+           -fno-stack-protector -fno-pic -fno-pie -fno-strict-aliasing -fno-asynchronous-unwind-tables -fwrapv \
+           -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+           -Wno-misleading-indentation -Wno-sign-compare -nostdlib
+SRC     := $(sort $(wildcard kernel/*/*.c))
+ASM     := $(wildcard kernel/*/*.asm)
+OBJ     := $(SRC:%.c=$B/%.o) $(ASM:%.asm=$B/%.asm.o)
+LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
+
+all: $(ISO)
+
+$B/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "  CC   $<"
+	@$(CC) $(CFLAGS) $(EXTRA_$(notdir $*)) -MMD -MP -c $< -o $@
+$B/%.asm.o: %.asm $(wildcard assets/fonts/*.ttf)
+	@mkdir -p $(@D)
+	@echo "  ASM  $<"
+	@nasm -f elf32 $< -o $@
+
+$B/kernel.sym.elf: $(OBJ) $(LIBS) boot/kernel.ld
+	@echo "  LD   $@"
+	@ld -m elf_i386 -T boot/kernel.ld --gc-sections -z noexecstack --no-warn-rwx-segments -o $@ $(OBJ) $(LIBS) $(LIBGCC)
+$B/kernel.elf: $B/kernel.sym.elf
+	@objcopy --strip-all $< $@
+	@grub-file --is-x86-multiboot $@
+
+$B/system.img: tools/mksys.py $B/kernel.elf $(wildcard system/* system/*/*)
+	@python3 tools/mksys.py $B
+
+$(ISO): $B/kernel.elf $B/system.img boot/grub.cfg
+	@mkdir -p $B/iso/boot/grub dist
+	@cp $B/kernel.elf $B/system.img $B/iso/boot/ && cp boot/grub.cfg $B/iso/boot/grub/
+	@grub-mkrescue -o $@ $B/iso -volid SANSASOS --fonts="" --locales="" --themes="" >/dev/null 2>$B/grub.log || (cat $B/grub.log; false)
+	@ls -la $@ | awk '{print "  ISO  " $$NF " " $$5 " bytes"}'
+
+run: $(ISO)
+	qemu-system-i386 -m 512 -cdrom $(ISO) -boot d -hda $B/disk.img -serial stdio
+clean:
+	rm -rf $B
+.PHONY: all run clean
+-include $(OBJ:.o=.d)
