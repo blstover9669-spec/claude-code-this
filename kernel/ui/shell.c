@@ -39,7 +39,7 @@ static void draw_dialogs(int kb) {
         if (d->mfn) {                                                                   /* bottom sheet */
             int rh = 56, h = 62 + d->n * rh + 22; rect_t r = R(0, U.H - (int)(h * k), U.W, h + 40); gfx_rrect(&U.g, r, 28, T.card); text_box(&U.g, F_BOLD, 18, R(26, r.y + 14, U.W - 52, 36), d->title, TA_LEFT, T.sub);
             for (int m = 0; m < d->n; m++) { rect_t q = R(10, r.y + 56 + m * rh, U.W - 20, rh); if (ui_hit(ID(m), q)) btn = m; if (ui_held(ID(m))) gfx_rrect(&U.g, q, 16, with_a(T.sub, 40)); bool del = stristr(d->items[m], "delete") || stristr(d->items[m], "uninstall") || stristr(d->items[m], "erase"); text_box(&U.g, F_REG, 18, inset(q, 16), d->items[m], TA_LEFT, del ? T.danger : T.text); }
-            if (U.enabled && U.released && U.clicks && U.my < r.y && U.py < r.y) btn = -1;
+            if (U.enabled && U.released && U.clicks && U.my < r.y && U.py < r.y && (i32)(U.press_t - d->t0) > 0) btn = -1;      /* not the finger that is still down from the long press */
         } else {
             int w = MIN(U.W - 44, 420), iw = w - 52, mh = d->input ? 62 : text_para(NULL, F_REG, 17, R(0, 0, iw, 0), d->msg, TA_LEFT, 0, 1.42f), top_h = d->warn ? 74 : 26, h = top_h + 36 + mh + 28 + 50 + 22, avail = U.H - kb;
             rect_t r = R((U.W - w) / 2, (avail - h) / 2 + (int)((1 - k) * 26), w, h); U.g.alpha = (int)(256 * k); gfx_shadow(&U.g, r, 28, 14, 60); gfx_rrect(&U.g, r, 28, T.card);
@@ -57,6 +57,22 @@ static void draw_dialogs(int kb) {
         if (top && ui_key(KEY_ESC)) btn = -1;
         if (btn != -2) { dlg_pop(btn); return; }
     }
+}
+
+/* ---- long file work ---- */
+static struct { char title[80]; int (*work)(void *); void (*done)(void *, int); void *arg; u64 plan, start; volatile bool on, finished; int rc; u32 t0; } bz;
+static void busy_thread(void *a) { bz.rc = bz.work(bz.arg); bz.finished = true; ev_kick(); }
+void busy(const char *t, u64 bytes, int (*work)(void *), void *arg, void (*done)(void *, int)) {
+    if (bz.on) { toast("Still busy with the last one"); return; }
+    strlcpy(bz.title, t, sizeof bz.title); bz.work = work; bz.done = done; bz.arg = arg; bz.plan = MAX(bytes, 1ull); bz.start = g_io_bytes; bz.t0 = now_ms(); bz.finished = false; bz.on = true; U.dirty = true;
+    if (!thread_new("files", busy_thread, NULL, PRIO_WORK, 65536)) { bz.on = false; done(arg, E_NOMEM); }
+}
+static void draw_busy(void) {
+    if (!bz.on) return;
+    if (bz.finished) { bz.on = false; bz.done(bz.arg, bz.rc); U.dirty = true; return; }
+    U.anim = true; if (now_ms() - bz.t0 < 150) return;                                  /* quick jobs need no window */
+    float p = MIN((float)(g_io_bytes - bz.start) / (float)bz.plan, 0.99f); int w = MIN(U.W - 44, 420); rect_t r = R((U.W - w) / 2, U.H / 2 - 70, w, 128); gfx_rect(&U.g, R(0, 0, U.W, U.H), 0x70000000); gfx_rrect(&U.g, r, 28, T.card);
+    text_box(&U.g, F_BOLD, 18, R(r.x + 26, r.y + 22, w - 110, 28), bz.title, TA_LEFT, T.text); char b[12]; snprintf(b, sizeof b, "%d%%", (int)(p * 100)); text_box(&U.g, F_REG, 16, R(r.x + w - 86, r.y + 22, 60, 28), b, TA_RIGHT, T.sub); ui_progress(R(r.x + 26, r.y + 76, w - 52, 8), p, T.line, T.accent);
 }
 
 /* ---- wallpaper ---- */
@@ -228,17 +244,18 @@ static void draw_shade(void) {
     if (ui_icon_btn(ID(2), R(U.W - 114, y0 + 34, 44, 44), IC_SETTINGS, T.text)) { shade = false; app_open(&APP_SETTINGS, NULL); }
     bool net = net_status() == 2, snd = g_volume > 0; struct { const char *n, *s; int ic; bool on; } q[4] = { { "Network", net_text(), net ? IC_WIFI : IC_WIFI_OFF, net }, { "Dark mode", T.dark ? "On" : "Off", IC_MOON, T.dark }, { "Sound", snd ? "On" : "Muted", snd ? IC_SOUND : IC_MUTE, snd }, { "Developer mode", dev_mode() ? "On" : "Off", IC_CODE, dev_mode() } };
     for (int i = 0; i < 4; i++) {
+        if (i == 2 && !snd_ready()) continue;
         int w = (U.W - 48 - 12) / 2; rect_t b = R(24 + (i & 1) * (w + 12), y0 + 92 + (i / 2) * 74, w, 64); bool hit = ui_hit(ID(10 + i), b); u32 fg = q[i].on ? T.on_accent : T.text; gfx_rrect(&U.g, b, 22, q[i].on ? T.accent : T.card2); icon_at(&U.g, q[i].ic, b.x + 14, b.y + 20, 24, fg);
         text_box(&U.g, F_BOLD, 15, R(b.x + 48, b.y + 11, w - 54, 22), q[i].n, TA_LEFT, fg); text_box(&U.g, F_REG, 13, R(b.x + 48, b.y + 33, w - 54, 20), q[i].s, TA_LEFT, with_a(fg, 200));
         if (hit) { if (i == 0) { shade = false; app_open(&APP_SETTINGS, "network"); } else if (i == 1) { theme_set(!T.dark); conf_set_int("dark", T.dark); } else if (i == 2) { g_volume = snd ? 0 : 60; conf_set_int("volume", g_volume); } else set_dev_mode(!dev_mode()); }
     }
-    float v = g_volume / 100.0f; u32 sid = ID(20); icon_at(&U.g, IC_SOUND, 28, y0 + 254, 24, T.sub); if (ui_slider(sid, R(58, y0 + 244, U.W - 84, 44), &v)) g_volume = (int)(v * 100 + 0.5f);
-    if (U.released && U.active == sid) conf_set_int("volume", g_volume);
+    if (snd_ready()) { float v = g_volume / 100.0f; u32 sid = ID(20); icon_at(&U.g, IC_SOUND, 28, y0 + 254, 24, T.sub); if (ui_slider(sid, R(58, y0 + 244, U.W - 84, 44), &v)) g_volume = (int)(v * 100 + 0.5f);
+    if (U.released && U.active == sid) conf_set_int("volume", g_volume); }
     gfx_rrect(&U.g, R(U.W / 2 - 22, y0 + h - 14, 44, 5), 2.5f, T.line);
     if (shade && U.released && ((U.clicks && U.my > y0 + h && U.py > y0 + h) || U.py - U.my > 60)) shade = false;
 }
 static void draw_volume(void) {                                                         /* shown after the volume keys */
-    static u32 t; static bool on; if (ui_key(KEY_VOLUP)) { g_volume = MIN(g_volume + 10, 100); t = now_ms(); on = true; conf_set_int("volume", g_volume); } if (ui_key(KEY_VOLDOWN)) { g_volume = MAX(g_volume - 10, 0); t = now_ms(); on = true; conf_set_int("volume", g_volume); } if (ui_key(KEY_MUTE)) { g_volume = g_volume ? 0 : 60; t = now_ms(); on = true; }
+    static u32 t; static bool on; if (!snd_ready()) return; if (ui_key(KEY_VOLUP)) { g_volume = MIN(g_volume + 10, 100); t = now_ms(); on = true; conf_set_int("volume", g_volume); } if (ui_key(KEY_VOLDOWN)) { g_volume = MAX(g_volume - 10, 0); t = now_ms(); on = true; conf_set_int("volume", g_volume); } if (ui_key(KEY_MUTE)) { g_volume = g_volume ? 0 : 60; t = now_ms(); on = true; }
     if (!on || now_ms() - t > 1500) { on = false; return; } U.anim = true;
     rect_t r = R(U.W - 62, U.H / 2 - 110, 44, 200); gfx_shadow(&U.g, r, 22, 8, 60); gfx_rrect(&U.g, r, 22, T.card); int h = (r.h - 50) * g_volume / 100; gfx_rrect(&U.g, R(r.x + 18, r.y + 16, 8, r.h - 60), 4, T.line); if (h > 6) gfx_rrect(&U.g, R(r.x + 18, r.y + 16 + r.h - 60 - h * (r.h - 60) / (r.h - 50), 8, h * (r.h - 60) / (r.h - 50)), 4, T.accent); icon_at(&U.g, g_volume ? IC_SOUND : IC_MUTE, r.x + 11, r.y + r.h - 36, 22, T.text);
 }
@@ -273,8 +290,8 @@ int shell_run(void) {
         minute = t.min; ui_begin();
         for (int i = 0; i < U.nkeys; i++) if (!(U.keys[i].mods & 0x80) && U.keys[i].ch >= 32) U.touch_kb = false;                /* typing on the real keyboard hides the soft one */
         if (ui_key(KEY_F(2)) || (key_down(KEY_POWER) && key_down(KEY_VOLUP))) shell_end(ACT_MENU);       /* the kernel takes over */
-        if (!nd) { if (ui_key(KEY_SUPER) || ui_key(KEY_F(3))) go_home(); if (ui_key(KEY_F(4))) { if (app_top()) snap(app_top()); recents = !recents; focus_change(); } if (ui_key(KEY_POWER)) show_power_menu(); if (ui_key(KEY_ESC)) back(); }
-        make_wall(); int kb = kb_h(); app_t *a = app_top(); bool modal = nd > 0 || shade || shade_t > 0.01f; bool kbtouch = kb && U.my > U.H - NB - kb && (U.down || U.released) && U.py > U.H - NB - kb;
+        if (!nd && !bz.on) { if (ui_key(KEY_SUPER) || ui_key(KEY_F(3))) go_home(); if (ui_key(KEY_F(4))) { if (app_top()) snap(app_top()); recents = !recents; focus_change(); } if (ui_key(KEY_POWER)) show_power_menu(); if (ui_key(KEY_ESC)) back(); }
+        make_wall(); int kb = kb_h(); app_t *a = app_top(); bool modal = nd > 0 || shade || shade_t > 0.01f || bz.on; bool kbtouch = kb && U.my > U.H - NB - kb && (U.down || U.released) && U.py > U.H - NB - kb;
         bool light = true, tran = transition();
         if (!tran) {
             U.enabled = !modal && !kbtouch;
@@ -284,11 +301,11 @@ int shell_run(void) {
         }
         a = app_top(); U.enabled = !modal; U.clip = R(0, 0, U.W, U.H); if (!(a && a->fullscreen && !recents)) status_bar(light);
         U.enabled = !nd; if (!nd) keyboard();
-        bool shade_was = shade; nav_bar(light, a && !recents && !tran ? (a->bg ? a->bg : T.bg) : 0); (void)shade_was;
-        U.enabled = !nd; draw_shade(); draw_volume(); draw_dialogs(kb); if (nd) { U.enabled = true; keyboard(); }
+        U.enabled = !nd && !bz.on; nav_bar(light, a && !recents && !tran ? (a->bg ? a->bg : T.bg) : 0);
+        U.enabled = !nd && !bz.on; draw_shade(); draw_volume(); draw_busy(); draw_dialogs(kb); if (nd) { U.enabled = true; keyboard(); }
         draw_toast(); ui_end();
         if (U.pressed && U.last_focus && U.focus == U.last_focus && !kb) U.touch_kb = true;
         reap_apps();
-        if (end_act) { int act = end_act; close_all(); sleep_ms(120); return act; }
+        if (end_act && !(bz.on && !bz.finished)) { int act = end_act; bz.on = false; close_all(); sleep_ms(120); return act; }
     }
 }

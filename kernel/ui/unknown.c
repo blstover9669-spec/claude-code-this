@@ -50,7 +50,7 @@ static void unk_frame(app_t *a, rect_t r) {
     text_box(&U.g, F_REG, 13, R(x + 18, y + 100, w - 36, 20), net_text(), TA_LEFT, T.sub);
     if (u->dl) {
         dl_t *d = u->dl; char s[160], b1[16], b2[16];
-        if (!d->done) { if (d->total) snprintf(s, sizeof s, "%s  %s of %s", d->name, fmt_size(d->got, b1, 16), fmt_size(d->total, b2, 16)); else snprintf(s, sizeof s, "%s  %s", d->status, d->got ? fmt_size(d->got, b1, 16) : ""); ui_progress(R(x + 18, y + 156, w - 36, 6), d->total ? (float)d->got / d->total : 0.05f, T.line, T.accent); U.anim = true; }
+        if (!d->done) { if (d->total) snprintf(s, sizeof s, "%s  %s of %s", d->name, fmt_size(d->got, b1, 16), fmt_size(d->total, b2, 16)); else snprintf(s, sizeof s, "%s  %s", d->status, d->got ? fmt_size(d->got, b1, 16) : ""); ui_progress(R(x + 18, y + 156, w - 36, 6), d->total ? (float)d->got / d->total : 0, T.line, T.accent); U.anim = true; }
         else if (d->rc) snprintf(s, sizeof s, "Failed: %s", d->status); else snprintf(s, sizeof s, "Saved %s", d->name);
         text_box(&U.g, F_REG, 14, R(x + 18, y + 128, w - 36, 22), s, TA_LEFT, d->done && d->rc ? T.danger : T.text);
         static dl_t *seen; if (d->done && !d->rc && seen != d) { seen = d; int keep = u->sel; rescan(u); u->sel = keep; for (int i = 0; i < u->n; i++) if (!strcmp(u->it[i].name, d->name) && !u->it[i].place) u->sel = i; toast("Downloaded %s", d->name); }
@@ -81,7 +81,7 @@ const appdef_t APP_UNKNOWN = { .id = "unknown", .name = "Unknown sources", .tile
 
 /* ---- installer ---- */
 enum { ST_READ, ST_READY, ST_BAD, ST_INST, ST_DONE, ST_FAIL };
-typedef struct { char path[200]; volatile int st; volatile bool gone, busy; pkginfo_t in; int rc; bool update; u32 t0; scroll_t sc; } inst_t;
+typedef struct { char path[200]; volatile int st; volatile bool gone, busy; pkginfo_t in; int rc; bool update; u32 t0; u64 io0; scroll_t sc; } inst_t;
 static void inst_free(inst_t *i) { pkginfo_free(&i->in); kfree(i); }
 static void read_job(void *p) { inst_t *i = p; int r = pkg_inspect(i->path, &i->in); u32 f = irq_save(); i->st = r ? ST_BAD : ST_READY; i->busy = false; bool gone = i->gone; irq_restore(f); if (gone) inst_free(i); else ev_kick(); }
 static void inst_job(void *p) { inst_t *i = p; int r = pkg_install(&i->in); u32 f = irq_save(); i->rc = r; i->st = r ? ST_FAIL : ST_DONE; i->busy = false; bool gone = i->gone; irq_restore(f); if (gone) inst_free(i); else ev_kick(); }
@@ -107,8 +107,8 @@ static void inst_frame(app_t *a, rect_t r) {
         if (i->in.notes.len) { int ph = text_para(NULL, F_REG, 15, R(0, 0, w - 20, 0), i->in.notes.s, TA_LEFT, 0, 1.5f); ui_card(R(x - 8, yy, w + 16, ph + 46)); text_box(&U.g, F_BOLD, 15, R(x + 10, yy + 10, w - 20, 24), p->type == PK_APK ? "Compatibility" : "About", TA_LEFT, T.sub); text_para(&U.g, F_REG, 15, R(x + 10, yy + 36, w - 20, ph), i->in.notes.s, TA_LEFT, T.text, 1.5f); yy += ph + 60; }
         ui_scroll_end(&i->sc, v, c, yy - y0); bool upd = false; for (int k = 0; k < g_npkg; k++) if (!g_pkg[k].system && !strcmp(g_pkg[k].id, p->id)) upd = true;
         if (ui_button(ID(1), R(x, by, w / 2 - 6, 52), "Cancel", BTN_GHOST)) app_close(a);
-        if (ui_button(ID(2), R(x + w / 2 + 6, by, w / 2 - 6, 52), upd ? "Update" : "Install", BTN_FILL)) { i->st = ST_INST; i->busy = true; i->t0 = now_ms(); if (!thread_new("install", inst_job, i, PRIO_WORK, 128 << 10)) { i->busy = false; i->rc = E_NOMEM; i->st = ST_FAIL; } }
-    } else if (i->st == ST_INST || (i->st == ST_DONE && now_ms() - i->t0 < 700)) { text_box(&U.g, F_REG, 17, R(x, y + 30, w, 28), "Installing", TA_CENTER, T.text); float k = (now_ms() - i->t0) / 700.0f; ui_progress(R(x, y + 74, w, 8), MIN(k, 0.95f), T.line, T.accent); U.anim = true; }
+        if (ui_button(ID(2), R(x + w / 2 + 6, by, w / 2 - 6, 52), upd ? "Update" : "Install", BTN_FILL)) { i->st = ST_INST; i->busy = true; i->io0 = g_io_bytes; if (!thread_new("install", inst_job, i, PRIO_WORK, 128 << 10)) { i->busy = false; i->rc = E_NOMEM; i->st = ST_FAIL; } }
+    } else if (i->st == ST_INST) { float k = (float)(g_io_bytes - i->io0) / (i->in.len + (p->icon ? 36864 : 0) + 16384); text_box(&U.g, F_REG, 17, R(x, y + 30, w, 28), "Installing", TA_CENTER, T.text); ui_progress(R(x, y + 74, w, 8), MIN(k, 0.99f), T.line, T.accent); U.anim = true; }      /* bytes written to the drive */
     else if (i->st == ST_DONE) {
         static inst_t *seen; if (seen != i) { seen = i; pkg_scan(); }
         gfx_circle(&U.g, r.x + r.w / 2.0f, y + 74, 40, with_a(T.ok, 40)); icon_at(&U.g, IC_CHECK, r.x + r.w / 2.0f - 24, y + 50, 48, T.ok); text_box(&U.g, F_BOLD, 20, R(x, y + 130, w, 30), "App installed", TA_CENTER, T.text);

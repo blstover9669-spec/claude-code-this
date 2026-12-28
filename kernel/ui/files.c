@@ -14,6 +14,9 @@ static void fb_close(app_t *a) { fb_t *f = a->st; kfree(f->d); kfree(f); }
 static bool fb_back(app_t *a) { fb_t *f = a->st; if (!f->dir[0]) return false; char *s = strrchr(f->dir, '/'); if (s) *s = 0; char d[200]; strlcpy(d, f->dir, sizeof d); go(f, d); return true; }
 static fb_t *cur(void) { app_t *a = app_top(); return a && a->def == &APP_FILES ? a->st : NULL; }
 static void report(int r, const char *ok) { if (r) toast("Could not do that: %s", err_text(r)); else if (ok) toast("%s", ok); fb_t *f = cur(); if (f) load(f); }
+typedef struct { char from[260], to[300]; bool move; } cp_t;
+static int cp_work(void *a) { cp_t *c = a; return c->move ? vfs_rename(c->from, c->to) : vfs_copy(c->from, c->to); }
+static void cp_done(void *a, int rc) { report(rc, ((cp_t *)a)->move ? "Moved" : "Copied"); kfree(a); }
 static void rename_cb(void *arg, const char *t) { char n[260]; const char *p = arg; strlcpy(n, p, sizeof n); char *s = strrchr(n, '/'); if (s && *t && !strchr(t, '/')) { s[1] = 0; strlcat(n, t, sizeof n); report(vfs_rename(p, n), NULL); } kfree(arg); }
 static void del_cb(void *arg, int b) { if (b == 1) report(vfs_delete(arg), "Deleted"); kfree(arg); }
 static void newdir_cb(void *arg, const char *t) { char n[260]; fb_t *f = cur(); if (f && *t && !strchr(t, '/')) { snprintf(n, sizeof n, "%s/%s", f->dir, t); report(vfs_mkdir(n), NULL); } }
@@ -29,7 +32,7 @@ static void add_menu(void *arg, int i) { if (i == 0) dialog_input("New folder", 
 static void fb_frame(app_t *a, rect_t r) {
     fb_t *f = a->st; bool bk = false; int h = ui_header(r, f->dir[0] ? path_base(f->dir) : "Storage", &bk); if (bk && !fb_back(a)) { app_close(a); return; }
     bool wr = str_starts(f->dir, "/data") || (sysfile(f->dir) && dev_mode()); int by = r.x + r.w - 56;
-    if (wr) { if (ui_icon_btn(ID(0), R(by, r.y + 6, 48, 48), IC_ADD, T.text)) { static const char *const it[] = { "New folder", "New text file", "New SansasOS app (.sapp)" }; sheet("Create", it, 3, add_menu, NULL); } if (f->clip[0] && ui_button(ID(1), R(by - 84, r.y + 11, 78, 38), "Paste", BTN_SOFT)) { char t[300]; snprintf(t, sizeof t, "%s/%s", f->dir, path_base(f->clip)); int e = vfs_stat(t, NULL) ? E_EXIST : f->cut ? vfs_rename(f->clip, t) : vfs_copy(f->clip, t); if (!e) f->clip[0] = 0; report(e, "Pasted"); } }
+    if (wr) { if (ui_icon_btn(ID(0), R(by, r.y + 6, 48, 48), IC_ADD, T.text)) { static const char *const it[] = { "New folder", "New text file", "New SansasOS app (.sapp)" }; sheet("Create", it, 3, add_menu, NULL); } if (f->clip[0] && ui_button(ID(1), R(by - 84, r.y + 11, 78, 38), "Paste", BTN_SOFT)) { char t[300]; snprintf(t, sizeof t, "%s/%s", f->dir, path_base(f->clip)); dirent_t d; if (vfs_stat(t, NULL)) report(E_EXIST, NULL); else if (!vfs_stat(f->clip, &d)) report(E_NOENT, NULL); else { cp_t *c = kzalloc(sizeof *c); if (c) { strlcpy(c->from, f->clip, sizeof c->from); strlcpy(c->to, t, sizeof c->to); c->move = f->cut; busy(f->cut ? "Moving" : "Copying", 2ull * d.size, cp_work, c, cp_done); f->clip[0] = 0; } } } }
     rect_t v = R(r.x, r.y + h, r.w, r.h - h); clipsave_t c = ui_scroll_begin(ID(2), &f->sc, v); int x = r.x + 16, w = r.w - 32, y = v.y + 2 - (int)f->sc.y, y0 = y;
     if (!f->dir[0]) {
         u32 fr, tot; vfs_free_space(&fr, &tot); char s[90]; snprintf(s, sizeof s, "%u MB free of %u MB%s", fr >> 10, tot >> 10, g_os.dev && g_os.dev->ram ? " (temporary)" : ""); ui_card(R(x, y, w, 92)); text_box(&U.g, F_BOLD, 17, R(x + 18, y + 12, w - 36, 24), "OSDrive", TA_LEFT, T.text); ui_progress(R(x + 18, y + 44, w - 36, 9), tot ? (float)(tot - fr) / tot : 0, T.line, T.accent); text_box(&U.g, F_REG, 14, R(x + 18, y + 60, w - 36, 22), s, TA_LEFT, T.sub); y += 106;

@@ -25,6 +25,7 @@ void   dialog(const char *title, const char *msg, const char *b0, const char *b1
 void   dialog_input(const char *title, const char *initial, const char *ok, void (*fn)(void *arg, const char *text), void *arg);
 typedef void (*menu_fn)(void *arg, int item);
 void   sheet(const char *title, const char *const *items, int n, menu_fn fn, void *arg);     /* bottom menu */
+void   busy(const char *title, u64 bytes, int (*work)(void *arg), void *arg, void (*done)(void *arg, int rc));    /* runs work() on its own thread; bytes = expected drive traffic */
 bool   dev_mode(void);
 void   set_dev_mode(bool on);
 

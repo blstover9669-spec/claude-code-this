@@ -68,10 +68,7 @@ static void art_update(float cx, float cy, float s, float t) {                  
 }
 
 /* ---- drawing of each screen (shared with Image test) ---- */
-static void draw_boot(float prog, const char *st) {
-    black_bg(); float cy = U.H * 0.4f; logo_draw(&U.g, U.W / 2.0f, cy, 128); text_box(&U.g, F_BOLD, 38, R(0, cy + 84, U.W, 52), "SansasOS", TA_CENTER, 0xFFFFFFFF);
-    ui_progress(R(U.W / 2 - 90, U.H - 150, 180, 5), prog, 0xFF23273A, 0xFFFFFFFF); if (st) text_box(&U.g, F_REG, 13, R(20, U.H - 130, U.W - 40, 20), st, TA_CENTER, 0xFF7A8099);
-}
+static void draw_boot(void) { black_bg(); float cy = U.H * 0.42f; logo_draw(&U.g, U.W / 2.0f, cy, 128); text_box(&U.g, F_BOLD, 38, R(0, cy + 84, U.W, 52), "SansasOS", TA_CENTER, 0xFFFFFFFF); }
 static void draw_erasing(float t, int pct) {
     blue_bg(); text_box(&U.g, F_BOLD, 38, R(0, U.H * 14 / 100, U.W, 50), "Erasing", TA_CENTER, 0xFFFFFFFF); art_erase(U.W / 2.0f, U.H * 0.48f, 220, t);
     if (pct >= 0) ui_progress(R(U.W / 2 - 110, U.H * 76 / 100, 220, 6), pct / 100.0f, 0x33FFFFFF, 0xFFFFFFFF);
@@ -86,7 +83,7 @@ static void draw_updating(float t, float prog) {
 /* ---- loading and unloading the phone system ---- */
 bool g_app_stuck;
 bool system_load(char *why, int cap) {
-    u32 t0 = now_ms(); if (!osd_verify(NULL, why, cap)) return false;
+    u32 t0 = now_ms(); if (!osd_verify(why, cap)) return false;
     kprintf("boot: %d system files checked in %u ms\n", g_os.sys->nn, now_ms() - t0);
     if (!fonts_load()) { strlcpy(why, "the system fonts are missing", cap); return false; }
     if (!U.scr) ui_init(g_vid.cw, g_vid.ch);
@@ -140,14 +137,14 @@ void image_test(void) {
     static const struct { const char *n; void (*raw)(void); int gfx; } it[] = { { "FactoryResetScreen", NULL, 0 }, { "updating operating system", NULL, 1 }, { "booting", NULL, 2 }, { "DeviceCorrupt", d_corrupt, 0 }, { "BrickedDeathScreen", d_bricked, 0 }, { "unverified OS", d_unverified, 0 }, { "device locked", d_locked, 0 }, { "Cannot find OSDrive", d_no_drive, 0 }, { "device reset", d_log, 0 }, { "SystemMenu", d_menu, 0 }, { "colours", NULL, 3 } };
     const int N = ARRAY_LEN(it); kprintf("screen: Image test\n"); char no[80]; bool smooth = g_os.dev && system_load(no, sizeof no); g_why = NULL;       /* three of the pictures need the system */
     for (int i = 0; i < N;) {
-        char b[80]; snprintf(b, sizeof b, "Image test %d/%d  %s  Enter: next  Esc: close", i + 1, N, it[i].n); int k = K_NONE; kprintf("image test: %s\n", it[i].n);
+        char b[80]; snprintf(b, sizeof b, "Picture %d/%d only: %s  Enter/Esc", i + 1, N, it[i].n); int k = K_NONE; kprintf("image test: %s\n", it[i].n);
         if (it[i].raw) { raw_begin(); it[i].raw(); static const char *const c2[] = { "Device reset(recommended)", "restart" }, *const m4[] = { "Close", "Factory reset", "Device reset", "Image test" }; for (int q = 0; q < 2 && it[i].raw == d_corrupt; q++) raw_text(24, 304 + q * 44, 2, WHITE, c2[q]); for (int q = 0; q < 4 && it[i].raw == d_menu; q++) raw_text(24, 194 + q * 44, 2, WHITE, m4[q]); raw_fill(0, g_vid.ch - 24, g_vid.cw, 24, 0x202020); raw_text(4, g_vid.ch - 20, 1, GREY, b); do k = raw_key(); while (k == K_NONE); }
         else if (!smooth) { i++; continue; }                                            /* these need the loaded system */
         else {
             u32 t0 = now_ms(); ui_flush_input();
             while (k == K_NONE) {
                 float t = (now_ms() - t0) / 1000.0f; ui_begin(); U.nkeys = 0;
-                switch (it[i].gfx) { case 0: draw_erasing(t, -1); break; case 1: draw_updating(t, t / 6 - floorf(t / 6)); break; case 2: draw_boot(0.6f, NULL); break;
+                switch (it[i].gfx) { case 0: draw_erasing(t, -1); break; case 1: draw_updating(t, 0.5f); break; case 2: draw_boot(); break;
                 default: { static const u32 c[] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF, 0xFFFFFF00, 0xFF00FFFF, 0xFFFF00FF, 0xFF000000 }; for (int q = 0; q < 8; q++) gfx_rect(&U.g, R(0, q * U.H / 8, U.W, U.H / 8 + 1), c[q]); } }
                 gfx_rect(&U.g, R(0, U.H - 24, U.W, 24), 0xFF202020); text_box(&U.g, F_REG, 12, R(6, U.H - 24, U.W - 12, 24), b, TA_LEFT, 0xFF9A9A9A); ui_end();
                 event_t e; sleep_ms(15); while (ev_pop(&e)) if (e.type == EV_KEY && !e.repeat) k = e.key == KEY_ESC || e.key == KEY_F(2) ? K_BACK : e.key == KEY_UP || e.key == KEY_VOLUP || e.key == KEY_LEFT ? K_UP : K_OK;
@@ -160,28 +157,28 @@ void image_test(void) {
 }
 
 /* ---- graphics screens ---- */
-void scr_boot(float p, const char *st) { ui_begin(); U.nkeys = 0; draw_boot(p, st); ui_end(); }
-static void log_line(const char *s) { raw_log(s); sleep_ms(str_starts(s, "fetching") ? 15 : 30); }              /* slow enough to read along */
-/* ---- the long-running jobs run on a worker so the pictures keep moving ---- */
-static volatile int job_pct, job_rc; static volatile bool job_done;
-static void job_prog(int d, int t) { job_pct = t ? d * 100 / t : 0; }
-static void job_wipe(void *a) { job_rc = osd_wipe_data(job_prog); job_done = true; }
-static void job_upd(void *a) { job_rc = osd_update(job_prog); job_done = true; }
-static int run_job(void (*fn)(void *), bool update, u32 min_ms) {
-    job_pct = 0; job_done = false; u32 t0 = now_ms(); if (!thread_new("setup", fn, NULL, PRIO_WORK, 65536)) return E_NOMEM;
-    for (;;) {                                                                          /* shown long enough to read */
-        u32 el = now_ms() - t0; float p = MIN(job_pct / 100.0f, (float)el / min_ms); ui_begin(); ui_flush_input(); if (update) draw_updating(el / 1000.0f, p); else draw_erasing(el / 1000.0f, (int)(p * 100)); ui_end();
-        if (job_done && el >= min_ms) return job_rc;
-        sleep_ms(15);
+void scr_boot(void) { ui_begin(); U.nkeys = 0; draw_boot(); ui_end(); }
+static void log_line(const char *s) { raw_log(s); }
+/* ---- erase and update run on a worker; the bar is the share of the planned drive work that is really done ---- */
+static volatile u64 job_plan; static volatile int job_rc; static volatile bool job_done;
+static void job_wipe(void *a) { job_rc = osd_wipe_data(&job_plan); job_done = true; }
+static void job_upd(void *a) { job_rc = osd_update(&job_plan); job_done = true; }
+static int run_job(void (*fn)(void *), bool update) {
+    job_plan = 0; job_done = false; u64 start = g_io_bytes; u32 t0 = now_ms(), end = 0; if (!thread_new("setup", fn, NULL, PRIO_WORK, 65536)) return E_NOMEM;
+    for (;;) {
+        if (job_done && !end) { end = now_ms(); kprintf("%s: %u KB of drive work in %u ms\n", update ? "update" : "erase", (u32)((g_io_bytes - start) >> 10), end - t0); }
+        float p = end ? 1 : job_plan ? MIN((float)(g_io_bytes - start) / (float)job_plan, 0.99f) : 0; ui_begin(); ui_flush_input(); if (update) draw_updating((now_ms() - t0) / 1000.0f, p); else draw_erasing((now_ms() - t0) / 1000.0f, (int)(p * 100)); ui_end();
+        if (end && now_ms() - end > 1200) return job_rc;                                /* finished: leave the full bar up for a moment */
+        sleep_ms(10);
     }
 }
 int do_factory_reset(void) {
     kprintf("screen: FactoryResetScreen\n"); int r;
-    if (F_REG && U.scr) r = run_job(job_wipe, false, 3500);
-    else { raw_begin(); raw_fill(0, 0, g_vid.cw, g_vid.ch, 0x1557D6); raw_text(184, 200, 2, WHITE, "Erasing"); raw_text(128, g_vid.ch - 160, 1, WHITE, "Do not power off your device"); r = osd_wipe_data(NULL); }     /* system not loadable: no picture */
+    if (F_REG && U.scr) r = run_job(job_wipe, false);
+    else { raw_begin(); raw_fill(0, 0, g_vid.cw, g_vid.ch, 0x1557D6); raw_text(184, 200, 2, WHITE, "Erasing"); raw_text(128, g_vid.ch - 160, 1, WHITE, "Do not power off your device"); u64 p; r = osd_wipe_data(&p); }     /* system not loadable: no picture */
     kprintf("factory reset: %s\n", err_text(r)); return r;
 }
-int do_update(void) { kprintf("screen: updating operating system\n"); int r = run_job(job_upd, true, 4500); kprintf("update: %s\n", err_text(r)); return r; }
+int do_update(void) { kprintf("screen: updating operating system\n"); int r = run_job(job_upd, true); kprintf("update: %s\n", err_text(r)); return r; }
 int do_device_reset(void) {
     bool foreign; blkdev_t *d = osd_pick_target(&foreign);
     if (d && foreign) {
@@ -190,8 +187,8 @@ int do_device_reset(void) {
     }
     kprintf("screen: device reset\n"); raw_begin();
     if (!d) { log_line("no drive found, using memory (gone after power off)"); u32 mb = MIN(kmem_free() / 3 >> 20, 96u); d = ramdisk_new(mb << 20); if (!d) { log_line("error: not enough memory"); sleep_ms(3000); return E_NOMEM; } }
-    int r = osd_install(d, log_line, NULL);
-    if (r) { char m[80]; snprintf(m, sizeof m, "error: %s", err_text(r)); log_line(m); log_line("press Enter"); while (raw_key() != K_OK) {} } else sleep_ms(500);
+    int r = osd_install(d, log_line);
+    if (r) { char m[80]; snprintf(m, sizeof m, "error: %s", err_text(r)); log_line(m); log_line("press Enter"); while (raw_key() != K_OK) {} } else sleep_ms(1200);                                  /* time to read the last line */
     return r;
 }
 

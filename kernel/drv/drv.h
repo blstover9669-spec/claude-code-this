@@ -68,6 +68,7 @@ void blk_add(blkdev_t *d);
 int  blk_read(blkdev_t *d, u64 lba, u32 n, void *buf);
 int  blk_write(blkdev_t *d, u64 lba, u32 n, const void *buf);
 int  blk_flush(blkdev_t *d);
+extern volatile u64 g_io_bytes;
 void ata_init(void);
 void ahci_init(void);
 blkdev_t *ramdisk_new(u32 bytes);

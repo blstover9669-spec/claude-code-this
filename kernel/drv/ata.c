@@ -16,12 +16,13 @@ static bool wait_st(u16 io, u8 mask, u8 want, u32 ms) {
 }
 static void sel(ata_t *a, u8 v) { outb(a->io + 6, (u8)(v | a->slave << 4)); for (int i = 0; i < 4; i++) inb(a->ctl); }
 
-/* start a transfer the drive carries out by itself; false = use PIO instead */
-static bool dma_go(ata_t *a, void *buf, u32 bytes, bool wr, u8 cmd) {
+/* transfers the drive carries out by itself (bus-master DMA) */
+static void dma_prep(ata_t *a, void *buf, u32 bytes, bool wr) {
     int n = 0; for (u32 p = (u32)buf, left = bytes; left;) { u32 k = MIN(left, 0x10000 - (p & 0xFFFF)); a->prd[n].addr = p; a->prd[n++].len = k & 0xFFFF; p += k; left -= k; }
-    a->prd[n - 1].len |= 0x80000000u; mfence();
-    outb(a->bm, 0); outl(a->bm + 4, (u32)a->prd); outb(a->bm + 2, inb(a->bm + 2) | 6); outb(a->bm, wr ? 0 : 8); outb(a->io + 7, cmd); outb(a->bm, wr ? 1 : 9);
-    u32 t = now_ms(); for (u32 i = 0; inb(a->bm + 2) & 1; i++) { if (now_ms() - t > 8000) break; if (i > 50) yield(); }
+    a->prd[n - 1].len |= 0x80000000u; mfence(); outb(a->bm, 0); outl(a->bm + 4, (u32)a->prd); outb(a->bm + 2, inb(a->bm + 2) | 6); outb(a->bm, wr ? 0 : 8);
+}
+static bool dma_run(ata_t *a, bool wr) {                                                /* false = failed, PIO from now on */
+    outb(a->bm, wr ? 1 : 9); u32 t = now_ms(); for (u32 i = 0; inb(a->bm + 2) & 1; i++) { if (now_ms() - t > 8000 || (inb(a->ctl) & 0x81) == 0x01) break; if (i > 50) yield(); }
     u8 st = inb(a->bm + 2); outb(a->bm, 0); if ((st & 3) || !wait_st(a->io, 0x88, 0, 5000) || (inb(a->io + 7) & 0x21)) { a->dma = false; kprintf("ide: DMA failed (%x), using PIO\n", st); return false; }
     return true;
 }
@@ -34,7 +35,7 @@ static int ata_rw(blkdev_t *d, u64 lba, u32 n, void *buf, bool wr) {
         if (!wait_st(a->io, 0x88, 0, 1000)) return -5;
         if (ext) { outb(a->io + 2, 0); outb(a->io + 3, (u8)(lba >> 24)); outb(a->io + 4, (u8)(lba >> 32)); outb(a->io + 5, (u8)(lba >> 40)); }
         outb(a->io + 2, (u8)k); outb(a->io + 3, (u8)lba); outb(a->io + 4, (u8)(lba >> 8)); outb(a->io + 5, (u8)(lba >> 16));
-        if (a->dma && !((u32)p & 1)) { if (!dma_go(a, p, k * 512, wr, wr ? (ext ? 0x35 : 0xCA) : (ext ? 0x25 : 0xC8))) continue; p += k * 512; lba += k; n -= k; continue; }
+        if (a->dma && !((u32)p & 1)) { dma_prep(a, p, k * 512, wr); outb(a->io + 7, wr ? (ext ? 0x35 : 0xCA) : (ext ? 0x25 : 0xC8)); if (!dma_run(a, wr)) continue; p += k * 512; lba += k; n -= k; continue; }
         outb(a->io + 7, wr ? (ext ? 0x34 : 0x30) : (ext ? 0x24 : 0x20));
         for (u32 i = 0; i < k; i++, p += 512) {
             inb(a->ctl); inb(a->ctl);
@@ -56,9 +57,10 @@ static int ata_flush(blkdev_t *d) {
 /* SCSI packet over PIO; returns bytes received or <0 */
 static int atapi_cmd(ata_t *a, const u8 cdb[12], void *buf, u32 len) {
     sel(a, 0xA0); if (!wait_st(a->io, 0x88, 0, 3000)) return -5;
-    outb(a->io + 1, 0); outb(a->io + 4, 0); outb(a->io + 5, 0x08); outb(a->io + 7, 0xA0); inb(a->ctl); inb(a->ctl);
+    bool dma = a->dma && len >= 2048 && !((u32)buf & 1); if (dma) dma_prep(a, buf, len, false);
+    outb(a->io + 1, dma); outb(a->io + 4, 0); outb(a->io + 5, 0x08); outb(a->io + 7, 0xA0); inb(a->ctl); inb(a->ctl);
     if (!wait_st(a->io, 0x88, 0x08, 3000)) return -5;
-    outsw(a->io, cdb, 6);
+    outsw(a->io, cdb, 6); if (dma) return dma_run(a, false) ? (int)len : -5;
     u32 got = 0;
     for (;;) {
         inb(a->ctl); inb(a->ctl);
@@ -74,7 +76,7 @@ static int atapi_cmd(ata_t *a, const u8 cdb[12], void *buf, u32 len) {
 static int cd_read(blkdev_t *d, u64 lba, u32 n, void *buf) {
     u8 *p = buf;
     while (n) {
-        u32 k = MIN(n, 16u); int r = -5;
+        u32 k = MIN(n, 32u); int r = -5;
         u8 c[12] = { 0xA8, 0, (u8)(lba >> 24), (u8)(lba >> 16), (u8)(lba >> 8), (u8)lba, 0, 0, 0, (u8)k };
         for (int t = 0; t < 4 && r < 0; t++) r = atapi_cmd(d->priv, c, p, k * 2048);    /* first try can report "disc changed" */
         if (r < (int)(k * 2048)) return -5;
@@ -104,11 +106,12 @@ static void probe(u16 io, u16 ctl, int ch, u16 bm) {
         insw(io, id, 256);
         blkdev_t *d = kzalloc(sizeof *d); d->priv = a; d->cd = cd;
         id_string(d->model, id + 27, 20); snprintf(d->name, sizeof d->name, "ide%d.%d", ch, s);
+        if (bm && (id[49] & 256)) { a->bm = bm; a->prd = kmalloc_aligned(64, 64); a->dma = a->prd != NULL; }
         if (cd) { d->secsize = 2048; d->read = cd_read; d->flush = cd_flush; cd_flush(d); }
         else {
             d->secsize = 512; a->lba48 = id[83] & (1 << 10);
             d->sectors = a->lba48 ? *(u64 *)(id + 100) : *(u32 *)(id + 60);
-            if (bm && (id[49] & 256)) { a->bm = bm; a->prd = kmalloc_aligned(64, 64); a->dma = a->prd != NULL; } d->read = ata_read; d->write = ata_write; d->flush = ata_flush;
+            d->read = ata_read; d->write = ata_write; d->flush = ata_flush;
             if (!d->sectors) { kfree(a); kfree(d); continue; }
         }
         blk_add(d);
@@ -131,8 +134,15 @@ void blk_add(blkdev_t *d) {
     g_blk[g_nblk++] = d;
     kprintf("disk: %s \"%s\" %s %u MB\n", d->name, d->model, d->cd ? "CD" : "HDD", (u32)(d->sectors * d->secsize >> 20));
 }
-int blk_read(blkdev_t *d, u64 l, u32 n, void *b) { if (l + n > d->sectors) return -5; mutex_lock(&d->lock); int r = d->read(d, l, n, b); mutex_unlock(&d->lock); return r; }
-int blk_write(blkdev_t *d, u64 l, u32 n, const void *b) { if (!d->write || l + n > d->sectors) return -5; mutex_lock(&d->lock); int r = d->write(d, l, n, b); mutex_unlock(&d->lock); return r; }
+volatile u64 g_io_bytes;                                                                /* bytes really moved; progress bars are based on it */
+int blk_read(blkdev_t *d, u64 l, u32 n, void *b) {
+    if (l + n > d->sectors) return -5;
+    int r = 0; mutex_lock(&d->lock); for (u8 *p = b; n && !r;) { u32 k = MIN(n, 1024u); if (!(r = d->read(d, l, k, p))) g_io_bytes += k * d->secsize; p += k * d->secsize; l += k; n -= k; } mutex_unlock(&d->lock); return r;
+}
+int blk_write(blkdev_t *d, u64 l, u32 n, const void *b) {
+    if (!d->write || l + n > d->sectors) return -5;
+    int r = 0; mutex_lock(&d->lock); for (const u8 *p = b; n && !r;) { u32 k = MIN(n, 1024u); if (!(r = d->write(d, l, k, p))) g_io_bytes += k * d->secsize; p += k * d->secsize; l += k; n -= k; } mutex_unlock(&d->lock); return r;
+}
 int blk_flush(blkdev_t *d) { if (!d->flush) return 0; mutex_lock(&d->lock); int r = d->flush(d); mutex_unlock(&d->lock); return r; }
 
 /* RAM-backed drive for a VM without a hard disk */

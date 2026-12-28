@@ -10,7 +10,8 @@ typedef struct { u32 start, count; } ext_t;
 typedef struct { char *path; u8 dir; u32 size, mtime; u8 sha[32]; int next; ext_t *ext; } node_t;
 typedef struct sfs {
     blkdev_t *dev; u64 lba; u32 blocks; u64 seq; u32 meta_start, meta_count;
-    node_t *n; int nn, cap; u32 *map; u32 used; ext_t *freed; int nfreed, capfreed;
+    node_t *n; int nn, cap; u32 *map; u32 used, high;                    /* high: end of the area ever written */
+    ext_t *freed; int nfreed, capfreed;
     int batch; bool dirty, ro; mutex_t lock;
 } sfs_t;
 #define SFS_BLK 4096u
@@ -40,15 +41,14 @@ enum { OSF_BRICKED = 1, OSF_LOCKED = 2, OSF_FRESH = 4 };
 typedef struct { blkdev_t *dev; oshdr_t h; sfs_t *sys, *data; } osdrive_t;
 extern osdrive_t g_os;
 typedef void (*log_fn)(const char *line);
-typedef void (*prog_fn)(int done, int total);
 bool osd_find(void);                                                    /* locate and read the header */
 bool osd_blank(blkdev_t *d);                                            /* completely empty disk? */
 blkdev_t *osd_pick_target(bool *foreign);                               /* disk to install to */
-int  osd_install(blkdev_t *d, log_fn log, prog_fn prog);                /* Device reset */
-int  osd_update(prog_fn prog);                                          /* rewrite the system, keep data */
-int  osd_wipe_data(prog_fn prog);                                       /* Factory reset */
+int  osd_install(blkdev_t *d, log_fn log);                /* Device reset */
+int  osd_update(volatile u64 *plan);                                    /* rewrite the system, keep data; plan = bytes of drive work */
+int  osd_wipe_data(volatile u64 *plan);                                 /* Factory reset: overwrite, read back, new filesystem */
 int  osd_mount(void);
-bool osd_verify(prog_fn prog, char *why, int cap);                      /* verified boot */
+bool osd_verify(char *why, int cap);                      /* verified boot */
 void osd_digest(sfs_t *s, u8 out[32]);
 int  osd_put_header(void);
 

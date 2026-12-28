@@ -11,7 +11,7 @@ void system_unload(void);
 extern bool g_app_stuck;                                                 /* an app thread refused to end: its memory must stay */
 
 /* the ten screens */
-void scr_boot(float progress, const char *status);                       /* 6: SansasOS */
+void scr_boot(void);                                                     /* 6: SansasOS */
 int  scr_device_corrupt(const char *why);                                /* 1: DeviceCorrupt */
 void scr_bricked(void);                                                  /* 2: BrickedDeathScreen */
 int  scr_system_menu(void);                                              /* 3: SystemMenu */

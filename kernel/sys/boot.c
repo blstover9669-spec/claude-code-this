@@ -31,7 +31,7 @@ void boot_flow(void) {
         if (r) { act = scr_device_corrupt(err_text(r)); continue; }
         bool first = false; act = boot_check(&first);
         if (act != ACT_BOOT) continue;
-        iso_refresh(); for (int i = 0; i <= 24; i++) { scr_boot(i / 24.0f, NULL); sleep_ms(30); }      /* boot logo */
+        u32 t0 = now_ms(); scr_boot(); iso_refresh(); while (now_ms() - t0 < 900) sleep_ms(10);          /* the boot logo stays long enough to be seen */
         kprintf("boot: starting the phone (%s)\n", first ? "first run" : "normal");
         act = shell_run();
     }

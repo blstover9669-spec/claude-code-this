@@ -3,7 +3,7 @@
  * rewritten to point at the new table. Losing power at any moment leaves the previous state intact. */
 #include "fs.h"
 
-typedef struct { char magic[8]; u32 ver, blocks; u64 seq; u32 meta_start, meta_count, meta_len, pad; u8 meta_sha[32], self_sha[32]; } PACKED super_t;
+typedef struct { char magic[8]; u32 ver, blocks; u64 seq; u32 meta_start, meta_count, meta_len, high; u8 meta_sha[32], self_sha[32]; } PACKED super_t;
 static const char SMAGIC[8] = "SFSv1\0\0";
 
 const char *err_text(int e) {
@@ -16,7 +16,7 @@ const char *err_text(int e) {
 static int rblk(sfs_t *s, u32 b, u32 n, void *p) { return blk_read(s->dev, s->lba + (u64)b * 8, n * 8, p) ? E_IO : 0; }
 static int wblk(sfs_t *s, u32 b, u32 n, const void *p) { return blk_write(s->dev, s->lba + (u64)b * 8, n * 8, p) ? E_IO : 0; }
 static inline bool used(sfs_t *s, u32 b) { return s->map[b >> 5] >> (b & 31) & 1; }
-static void mark(sfs_t *s, u32 b, u32 n, bool on) { for (; n--; b++) { if (on) s->map[b >> 5] |= 1u << (b & 31); else s->map[b >> 5] &= ~(1u << (b & 31)); s->used += on ? 1 : -1; } }
+static void mark(sfs_t *s, u32 b, u32 n, bool on) { if (on) s->high = MAX(s->high, b + n); for (; n--; b++) { if (on) s->map[b >> 5] |= 1u << (b & 31); else s->map[b >> 5] &= ~(1u << (b & 31)); s->used += on ? 1 : -1; } }
 
 static int super_write(blkdev_t *d, u64 lba, super_t *sb) {
     u8 *b = kzalloc(SFS_BLK); if (!b) return E_NOMEM;
@@ -45,7 +45,7 @@ static bool load(sfs_t *s, super_t *sb) {
     u8 *m = kmalloc(sb->meta_count * SFS_BLK), h[32]; if (!m) return false;
     if (rblk(s, sb->meta_start, sb->meta_count, m)) { kfree(m); return false; }
     sha256(m, sb->meta_len, h); if (memcmp(h, sb->meta_sha, 32)) { kfree(m); return false; }
-    memset(s->map, 0, ((s->blocks + 31) / 32) * 4); s->used = 0; mark(s, 0, 2, true); mark(s, sb->meta_start, sb->meta_count, true);
+    memset(s->map, 0, ((s->blocks + 31) / 32) * 4); s->used = 0; s->high = sb->high <= s->blocks ? sb->high : s->blocks; mark(s, 0, 2, true); mark(s, sb->meta_start, sb->meta_count, true);
     const u8 *p = m, *e = m + sb->meta_len; bool ok = true;
     while (p < e && ok) {
         u8 dir = p[0]; int pl = p[1] | p[2] << 8; const char *path = (const char *)p + 3; p += 3 + pl;
@@ -115,7 +115,7 @@ static int commit(sfs_t *s) {
         memcpy(p, n->ext, n->next * 8); p += n->next * 8;
     }
     int r = alloc(s, blk, &x, true); if (r < 0) { kfree(m); return r; }
-    super_t sb = { .ver = 1, .blocks = s->blocks, .seq = s->seq + 1, .meta_start = x[0].start, .meta_count = blk, .meta_len = len };
+    super_t sb = { .ver = 1, .blocks = s->blocks, .seq = s->seq + 1, .meta_start = x[0].start, .meta_count = blk, .meta_len = len, .high = s->high };
     memcpy(sb.magic, SMAGIC, 8); sha256(m, len, sb.meta_sha);
     r = wblk(s, x[0].start, blk, m); kfree(m); kfree(x);
     if (!r) r = blk_flush(s->dev) ? E_IO : 0;

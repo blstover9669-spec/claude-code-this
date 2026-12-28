@@ -82,10 +82,9 @@ static int put_boot(blkdev_t *d, log_fn log) {                         /* makes 
     if (!r) { memcpy(mbr, m, 440); r = blk_write(d, 0, 1, mbr) ? E_IO : 0; }
     return r;
 }
-static int put_system(sfs_t *s, log_fn log, prog_fn prog, int base, int span) {
-    simg_t f; int n = simg_count(); sfs_begin(s); int r = 0;
+static int put_system(sfs_t *s, log_fn log) {
+    simg_t f; sfs_begin(s); int r = 0;
     for (int i = 0; simg_get(i, &f) && !r; i++) {
-        if (prog) prog(base + span * i / MAX(n, 1), 100);
         if (!str_starts(f.path, "system/")) continue;
         say(log, "fetching iso://SANSASOS/%s", f.path);
         u8 h[32]; sha256(f.data, f.len, h); if (memcmp(h, f.sha, 32)) { say(log, "error: %s on the disc is damaged", f.path); r = E_IO; break; }
@@ -94,7 +93,7 @@ static int put_system(sfs_t *s, log_fn log, prog_fn prog, int base, int span) {
     }
     int c = sfs_commit(s); return r ? r : c;
 }
-int osd_install(blkdev_t *d, log_fn log, prog_fn prog) {
+int osd_install(blkdev_t *d, log_fn log) {
     if (!si()) { say(log, "error: system image missing from the disc"); return E_NOENT; }
     say(log, "fetching iso://SANSASOS/boot/system.img");
     say(log, "found %s %s build %u, %d files", OS_NAME, simg_version(), simg_build(), simg_count());
@@ -120,49 +119,48 @@ int osd_install(blkdev_t *d, log_fn log, prog_fn prog) {
     if (blk_write(d, 0, 1, mbr)) return E_IO;
     say(log, "formatting system"); if ((r = sfs_format(d, h.sys_lba, h.sys_blocks))) return r;
     say(log, "formatting data"); if ((r = sfs_format(d, h.data_lba, h.data_blocks))) return r;
-    if (prog) prog(5, 100);
     g_os.dev = d; g_os.h = h;
     sfs_t *s = sfs_mount(d, h.sys_lba, h.sys_blocks); if (!s) return E_IO;
-    r = put_system(s, log, prog, 5, 70);
+    r = put_system(s, log);
     if (!r) { osd_digest(s, g_os.h.sys_digest); r = put_boot(d, log); }
     sfs_unmount(s); if (r) return r;
-    if (prog) prog(90, 100);
     say(log, "creating data folders");
     sfs_t *u = sfs_mount(d, h.data_lba, h.data_blocks); if (!u) return E_IO;
     static const char *const dirs[] = { "notes", "download", "app", "user" };
     sfs_begin(u); for (int i = 0; i < ARRAY_LEN(dirs); i++) sfs_mkdir(u, dirs[i]);
     r = sfs_commit(u); sfs_unmount(u); if (r) return r;
     say(log, "writing OSDrive header"); r = osd_put_header(); if (r) return r;
-    if (prog) prog(100, 100);
     say(log, "installation complete");
     return 0;
 }
-int osd_update(prog_fn prog) {
+int osd_update(volatile u64 *plan) {
     if (!si()) return E_NOENT;
+    u64 p = 0; simg_t f; for (int i = 0; simg_get(i, &f); i++) if (str_starts(f.path, "system/")) p += ALIGN_UP(f.len, 4096u);
+    u32 kl = 0; simg_find("boot/kernel.elf", &kl); if (simg_find("boot/loader.bin", NULL) && !g_os.dev->ram) p += kl + g_sysimg_len;
+    *plan = p + 65536;
     if (g_os.sys) { sfs_unmount(g_os.sys); g_os.sys = NULL; }
     oshdr_t *h = &g_os.h; int r = sfs_format(g_os.dev, h->sys_lba, h->sys_blocks); if (r) return r;
     sfs_t *s = sfs_mount(g_os.dev, h->sys_lba, h->sys_blocks); if (!s) return E_IO;
-    r = put_system(s, NULL, prog, 0, 85);
+    r = put_system(s, NULL);
     if (!r) { osd_digest(s, h->sys_digest); r = put_boot(g_os.dev, NULL); }
     sfs_unmount(s); if (r) return r;
     h->build = simg_build(); strlcpy(h->version, simg_version(), sizeof h->version);
-    r = osd_put_header(); if (prog) prog(100, 100);
-    return r;
+    return osd_put_header();
 }
-int osd_wipe_data(prog_fn prog) {
-    if (g_os.data) { sfs_unmount(g_os.data); g_os.data = NULL; }
-    oshdr_t *h = &g_os.h; if (prog) prog(10, 100);
-    /* overwrite the start of the partition so old contents are not left lying around */
-    u8 *z = kzalloc(1 << 20); u32 total = MIN(h->data_blocks / 256, 64u); int r = 0;
-    for (u32 i = 0; z && i < total && !r; i++) { r = blk_write(g_os.dev, h->data_lba + i * 2048, 2048, z); if (prog) prog(10 + (int)(70 * i / total), 100); }
-    kfree(z);
-    if (!r) r = sfs_format(g_os.dev, h->data_lba, h->data_blocks); if (r) return E_IO;
+/* Overwrite every block that ever held user data, read it back to be sure, then make a new filesystem. */
+int osd_wipe_data(volatile u64 *plan) {
+    oshdr_t *h = &g_os.h; sfs_t *s = g_os.data ? g_os.data : sfs_mount(g_os.dev, h->data_lba, h->data_blocks);
+    u32 n = s ? s->high : MIN(h->data_blocks, 16384u); n = MIN(MAX(n, 16u), h->data_blocks); sfs_unmount(s); g_os.data = NULL;
+    *plan = (u64)n * 4096 * 2 + 65536; u8 *z = kmalloc(256 * 4096); if (!z) return E_NOMEM;
+    int r = 0; memset(z, 0, 256 * 4096); for (u32 b = 0; b < n && !r; b += 256) r = blk_write(g_os.dev, h->data_lba + b * 8, MIN(256u, n - b) * 8, z);
+    if (!r) r = blk_flush(g_os.dev);
+    for (u32 b = 0; b < n && !r; b += 256) { u32 k = MIN(256u, n - b); r = blk_read(g_os.dev, h->data_lba + b * 8, k * 8, z); for (u32 i = 0; i < k * 1024 && !r; i++) if (((u32 *)z)[i]) r = E_IO; }
+    kfree(z); kprintf("factory reset: %u KB overwritten and read back, %s\n", n * 4, r ? "FAILED" : "all empty"); if (r) return E_IO;
+    r = sfs_format(g_os.dev, h->data_lba, h->data_blocks); if (r) return E_IO;
     sfs_t *u = sfs_mount(g_os.dev, h->data_lba, h->data_blocks); if (!u) return E_IO;
     static const char *const dirs[] = { "notes", "download", "app", "user" };
     sfs_begin(u); for (int i = 0; i < ARRAY_LEN(dirs); i++) sfs_mkdir(u, dirs[i]);
-    r = sfs_commit(u); sfs_unmount(u);
-    h->flags |= OSF_FRESH; if (!r) r = osd_put_header(); if (prog) prog(100, 100);
-    return r;
+    r = sfs_commit(u); sfs_unmount(u); h->flags |= OSF_FRESH; return r ? r : osd_put_header();
 }
 
 /* ---- verified boot ---- */
@@ -171,13 +169,12 @@ int osd_mount(void) {
     if (!g_os.data) g_os.data = sfs_mount(g_os.dev, g_os.h.data_lba, g_os.h.data_blocks);
     return g_os.sys && g_os.data ? 0 : E_IO;
 }
-bool osd_verify(prog_fn prog, char *why, int cap) {
+bool osd_verify(char *why, int cap) {
     if (!hdr_ok(&g_os.h)) { snprintf(why, cap, "OSDrive header damaged"); return false; }
     if (osd_mount()) { snprintf(why, cap, "%s partition damaged", g_os.sys ? "data" : "system"); return false; }
     u8 dg[32]; osd_digest(g_os.sys, dg);
     if (memcmp(dg, g_os.h.sys_digest, 32)) { snprintf(why, cap, "system files were changed"); return false; }
     for (int i = 0; i < g_os.sys->nn; i++) {
-        if (prog) prog(i, g_os.sys->nn);
         if (sfs_verify_file(g_os.sys, &g_os.sys->n[i])) { snprintf(why, cap, "damaged: /system/%s", g_os.sys->n[i].path); return false; }
     }
     return true;
