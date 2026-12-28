@@ -232,7 +232,7 @@ async function health(request, env) {
     const r = await pf(env, "Server/SetTitleData", { Key: "worker_url", Value: new URL(request.url).origin });
     works = r.ok;
   }
-  return json({ worker: "shroom-scramble", version: "4.1.0", key_works: works, game_knows_this_worker: works });
+  return json({ worker: "shroom-scramble", version: "4.1.1", key_works: works, game_knows_this_worker: works });
 }
 
 // Who's asking (their PlayFab sign-in), or null.
@@ -241,9 +241,14 @@ async function signedIn(env, ticket) {
   const user = auth.data.UserInfo;
   if (!auth.ok || !user || auth.data.IsSessionTicketExpired) return null;
   const ti = user.TitleInfo || {};
+  const custom = (user.CustomIdInfo && user.CustomIdInfo.CustomId) || "";
+  let gameId = await tied(custom);
+  // (4.1.1) signed in with an owner's ID itself, not with what one of their
+  // stamps makes: that's just someone who has seen the ID, so nobody special
+  if (gameId === custom && isOwner({}, custom)) gameId = "";
   return {
     pfid: user.PlayFabId,
-    gameId: await tied((user.CustomIdInfo && user.CustomIdInfo.CustomId) || ""),
+    gameId,
     name: ti.DisplayName || "",
     first: ti.FirstLogin || ti.Created || user.Created || "",
   };

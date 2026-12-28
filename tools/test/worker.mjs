@@ -44,10 +44,13 @@ is("tied: bans", (await post("/ban", { ticket: "t", target: "BBBB2222", hours: 1
 player = { PlayFabId: "BBBB2222", CustomIdInfo: { CustomId: kid.id }, TitleInfo: {} }; tags = [];
 is("roles the owner's new stamp gives", (await post("/role", { ticket: "t", pass: await me.pass(kid.id, "MODERATOR") })).tag === "MODERATOR" && (await post("/role", { ticket: "t", pass: await me.pass(kid.id, "DEVELOPER") })).tag === "DEVELOPER");
 is("PICKLES can't make DEVELOPERs", (await post("/role", { ticket: "t", pass: await pic.pass(kid.id, "DEVELOPER") })).code === 403);
+player = { PlayFabId: "CCCC3333", CustomIdInfo: { CustomId: OWNER }, TitleInfo: {} };
+is("only knowing the owner's ID: no", (await post("/players", { ticket: "t" })).code === 403 && (await post("/ban", { ticket: "t", target: "BBBB2222", hours: 1 })).code === 403);
+player = { PlayFabId: "BBBB2222", CustomIdInfo: { CustomId: kid.id }, TitleInfo: {} };
 is("someone else's stamp: no", (await post("/role", { ticket: "t", pass: await kid.pass(kid.id, "OWNER") })).code === 403 && (await post("/players", { ticket: "t" })).code === 403);
 is("asks GitHub only now and then", github === 2);
 const h = await (await W.fetch(new Request("https://w.dev/"), env)).json();
-is("the front page", h.version === "4.1.0" && h.key_works === true && !("catalog" in h) && !calls.some((c) => c.includes("Catalog")));
+is("the front page", h.version === "4.1.1" && h.key_works === true && !("catalog" in h) && !calls.some((c) => c.includes("Catalog")));
 const list = JSON.parse(readFileSync(here + "ties.json", "utf8")).ties;
 is("the same list as GitHub's", JSON.stringify(Object.keys(mod.TIES)) === JSON.stringify(Object.keys(list).filter((k) => k in mod.TIES)));
 console.log(`WORKER ${all} checks; false: ${no.length} ${no.join(", ")}`);
