@@ -79,6 +79,13 @@ var view_nodes := {}
 var panel: Node3D
 var title: Label3D
 var name_label: Label3D
+## (P2) since when a name's looked at (-1: none is), which, and what it is
+var looking := -1.0
+var looked_name := ""
+var is_gibberish := false
+var said_no := false
+var wait_plate: MeshInstance3D
+var no_plate: MeshInstance3D
 var hint: Label3D
 var saved_rig_pos := Vector3.ZERO
 var saved_yaw := 0.0
@@ -274,7 +281,7 @@ func _key(root: Node3D, view_name: String, id: String, text: String, x: float, y
 	var tw := (fonts["bold"] as Font).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 	label.pixel_size = text_px if text_px > 0.0 else minf(h * 0.5 / 64.0, w * 0.8 / maxf(tw, 1.0))
 	mesh.add_child(label)
-	var k := {"id": id, "view": view_name, "x": x, "y": y, "w": w, "h": h, "mesh": mesh, "mat": mat, "label": label,
+	var k := {"id": id, "base": color, "view": view_name, "x": x, "y": y, "w": w, "h": h, "mesh": mesh, "mat": mat, "label": label,
 		"inside": [false, false], "cool": 0.0, "down_until": 0.0}
 	keys.append(k)
 	return k
@@ -300,6 +307,27 @@ func _build_name_view() -> void:
 	var y4 := 0.115 - 3 * PITCH
 	_key(root, "name", "DEL", "DEL", (ROWS[3].length() - 1) * PITCH / 2.0 + PITCH * 1.25, y4, KEY * 1.9, KEY, Color("#ffa94d"))
 	_key(root, "name", "ENTER", "ENTER", 0.0, 0.115 - 4 * PITCH - 0.008, PITCH * 5, KEY, Color("#51cf66"))
+	# (P2) while a name's looked at: "Give me a second..." in the middle; and a
+	# little sign over your name when it was gibberish
+	wait_plate = _name_plate(root, NameCheck.WAIT_TEXT, Vector2(0.47, 0.085), Vector3(0, 0.0, KEY_D + 0.012), Color("#2a1640"), Color.WHITE)
+	no_plate = _name_plate(root, NameCheck.NO_TEXT, Vector2(0.44, 0.052), Vector3(0, 0.289, 0.014), Color("#fff4dc"), NameCheck.RED)
+
+
+func _name_plate(root: Node3D, text: String, size: Vector2, at: Vector3, color: Color, ink: Color) -> MeshInstance3D:
+	var pl := Announcement.plate(size, size.y * 0.25, color)
+	pl.position = at
+	pl.visible = false
+	root.add_child(pl)
+	var l := Label3D.new()
+	l.text = text
+	l.font = fonts["bold"]
+	l.font_size = 64
+	l.outline_size = 0
+	l.modulate = ink
+	l.pixel_size = minf(size.y * 0.5 / 64.0, size.x * 0.9 / maxf((l.font as Font).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x, 1.0))
+	l.position = Vector3(0, 0, 0.003)
+	pl.add_child(l)
+	return pl
 
 
 func _build_menu_view() -> void:
@@ -701,6 +729,8 @@ func find_key(id: String):
 
 func _show_view(v: String) -> void:
 	view = v
+	if said_no:
+		_say_no(false)
 	for vname in view_nodes:
 		view_nodes[vname].visible = vname == v or str(vname) == v + "_scroll"
 	# (a button that comes up right under your hand isn't pressed by that)
@@ -896,8 +926,10 @@ var presses := 0
 
 func _press(k: Dictionary, t: float, hand) -> void:
 	presses += 1
-	if t < k["cool"]:
+	if t < k["cool"] or looking >= 0.0:
 		return
+	if said_no:
+		_say_no(false)
 	k["cool"] = t + 0.22
 	k["down_until"] = t + 0.12
 	sfx.click(k["mesh"].global_position)
@@ -912,13 +944,7 @@ func _press(k: Dictionary, t: float, hand) -> void:
 			if nm == "":
 				ui.toast("Type a name first!", Color("#ffa94d"))
 				return
-			player.pname = nm
-			on_save.call()
-			if first_time:
-				exit_room()
-			else:
-				ui.toast("NAME SAVED", Color("#7bed9f"))
-				_show_view("menu")
+			_look_at_name(nm, t)
 		"NAME":
 			typed = "" if player.pname == "YOU" else player.pname
 			_show_view("name")
@@ -964,6 +990,43 @@ func _press(k: Dictionary, t: float, hand) -> void:
 				typed += id
 
 
+## (P2) ENTER: the keyboard's gray and nothing works while the name's looked at
+## (NameCheck), then it's yours, or it was gibberish.
+func _look_at_name(nm: String, t: float) -> void:
+	looking = t
+	looked_name = nm
+	for k in keys:
+		if k["view"] == "name":
+			_tint(k, NameCheck.GRAY)
+	wait_plate.visible = true
+	is_gibberish = NameCheck.gibberish(nm)
+
+
+func _looked() -> void:
+	looking = -1.0
+	wait_plate.visible = false
+	for k in keys:
+		if k["view"] == "name":
+			_tint(k, k["base"])
+			k["inside"] = [true, true]
+	if is_gibberish:
+		_say_no(true)
+		sfx.no()
+		return
+	player.pname = looked_name
+	on_save.call()
+	if first_time:
+		exit_room()
+	else:
+		ui.toast("NAME SAVED", Color("#7bed9f"))
+		_show_view("menu")
+
+
+func _say_no(on: bool) -> void:
+	said_no = on
+	no_plate.visible = on
+
+
 ## Seconds the rules have been up: game time, or real time when the game runs
 ## slow (a slow computer), so the 10 seconds are never longer than 10 seconds.
 func _tos_waited() -> float:
@@ -979,7 +1042,9 @@ func update(dt: float, t: float) -> void:
 	if own_light() and level.sun.visible:
 		level.sun.visible = false # (REAL SCRAMBLE just put it back)
 	var inv := panel.global_transform.affine_inverse()
-	for hi in range(2):
+	if looking >= 0.0 and t - looking >= NameCheck.LOOKS:
+		_looked()
+	for hi in ([] if looking >= 0.0 else [0, 1]):
 		var h = player.hands[hi]
 		var lp: Vector3 = inv * h.pos
 		for k in keys:

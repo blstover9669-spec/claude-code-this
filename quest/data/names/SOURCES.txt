@@ -1,0 +1,17 @@
+What the names and words in here come from
+
+English   surnames: US Census Bureau, 2010 (public domain); first names: US
+          Census Bureau, 1990 (public domain); words: dwyl/english-words (The
+          Unlicense); how common words are: hermitdave/FrequencyWords, from
+          OpenSubtitles (CC BY-SA 4.0)
+Spanish   names and surnames: INE, Instituto Nacional de Estadistica (Spain),
+          through marcboquet/spanish-names; words: an-array-of-spanish-words
+          (MIT, Zeke Sikelianos); FrequencyWords (CC BY-SA 4.0)
+Russian   surnames and words: danakt/russian-words (MIT); FrequencyWords (CC
+          BY-SA 4.0); written in A to Z by us
+Japanese  names and words: Mozc's open dictionary (BSD-3-Clause, Google; made
+          from IPAdic, NAIST, and others: see Mozc's README); written in A to
+          Z by us
+
+These lists were cut down, sorted and written in A to Z. The files names_*.txt
+may be used under CC BY-SA 4.0 too.

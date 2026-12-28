@@ -921,6 +921,7 @@ func _build() -> void:
 	add_child(online)
 	online.setup(self, idkey == "")
 	online.begin()
+	NameCheck.read_ahead()
 	identity.setup(OS.has_feature("web"), idkey)
 	level = Level.new()
 	add_child(level)
@@ -1990,6 +1991,24 @@ func _fake_room() -> void:
 		av.update(0.016, t + 0.6)
 
 
+## (P2; pictures) --typed=NAME on a keyboard, --looked=wait: ENTER pressed, it's
+## being looked at; --looked=no: it was gibberish.
+func _shot_typed(k) -> void:
+	for a in args:
+		if a.begins_with("--typed="):
+			k.typed = a.substr(8)
+	for a in args:
+		if a.begins_with("--looked="):
+			if k is Wardrobe:
+				k._look_at_name(k.typed, 0.0)
+			else:
+				k.press("ENTER")
+			k.looking = 1e12
+			if a.ends_with("no"):
+				k.is_gibberish = true
+				k._looked()
+
+
 ## (build 82, shots) You're FIN: his ID (a stand-in: this game's own), his
 ## name and the OWNER badge, so an owner with the developer's things; his
 ## SHARK FIN, and a hat he can't wear (it stays off).
@@ -2283,6 +2302,7 @@ func _setup_shot() -> void:
 				wardrobe._show_view("cosmetics")
 			if shot_view == "room":
 				wardrobe.typed = "SHRMONK"
+				_shot_typed(wardrobe)
 			elif shot_view == "colors":
 				wardrobe._show_view("color")
 			elif shot_view == "tos_multi":
@@ -2566,6 +2586,7 @@ func _setup_shot() -> void:
 				"tut_name", "tut_color", "tut_choice":
 					var wz: float = Tutorial.WALL_Z[shot_view.substr(4)]
 					_look(tr + Vector3(0.35, 1.45, wz + 2.6), tr + Vector3(0, 1.25, wz))
+					_shot_typed(tutorial)
 				"tut_crate":
 					tutorial.lessons_now_done()
 					tutorial.guide.position = Vector3(1.5, 0.0, Tutorial.CRATE_Z + 0.4)

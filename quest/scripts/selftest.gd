@@ -80,6 +80,10 @@ func _tap_key(w: Wardrobe, id: String) -> bool:
 		w.update(DT, now)
 		now += DT
 	now += 0.25
+	# (P2: a name's looked at for a second)
+	while w.looking >= 0.0:
+		w.update(DT, now)
+		now += DT
 	return true
 
 
@@ -5545,6 +5549,95 @@ func _services_check() -> Dictionary:
 	return res
 
 
+## (P2) Gibberish names: the game says the same as the tool that made its lists
+## did; the keyboard goes gray, nothing works, and then it's fine or it isn't.
+func _names_check() -> Dictionary:
+	var res := {}
+	var w: Wardrobe = m.wardrobe
+	NameCheck.ready()
+	NameCheck.lists = {}
+	var t0 := Time.get_ticks_msec()
+	NameCheck.read_ahead()
+	res["reads_in_the_background"] = NameCheck.task >= 0
+	res["four_lists"] = NameCheck.ready() and NameCheck.lists.keys() == NameCheck.LANGS and NameCheck.LANGS.all(func(l: String) -> bool: return NameCheck.lists[l]["all"].size() == 150000 and NameCheck.lists[l]["common"].size() > 9000)
+	res["read_ms"] = Time.get_ticks_msec() - t0
+	res["a_txt_for_each_language"] = NameCheck.LANGS.all(func(l: String) -> bool: return FileAccess.file_exists(NameCheck.DIR + "names_%s.txt" % l))
+	var said := {}
+	for n in ["uagsiscsjg", "asdfghjk", "qwertyui", "HJKDFSGH", "aaaaaaaa", "fjdksla"]:
+		said[n] = NameCheck.gibberish(n)
+	res["gibberish"] = said.values().all(func(b: bool) -> bool: return b)
+	var fine := {}
+	for n in ["NameGa", "namo", "spiritB", "EntityVR", "PICKLES", "FIN", "BOBBY", "P1CKL3S", "Zorvex", "JMANCURLY", "SAKURA", "DMITRI", "ALEJANDRO", "MOONFOX", "XQZ", "12345678", "TESTFUZZ", "TAKAHASHI"]:
+		fine[n] = not NameCheck.gibberish(n)
+	res["fine"] = fine
+	# the same as the tool says (quest/tools: not in the APK)
+	var some = JSON.parse_string(FileAccess.get_file_as_string("res://tools/names_try.json"))
+	var off := []
+	t0 = Time.get_ticks_usec()
+	for n in some:
+		if NameCheck.gibberish(n) != bool(some[n]):
+			off.append(n)
+	res["ms_each"] = snappedf((Time.get_ticks_usec() - t0) / 1000.0 / (some as Dictionary).size(), 0.01)
+	res["same_as_the_tool"] = (some as Dictionary).size() > 200 and off.is_empty()
+	res["not_the_same"] = off
+	# --- the wardrobe's keyboard
+	var was := [m.profile_path, P.pname]
+	m.profile_path = "user://selftest_names.cfg"
+	P.pname = "OLDNAME"
+	w.enter(false)
+	_tap_key(w, "NAME")
+	w.typed = "UAGSISCSJG"
+	var gray := func(want: bool) -> bool: return w.keys.filter(func(k: Dictionary) -> bool: return k["view"] == "name").all(func(k: Dictionary) -> bool: return ((k["mat"] as ShaderMaterial).get_shader_parameter("tint") == NameCheck.GRAY) == want)
+	var before: bool = gray.call(false)
+	w._press(w.find_key("ENTER"), now, null)
+	res["gray_and_give_me_a_second"] = before and gray.call(true) and w.wait_plate.visible and (w.wait_plate.get_child(0) as Label3D).text == "Give me a second..."
+	now += 0.5
+	w.update(DT, now)
+	w._press(w.find_key("A"), now, null)
+	res["nothing_works"] = w.typed == "UAGSISCSJG" and w.looking >= 0.0
+	now += 0.6
+	w.update(DT, now)
+	res["says_no"] = w.looking < 0.0 and gray.call(false) and not w.wait_plate.visible and w.no_plate.visible and (w.no_plate.get_child(0) as Label3D).text == "cannot put gibberish in name" and P.pname == "OLDNAME" and w.view == "name"
+	now += 1.0
+	w._press(w.find_key("DEL"), now, null)
+	res["another_try"] = w.typed == "UAGSISCSJ" and not w.no_plate.visible
+	w.typed = "SAKURA"
+	now += 1.0
+	w._press(w.find_key("ENTER"), now, null)
+	now += 1.1
+	w.update(DT, now)
+	res["a_good_one_is_yours"] = P.pname == "SAKURA" and w.view == "menu"
+	w.exit_room()
+	# --- the tutorial's
+	var tu: Tutorial = m.tutorial
+	var had: bool = m.has_saved_name
+	m.has_saved_name = false
+	tu.start()
+	tu.update(DT, now)
+	tu.typed = "HJKDFSGH"
+	tu.press("ENTER")
+	var g1: bool = tu.looking >= 0.0 and tu.wait_plate.visible and (tu.buttons["K:A"]["mat"] as ShaderMaterial).get_shader_parameter("color") == NameCheck.GRAY
+	tu.press("DEL")
+	var g2: bool = tu.typed == "HJKDFSGH"
+	now += 1.1
+	tu.update(DT, now)
+	var g3: bool = tu.no_label.visible and tu.no_label.text == NameCheck.NO_TEXT and P.pname == "SAKURA" and not tu.wait_plate.visible
+	tu.press("DEL")
+	res["tutorial_too"] = g1 and g2 and g3 and not tu.no_label.visible and tu.typed == "HJKDFSG"
+	tu.typed = "DMITRI"
+	now += 1.0
+	tu.press("ENTER")
+	now += 1.1
+	tu.update(DT, now)
+	res["tutorial_takes_a_good_one"] = P.pname == "DMITRI" and m.has_saved_name
+	tu.skip()
+	m.has_saved_name = had
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
+	m.profile_path = was[0]
+	P.pname = was[1]
+	return res
+
+
 func _through_proxy(pf: PlayFab) -> void:
 	var proxy := OS.get_environment("HTTPS_PROXY")
 	if proxy != "":
@@ -6704,6 +6797,9 @@ func _real_keys(w: Wardrobe) -> bool:
 		key.call(k)
 	var typed: String = w.typed
 	key.call(KEY_ENTER)
+	while w.looking >= 0.0:
+		m.clock += DT
+		w.update(DT, m.clock)
 	var ok: bool = tabbed and named and typed == "BO7" and P.pname == "BO7" and not w.active
 	m.mode = was[0]
 	m.desk_test = was[1]
@@ -10548,6 +10644,9 @@ func _tut_poke(id: String) -> bool:
 	t.fake_hands = [away, away]
 	t.update(DT, now)
 	now += 0.35
+	while t.looking >= 0.0:
+		t.update(DT, now)
+		now += DT
 	t.fake_hands = []
 	return t.presses == n0 + 1
 
@@ -12004,7 +12103,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

@@ -128,6 +128,12 @@ var crate: Dictionary = {}
 var buttons := {}
 var typed := ""
 var name_label: Label3D
+## (P2) since when a name's looked at (-1: none is), which, and what it is
+var looking := -1.0
+var looked_name := ""
+var is_gibberish := false
+var wait_plate: MeshInstance3D
+var no_label: Label3D
 var top_text: Label3D
 var voice: AudioStreamPlayer
 var voiced := false
@@ -328,6 +334,14 @@ func _wall(id: String, z: float, mat: Material) -> Dictionary:
 			_btn(f, "DEL", "DEL", Vector2((KEYS[3].length() - 1) * PITCH / 2.0 + PITCH * 1.25, 1.35 - 3 * PITCH),
 				Vector2(KEY * 1.9, KEY), Color("#ffa94d"))
 			_btn(f, "ENTER", "ENTER", Vector2(0, 1.35 - 4 * PITCH - 0.02), Vector2(PITCH * 5, KEY), Color("#51cf66"))
+			# (P2) while a name's looked at, and when it was gibberish
+			wait_plate = Announcement.plate(Vector2(1.06, 0.19), 0.045, Color("#2a1640"))
+			wait_plate.position = Vector3(0, 1.35 - 1.6 * PITCH, 0.015 + BTN_D + 0.03)
+			wait_plate.visible = false
+			f.add_child(wait_plate)
+			_text(wait_plate, NameCheck.WAIT_TEXT, 0.0014, Vector3(0, 0, 0.004), Color("#fff7ec"))
+			no_label = _text(f, NameCheck.NO_TEXT, 0.00125, Vector3(0, 1.475, 0.03), NameCheck.RED)
+			no_label.visible = false
 		"color":
 			_board(f, Vector2(0, 1.27), Vector2(1.7, 1.6))
 			_text(f, "PICK YOUR COLOR", 0.0032, Vector3(0, 1.88, 0.03), Color("#ffd166"))
@@ -859,7 +873,11 @@ func update(dt: float, now: float) -> void:
 			main.ui.toast("Type your name, then press ENTER", Color("#ffd166"), true, 4.0)
 	if name_label:
 		name_label.text = typed + ("_" if fmod(now, 1.0) < 0.55 else " ")
-	_pokes(now)
+	if looking >= 0.0:
+		if now - looking >= NameCheck.LOOKS:
+			_looked()
+	else:
+		_pokes(now)
 	for w in walls.duplicate() + [front, crate]:
 		if not (w as Dictionary).is_empty():
 			_wall_step(w, now)
@@ -910,8 +928,33 @@ func _pokes(now: float) -> void:
 			b["inside"][hi] = inside
 
 
+## (P2) The keyboard's gray, and nothing works.
+func _gray(on: bool) -> void:
+	for id in buttons:
+		if (id.begins_with("K:") or id == "DEL" or id == "ENTER") and is_instance_valid(buttons[id]["frame"]):
+			(buttons[id]["mat"] as ShaderMaterial).set_shader_parameter("color", NameCheck.GRAY if on else buttons[id]["base"])
+
+
+## (P2) A second after ENTER: the name's yours, or it was gibberish.
+func _looked() -> void:
+	looking = -1.0
+	wait_plate.visible = false
+	_gray(false)
+	if is_gibberish:
+		no_label.visible = true
+		sfx.no()
+		return
+	player.pname = looked_name
+	main.save_profile()
+	_open(_find("name"))
+
+
 func press(id: String) -> void:
 	presses += 1
+	if looking >= 0.0:
+		return
+	if no_label and is_instance_valid(no_label):
+		no_label.visible = false
 	if id.begins_with("K:"):
 		if typed.length() < Wardrobe.MAX_LEN:
 			typed += id.substr(2)
@@ -924,9 +967,11 @@ func press(id: String) -> void:
 			if nm == "":
 				main.ui.toast("Type a name first!", Color("#ffa94d"))
 				return
-			player.pname = nm
-			main.save_profile()
-			_open(_find("name"))
+			looking = clock
+			looked_name = nm
+			is_gibberish = NameCheck.gibberish(nm)
+			wait_plate.visible = true
+			_gray(true)
 		"OK":
 			main.save_profile()
 			_open(_find("color"))
