@@ -208,7 +208,6 @@ bajiru
 bajji
 bajon
 bajonappu
-baka
 bakabakashi
 bakabakashii
 bakabon
@@ -897,7 +896,6 @@ buson
 busou
 busourenkin
 busshu
-busu
 busuto
 buta
 butai
@@ -3362,6 +3360,7 @@ hikiageru
 hikiagerya
 hikiageyo
 hikiai
+hikiaten
 hikiatere
 hikiatero
 hikiau
@@ -3438,6 +3437,7 @@ hikishima
 hikishimari
 hikishimaru
 hikishime
+hikishimen
 hikishimere
 hikishimero
 hikishimeru
@@ -3974,6 +3974,7 @@ hochimin
 hodo
 hodochikai
 hodochikaku
+hodochikashi
 hodogaya
 hodohodo
 hodoi
@@ -10438,7 +10439,6 @@ suimasen
 suipa
 suiseiseki
 sujichikara
-suka
 sukaipu
 sukaretto
 sukisuki
@@ -17740,7 +17740,6 @@ baju
 bajukarifa
 bajura
 bajutsu
-baka
 bakabaka
 bakabakabaka
 bakabakashi
@@ -26192,7 +26191,6 @@ bussokuseki
 bussou
 bussouka
 bussouzaki
-busu
 busubusu
 busudezain
 busueria
@@ -27554,7 +27552,6 @@ chinenmei
 chinenmikito
 chinfe
 chinga
-chingado
 chinge
 chingi
 chingisu
@@ -36039,7 +36036,6 @@ fasshonbukku
 fasshondoru
 fasshonfuroa
 fasshonguzzu
-fasshoniggu
 fasshoniku
 fasshonisuta
 fasshonjanru
@@ -46387,6 +46383,7 @@ guretobeako
 guretoboru
 guretoden
 guretofaibu
+guretoforuzu
 guretogemu
 guretohen
 guretoherumu
@@ -52257,6 +52254,7 @@ hasamikon
 hasamimushi
 hasamionsen
 hasamishougi
+hasamiuchi
 hasamiyaki
 hasamo
 hasamu
@@ -52427,6 +52425,7 @@ hashikimen
 hashikko
 hashiko
 hashikoi
+hashikoka
 hashikokare
 hashikokere
 hashikoki
@@ -60611,6 +60610,7 @@ homuapuri
 homuarina
 homuaron
 homuba
+homubeji
 homubekari
 homuberu
 homubesu
@@ -62544,6 +62544,7 @@ hottoman
 hottomane
 hottomeru
 hottomeruto
+hottometaru
 hottomiru
 hottomiruku
 hottomoderu
@@ -63406,6 +63407,7 @@ hyakuzuka
 hyappan
 hyappou
 hyodoru
+hyoe
 hyoi
 hyoihyoi
 hyoito
@@ -67094,6 +67096,7 @@ jinaida
 jinaikyou
 jinakira
 jinani
+jinasa
 jinasu
 jinataonsen
 jinbabue
@@ -120833,7 +120836,6 @@ putipa
 putipuransu
 putiradu
 putitto
-puto
 putorajaya
 putoremaiosu
 putoreshin
@@ -139707,7 +139709,6 @@ sujinoyuuko
 sujizu
 sujo
 sujon
-suka
 sukaaha
 sukabara
 sukabenja
@@ -139923,7 +139924,6 @@ suketoshuzu
 suketou
 suketougawa
 sukettodansu
-suki
 sukibasami
 sukibasu
 sukibutsu

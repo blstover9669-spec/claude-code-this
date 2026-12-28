@@ -424,6 +424,7 @@ alfombra
 alfombras
 alfred
 alfredo
+algas
 algo
 algodon
 alguacil
@@ -2045,6 +2046,7 @@ chinos
 chip
 chismes
 chispa
+chispas
 chiste
 chistes
 chistoso
@@ -2208,7 +2210,6 @@ coged
 cogelo
 cogemos
 cogen
-coger
 cogere
 cogerlo
 coges
@@ -4164,6 +4165,7 @@ enfermedades
 enfermera
 enfermeras
 enfermeria
+enfermero
 enfermo
 enfermos
 enfoque
@@ -4461,6 +4463,7 @@ escudo
 escudos
 escuela
 escuelas
+escultura
 esencia
 esencial
 esfera
@@ -5690,7 +5693,6 @@ historial
 historias
 historica
 historico
-hitler
 hizo
 hockey
 hoffman
@@ -6272,7 +6274,6 @@ joda
 jodan
 jodas
 jode
-joder
 jodete
 jodida
 jodido
@@ -8819,7 +8820,6 @@ politicas
 politico
 politicos
 poliza
-polla
 pollo
 pollos
 polly
@@ -9286,8 +9286,6 @@ pusieron
 pusimos
 pusiste
 puso
-puto
-putos
 quebrado
 queda
 quedaba
@@ -9933,6 +9931,7 @@ rodeos
 rodilla
 rodillas
 rodney
+rodrigo
 roger
 rogers
 roja
@@ -11113,6 +11112,7 @@ tina
 tinieblas
 tinta
 tinto
+tintoreria
 tios
 tipica
 tipico
@@ -11374,6 +11374,7 @@ trish
 triste
 tristes
 tristeza
+triunfar
 triunfo
 trofeo
 trompeta
@@ -11700,6 +11701,7 @@ viaje
 viajero
 viajeros
 viajes
+viajo
 vias
 vibora
 vice
@@ -11763,8 +11765,6 @@ violacion
 violaciones
 violada
 violado
-violador
-violar
 violencia
 violenta
 violento
@@ -11884,6 +11884,7 @@ votar
 voto
 votos
 voyager
+vudu
 vuela
 vuelan
 vuelo
@@ -11990,12 +11991,11 @@ zapatos
 zeus
 zoey
 zombi
+zombie
 zombis
 zona
 zonas
 zoologico
-zorra
-zorras
 zorro
 zumbido
 zumo
@@ -60324,12 +60324,9 @@ chinesta
 chinga
 chingaba
 chingad
-chingada
-chingado
 chingais
 chingan
 chingana
-chingar
 chingara
 chingare
 chingas
@@ -64209,7 +64206,6 @@ cogeis
 cogelo
 cogemos
 cogen
-coger
 cogera
 cogeran
 cogeras
@@ -75526,11 +75522,15 @@ desligo
 desligue
 deslina
 deslinad
+deslinan
 deslinar
+deslinas
 deslinda
 deslinde
 deslindo
 desline
+deslinen
+deslines
 deslino
 deslio
 deslios
@@ -75542,19 +75542,35 @@ deslizar
 deslizas
 deslizo
 desloa
+desloaba
 desload
+desloada
+desloado
+desloais
 desloan
 desloar
+desloara
+desloare
 desloas
+desloase
 desloe
+desloeis
 desloen
 desloes
 desloma
+deslomad
+desloman
+deslomar
+deslomas
 deslome
+deslomen
+deslomes
 deslomo
 desloo
 desloor
 desluce
+deslucen
+desluces
 desluci
 desmama
 desmame
@@ -86144,10 +86160,8 @@ fages
 fago
 fagoaga
 fagos
-fagot
 fagote
 fagotes
-fagots
 fagueno
 fagundes
 fagundez
@@ -88723,8 +88737,6 @@ folios
 folla
 follaba
 follad
-follada
-follado
 follais
 follaje
 follan
@@ -97192,7 +97204,6 @@ hitesh
 hiticas
 hitita
 hititas
-hitler
 hito
 hiton
 hitones
@@ -102932,7 +102943,6 @@ jodedor
 jodeis
 jodemos
 joden
-joder
 jodera
 joderan
 joderas
@@ -129670,11 +129680,9 @@ poliza
 polizas
 polizon
 poll
-polla
 pollada
 pollan
 pollard
-pollas
 pollea
 pollead
 pollean
@@ -132168,10 +132176,8 @@ putero
 puteros
 putesca
 putesco
-puto
 puton
 putones
-putos
 putrena
 putreno
 putrida
@@ -143971,7 +143977,6 @@ sexemos
 sexen
 sexenal
 sexenio
-sexes
 sexismo
 sexista
 sexma
@@ -150977,7 +150982,6 @@ tites
 titi
 titiana
 titiaro
-tities
 titil
 titila
 titilad
@@ -157683,12 +157687,10 @@ violaciones
 violad
 violada
 violado
-violador
 violais
 violan
 violant
 violante
-violar
 violara
 violare
 violas
@@ -161545,9 +161547,7 @@ zorollo
 zoronda
 zorondo
 zorongo
-zorra
 zorraquino
-zorras
 zorrea
 zorread
 zorrean

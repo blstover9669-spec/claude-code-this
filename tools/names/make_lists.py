@@ -11,9 +11,12 @@ name makes it fine), then ALL and how many, those (everything), both A to Z.
 Needs numpy, and the sources in one folder (see SOURCES below):
     python3 tools/names/make_lists.py FOLDER          makes the files
     python3 tools/names/make_lists.py FOLDER --try    ...and tries them out
+    python3 tools/names/make_lists.py FOLDER --lists  only the .txt files
 """
 import collections
 import csv
+import functools
+import hashlib
 import io
 import json
 import math
@@ -123,11 +126,34 @@ def load(src):
     return {"en": en, "es": es, "ru": ru, "ja": ja}, fr, bad
 
 
+# bad words with an ending, that the lists of bad words don't have (only their
+# marks: they aren't written down here), and one no word may have in it
+RUDE = set((
+    "093b7636b2 098212b98c 0d73e6b338 158869a973 17bde8b406 1db64d8c4b 1e3466f696 2189c0ed71 235e285376 295a73716a 39c57d07ad 3bebd22d8c "
+    "3dc769bb32 3e8716c272 3f8c49ce28 4256ab1c1e 44cc5f9768 45cd3e1bb4 460325ce64 480d2a51ce 4d99251b72 4e96473a56 5178358a5a 528d1fade6 "
+    "58165508c6 614e50a481 63bd9333b1 652ba5ce3d 693ee9961b 6ada028b2d 717164af49 7602c1a4a3 7bc671151c 86119140b8 886d51e97a 8a16194900 "
+    "92a9bf818e 972068c983 9e7e1870c4 9ff6fa40d0 a24ae3f2c6 a7a66ecc0c acefec684e affc875700 b0a73c9b5f b274470eec b3b8fad56f b81d6dc258 "
+    "bb3631d23e bd331fb1d2 bfde3a00be c1cabb6f6e c9a9203acd ca05283dee ca7fd2b4cc d681245014 dc2abe4ed2 e1bdc97638 e206090691 e5ba114641 "
+    "e9143a2903 f8533fd778 f8a40ad89e f9d0d9b18a fd70ad909b "
+).split())
+RUDE_PART = "038c9ccdd2"
+
+
+@functools.lru_cache(None)
+def mark(x):
+    return hashlib.sha256(x.encode()).hexdigest()[:10]
+
+
+def rude(w):
+    return mark(w) in RUDE or any(mark(w[i:i + 4]) == RUDE_PART for i in range(len(w) - 3))
+
+
 def clean(words, bad):
-    long_bad = [b for b in bad if len(b) >= 4]
+    long_bad = re.compile("|".join(sorted(b for b in bad if len(b) >= 4)))
+    vowel = re.compile("[aeiouy]")
     out = {}
     for w in words:
-        if 3 <= len(w) <= LONGEST and w.isascii() and w.isalpha() and w not in out and w not in bad and re.search("[aeiouy]", w) and not any(b in w for b in long_bad):
+        if 3 <= len(w) <= LONGEST and w.isascii() and w.isalpha() and w not in out and w not in bad and vowel.search(w) and not long_bad.search(w):
             out[w] = True
     return list(out)
 
@@ -250,6 +276,13 @@ def keys_in_a_row(s):
     return best
 
 
+def write(l, common, words):
+    body = "COMMON %d\n%s\nALL %d\n%s\n" % (len(common), "\n".join(common), len(words), "\n".join(words))
+    open(os.path.join(OUT, "names_%s.txt" % l), "w", newline="\n").write(body)
+    print("names_%s.txt: %d common, %d all" % (l, len(common), len(words)))
+    return body
+
+
 def main():
     src = sys.argv[1]
     os.makedirs(OUT, exist_ok=True)
@@ -260,24 +293,34 @@ def main():
     rnd.shuffle(nick)
     lists, common, sounds, js = {}, {}, {}, {}
     for l in ("en", "es", "ru", "ja"):
+        if "--lists" in sys.argv and [q for q in sys.argv if q in raw] and l not in sys.argv:
+            continue # (only one: --lists ru)
         names, words = raw[l]
         c = [w for w in clean(fr[l], bad) if len(w) >= 4][:COMMON]
         a = clean(names, bad)
         # (words: the shorter ones first, they're the likelier parts of a name)
         w = sorted(clean(words, bad), key=len) if l != "ja" else clean(words, bad)
         if l == "ru":
-            rnd.shuffle(a)
+            random.Random(1).shuffle(a) # (its own dice, so the pick's always the same)
             a = c + a[:80000]
-        full = list(dict.fromkeys(c + a + w))[:MOST]
-        lists[l], common[l] = sorted(full), sorted(c)
+        every = list(dict.fromkeys(c + a + w))
+        full = every[:MOST]
+        # (what's in the files: no rude ones, filled up with the next words)
+        lists[l] = sorted([x for x in every[:MOST + 2000] if not rude(x)][:MOST])
+        common[l] = sorted([x for x in clean(fr[l], bad)[:COMMON * 3] if len(x) >= 4 and not rude(x)][:COMMON])
+        if "--lists" in sys.argv:
+            # (only the .txt files; sounds.json stays as it is)
+            write(l, common[l], lists[l])
+            continue
         T = pair_table(full)
         extra = [re.sub("[^a-z]", "", x) for x in nick[:12000]] if l == "en" else []
         m, s, wt = train(full, T, [x for x in extra if len(x) >= 6], rnd)
         sounds[l] = (T, m, s, wt)
         js[l] = {"pairs": [int(round(x * 1000)) for x in T.ravel()], "m": [round(float(x), 5) for x in m], "s": [round(float(x), 5) for x in s], "w": [round(float(x), 5) for x in wt], "limit": LIMIT[l]}
-        body = "COMMON %d\n%s\nALL %d\n%s\n" % (len(common[l]), "\n".join(common[l]), len(lists[l]), "\n".join(lists[l]))
-        open(os.path.join(OUT, "names_%s.txt" % l), "w", newline="\n").write(body)
+        body = write(l, common[l], lists[l])
         print("names_%s.txt: %d (%d names, %d common words), %.2f MB, like %s" % (l, len(full), len(set(a) & set(full)), len(c), len(body) / 1e6, " ".join(rnd.sample(full, 7))))
+    if "--lists" in sys.argv:
+        return
     json.dump(js, open(os.path.join(OUT, "sounds.json"), "w"), separators=(",", ":"))
     open(os.path.join(OUT, "SOURCES.txt"), "w").write(SOURCES)
     if "--try" in sys.argv:
