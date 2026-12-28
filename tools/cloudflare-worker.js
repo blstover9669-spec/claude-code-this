@@ -45,7 +45,9 @@
 // is an owner again (the SIGNED IN board, UNBAN), but only the owner's own
 // headsets ban. 3.0.2 (build 81): PICKLES bans too.
 
-const TITLE = "1A8E9A";
+// (4.0.0, for patch 2) the new PlayFab: everything starts empty in it. Builds up
+// to 104 use the old one, so their leaderboard and role tags are off now.
+const TITLE = "191F6D";
 const API = `https://${TITLE}.playfabapi.com/`;
 const ROLES = ["OWNER", "CO-OWNER", "MODERATOR", "DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"];
 // (3.0.0) the roles reset: passes stamped before this (seconds, internet
@@ -236,7 +238,7 @@ async function health(request, env) {
     works = r.ok;
     if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", version: "3.0.2", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
+  const out = { worker: "shroom-scramble", version: "4.0.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
   if (catalog.problem) out.catalog_problem = catalog.problem;
   return json(out);
 }
@@ -318,7 +320,7 @@ async function role(request, env) {
     if (!body) return json({ ok: false, problem: "that role's stamp doesn't check out" }, 403);
     tag = body.role === "CUSTOM" ? "CUSTOM-" + clean(body.name) : body.role;
   }
-  // only that role's tag on them ("title.1A8E9A.MODERATOR" -> "MODERATOR")
+  // only that role's tag on them ("title.191F6D.MODERATOR" -> "MODERATOR")
   const cur = await pf(env, "Server/GetPlayerTags", { PlayFabId: pfid });
   if (!cur.ok) return json({ ok: false, problem: cur.error }, 502);
   const have = (cur.data.Tags || []).map((t) => String(t).split(".").slice(2).join("."));
