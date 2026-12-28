@@ -1,0 +1,3 @@
+package java.lang;
+import java.io.*; import java.util.*;
+public final class ProcessBuilder { private List<String> c; public ProcessBuilder(String... a) { c = Arrays.asList(a); } public ProcessBuilder(List<String> a) { c = a; } public List<String> command() { return c; } public ProcessBuilder command(String... a) { c = Arrays.asList(a); return this; } public ProcessBuilder directory(File d) { return this; } public Map<String, String> environment() { return new HashMap<String, String>(); } public ProcessBuilder redirectErrorStream(boolean r) { return this; } public Process start() throws IOException { throw new IOException("Cannot run programs on SansasOS"); } }

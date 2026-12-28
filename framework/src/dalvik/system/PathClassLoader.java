@@ -1,0 +1,1 @@
+package dalvik.system; public class PathClassLoader extends BaseDexClassLoader { public PathClassLoader(String p, ClassLoader c) { super(p, null, null, c); } public PathClassLoader(String p, String l, ClassLoader c) { super(p, null, l, c); } }

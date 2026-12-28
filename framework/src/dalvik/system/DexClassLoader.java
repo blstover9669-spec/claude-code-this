@@ -1,0 +1,1 @@
+package dalvik.system; import java.io.File; public class DexClassLoader extends BaseDexClassLoader { public DexClassLoader(String p, String o, String l, ClassLoader c) { super(p, null, l, c); throw new UnsupportedOperationException("Loading extra DEX files is not supported on SansasOS"); } }

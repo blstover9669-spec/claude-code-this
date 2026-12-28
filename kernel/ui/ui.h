@@ -65,6 +65,6 @@ enum { IC_NONE, IC_SEARCH, IC_SETTINGS, IC_FOLDER, IC_HOME, IC_BACK, IC_DELETE, 
        IC_STORAGE, IC_APPS, IC_SHARE, IC_PLAY, IC_GLOBE, IC_STAR, IC_MORE, IC_COPY, IC_SUN, IC_LINK, IC_UP, IC_WIFI_OFF, IC_BATTERY, IC_NOTE, IC_UPDATE, IC_CHIP, IC_MUTE, IC_COUNT };
 void icon_at(gc_t *g, int ic, float x, float y, float size, u32 c);
 void icon_rot(gc_t *g, int ic, float cx, float cy, float size, float angle, u32 c);
-enum { TILE_GOOGLE, TILE_GAMES, TILE_NOTES, TILE_UNKNOWN, TILE_SETTINGS, TILE_FILES, TILE_SYSMENU, TILE_APK, TILE_SAPP, TILE_COUNT };
+enum { TILE_GOOGLE, TILE_GAMES, TILE_NOTES, TILE_UNKNOWN, TILE_SETTINGS, TILE_FILES, TILE_APK, TILE_SAPP, TILE_COUNT };
 void tile_draw(gc_t *g, int tile, rect_t r);              /* launcher icon */
 void warn_icon(gc_t *g, float cx, float cy, float s);     /* the <!> sign */

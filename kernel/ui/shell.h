@@ -18,7 +18,7 @@ app_t *app_open(const appdef_t *d, const char *arg);
 void   app_close(app_t *a);
 app_t *app_top(void);                                     /* NULL on the home screen */
 void   go_home(void);
-void   shell_end(int act);                                /* leave the shell: ACT_RESTART, ACT_FACTORY, ... */
+void   shell_end(int act);                                /* leave the shell: ACT_RESTART, ACT_MENU, ... */
 void   toast(const char *f, ...) PRINTF(1, 2);
 typedef void (*dlg_fn)(void *arg, int button);            /* 0 = first button, 1 = second, -1 = dismissed */
 void   dialog(const char *title, const char *msg, const char *b0, const char *b1, dlg_fn fn, void *arg);

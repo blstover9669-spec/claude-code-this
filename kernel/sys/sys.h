@@ -2,11 +2,13 @@
 #pragma once
 #include "../ui/ui.h"
 
-enum { ACT_NONE, ACT_FACTORY, ACT_DEVICE, ACT_RESTART, ACT_POWEROFF, ACT_UPDATE, ACT_CLOSE, ACT_BOOT };
+enum { ACT_NONE, ACT_FACTORY, ACT_DEVICE, ACT_RESTART, ACT_POWEROFF, ACT_UPDATE, ACT_CLOSE, ACT_BOOT, ACT_MENU };
 
-/* graphics exist only after the system check */
-bool gfx_start(void);
-void gfx_resume(void);
+/* The phone system (its files, fonts and graphics) is loaded only after the check, and thrown out again
+ * when the kernel shows one of its own screens such as the System menu. */
+bool system_load(char *why, int cap);
+void system_unload(void);
+extern bool g_app_stuck;                                                 /* an app thread refused to end: its memory must stay */
 
 /* the ten screens */
 void scr_boot(float progress, const char *status);                       /* 6: SansasOS */

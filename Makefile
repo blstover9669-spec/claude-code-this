@@ -9,6 +9,7 @@ CFLAGS  := -m32 -march=pentium4 -msse2 -mfpmath=sse -mno-sse3 -O2 -g -std=gnu11 
 SRC     := $(sort $(wildcard kernel/*/*.c))
 ASM     := $(wildcard kernel/*/*.asm)
 OBJ     := $(SRC:%.c=$B/%.o) $(ASM:%.asm=$B/%.asm.o)
+EXTRA_interp := -Wno-override-init -fno-gcse
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
 all: $(ISO)

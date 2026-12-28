@@ -198,6 +198,7 @@ int text_para(gc_t *g, font_t *f, float size, rect_t r, const char *s, int al, u
 }
 /* The interface fonts live on the OSDrive, so they exist only after the system check has passed. */
 extern int vfs_read(const char *path, void **buf, u32 *len);
+void fonts_unload(void) { font_t **slot[3] = { &F_REG, &F_BOLD, &F_MONO }; mutex_lock(&lock); cache_flush(); for (int i = 0; i < 3; i++) if (*slot[i]) { kfree((void *)(*slot[i])->d); kfree(*slot[i]); *slot[i] = NULL; } mutex_unlock(&lock); }
 bool fonts_load(void) {
     static const char *const file[3] = { "/system/fonts/ui-regular.ttf", "/system/fonts/ui-bold.ttf", "/system/fonts/mono.ttf" }; font_t **slot[3] = { &F_REG, &F_BOLD, &F_MONO };
     for (int i = 0; i < 3; i++) {

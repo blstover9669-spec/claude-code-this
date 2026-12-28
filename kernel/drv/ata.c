@@ -1,7 +1,8 @@
-/* IDE disks and CD drives (VirtualBox PIIX3/PIIX4/ICH6, QEMU PIIX), polled PIO. */
+/* IDE disks and CD drives (VirtualBox PIIX3/PIIX4/ICH6, QEMU PIIX): bus-master DMA, with PIO as fallback. */
 #include "drv.h"
 
-typedef struct { u16 io, ctl; u8 slave; bool lba48; } ata_t;
+typedef struct { u32 addr, len; } prd_t;
+typedef struct { u16 io, ctl, bm; u8 slave; bool lba48, dma; prd_t *prd; } ata_t;          /* bm: bus-master registers, 0 = none */
 
 static bool wait_st(u16 io, u8 mask, u8 want, u32 ms) {
     u32 t = now_ms();
@@ -15,6 +16,15 @@ static bool wait_st(u16 io, u8 mask, u8 want, u32 ms) {
 }
 static void sel(ata_t *a, u8 v) { outb(a->io + 6, (u8)(v | a->slave << 4)); for (int i = 0; i < 4; i++) inb(a->ctl); }
 
+/* start a transfer the drive carries out by itself; false = use PIO instead */
+static bool dma_go(ata_t *a, void *buf, u32 bytes, bool wr, u8 cmd) {
+    int n = 0; for (u32 p = (u32)buf, left = bytes; left;) { u32 k = MIN(left, 0x10000 - (p & 0xFFFF)); a->prd[n].addr = p; a->prd[n++].len = k & 0xFFFF; p += k; left -= k; }
+    a->prd[n - 1].len |= 0x80000000u; mfence();
+    outb(a->bm, 0); outl(a->bm + 4, (u32)a->prd); outb(a->bm + 2, inb(a->bm + 2) | 6); outb(a->bm, wr ? 0 : 8); outb(a->io + 7, cmd); outb(a->bm, wr ? 1 : 9);
+    u32 t = now_ms(); for (u32 i = 0; inb(a->bm + 2) & 1; i++) { if (now_ms() - t > 8000) break; if (i > 50) yield(); }
+    u8 st = inb(a->bm + 2); outb(a->bm, 0); if ((st & 3) || !wait_st(a->io, 0x88, 0, 5000) || (inb(a->io + 7) & 0x21)) { a->dma = false; kprintf("ide: DMA failed (%x), using PIO\n", st); return false; }
+    return true;
+}
 static int ata_rw(blkdev_t *d, u64 lba, u32 n, void *buf, bool wr) {
     ata_t *a = d->priv; u8 *p = buf;
     while (n) {
@@ -24,6 +34,7 @@ static int ata_rw(blkdev_t *d, u64 lba, u32 n, void *buf, bool wr) {
         if (!wait_st(a->io, 0x88, 0, 1000)) return -5;
         if (ext) { outb(a->io + 2, 0); outb(a->io + 3, (u8)(lba >> 24)); outb(a->io + 4, (u8)(lba >> 32)); outb(a->io + 5, (u8)(lba >> 40)); }
         outb(a->io + 2, (u8)k); outb(a->io + 3, (u8)lba); outb(a->io + 4, (u8)(lba >> 8)); outb(a->io + 5, (u8)(lba >> 16));
+        if (a->dma && !((u32)p & 1)) { if (!dma_go(a, p, k * 512, wr, wr ? (ext ? 0x35 : 0xCA) : (ext ? 0x25 : 0xC8))) continue; p += k * 512; lba += k; n -= k; continue; }
         outb(a->io + 7, wr ? (ext ? 0x34 : 0x30) : (ext ? 0x24 : 0x20));
         for (u32 i = 0; i < k; i++, p += 512) {
             inb(a->ctl); inb(a->ctl);
@@ -79,7 +90,7 @@ static int cd_flush(blkdev_t *d) {                                              
 }
 static void id_string(char *o, const u16 *w, int n) { int i; for (i = 0; i < n; i++) { o[2 * i] = (char)(w[i] >> 8); o[2 * i + 1] = (char)w[i]; } o[2 * n] = 0; for (i = 2 * n; i && o[i - 1] == ' '; i--) o[i - 1] = 0; }
 
-static void probe(u16 io, u16 ctl, int ch) {
+static void probe(u16 io, u16 ctl, int ch, u16 bm) {
     if (inb(io + 7) == 0xFF) return;                                                    /* floating bus */
     outb(ctl, 2);
     for (int s = 0; s < 2; s++) {
@@ -97,7 +108,7 @@ static void probe(u16 io, u16 ctl, int ch) {
         else {
             d->secsize = 512; a->lba48 = id[83] & (1 << 10);
             d->sectors = a->lba48 ? *(u64 *)(id + 100) : *(u32 *)(id + 60);
-            d->read = ata_read; d->write = ata_write; d->flush = ata_flush;
+            if (bm && (id[49] & 256)) { a->bm = bm; a->prd = kmalloc_aligned(64, 64); a->dma = a->prd != NULL; } d->read = ata_read; d->write = ata_write; d->flush = ata_flush;
             if (!d->sectors) { kfree(a); kfree(d); continue; }
         }
         blk_add(d);
@@ -107,9 +118,9 @@ void ata_init(void) {
     int ch = 0; pci_t *p;
     for (int i = 0; (p = pci_class(1, 1, i)); i++) {
         pci_enable(p);
-        bool n0 = (p->prog & 1) && (p->bar[0] & ~3u), n1 = (p->prog & 4) && (p->bar[2] & ~3u);
-        probe(n0 ? p->bar[0] & 0xFFFC : 0x1F0, n0 ? (p->bar[1] & 0xFFFC) + 2 : 0x3F6, ch++);
-        probe(n1 ? p->bar[2] & 0xFFFC : 0x170, n1 ? (p->bar[3] & 0xFFFC) + 2 : 0x376, ch++);
+        u16 bm = (p->prog & 0x80) && (p->bar[4] & 1) ? p->bar[4] & 0xFFF0 : 0; bool n0 = (p->prog & 1) && (p->bar[0] & ~3u), n1 = (p->prog & 4) && (p->bar[2] & ~3u);
+        probe(n0 ? p->bar[0] & 0xFFFC : 0x1F0, n0 ? (p->bar[1] & 0xFFFC) + 2 : 0x3F6, ch++, bm);
+        probe(n1 ? p->bar[2] & 0xFFFC : 0x170, n1 ? (p->bar[3] & 0xFFFC) + 2 : 0x376, ch++, bm ? bm + 8 : 0);
     }
 }
 

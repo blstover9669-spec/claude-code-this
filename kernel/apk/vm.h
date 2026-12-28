@@ -22,17 +22,18 @@ struct jclass {
 enum { CS_LINKED, CS_INITING, CS_READY, CS_ERROR };
 typedef struct frame { struct frame *prev; jmethod *m; const u16 *pc; u32 *v; bool entry; } frame_t;
 struct jthread {
-    jvm *vm; jthread *next; jobj *obj, *exc; u32 ret[2]; frame_t *fp; u32 *stk, *stk_end; thread_t *kt; u8 *c_hi; void *c_sp; int budget, depth; bool interrupted, daemon, parked, permit, ended, in_vm; u32 id; jobj *wait_obj; char tname[24];
+    jvm *vm; jthread *next; jobj *obj, *exc; u32 ret[2]; frame_t *fp; u32 *stk, *stk_end; thread_t *kt; u8 *c_hi; void *c_sp; int budget, depth; bool interrupted, daemon, parked, permit, ended, in_vm; u32 id; jobj *wait_obj; jmethod *nm; int nest; char tname[24];                /* nm: method whose native code runs */
 };
 struct dex { const u8 *d; u32 len; const u32 *sid, *tid; const u32 *pid; const u32 *fid, *mid; const u32 *cdef; u32 ns, nt, np, nf, nm, nc; const char **sym, **sig; jobj **str; jclass **cls; jmethod **meth; jfield **fld; int *hash; u32 hmask; bool app; dex_t *next; };
 typedef struct { const char *cls, *name; nat_t fn; } natdef_j;                            /* name may carry a signature: "wait(JI)V" */
 
+struct blk; struct big;
 struct jvm {
     mutex_t gil; volatile int want; dex_t *dex[8]; int ndex; const char **symt; u32 symn, symcap; jclass **ct; u32 ctn, ctcap; jclass *all;
     jclass *c_Object, *c_Class, *c_String, *c_chars, *c_bytes, *c_ints, *c_objs, *c_strs, *c_Throwable, *prims[9];
     jthread *threads; u32 nthread; void *surf; void *app; volatile bool *stop; char fatal[400]; bool dying;
     /* heap */
-    u8 **chunks; int nchunk; struct blk *blkmap[65536]; struct blk *part[80]; struct big { struct big *next; u32 size; u8 mark; } *bigs, **bigh; u32 nbig, bigcap; u32 used, limit, gc_at, gcs; jobj **ms; int nms, capms; jobj *reflist[1]; jobj **refq; int nrefq, caprefq;
+    u8 **chunks; int nchunk; struct blk *blkmap[65536], *part[80]; struct big *bigs, **bigh; jobj **weak; int nweak, capweak; u32 nbig, bigcap; u32 used, limit, gc_at, gcs; jobj **ms; int nms, capms; jobj **refq; int nrefq, caprefq;
     jobj **fin; int nfin, capfin; jobj **finq; int nfinq, capfinq; jobj **istr; u32 nistr, capistr; jobj **pins; int npins, cappins; jmon *mfree; jclass *c_Reference; int ref_slot, refq_slot;
     /* files, handles and graphics objects owned by native code */
     void *res, *os; u32 t0;

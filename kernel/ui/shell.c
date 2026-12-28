@@ -190,8 +190,8 @@ static void draw_home(void) {
     }
     ui_scroll_end(&home_sc, v, c, y + (int)home_sc.y - SB);
     /* dock */
-    int dy = U.H - NB - dock_h; gfx_rrect(&U.g, R(x, dy + 2, w, dock_h - 10), 28, 0x46FFFFFF); static const struct { int t; const char *n; } dk[4] = { { TILE_FILES, "Storage" }, { TILE_SETTINGS, "Settings" }, { TILE_SYSMENU, "System menu" }, { TILE_GOOGLE, "" } };
-    int cw = w / 3; for (int i = 0; i < 3; i++) { rect_t q = R(x + i * cw, dy + 2, cw, dock_h - 10); u32 id = ID(50 + i); bool hit = ui_hit(id, q); int s = ui_held(id) ? 42 : 46; tile_draw(&U.g, dk[i].t, R(q.x + (cw - s) / 2, q.y + 9 + (46 - s) / 2, s, s)); text_box(&U.g, F_REG, 12, R(q.x, q.y + 57, cw, 18), dk[i].n, TA_CENTER, 0xFFFFFFFF); if (hit) { if (i == 0) app_open(&APP_FILES, NULL); else if (i == 1) app_open(&APP_SETTINGS, NULL); else shell_end(-1); } }
+    int dy = U.H - NB - dock_h; gfx_rrect(&U.g, R(x, dy + 2, w, dock_h - 10), 28, 0x46FFFFFF); static const struct { int t; const char *n; } dk[2] = { { TILE_FILES, "Storage" }, { TILE_SETTINGS, "Settings" } };
+    int cw = w / 2; for (int i = 0; i < 2; i++) { rect_t q = R(x + i * cw, dy + 2, cw, dock_h - 10); u32 id = ID(50 + i); bool hit = ui_hit(id, q); int s = ui_held(id) ? 42 : 46; tile_draw(&U.g, dk[i].t, R(q.x + (cw - s) / 2, q.y + 9 + (46 - s) / 2, s, s)); text_box(&U.g, F_REG, 12, R(q.x, q.y + 57, cw, 18), dk[i].n, TA_CENTER, 0xFFFFFFFF); if (hit) app_open(i ? &APP_SETTINGS : &APP_FILES, NULL); }
 }
 
 /* ---- recent apps ---- */
@@ -218,8 +218,8 @@ static void draw_recents(void) {
 }
 
 /* ---- quick settings ---- */
-static void power_menu(void *a, int i) { if (i == 0) shell_end(ACT_POWEROFF); else if (i == 1) shell_end(ACT_RESTART); else shell_end(-1); }
-void show_power_menu(void) { static const char *const it[] = { "Power off", "Restart", "System menu" }; sheet("Power", it, 3, power_menu, NULL); }
+static void power_menu(void *a, int i) { shell_end(i == 0 ? ACT_POWEROFF : ACT_RESTART); }
+void show_power_menu(void) { static const char *const it[] = { "Power off", "Restart" }; sheet("Power", it, 2, power_menu, NULL); }
 static void draw_shade(void) {
     if (!shade && shade_t <= 0) return;
     float goal = shade ? 1 : 0; if (shade_t != goal) { shade_t += CLAMP(goal - shade_t, -U.dt * 7 - 0.02f, U.dt * 7 + 0.02f); U.anim = true; }
@@ -272,7 +272,7 @@ int shell_run(void) {
         bool due = ui_wait(500); datetime_t t; rtc_now(&t); if (!due && t.min == minute) continue;
         minute = t.min; ui_begin();
         for (int i = 0; i < U.nkeys; i++) if (!(U.keys[i].mods & 0x80) && U.keys[i].ch >= 32) U.touch_kb = false;                /* typing on the real keyboard hides the soft one */
-        if (ui_key(KEY_F(2))) shell_end(-1);
+        if (ui_key(KEY_F(2)) || (key_down(KEY_POWER) && key_down(KEY_VOLUP))) shell_end(ACT_MENU);       /* the kernel takes over */
         if (!nd) { if (ui_key(KEY_SUPER) || ui_key(KEY_F(3))) go_home(); if (ui_key(KEY_F(4))) { if (app_top()) snap(app_top()); recents = !recents; focus_change(); } if (ui_key(KEY_POWER)) show_power_menu(); if (ui_key(KEY_ESC)) back(); }
         make_wall(); int kb = kb_h(); app_t *a = app_top(); bool modal = nd > 0 || shade || shade_t > 0.01f; bool kbtouch = kb && U.my > U.H - NB - kb && (U.down || U.released) && U.py > U.H - NB - kb;
         bool light = true, tran = transition();
@@ -289,7 +289,6 @@ int shell_run(void) {
         draw_toast(); ui_end();
         if (U.pressed && U.last_focus && U.focus == U.last_focus && !kb) U.touch_kb = true;
         reap_apps();
-        if (end_act == -1) { end_act = 0; int act = scr_system_menu(); gfx_resume(); if (act != ACT_CLOSE) end_act = act; }
         if (end_act) { int act = end_act; close_all(); sleep_ms(120); return act; }
     }
 }

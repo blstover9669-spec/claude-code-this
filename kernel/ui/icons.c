@@ -73,7 +73,7 @@ void tile_draw(gc_t *g, int t, rect_t r) {
     static const struct { u32 a, b; int ic; } st[TILE_COUNT] = {
         [TILE_GOOGLE] = { 0xFFFFFFFF, 0xFFE8EDFA, 0 }, [TILE_GAMES] = { 0xFF8B5CF6, 0xFF5B2BD9, IC_GAME }, [TILE_NOTES] = { 0xFFFFCB45, 0xFFF59E0B, IC_NOTE },
         [TILE_UNKNOWN] = { 0xFFFF7A59, 0xFFDC3A3A, IC_DOWNLOAD }, [TILE_SETTINGS] = { 0xFF7D8AA5, 0xFF4A5570, IC_SETTINGS }, [TILE_FILES] = { 0xFF38BDF8, 0xFF1478D4, IC_FOLDER },
-        [TILE_SYSMENU] = { 0xFF2B3048, 0xFF141726, IC_CHIP }, [TILE_APK] = { 0xFF4ADE80, 0xFF16A34A, IC_ANDROID }, [TILE_SAPP] = { 0xFF22D3C5, 0xFF0E8F9E, IC_CODE } };
+        [TILE_APK] = { 0xFF4ADE80, 0xFF16A34A, IC_ANDROID }, [TILE_SAPP] = { 0xFF22D3C5, 0xFF0E8F9E, IC_CODE } };
     if (t < 0 || t >= TILE_COUNT) return;
     float rad = r.w * 0.26f; gfx_rrect_grad(g, r, rad, st[t].a, st[t].b);
     if (t == TILE_GOOGLE) {                                                             /* a "G" under a magnifier ring, drawn for SansasOS */

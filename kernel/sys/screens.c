@@ -11,7 +11,6 @@
 #define YEL   0xFFC21A
 #define RED   0xFF5050
 enum { K_NONE, K_UP, K_DOWN, K_OK, K_BACK, K_MENU };
-static bool raw_on;                                                                     /* the raw screen is showing */
 
 static int raw_key(void) {                                                              /* waits for a button */
     for (;;) {
@@ -21,7 +20,7 @@ static int raw_key(void) {                                                      
         ev_wait(50);
     }
 }
-static void raw_begin(void) { event_t e; while (ev_pop(&e)) {} raw_on = true; raw_clear(); }
+static void raw_begin(void) { event_t e; while (ev_pop(&e)) {} raw_clear(); }
 static void raw_hint(const char *s) { raw_text(24, g_vid.ch - 40, 1, GREY, s); }
 /* rows of plain text; the chosen one is inverted. Returns the row, or -1 for back */
 static int raw_menu(void (*draw)(void), const char *const *label, int n, int y) {
@@ -84,13 +83,20 @@ static void draw_updating(float t, float prog) {
     ui_progress(R(U.W / 2 - 140, U.H * 72 / 100, 280, 12), prog, 0x33FFFFFF, 0xFFFFFFFF); text_box(&U.g, F_REG, 18, R(20, U.H * 76 / 100, U.W - 40, 28), "updating operating system", TA_CENTER, 0xFFFFFFFF);
 }
 
-/* Smooth graphics: only possible once the OSDrive has passed its check, because the fonts are on it. */
-bool gfx_start(void) {
-    if (!g_os.sys || !fonts_load()) { kprintf("graphics: no fonts, the system is not loaded\n"); return false; }
-    if (!U.scr) ui_init(480, 800);
-    raw_on = false; U.dirty = true; return true;
+/* ---- loading and unloading the phone system ---- */
+bool g_app_stuck;
+bool system_load(char *why, int cap) {
+    u32 t0 = now_ms(); if (!osd_verify(NULL, why, cap)) return false;
+    kprintf("boot: %d system files checked in %u ms\n", g_os.sys->nn, now_ms() - t0);
+    if (!fonts_load()) { strlcpy(why, "the system fonts are missing", cap); return false; }
+    if (!U.scr) ui_init(g_vid.cw, g_vid.ch);
+    U.dirty = true; return true;
 }
-void gfx_resume(void) { raw_on = false; ui_flush_input(); U.dirty = true; }             /* back to the phone after a raw screen */
+void system_unload(void) {
+    if (g_app_stuck || !U.scr) return;
+    fonts_unload(); bmp_free(U.scr); U.scr = NULL; sfs_unmount(g_os.sys); sfs_unmount(g_os.data); g_os.sys = g_os.data = NULL;
+    kprintf("kernel: phone system unloaded, %u MB free\n", kmem_free() >> 20);
+}
 
 /* ---- unloaded screens ---- */
 static const char *g_why;
@@ -132,7 +138,7 @@ int scr_no_drive(void) {
 /* ---- Image test: previews of every picture and screen, including the ones that cannot happen here ---- */
 void image_test(void) {
     static const struct { const char *n; void (*raw)(void); int gfx; } it[] = { { "FactoryResetScreen", NULL, 0 }, { "updating operating system", NULL, 1 }, { "booting", NULL, 2 }, { "DeviceCorrupt", d_corrupt, 0 }, { "BrickedDeathScreen", d_bricked, 0 }, { "unverified OS", d_unverified, 0 }, { "device locked", d_locked, 0 }, { "Cannot find OSDrive", d_no_drive, 0 }, { "device reset", d_log, 0 }, { "SystemMenu", d_menu, 0 }, { "colours", NULL, 3 } };
-    const int N = ARRAY_LEN(it); kprintf("screen: Image test\n"); bool smooth = F_REG && U.scr; g_why = NULL;
+    const int N = ARRAY_LEN(it); kprintf("screen: Image test\n"); char no[80]; bool smooth = g_os.dev && system_load(no, sizeof no); g_why = NULL;       /* three of the pictures need the system */
     for (int i = 0; i < N;) {
         char b[80]; snprintf(b, sizeof b, "Image test %d/%d  %s  Enter: next  Esc: close", i + 1, N, it[i].n); int k = K_NONE; kprintf("image test: %s\n", it[i].n);
         if (it[i].raw) { raw_begin(); it[i].raw(); static const char *const c2[] = { "Device reset(recommended)", "restart" }, *const m4[] = { "Close", "Factory reset", "Device reset", "Image test" }; for (int q = 0; q < 2 && it[i].raw == d_corrupt; q++) raw_text(24, 304 + q * 44, 2, WHITE, c2[q]); for (int q = 0; q < 4 && it[i].raw == d_menu; q++) raw_text(24, 194 + q * 44, 2, WHITE, m4[q]); raw_fill(0, g_vid.ch - 24, g_vid.cw, 24, 0x202020); raw_text(4, g_vid.ch - 20, 1, GREY, b); do k = raw_key(); while (k == K_NONE); }
@@ -150,6 +156,7 @@ void image_test(void) {
         if (k == K_BACK || k == K_MENU) break;
         if (k == K_UP) i = MAX(i - 1, 0); else i++;
     }
+    if (smooth) system_unload();
 }
 
 /* ---- graphics screens ---- */
@@ -168,7 +175,12 @@ static int run_job(void (*fn)(void *), bool update, u32 min_ms) {
         sleep_ms(15);
     }
 }
-int do_factory_reset(void) { kprintf("screen: FactoryResetScreen\n"); int r = run_job(job_wipe, false, 3500); kprintf("factory reset: %s\n", err_text(r)); return r; }
+int do_factory_reset(void) {
+    kprintf("screen: FactoryResetScreen\n"); int r;
+    if (F_REG && U.scr) r = run_job(job_wipe, false, 3500);
+    else { raw_begin(); raw_fill(0, 0, g_vid.cw, g_vid.ch, 0x1557D6); raw_text(184, 200, 2, WHITE, "Erasing"); raw_text(128, g_vid.ch - 160, 1, WHITE, "Do not power off your device"); r = osd_wipe_data(NULL); }     /* system not loadable: no picture */
+    kprintf("factory reset: %s\n", err_text(r)); return r;
+}
 int do_update(void) { kprintf("screen: updating operating system\n"); int r = run_job(job_upd, true, 4500); kprintf("update: %s\n", err_text(r)); return r; }
 int do_device_reset(void) {
     bool foreign; blkdev_t *d = osd_pick_target(&foreign);

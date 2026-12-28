@@ -1,0 +1,3 @@
+package libcore.icu;
+import java.util.*;
+public final class TimeZoneNames { public static final int OLSON_NAME = 0, LONG_NAME = 1, SHORT_NAME = 2, LONG_NAME_DST = 3, SHORT_NAME_DST = 4, NAME_COUNT = 5; public static String getDisplayName(String[][] z, String id, boolean d, int s) { return "GMT"; } public static String[][] getZoneStrings(Locale l) { return new String[][] { { "GMT", "Greenwich Mean Time", "GMT", "Greenwich Mean Time", "GMT" } }; } public static String[] forLocale(Locale l) { return new String[] { "GMT" }; } public static String getExemplarLocation(String l, String t) { return t; } }

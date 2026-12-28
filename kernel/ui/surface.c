@@ -29,7 +29,7 @@ static void run_close(app_t *a) {
     if (s) {                                                                            /* ask, then insist */
         s->quit = true; if (s->th) s->th->kill = true; if (s->stop) s->stop(s);
         wake(&s->q); u32 t = now_ms(); while (!s->dead && now_ms() - t < 3000) sleep_ms(2);
-        if (s->dead) { bmp_free(s->front); bmp_free(s->back); kfree(s); } else kprintf("app %s did not stop\n", r->p.id);
+        if (s->dead) { bmp_free(s->front); bmp_free(s->back); kfree(s); } else { g_app_stuck = true; kprintf("app %s did not stop\n", r->p.id); }
     }
     bmp_free(a->icon); a->icon = NULL; kfree(r);
 }
