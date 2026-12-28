@@ -13,6 +13,7 @@ Needs numpy, and the sources in one folder (see SOURCES below):
     python3 tools/names/make_lists.py FOLDER --try    ...and tries them out
     python3 tools/names/make_lists.py FOLDER --lists  only the .txt files
 """
+import codecs
 import collections
 import csv
 import functools
@@ -126,17 +127,11 @@ def load(src):
     return {"en": en, "es": es, "ru": ru, "ja": ja}, fr, bad
 
 
-# bad words with an ending, that the lists of bad words don't have (only their
-# marks: they aren't written down here), and one no word may have in it
-RUDE = set((
-    "093b7636b2 098212b98c 0d73e6b338 158869a973 17bde8b406 1db64d8c4b 1e3466f696 2189c0ed71 235e285376 295a73716a 39c57d07ad 3bebd22d8c "
-    "3dc769bb32 3e8716c272 3f8c49ce28 4256ab1c1e 44cc5f9768 45cd3e1bb4 460325ce64 480d2a51ce 4d99251b72 4e96473a56 5178358a5a 528d1fade6 "
-    "58165508c6 614e50a481 63bd9333b1 652ba5ce3d 693ee9961b 6ada028b2d 717164af49 7602c1a4a3 7bc671151c 86119140b8 886d51e97a 8a16194900 "
-    "92a9bf818e 972068c983 9e7e1870c4 9ff6fa40d0 a24ae3f2c6 a7a66ecc0c acefec684e affc875700 b0a73c9b5f b274470eec b3b8fad56f b81d6dc258 "
-    "bb3631d23e bd331fb1d2 bfde3a00be c1cabb6f6e c9a9203acd ca05283dee ca7fd2b4cc d681245014 dc2abe4ed2 e1bdc97638 e206090691 e5ba114641 "
-    "e9143a2903 f8533fd778 f8a40ad89e f9d0d9b18a fd70ad909b "
-).split())
-RUDE_PART = "038c9ccdd2"
+# What's rude and doesn't belong in a file for everyone: rude_marks.txt has the
+# marks (not the words) of what big lists of bad words in all four languages
+# have, rude_roots.txt the word roots (letters moved by 13, so nobody reads
+# them by accident): "* " in every language, "ru " only in Russian ...
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 @functools.lru_cache(None)
@@ -144,8 +139,15 @@ def mark(x):
     return hashlib.sha256(x.encode()).hexdigest()[:10]
 
 
-def rude(w):
-    return mark(w) in RUDE or any(mark(w[i:i + 4]) == RUDE_PART for i in range(len(w) - 3))
+@functools.lru_cache(None)
+def rude_rules(l):
+    q = [x.split(" ", 1) for x in open(os.path.join(HERE, "rude_roots.txt")).read().strip().split("\n")]
+    return frozenset(open(os.path.join(HERE, "rude_marks.txt")).read().split()), re.compile("|".join(codecs.decode(p, "rot13") for k, p in q if k in ("*", l)))
+
+
+def rude(w, l):
+    marks, roots = rude_rules(l)
+    return mark(w) in marks or roots.search(w) is not None
 
 
 def clean(words, bad):
@@ -306,8 +308,8 @@ def main():
         every = list(dict.fromkeys(c + a + w))
         full = every[:MOST]
         # (what's in the files: no rude ones, filled up with the next words)
-        lists[l] = sorted([x for x in every[:MOST + 2000] if not rude(x)][:MOST])
-        common[l] = sorted([x for x in clean(fr[l], bad)[:COMMON * 3] if len(x) >= 4 and not rude(x)][:COMMON])
+        lists[l] = sorted([x for x in every[:MOST + 9000] if not rude(x, l)][:MOST])
+        common[l] = sorted([x for x in clean(fr[l], bad)[:COMMON * 3] if len(x) >= 4 and not rude(x, l)][:COMMON])
         if "--lists" in sys.argv:
             # (only the .txt files; sounds.json stays as it is)
             write(l, common[l], lists[l])

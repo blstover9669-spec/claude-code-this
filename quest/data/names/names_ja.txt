@@ -89,7 +89,6 @@ anan
 anchihiro
 anchipatan
 anchiuirusu
-anda
 andeddo
 anhasaei
 animeito
@@ -146,6 +145,7 @@ asshiria
 aterui
 atonomatsuri
 atozuke
+atsuhime
 attara
 atteru
 auau
@@ -216,8 +216,6 @@ bakagero
 bakarashuu
 bakari
 bakarizumu
-bakashi
-bakayaro
 bake
 baken
 bakere
@@ -257,7 +255,6 @@ bamingamu
 bamiyan
 bamonto
 bamyuda
-banana
 banare
 banashi
 banban
@@ -582,7 +579,6 @@ bokaru
 bokase
 bokashi
 bokasu
-boke
 boken
 bokin
 bokkusu
@@ -703,7 +699,6 @@ buatsuki
 buatsuku
 buban
 bubun
-bucha
 buchaiku
 buchi
 buchiage
@@ -781,6 +776,7 @@ bunkanohi
 bunkasha
 bunkatsu
 bunkazai
+bunkei
 bunken
 bunki
 bunko
@@ -885,7 +881,6 @@ buruzu
 burya
 buryusseru
 busa
-busaiku
 buse
 busha
 bushi
@@ -964,19 +959,20 @@ chiharajunia
 chihayafuru
 chiisaihou
 chikkun
+chinchira
 chingisuhan
 chingu
 chinopan
 chiputorikku
 chirochiro
 chocchi
-chocho
 choito
 choka
 chokingu
 chokon
 chokora
 choppa
+choron
 choruru
 chosa
 chosan
@@ -1353,7 +1349,6 @@ fukatsu
 fukaya
 fukazawa
 fuke
-fuken
 fukere
 fukeru
 fukerya
@@ -1380,7 +1375,6 @@ fukikomi
 fukikomo
 fukikomu
 fukikon
-fukin
 fukinuke
 fukinukero
 fukinukeru
@@ -1407,9 +1401,7 @@ fukitsuke
 fukitsukere
 fukitsukeru
 fukkatsu
-fukken
 fukki
-fukkin
 fukkingu
 fukkoku
 fukkou
@@ -1947,6 +1939,7 @@ fuukin
 fuuko
 fuumi
 fuun
+fuunyuu
 fuuraiki
 fuuse
 fuuseyo
@@ -2097,6 +2090,7 @@ hachikousen
 hachiman
 hachimantai
 hachimanyama
+hachimitsu
 hachinin
 hachinohe
 hachiouji
@@ -2152,7 +2146,6 @@ hagayu
 hagayui
 hagayuka
 hagayuu
-hage
 hagema
 hagemasa
 hagemase
@@ -2275,7 +2268,6 @@ haitsukuba
 haiyuu
 haiyuuza
 haizoku
-haji
 hajii
 hajika
 hajikami
@@ -2340,6 +2332,7 @@ hakareyo
 hakari
 hakaro
 hakaru
+hakarya
 hakase
 hakata
 hakatawan
@@ -2392,6 +2385,7 @@ hakon
 hakone
 hakoneyama
 hakoneyumoto
+hakozakiguu
 haku
 hakuba
 hakubisen
@@ -2565,6 +2559,7 @@ handokurimu
 handomeido
 handomikisa
 handoru
+handotaoru
 handoutai
 hane
 haneaga
@@ -2706,7 +2701,6 @@ harau
 harawa
 harawasa
 hare
-haremu
 haren
 harere
 harero
@@ -2793,6 +2787,7 @@ hasaman
 hasamare
 hasamaru
 hasame
+hasameyo
 hasami
 hasamikoma
 hasamikome
@@ -2999,6 +2994,7 @@ hayameru
 hayamerya
 hayameyo
 hayami
+hayamizu
 hayan
 hayara
 hayaraso
@@ -3182,7 +3178,6 @@ henzu
 henzure
 heon
 hepuban
-hera
 herahera
 herakurosu
 herasa
@@ -3404,6 +3399,7 @@ hikikon
 hikimodosa
 hikimodoshi
 hikimodoso
+hikimodosu
 hikinobasa
 hikinobashi
 hikinobaso
@@ -3486,6 +3482,7 @@ hikiukeru
 hikiukerya
 hikiukeyo
 hikiwake
+hikiwakere
 hikiwatasa
 hikiwatase
 hikiwatashi
@@ -3969,7 +3966,6 @@ hoan
 hobbusu
 hobbuzu
 hobitto
-hobo
 hochimin
 hodo
 hodochikai
@@ -4129,6 +4125,7 @@ honbu
 honbun
 honchou
 honda
+hondai
 hondara
 hondate
 honde
@@ -4152,6 +4149,7 @@ honma
 honmachi
 honmani
 honmaru
+honmonji
 honmono
 honmyou
 honne
@@ -4199,7 +4197,6 @@ hora
 horahora
 horanchiaki
 horando
-hore
 horei
 horekon
 horen
@@ -4207,7 +4204,6 @@ horero
 horeru
 horerya
 horeyo
-hori
 horidasa
 horidashi
 horidaso
@@ -4382,6 +4378,7 @@ houji
 houjin
 houjiro
 houjiru
+houjiyo
 houjou
 houjousouun
 houjun
@@ -4448,6 +4445,7 @@ hoyuu
 hozai
 hozake
 hozaku
+hozakya
 hozen
 hozon
 hozugawa
@@ -4461,6 +4459,7 @@ hyokkori
 hyonna
 hyou
 hyouban
+hyoudou
 hyoue
 hyougen
 hyougo
@@ -4822,14 +4821,7 @@ kuroyasha
 kurumon
 kururin
 kurutto
-kusobaka
-kusodasa
-kusogaki
-kusojijii
 kusokuso
-kusottare
-kusowaro
-kusoyarou
 kussun
 kuuneru
 kyacchi
@@ -4890,6 +4882,7 @@ macha
 machan
 machi
 machiawase
+machiawasen
 machiawaseyo
 machibuse
 machibuseyo
@@ -4944,6 +4937,7 @@ mado
 madoe
 madoguchi
 madoka
+madokku
 madoo
 madorasu
 madori
@@ -4970,7 +4964,6 @@ maerya
 maeta
 maeyo
 mafi
-mafia
 mafura
 maga
 magae
@@ -5251,7 +5244,6 @@ mamirerya
 mamireyo
 mamiya
 mamo
-mamon
 mamonaku
 mamora
 mamore
@@ -5341,7 +5333,6 @@ manugareyo
 manukare
 manukareru
 manukareyo
-manuke
 manyuaru
 manze
 manzento
@@ -5353,7 +5344,6 @@ maou
 mappingu
 mappu
 mappuru
-mara
 maradona
 maraia
 marakeshu
@@ -5932,6 +5922,7 @@ mekuru
 mekurumeku
 mekurya
 mekya
+memagurushi
 memagurushii
 memai
 memanbetsu
@@ -6104,8 +6095,8 @@ miawase
 miawasen
 miawaseru
 miawaseyo
+mibae
 mibu
-mibun
 micchaku
 miccheru
 micchi
@@ -6649,8 +6640,10 @@ mitoyo
 mitsu
 mitsubishi
 mitsuboshi
+mitsuda
 mitsudo
 mitsuge
+mitsugeyo
 mitsugo
 mitsuhashi
 mitsuhide
@@ -6742,6 +6735,7 @@ miyabi
 miyabun
 miyabura
 miyabure
+miyaburo
 miyaburu
 miyafuru
 miyagawa
@@ -6829,7 +6823,6 @@ mobairu
 mobara
 mobiru
 moburogu
-mocha
 mochi
 mochiaga
 mochiagari
@@ -6849,7 +6842,9 @@ mochiarukeyo
 mochiaruki
 mochiaruko
 mochiaruku
+mochiarukya
 mochiawase
+mochiawaseru
 mochidasa
 mochidase
 mochidasha
@@ -6974,6 +6969,7 @@ mogo
 mogu
 mogumogu
 mogun
+mogura
 mogure
 moguri
 mogurikome
@@ -7102,6 +7098,7 @@ montana
 montekaruro
 montorioru
 monzen
+monzennaka
 mooka
 moppara
 mora
@@ -7153,6 +7150,7 @@ morikomi
 morikomo
 morikomu
 morikon
+morikubo
 morimachi
 morimori
 morimoto
@@ -7238,6 +7236,7 @@ motatsui
 motatsuka
 motatsuki
 motatsuku
+motatsukya
 mote
 motegi
 motehayasa
@@ -7277,6 +7276,7 @@ motomo
 motomoto
 motomu
 motonari
+motonobu
 motoo
 motorora
 motosu
@@ -7340,6 +7340,7 @@ moushiagere
 moushiageru
 moushiageyo
 moushide
+moushiden
 moushidere
 moushidero
 moushideru
@@ -7399,7 +7400,6 @@ muchakucha
 muchi
 muchiuchi
 muchuu
-mudo
 muen
 mugai
 mugee
@@ -7652,7 +7652,6 @@ naboru
 nabun
 nacchan
 nachi
-nachisu
 nachuraru
 nadakai
 nadakaka
@@ -8067,6 +8066,7 @@ nantomo
 nantonaku
 nantou
 nanyou
+nanzan
 nanze
 nanzeyo
 nanzo
@@ -8462,6 +8462,7 @@ nenzu
 nenzure
 nenzuru
 neparu
+nepia
 nera
 nerae
 neraen
@@ -9087,6 +9088,7 @@ nogi
 nogizaka
 noguchi
 nohara
+noiejiru
 noizu
 noji
 nojima
@@ -9389,7 +9391,6 @@ nukashi
 nukaso
 nukazuke
 nukazukya
-nuke
 nukedasa
 nukedase
 nukedasen
@@ -9710,6 +9711,7 @@ oomoi
 oonosan
 oosakakurabu
 ooshie
+opasu
 opatsu
 oputoauto
 orasu
@@ -9761,6 +9763,7 @@ otagai
 otakame
 otakiage
 otameshi
+otanomi
 otanoshimi
 otashikame
 otasuke
@@ -9847,7 +9850,6 @@ paionia
 paipu
 pairetsu
 pairotto
-pajero
 paketto
 pakka
 pakkeji
@@ -9912,12 +9914,10 @@ pasupoto
 pasuta
 pasuwado
 patagonia
-patan
 patapata
 pataya
 pati
 patio
-pato
 patona
 patorikku
 patoriotto
@@ -9943,7 +9943,6 @@ pekopeko
 penan
 penshon
 penteru
-pepa
 pere
 pereira
 peresu
@@ -10009,7 +10008,6 @@ pisuboto
 pita
 pitarabitto
 pitari
-pito
 pitsu
 pittari
 pitto
@@ -10074,7 +10072,6 @@ posuto
 potaburu
 potensharu
 poteto
-poto
 potoairando
 potoforio
 potorando
@@ -10416,7 +10413,6 @@ soukou
 soumen
 sounan
 sousa
-souse
 sousei
 soushi
 soushiro
@@ -10527,6 +10523,7 @@ tawamanshon
 tawarekodo
 tayorigai
 tecchan
+tefan
 teien
 teihou
 teikou
@@ -10537,6 +10534,7 @@ tenjan
 tenki
 tenkyuu
 tennou
+tennouzu
 tenpureto
 tenshoudou
 tenzen
@@ -10788,6 +10786,7 @@ yakiniku
 yakitsui
 yakitsuke
 yakitsukero
+yakitsukeru
 yakitsukeyo
 yakitsuki
 yakitsuku
@@ -11017,7 +11016,6 @@ yaritogeru
 yaritogeyo
 yaritori
 yaro
-yarou
 yaru
 yaruki
 yarusena
@@ -11215,6 +11213,7 @@ yobaware
 yobawari
 yobe
 yoben
+yobere
 yoberya
 yobeyo
 yobi
@@ -11257,7 +11256,6 @@ yobiyoserya
 yobiyoseyo
 yobo
 yobou
-yobu
 yobun
 yobya
 yocchan
@@ -11305,6 +11303,7 @@ yohou
 yoichi
 yoiimeji
 yoikurashi
+yoin
 yoinioi
 yoishirero
 yoishireru
@@ -11584,7 +11583,6 @@ youichi
 youichirou
 youiku
 youin
-youji
 youjinbuka
 youjinbukai
 youjinbukaku
@@ -11640,6 +11638,7 @@ yuasa
 yuazu
 yubi
 yubiki
+yubiko
 yubisaki
 yubisashi
 yubiwa
@@ -11717,6 +11716,7 @@ yukitodoke
 yukitodoki
 yukitsui
 yukitsuki
+yukitsuko
 yukitsuku
 yukiwa
 yukiwatara
@@ -11757,6 +11757,7 @@ yunibasu
 yunibodi
 yuniboru
 yunichamu
+yunichika
 yunifa
 yunifomu
 yunifuremu
@@ -11951,7 +11952,6 @@ yuuta
 yuutai
 yuutarou
 yuuutsu
-yuuwaku
 yuuya
 yuuyo
 yuuyou
@@ -12056,7 +12056,6 @@ abansutairu
 abantaitoru
 abante
 abanti
-abanto
 abaoaku
 abaranchi
 abaranshe
@@ -12079,7 +12078,6 @@ abatara
 abataru
 abataseputo
 abautotaimu
-abazure
 abbasu
 abebokujou
 abechan
@@ -14245,7 +14243,6 @@ anchobibata
 anchobifire
 anchobisosu
 anchoko
-anda
 andaama
 andaba
 andabasuto
@@ -16540,6 +16537,7 @@ atohoru
 atohoteru
 atohyougen
 atoibento
+atoinsatsu
 atojouhou
 atokado
 atokankaku
@@ -17209,6 +17207,7 @@ badodoggu
 badodokku
 badofida
 badofumiya
+badogiru
 badohausu
 badoiku
 badokabingu
@@ -17250,6 +17249,7 @@ bafarozu
 bafen
 bafetto
 baffa
+baffaandaran
 baffaanpu
 baffamemori
 baffaobafuro
@@ -17363,6 +17363,7 @@ bahamutoepon
 bahan
 baharata
 baharen
+bahaurra
 bahha
 bahharahha
 bahitsu
@@ -17647,7 +17648,6 @@ baisusawa
 baisutanda
 baisutoneru
 baisuu
-baita
 baitai
 baitaku
 baitamikkusu
@@ -17794,17 +17794,11 @@ bakasen
 bakasere
 bakaseru
 bakaseyo
-bakasha
-bakashi
 bakaso
 bakasu
-bakatare
-bakatarou
 bakatesu
 bakau
 bakauyo
-bakayaro
-bakayarou
 bakayoubunka
 bakazu
 bake
@@ -18132,6 +18126,7 @@ bakyumufomu
 bakyumugeji
 bakyumuhosu
 bakyumuka
+bakyumumeta
 bakyumuponpu
 bakyumusensa
 bakyun
@@ -18189,7 +18184,6 @@ banaka
 banakurikku
 banakyura
 banamu
-banana
 bananaboto
 bananachippu
 bananafisshu
@@ -18813,6 +18807,7 @@ baraseiun
 barasensou
 barasha
 barashi
+barashin
 barashinden
 barasi
 baraso
@@ -19392,6 +19387,7 @@ basusentamae
 basusoruto
 basusutoppu
 basuta
+basutabimu
 basutado
 basutadosodo
 basutai
@@ -20379,6 +20375,7 @@ benran
 benrei
 benri
 benriakku
+benrina
 benromakku
 benron
 bensai
@@ -21216,6 +21213,7 @@ bibaku
 bibamoru
 bibanamu
 bibandamu
+bibaoru
 bibappu
 bibarasshu
 bibarejji
@@ -21490,6 +21488,7 @@ biggu
 bigguachi
 bigguai
 bigguairando
+bigguakushon
 bigguappuru
 bigguasa
 biggubado
@@ -21907,6 +21906,7 @@ biminitoppu
 bimisshu
 bimoku
 bimon
+bimonsuta
 bimota
 bimu
 bimuakkusu
@@ -22339,7 +22339,6 @@ bishan
 bishanohana
 bishasu
 bishatto
-bishi
 bishiaji
 bishibashi
 bishibishi
@@ -22889,7 +22888,6 @@ bofoto
 bofumu
 boga
 bogado
-bogan
 bogaru
 bogato
 bogatsu
@@ -23018,7 +23016,6 @@ bokashifuchi
 bokashizome
 bokaso
 bokasu
-boke
 bokehara
 bokei
 bokekasu
@@ -23046,8 +23043,6 @@ bokkan
 bokkemon
 bokken
 bokkerini
-bokki
-bokkiri
 bokkoboko
 bokkon
 bokkonuma
@@ -24155,7 +24150,6 @@ bucchi
 bucchoushou
 bucchouzan
 bucchouzura
-bucha
 buchaiku
 buchan
 bucharati
@@ -24531,7 +24525,6 @@ bunei
 buneidou
 buneiou
 bunen
-bunga
 bungai
 bungaizan
 bungaku
@@ -24907,6 +24900,7 @@ burakkukafu
 burakkukara
 burakkukesu
 burakkukingu
+burakkukizu
 burakkukode
 burakkukohi
 burakkukokoa
@@ -25008,6 +25002,7 @@ burandobaggu
 burandobakku
 burandobijon
 burandobukku
+burandoburan
 burandofodo
 burandoimeji
 burandojueri
@@ -26102,7 +26097,6 @@ buryuwari
 buryuwazu
 busa
 busahou
-busaiku
 busaka
 busakawa
 busamen
@@ -26249,7 +26243,6 @@ butanjioru
 butanoru
 butapesuto
 butare
-butayarou
 bute
 butenafin
 butenarokku
@@ -26275,6 +26268,7 @@ butonia
 butoopushon
 butoreggu
 butoregu
+butorinto
 butoroda
 butosekuta
 butoshikensu
@@ -26355,6 +26349,7 @@ butsuzou
 buubuu
 buun
 buunzaki
+buve
 buya
 buyaku
 buyo
@@ -26492,6 +26487,7 @@ byousou
 byoutai
 byouteki
 byoutou
+byouu
 byouyanagi
 byouyomi
 byu
@@ -27301,7 +27297,6 @@ chiccho
 chichen
 chichenittsa
 chichesuta
-chichi
 chichibumaru
 chichibushi
 chichigami
@@ -27366,7 +27361,6 @@ chikaho
 chikaieka
 chikakuijou
 chikama
-chikano
 chikappa
 chikarashiba
 chikasuzu
@@ -27446,10 +27440,6 @@ chikurayo
 chikuropijin
 chikuru
 chikurusu
-chikusamura
-chikusen
-chikushi
-chikusho
 chikutaku
 chikute
 chikyuurajio
@@ -27527,8 +27517,6 @@ chincha
 chinchan
 chinchi
 chinchikurin
-chinchinchin
-chinchinmame
 chinchira
 chinchiro
 chinchirorin
@@ -27551,7 +27539,6 @@ chinen
 chinenmei
 chinenmikito
 chinfe
-chinga
 chinge
 chingi
 chingisu
@@ -27601,7 +27588,6 @@ chinoyuuko
 chinozu
 chinpa
 chinpan
-chinpirako
 chinpui
 chinrin
 chinritsufu
@@ -27820,6 +27806,7 @@ chizubaga
 chizubashi
 chizuboru
 chizuchou
+chizudezato
 chizudippu
 chizudoggu
 chizufiringu
@@ -27858,7 +27845,6 @@ choberigu
 chobihige
 chobittsu
 chocchi
-chocho
 chodai
 chogappo
 chogon
@@ -28540,7 +28526,6 @@ daburuoraiza
 daburuoru
 daburuosukai
 daburupanta
-daburupisu
 daburupure
 daburupurei
 dabururaida
@@ -29354,6 +29339,7 @@ damosuzuki
 damune
 damuneshon
 damuru
+danae
 danaharaei
 danaigurira
 danajin
@@ -29401,6 +29387,7 @@ danebo
 danerekutoro
 danetto
 daneze
+danfamurin
 danfesu
 danfogura
 danfurisu
@@ -29468,6 +29455,7 @@ danjonkipa
 danjonkuria
 danjonmappu
 danjonmasuta
+danjonmeka
 danjonzu
 danju
 danka
@@ -29942,6 +29930,7 @@ debibiran
 debichiru
 debiddoboui
 debiddokado
+debiddori
 debiddorin
 debiddosushe
 debidebi
@@ -30805,6 +30794,7 @@ desumashin
 desumasu
 desumaunten
 desumetaru
+desumin
 desumon
 desumondo
 desumosomu
@@ -31228,7 +31218,6 @@ diju
 dijuridu
 dikafe
 dikapurio
-dike
 dikedo
 dikei
 dikeido
@@ -31478,6 +31467,7 @@ dirumeka
 dirumun
 dirumutto
 dirupikurusu
+dirurevanga
 dirurotte
 dirutai
 disabisu
@@ -31598,6 +31588,7 @@ ditsu
 dittsu
 diu
 diva
+divaido
 divain
 dividdo
 divijon
@@ -32486,6 +32477,7 @@ dorapon
 dorapuro
 dorareko
 dorari
+doraroshu
 doraruku
 dorarushou
 dorasena
@@ -32646,6 +32638,7 @@ dorimururie
 dorimushiata
 dorimusu
 dorimusuripa
+dorimusutazu
 dorimutomika
 dorimuwakusu
 dorimuwarudo
@@ -33018,7 +33011,6 @@ dubi
 duburobuniku
 duburovuniku
 duburu
-duche
 dudameru
 dudoru
 dudu
@@ -33233,6 +33225,7 @@ easofutogan
 easoru
 easupineru
 easura
+eatacchi
 eatahichinui
 eataoru
 eatorekku
@@ -33241,7 +33234,6 @@ eawase
 eazoru
 eazu
 eazurokku
-eba
 ebaburu
 ebafuresshu
 ebagurezu
@@ -33250,7 +33242,6 @@ ebagurin
 ebakorabo
 ebakukku
 ebamiruku
-eban
 ebangerion
 ebanjerisuto
 ebanoto
@@ -33275,7 +33266,6 @@ eberorimusu
 eberu
 eberun
 ebetsujinja
-ebi
 ebian
 ebibade
 ebibaga
@@ -33352,13 +33342,11 @@ ebuhosutingu
 ebuintafesu
 ebukaigi
 ebukaihatsu
-ebukamera
 ebukami
 ebukamu
 ebukatarogu
 ebukei
 ebukensaku
-ebuki
 ebukomikku
 ebukon
 ebukontentsu
@@ -35390,6 +35378,7 @@ ezzuhoiru
 ezzusupotsu
 faareaba
 fabakasuteru
+fabaro
 fabekkusu
 fabera
 faberuje
@@ -36006,7 +35995,6 @@ farutoreku
 farutsu
 faruza
 faruzon
-farya
 fasa
 fasadodezain
 fasaido
@@ -36147,6 +36135,7 @@ fatowa
 fatti
 fatto
 fattobaiku
+fattobana
 fattoboi
 fattogamu
 fattoika
@@ -36438,7 +36427,6 @@ fenton
 fentosutepu
 fenuguriku
 feofichin
-fera
 feragamo
 feraito
 ferakuti
@@ -36447,6 +36435,7 @@ feranadoria
 ferante
 ferara
 ferari
+ferarientso
 ferarifan
 ferariona
 ferarireddo
@@ -36807,7 +36796,6 @@ firakyappu
 firansoropi
 firapuragu
 firaria
-fire
 fireminyon
 firemon
 firenaifu
@@ -38680,7 +38668,6 @@ fukekomo
 fukekomu
 fukekon
 fukekou
-fuken
 fukenkei
 fukenkou
 fukenkyou
@@ -38799,7 +38786,6 @@ fukimakure
 fukimakuro
 fukimawashi
 fukimura
-fukin
 fukinagashi
 fukinarasa
 fukinarase
@@ -38892,7 +38878,6 @@ fukiyayama
 fukiyose
 fukizaku
 fukizuka
-fukka
 fukkafuka
 fukkake
 fukkaken
@@ -38906,10 +38891,8 @@ fukkan
 fukkasuiso
 fukkatsu
 fukkebain
-fukken
 fukkendorou
 fukki
-fukkin
 fukkingakuen
 fukkingu
 fukkingumisu
@@ -40138,7 +40121,6 @@ funshiyo
 funsho
 funshokouju
 funshoku
-funshutsu
 funshuzaki
 funsou
 funsu
@@ -41182,6 +41164,7 @@ furisukuru
 furisupantsu
 furisupesu
 furisupin
+furisurando
 furisuranto
 furisuro
 furisurorain
@@ -42363,7 +42346,6 @@ fusuya
 futa
 futaai
 futaake
-futaana
 futaara
 futaba
 futabaaoi
@@ -42960,7 +42942,6 @@ fuuze
 fuuzen
 fuuzetsu
 fuuzeyo
-fuuzoku
 fuuzu
 fuuzure
 fuuzuru
@@ -43466,7 +43447,6 @@ ganifurappu
 ganiji
 ganimede
 ganisshu
-ganja
 ganji
 ganjiseta
 ganju
@@ -44384,6 +44364,7 @@ gessemane
 gesshin
 gesshou
 gesso
+gesubu
 gesui
 gesuro
 gesutoakuto
@@ -45002,6 +44983,7 @@ gokisochou
 gokisomura
 gokki
 gokodai
+gokoichi
 gokokugayu
 gokokujinja
 gokokukyou
@@ -45756,7 +45738,6 @@ gugurupurei
 guhan
 guhanshounen
 guhouji
-guido
 guidoreni
 guimatsu
 guin
@@ -47389,7 +47370,6 @@ hadairo
 hadajiban
 hadajinja
 hadajuntou
-hadaka
 hadakabi
 hadakageinin
 hadakagyoku
@@ -47769,7 +47749,6 @@ hagayuku
 hagayusa
 hagayushi
 hagayuu
-hage
 hageaga
 hageagara
 hageagare
@@ -48681,7 +48660,6 @@ haja
 hajai
 hajakenshou
 hajanofuuin
-haji
 hajii
 hajiin
 hajiira
@@ -48780,7 +48758,6 @@ hajishirazu
 hajiuji
 hajiuto
 hajiyo
-hajji
 hajou
 hajoudo
 hajoudonaka
@@ -49454,6 +49431,7 @@ hamahirugao
 hamai
 hamaichi
 hamaigawa
+hamaika
 hamaingu
 hamaioni
 hamaisangyou
@@ -51118,7 +51096,6 @@ haougadouken
 haouju
 haoumaru
 haousen
-hapa
 hapakkuroido
 hapakorinzu
 hapari
@@ -51133,6 +51110,7 @@ hapikuro
 hapikyan
 hapima
 hapimama
+hapimo
 hapina
 hapinasu
 hapinesu
@@ -51140,6 +51118,7 @@ hapinesupaku
 hapinetto
 hapinettsu
 hapiraki
+hapiri
 hapisuto
 hapitasu
 hapiterasu
@@ -51606,7 +51585,6 @@ harekuin
 harekurani
 harema
 haremono
-haremu
 haremuanime
 haremuesu
 haren
@@ -53866,7 +53844,6 @@ hebaritsuko
 hebaritsuku
 hebaro
 hebaru
-hebe
 hebereke
 heberu
 heberuhausu
@@ -54748,7 +54725,6 @@ heppokomaru
 heppuban
 hepu
 hepuban
-hera
 herabuna
 herachouzame
 heraeki
@@ -54846,7 +54822,6 @@ herodia
 herodokei
 herodotosu
 herohero
-heroin
 herotto
 heru
 herubaomu
@@ -54875,6 +54850,7 @@ herukyatto
 heruma
 heruman
 herumanhapu
+herumanpurai
 herumeppo
 herumeru
 herumesu
@@ -56932,7 +56908,6 @@ hikojirou
 hikokawado
 hikoki
 hikoku
-hikokumin
 hikokura
 hikokurou
 hikoma
@@ -58156,7 +58131,6 @@ hiratayutaka
 hirate
 hiratechou
 hiratee
-hirateuchi
 hirato
 hiratobashi
 hiratohaiji
@@ -59886,7 +59860,6 @@ hobisute
 hobisutokku
 hobitorein
 hobitto
-hobo
 hobobaggu
 hobochou
 hobojun
@@ -60016,7 +59989,6 @@ hodoyoshi
 hodoyou
 hodoyu
 hodozuka
-hoe
 hoehoe
 hoei
 hoeipauda
@@ -60672,6 +60644,7 @@ homuranboru
 homuranda
 homurandabi
 homurando
+homuranmeron
 homuranuingu
 homuratatsu
 homureiku
@@ -61474,7 +61447,6 @@ horatiusu
 horatomio
 horayama
 horazumu
-hore
 horebore
 horehore
 horei
@@ -61494,7 +61466,6 @@ horerya
 horesho
 horesu
 horeyo
-hori
 horiage
 horiagere
 horiagero
@@ -61956,6 +61927,7 @@ hoseropesu
 hoseru
 hoseruisu
 hoserya
+hosetoresu
 hoseyo
 hosha
 hoshaku
@@ -63922,6 +63894,7 @@ ichinomiyaji
 ichinoyu
 ichintarotto
 ichiokajinja
+ichirenji
 ichirinsou
 ichirobee
 ichirosenshu
@@ -64469,9 +64442,6 @@ inboisuseido
 inboisutaiou
 inbora
 inboryuto
-inbure
-inburido
-inburumu
 inchesuta
 inchi
 inchiappu
@@ -65741,7 +65711,6 @@ iyamorudo
 iyan
 iyaoma
 iyapuragu
-iyarashii
 iyaringukara
 iyarobu
 iyasaka
@@ -65995,6 +65964,7 @@ jakkushiraku
 jakkusukado
 jakkusuparou
 jakkutachi
+jakkutana
 jakkutibo
 jakkuzarippa
 jakobaito
@@ -66268,11 +66238,13 @@ japantaimuzu
 japantaun
 japanvinteji
 japarege
+japarikafe
 japaripaku
 japion
 japon
 japone
 japonesosu
+japonezu
 japonika
 japonisumu
 jarahani
@@ -66544,6 +66516,7 @@ jemusuburaun
 jemusudin
 jemusuhaden
 jemusuhanto
+jemusuiha
 jemusuteira
 jemusuton
 jemuzaru
@@ -66592,6 +66565,7 @@ jenebakikou
 jeneka
 jenekkusu
 jenepa
+jenerareuno
 jenerarisuto
 jeneraru
 jeneraruruju
@@ -66903,7 +66877,6 @@ jifosu
 jifukuji
 jifurukan
 jifutto
-jiga
 jigaverutofu
 jigen
 jigenbakadan
@@ -67496,6 +67469,7 @@ jiyuukahei
 jiyuukenshou
 jiyuutaiki
 jizaibouki
+jizameri
 jizasu
 jizeru
 jizoudoori
@@ -67514,6 +67488,7 @@ jobairo
 jobanna
 jobanni
 jobi
+jobia
 jobijoba
 jobiki
 jobin
@@ -67756,6 +67731,7 @@ jonasanri
 jonasu
 jonavingu
 jonbaezu
+jonbanado
 jonbansaru
 jonbari
 jonbene
@@ -67957,6 +67933,7 @@ jonruri
 jonsaikusu
 jonsaimon
 jonsaru
+jonsatisu
 jonshin
 jonshina
 jonshiruba
@@ -68406,6 +68383,7 @@ juniamoderu
 juniasaizu
 juniasuima
 juniasuito
+juniasutazu
 juniayusu
 juniazu
 juniku
@@ -69234,6 +69212,7 @@ kakutasu
 kakuteruba
 kakuterubesu
 kakuterupati
+kakutoujou
 kakuyasu
 kakyou
 kamaaina
@@ -71075,6 +71054,7 @@ keisokuji
 keisou
 keisuisha
 keitai
+keitaimo
 keitaitei
 keitaringu
 keiten
@@ -71082,6 +71062,7 @@ keitennotami
 keiti
 keitibureibu
 keitikei
+keitiperi
 keitizu
 keito
 keitoaputon
@@ -71207,6 +71188,7 @@ kengo
 kengouin
 kengunmura
 kenhamo
+kenibeika
 kenibi
 kenichionsen
 kenihhi
@@ -71309,6 +71291,7 @@ kentei
 kentekku
 kentekkusu
 kenti
+kentiforia
 kentin
 kentokuji
 kentomori
@@ -71356,6 +71339,7 @@ kerichan
 keriketoru
 kerikijun
 keringu
+keringujapan
 kerioretto
 kerirasseru
 kerirorando
@@ -71789,6 +71773,7 @@ kindakizzu
 kinderudaiku
 kinekuto
 kinenhidai
+kinerizabesu
 kineshin
 kineshioroji
 kineshiotepu
@@ -71906,6 +71891,7 @@ kinokuniya
 kinomi
 kinopi
 kinopio
+kinoppi
 kinorin
 kinoron
 kinotoropu
@@ -71933,7 +71919,6 @@ kinshokuji
 kinsui
 kinsuibashi
 kintakedou
-kintamani
 kintaro
 kintarosu
 kinto
@@ -72201,6 +72186,7 @@ kitahiroshi
 kitai
 kitajoumachi
 kitakarou
+kitakata
 kitakita
 kitakitsune
 kitakore
@@ -73081,6 +73067,7 @@ kokkapu
 kokkasu
 kokkatorisu
 kokki
+kokkigun
 kokkingu
 kokkingureba
 kokkipoppu
@@ -74066,6 +74053,7 @@ kontoribyuto
 kontoro
 kontororuamu
 kontoru
+kontorudansu
 kontoruno
 kontorutiya
 kontoshon
@@ -74786,6 +74774,7 @@ kosumire
 kosumobaio
 kosumodorimu
 kosumofuzu
+kosumogan
 kosumonauto
 kosumonetto
 kosumonotsu
@@ -74798,6 +74787,7 @@ kosumosuko
 kosumotaiga
 kosumowarudo
 kosumozakado
+kosumozero
 kosunemu
 kosupaaitemu
 kosupatio
@@ -74856,6 +74846,7 @@ kotakimura
 kotakinabaru
 kotakku
 kotaku
+kotan
 kotaniayumi
 kotaniken
 kotanikimi
@@ -75092,7 +75083,6 @@ kougaji
 kougakkai
 kougakojou
 kougamizuho
-kouganinken
 kougaryuu
 kougegun
 kougeicha
@@ -75645,7 +75635,6 @@ kuchibaeki
 kuchibashi
 kuchiboso
 kuchijiro
-kuchikura
 kuchina
 kuchiporu
 kuchito
@@ -75974,6 +75963,7 @@ kupatai
 kupazutaun
 kupemoderu
 kupesutairu
+kupetaipu
 kupi
 kupikupi
 kupipenshiru
@@ -77047,6 +77037,7 @@ kurontorupa
 kurontuieki
 kuronumaken
 kuronyakuza
+kuronzu
 kuronzugeto
 kuroooari
 kuroookami
@@ -77184,6 +77175,7 @@ kurosupurei
 kurosupuren
 kurosurain
 kurosuraito
+kurosuramina
 kurosurebyu
 kurosurei
 kurosurenchi
@@ -77465,36 +77457,14 @@ kushatoria
 kushatoriya
 kushe
 kushetto
-kushi
 kushidaguu
 kushimaki
 kushinada
 kushinagara
 kushinokura
 kushukushu
-kusi
 kusigandamu
-kusoapuri
-kusobaba
-kusobabaa
-kusobaisu
-kusobaka
-kusodasa
-kusoeimu
-kusogaki
-kusoibe
-kusojijii
-kusokasu
-kusokora
-kusokote
 kusokuso
-kusomonsu
-kusonito
-kusosure
-kusottare
-kusowaro
-kusoyarou
-kusozako
 kusshi
 kusshingu
 kusshonfan
@@ -77583,7 +77553,6 @@ kuzakigyokou
 kuze
 kuzemura
 kuzeshi
-kuzu
 kuzuharamura
 kuzujinja
 kuzumijinja
@@ -77795,6 +77764,7 @@ kyapuchakado
 kyapura
 kyapuran
 kyapurin
+kyapushinu
 kyaputenmaku
 kyaputenshi
 kyaputibu
@@ -78042,6 +78012,7 @@ kyofute
 kyoko
 kyokousendan
 kyokuninaru
+kyomukairou
 kyonfa
 kyongido
 kyonkyon
@@ -78607,6 +78578,7 @@ madai
 madake
 madaki
 madakko
+madakku
 madakkusu
 madako
 madamada
@@ -79077,7 +79049,6 @@ mafaruda
 mafe
 maffuru
 mafi
-mafia
 mafiagemu
 mafin
 mafinkappu
@@ -79605,6 +79576,7 @@ maidokun
 maidoraibu
 maidori
 maidorimu
+maiduguri
 maie
 maiei
 maien
@@ -79620,6 +79592,7 @@ maifasu
 maifasuto
 maifea
 maifearedi
+maifeari
 maifirudo
 maiforuda
 maifoto
@@ -79742,6 +79715,7 @@ maikuburaun
 maikubusuto
 maikuchekku
 maikuha
+maikuhaga
 maikuhowaito
 maikujonson
 maikukeburu
@@ -80058,7 +80032,9 @@ maisutoa
 maisutori
 maisuu
 maita
+maitageji
 maitai
+maitaiba
 maitaka
 maitan
 maitani
@@ -80136,6 +80112,7 @@ majanten
 majapahito
 majari
 majaru
+majarusuzuki
 majenta
 majepuri
 majeran
@@ -80790,6 +80767,7 @@ makkou
 makkoukujira
 makkoukusa
 makkoukusai
+makkoukusaka
 makkoukusaki
 makkoukusaku
 makkoukusee
@@ -80955,6 +80933,7 @@ makunouchi
 makupansa
 makura
 makurabe
+makurabyoubu
 makurafurin
 makuragami
 makuragi
@@ -81057,6 +81036,7 @@ makyushio
 makyuu
 mama
 mamabakku
+mamaburasu
 mamaburo
 mamaburoga
 mamachi
@@ -81235,7 +81215,6 @@ mamizu
 mamizuka
 mamizukurage
 mamo
-mamon
 mamonaku
 mamono
 mamora
@@ -81259,6 +81238,7 @@ mamorinuko
 mamorinuku
 mamoro
 mamoru
+mamorumanu
 mamorya
 mamosetto
 mamotto
@@ -81457,7 +81437,6 @@ mandorin
 mandorone
 mandou
 mandoue
-mandu
 mane
 maneba
 manebe
@@ -81476,6 +81455,7 @@ manei
 maneitakashi
 maneja
 manejido
+manejikodo
 manejuhiroba
 maneka
 manekado
@@ -81637,7 +81617,6 @@ maniwa
 maniwagatari
 maniwajousei
 manje
-manji
 manjiakebono
 manjieki
 manjifutami
@@ -81685,7 +81664,6 @@ manmae
 manmaku
 manmamia
 manmamiya
-manman
 manmande
 manmaru
 manmashin
@@ -81906,7 +81884,6 @@ manukarero
 manukareru
 manukarerya
 manukareyo
-manuke
 manuruneko
 manwa
 manya
@@ -82019,7 +81996,6 @@ mapurochirin
 mapuru
 mapusaurusu
 maputo
-mara
 marabo
 marabu
 maradi
@@ -82051,6 +82027,7 @@ marakeshu
 marakesshu
 marakka
 marakoda
+marakofu
 marakoidesu
 maraku
 marakyasu
@@ -82295,7 +82272,6 @@ mariotenisu
 mariotto
 mariowarudo
 maripa
-mariposa
 marirando
 maririn
 maririnhausu
@@ -83151,7 +83127,6 @@ mashuzu
 maso
 mason
 masoushoujo
-massa
 massaichuu
 massaja
 massaji
@@ -86000,9 +85975,6 @@ mekujira
 mekun
 mekunesu
 mekunnaidake
-mekura
-mekurahebi
-mekurakyappu
 mekure
 mekuren
 mekurere
@@ -86247,6 +86219,7 @@ mengawa
 mengere
 mengo
 mengyou
+menibento
 menieru
 menikoa
 menikon
@@ -86385,6 +86358,7 @@ menzumoderu
 menzuneiru
 menzunonno
 menzuocchi
+menzuonri
 menzupama
 menzuraiku
 menzurain
@@ -86954,6 +86928,7 @@ metaborizumu
 metaboromu
 metadeta
 metadon
+metafaito
 metafijikaru
 metageji
 metahara
@@ -87301,7 +87276,6 @@ mibumori
 mibumorimae
 mibumotoosa
 mibumura
-mibun
 mibunakagawa
 mibunokoiuta
 mibunotadami
@@ -88210,6 +88184,7 @@ mikanohara
 mikanouragou
 mikanoyama
 mikansei
+mikansouzai
 mikansui
 mikanyama
 mikaomi
@@ -88702,6 +88677,7 @@ mimei
 mimeshisu
 mimeyo
 mimeyoi
+mimeyoka
 mimeyokara
 mimeyoki
 mimeyoku
@@ -90375,6 +90351,7 @@ mirinda
 miringu
 miriofiramu
 mirion
+mirionasa
 mirionbanbu
 mirionea
 mirionfesu
@@ -90458,6 +90435,7 @@ mirukudippa
 mirukufedo
 mirukufoma
 mirukufomu
+mirukufurosa
 mirukuhebi
 mirukuhoippu
 mirukuhoru
@@ -92926,7 +92904,6 @@ mobutsu
 mocchan
 mocchi
 mocchimochi
-mocha
 mochan
 mochebunka
 mochi
@@ -93901,6 +93878,7 @@ momoiwa
 momoiwakare
 momoji
 momojima
+momojiri
 momoka
 momokaeri
 momokapuru
@@ -94386,6 +94364,7 @@ monoukara
 monoukare
 monoukaro
 monoukere
+monoukerya
 monouki
 monouku
 monoukya
@@ -95229,6 +95208,7 @@ morokutokage
 morokuwa
 morokya
 morokyu
+morokyuu
 moromi
 moromizato
 moromochi
@@ -96380,11 +96360,8 @@ muchiutsu
 mucho
 muchuru
 muchuu
-muden
-mudi
 mudiburusu
 mudizu
-mudo
 mudobodo
 mudoku
 mudomeika
@@ -97252,7 +97229,6 @@ muramori
 muramoto
 muramotokana
 muramune
-muramura
 muran
 muranaka
 muranakashin
@@ -97974,6 +97950,7 @@ muyamiyatara
 muyari
 muyasen
 muyoku
+muyonehan
 muyou
 muyounosuke
 muyuubyou
@@ -98495,8 +98472,6 @@ nachiko
 nachimisako
 nachinotaki
 nachisan
-nachisu
-nachisusaha
 nachiwan
 nachizumu
 nachochizu
@@ -100498,7 +100473,6 @@ namanurusa
 namanurushi
 namanuruu
 namaoto
-namapo
 namara
 namare
 namari
@@ -101262,7 +101236,6 @@ nanotsu
 nanou
 nanoyama
 nanozairyou
-nanpa
 nanpamisaki
 nanpei
 nanpeidai
@@ -103296,7 +103269,6 @@ nekutarisu
 nekutaru
 nekuton
 nekuzure
-nema
 nemachikku
 nemagaridake
 nemagaritake
@@ -103585,6 +103557,7 @@ neofiria
 neofoku
 neogandamu
 neogawa
+neogirudo
 neoi
 neojimu
 neojio
@@ -108736,6 +108709,7 @@ noihausu
 noiji
 noijidoruko
 noijikuroku
+noikerun
 noikura
 noikyan
 noimaiya
@@ -110057,6 +110031,7 @@ notorosan
 notoru
 notorudamu
 notosaizu
+notosaurusu
 notose
 notosen
 nototaipu
@@ -110670,7 +110645,6 @@ nukazuki
 nukazuko
 nukazuku
 nukazukya
-nuke
 nukeana
 nukedasa
 nukedase
@@ -111077,6 +111051,7 @@ nuresobochi
 nuresobota
 nuresobote
 nuresoboto
+nurete
 nureyo
 nuri
 nurie
@@ -111237,7 +111212,6 @@ nuttarimachi
 nuttarinishi
 nutto
 nuu
-nuudoyama
 nuuha
 nuutto
 nuveru
@@ -111263,6 +111237,7 @@ nyako
 nyakoujiike
 nyakuouji
 nyakutakuji
+nyamineta
 nyamuko
 nyan
 nyanchu
@@ -112276,6 +112251,7 @@ oganikkusupa
 oganikkuti
 oganikkuwain
 oganizeshon
+oganjikiji
 oganoido
 oganza
 ogapon
@@ -115476,7 +115452,6 @@ paiyu
 paiza
 pajama
 pajamapati
-pajero
 pajeroio
 pajeroseizou
 pajetto
@@ -115559,6 +115534,7 @@ pakuchibumu
 pakuchihausu
 pakuchiketto
 pakuchison
+pakuchisuto
 pakuchiyon
 pakuchoi
 pakuchumi
@@ -115865,7 +115841,6 @@ pansakuro
 pansando
 pansazu
 panse
-pansekusharu
 pansheruju
 panshi
 panshiron
@@ -116526,7 +116501,6 @@ pasutsurera
 pasuturu
 pasuwado
 pasuwaku
-pata
 patabijoisu
 patagonia
 patagorufu
@@ -116538,7 +116512,6 @@ patakara
 patakuribo
 patamatto
 patamon
-patan
 patanarizumu
 patanbukku
 patandezain
@@ -116621,7 +116594,6 @@ patishizun
 patishon
 patishoningu
 patisu
-pato
 patoarubaito
 patoburize
 patodofuryui
@@ -116944,6 +116916,7 @@ peaocchi
 pearento
 pearingumodo
 pearinguwain
+peatatu
 peatore
 peburu
 peburubichi
@@ -117143,7 +117116,6 @@ pengo
 pengurippu
 penharigan
 penhausu
-peni
 penihi
 peninshura
 penioku
@@ -117221,7 +117193,6 @@ penzoiru
 penzuoiru
 peoppegawa
 peoppeyama
-pepa
 pepaaitemu
 pepabaggu
 pepabakku
@@ -117453,6 +117424,7 @@ peshingu
 peshipeshi
 peshu
 peshumeruga
+peshuto
 peso
 pesosu
 pesshe
@@ -117555,7 +117527,6 @@ pettsuwan
 peya
 peyangu
 peyo
-peyote
 pezanto
 pezaro
 pia
@@ -118052,6 +118023,7 @@ pinkusurippu
 pinkutepu
 pinkuton
 pinkuwado
+pinkuwanpi
 pinkuzeri
 pinna
 pinnappugaru
@@ -118104,6 +118076,7 @@ pinzura
 pinzusetto
 pioguritazon
 pione
+pionero
 pioneru
 pioni
 pioria
@@ -118380,7 +118353,6 @@ pitibi
 pitina
 pitiriano
 pitivie
-pito
 pitobanzu
 pitobesuto
 pitodohati
@@ -118698,7 +118670,6 @@ pokkunpa
 pokkuri
 pokkuru
 pokocha
-pokochin
 pokono
 pokonyan
 pokopan
@@ -118842,10 +118813,10 @@ pontou
 pontowazu
 pontsuku
 pontsun
+pontun
 ponyama
 ponzosakushi
 ponzu
-popa
 popaimura
 popasu
 popidonyodo
@@ -119327,7 +119298,6 @@ potetosarada
 poti
 potingu
 potisuheddo
-poto
 potoairando
 potoasa
 potobero
@@ -119470,6 +119440,7 @@ puchimoderu
 puchin
 puchiofu
 puchionri
+puchipakkun
 puchipan
 puchipanikku
 puchipare
@@ -119755,6 +119726,7 @@ purarin
 purarine
 purarinu
 puraripea
+purarodo
 puraru
 purasa
 purasafu
@@ -120597,6 +120569,7 @@ puropyuraia
 purora
 puroraifu
 purorata
+puroregomena
 puroresu
 puroresufan
 puroresura
@@ -120919,6 +120892,7 @@ pyuasutoreto
 pyuatekku
 pyuauru
 pyugumarion
+pyuidodomu
 pyuma
 pyun
 pyunpyun
@@ -121846,7 +121820,6 @@ raizen
 raizoma
 raizuappu
 raizuboru
-raja
 rajaguriha
 rajaki
 rajamauri
@@ -122465,6 +122438,7 @@ ranpufisshu
 ranpukaba
 ranpun
 ranpura
+ranpuringu
 ranpushedo
 ranpusu
 ranpuyunitto
@@ -123570,6 +123544,7 @@ reibade
 reibadei
 reiban
 reibanetto
+reibarugasu
 reibi
 reibisu
 reibon
@@ -123720,10 +123695,8 @@ reintsuri
 reinuea
 reionikusu
 reiou
-reipa
-reipaku
-reipia
 reira
+reirahasaei
 reiran
 reirenado
 reiri
@@ -123918,6 +123891,7 @@ rekomen
 rekomenda
 rekomendo
 rekonkisuta
+rekonpoza
 rekoreta
 rekoru
 rekorubantan
@@ -124082,6 +124056,7 @@ rengyouzoku
 renhakuei
 renhakuryuu
 renho
+renhou
 reni
 reniburusu
 renie
@@ -124676,10 +124651,6 @@ rezoruba
 rezorushin
 rezoryushon
 rezoryuto
-rezunbureddo
-rezunicchi
-rezunsando
-rezuri
 rezzurando
 rezzuredisu
 rezzusapota
@@ -124783,6 +124754,7 @@ riaruboisu
 riarubonasu
 riaruda
 riarudeta
+riarudezain
 riarudo
 riarueru
 riaruesuteto
@@ -125370,6 +125342,7 @@ rijiddobodi
 rijiddofoku
 rijiddorakku
 rijikara
+rijikyapuran
 rijiru
 rijisei
 rijitto
@@ -125453,6 +125426,7 @@ rikkenbakka
 rikkeruto
 rikki
 rikkifuji
+rikkihatton
 rikkineruson
 rikkou
 rikkuasutori
@@ -125467,6 +125441,7 @@ rikkuraito
 rikkuroru
 rikkurosu
 rikkurubin
+rikkurudo
 rikkusakku
 rikkusofuto
 rikochare
@@ -125564,6 +125539,7 @@ rikyuuage
 rikyuuinato
 rikyuunezu
 rimacchi
+rimachiru
 rimainda
 rimaindameru
 rimaindomeru
@@ -125599,7 +125575,6 @@ rimesu
 rimibure
 rimikisa
 rimin
-rimingu
 rimittakatto
 rimittochein
 rimittogeji
@@ -125794,10 +125769,6 @@ rinkachou
 rinkaihonsen
 rinkainjiumu
 rinkaishisuu
-rinkane
-rinkaneshon
-rinkansenta
-rinkansha
 rinkato
 rinke
 rinkei
@@ -125977,6 +125948,7 @@ ripitoru
 ripobatteri
 ripobitan
 ripodorin
+ripoguramu
 ripojitori
 ripoppu
 riposomu
@@ -127085,6 +127057,7 @@ rojiadante
 rojiban
 rojika
 rojikkubodo
+rojikkubomu
 rojikkutsuri
 rojikomu
 rojikuesuto
@@ -127775,6 +127748,7 @@ rorenkohan
 rorensu
 rorentia
 rorento
+rorentsio
 rorentso
 rorentsu
 rorenujuuji
@@ -128045,6 +128019,7 @@ rottenmaizou
 rottentomato
 rotteorionzu
 rottera
+rotteri
 rotteshinema
 rottewarudo
 rotti
@@ -129364,6 +129339,7 @@ sabisumenyu
 sabisumesshu
 sabisumoderu
 sabisumodo
+sabisunetto
 sabisuofisu
 sabisupakku
 sabisupaku
@@ -129672,7 +129648,6 @@ sagawaseiji
 sagawayui
 sagazenpei
 sageirodo
-sageman
 sagetsu
 sagi
 sagifue
@@ -130089,6 +130064,7 @@ saimonrubon
 saimonshin
 saimontarou
 saimonzu
+saimonzutaun
 saimouseni
 saimuhikiuke
 saimuragorou
@@ -130540,6 +130516,7 @@ sakei
 sakemirai
 saken
 sakeo
+sakerokku
 saki
 sakia
 sakidama
@@ -130744,6 +130721,7 @@ sakurasake
 sakurasaku
 sakurasanri
 sakurasaori
+sakurashouri
 sakurasofuto
 sakuraunyuku
 sakuraya
@@ -130779,6 +130757,7 @@ sakuseiyou
 sakusesshon
 sakusesu
 sakusesumodo
+sakushin
 sakusobanku
 sakusofon
 sakuson
@@ -130799,6 +130778,7 @@ sakyureshon
 sakyureta
 samaaitemu
 samabajon
+samaburizu
 samachun
 samadi
 samadoresu
@@ -131129,6 +131109,7 @@ sandakyatto
 sandamakkusu
 sandamasuku
 sandamaunten
+sandamu
 sandamura
 sandankaisen
 sandankuubo
@@ -131228,6 +131209,7 @@ sanenkarin
 sanennanshin
 saneru
 sanetomo
+sanetsu
 sanetti
 sanfa
 sanfama
@@ -131263,6 +131245,7 @@ sangokumusou
 sangomama
 sangoriasu
 sangorudo
+sangosou
 sangoukan
 sangoushiki
 sangura
@@ -131286,6 +131269,7 @@ sanhose
 sanhowaito
 sanhyoku
 sanhyon
+sania
 saniban
 saniberu
 saniburaian
@@ -132075,6 +132059,7 @@ sarumare
 sarumata
 sarumatai
 sarumenebine
+sarumeria
 sarumeteroru
 sarumiakki
 sarumiento
@@ -132320,7 +132305,6 @@ satakemura
 satakeshi
 satakeuki
 satakyouya
-satan
 satana
 satanabi
 satangandamu
@@ -132908,6 +132892,7 @@ sebicche
 sebiche
 sebija
 sebijanasu
+sebimerin
 sebingu
 sebiriya
 sebirya
@@ -133574,20 +133559,6 @@ sekurechin
 sekureto
 sekushariti
 sekusharu
-sekushi
-sekushiapiru
-sekushibimu
-sekushiboisu
-sekushidansa
-sekushidansu
-sekushigyaru
-sekushijei
-sekushipozu
-sekushishin
-sekushisuto
-sekushiwanpi
-sekushiyose
-sekushizon
 sekushonkara
 sekushuariti
 sekushuaru
@@ -133833,7 +133804,6 @@ sennouzoku
 sennyo
 sennyuudakou
 sennyuuka
-seno
 senohachi
 senooaiko
 senookazuo
@@ -134723,6 +134693,7 @@ shango
 shanguri
 shanguria
 shangurira
+shanhaiji
 shani
 shankaru
 shanku
@@ -134738,6 +134709,7 @@ shanpankara
 shanpanpinku
 shanpantawa
 shanpen
+shanpetoru
 shanpinyon
 shanpion
 shanporion
@@ -134933,6 +134905,7 @@ shatomarugo
 shatomuton
 shaton
 shatooburion
+shatoranji
 shatore
 shatoreze
 shatoru
@@ -135716,7 +135689,6 @@ shiko
 shikokuinu
 shikokuken
 shikomatsu
-shikon
 shikoneeki
 shikonekisu
 shikongu
@@ -135950,6 +135922,7 @@ shimona
 shimoncheri
 shimone
 shimonemachi
+shimoneta
 shimonetta
 shimoni
 shimonidesu
@@ -136334,6 +136307,7 @@ shinkoushi
 shinkudezain
 shinkuhoru
 shinkurachou
+shinkuran
 shinkuravia
 shinkureiya
 shinkuroniti
@@ -136429,6 +136403,7 @@ shinpurekusu
 shinpuri
 shinpurubimu
 shinpuruhomu
+shinpuruizu
 shinpurukara
 shinpurukea
 shinpurukode
@@ -136743,6 +136718,7 @@ shirenosu
 shirenshio
 shirenu
 shireshon
+shiressen
 shiretoko
 shiretto
 shiri
@@ -137006,6 +136982,7 @@ shisamachi
 shisandokoto
 shisanpanna
 shisapento
+shisaru
 shisatto
 shiseige
 shiseihagaki
@@ -138171,6 +138148,7 @@ sobagaki
 sobagayu
 sobaju
 sobakukki
+sobamanjuu
 sobameshi
 sobamochi
 sobaniiruyo
@@ -138589,7 +138567,6 @@ sonshigyon
 sonshiheihou
 sonshou
 sonshuu
-sonso
 sonson
 sonteo
 sonteu
@@ -138678,6 +138655,7 @@ sorata
 soraton
 soratoniwa
 soratorobo
+soraumi
 sorauta
 sorazou
 soredake
@@ -139085,7 +139063,6 @@ sousadamori
 sousaeki
 sousaiekkusu
 sousatai
-souse
 sousei
 souseiji
 souseiseki
@@ -139461,6 +139438,7 @@ sugofesu
 sugoi
 sugoka
 sugomoroko
+sugon
 sugoroku
 sugorokugemu
 sugorokugoya
@@ -140367,6 +140345,7 @@ sumakkudaun
 sumakon
 sumaku
 sumakura
+sumama
 sumameito
 sumana
 sumanasara
@@ -140519,7 +140498,6 @@ sumawasei
 sumeagoru
 sumearingu
 sumedore
-sumeguma
 sumekutaito
 sumeragi
 sumeragikira
@@ -140877,6 +140855,7 @@ sunopurau
 sunopurou
 sunorabitto
 sunorando
+sunorepado
 sunorizoto
 sunoru
 sunosheddo
@@ -141328,7 +141307,6 @@ superudameji
 superuicchi
 superukado
 superukopa
-superuma
 superuriga
 superusukiru
 superuto
@@ -141363,6 +141341,7 @@ supesugan
 supesugojira
 supesugurei
 supesuharia
+supesuingu
 supesujamu
 supesukauboi
 supesukoroni
@@ -141454,6 +141433,7 @@ supinbaiku
 supinbaipa
 supinbotan
 supinburedo
+supineko
 supineru
 supineshon
 supingurasu
@@ -141799,6 +141779,7 @@ surara
 surari
 surarin
 suraringaru
+surasakku
 surassha
 surasshi
 surasshuzero
@@ -142250,6 +142231,7 @@ sutaju
 sutajueri
 sutakan
 sutakato
+sutakedo
 sutakicchin
 sutakijapan
 sutakimera
@@ -142457,6 +142439,7 @@ suteakesu
 suteamasuta
 suteappu
 suteareza
+sutebai
 sutebia
 suteburukoin
 sutechen
@@ -142475,7 +142458,6 @@ sutefuri
 sutegodon
 sutegon
 sutegoro
-sutehage
 sutehan
 suteiburu
 suteigorudo
@@ -142649,6 +142631,7 @@ sutibuharisu
 sutibuhau
 sutibujobusu
 sutibujobuzu
+sutibujonzu
 sutibuka
 sutibukareru
 sutibukoen
@@ -143942,6 +143925,7 @@ taireru
 tairikuakane
 tairisu
 tairoddoendo
+tairona
 taironpawa
 taironuzzu
 tairosu
@@ -145484,6 +145468,7 @@ taragona
 tarahashi
 tarakan
 tarakosupa
+taramoa
 taramosarada
 taramura
 taranaki
@@ -146109,6 +146094,7 @@ teiyokuki
 teiyu
 tejangumu
 tejasu
+teji
 tejikarubi
 tejikuppa
 tejimatoan
@@ -146384,6 +146370,7 @@ tenpakumura
 tenparansu
 tenparingu
 tenpataiya
+tenpazuru
 tenpei
 tenpennoito
 tenperansu
@@ -147113,6 +147100,7 @@ timugan
 timuhadaei
 timuhotonzu
 timukari
+timukehiru
 timukukku
 timuoburaien
 timuraisu
@@ -147273,7 +147261,6 @@ titanzu
 titanzukara
 titaoru
 titeisuta
-titi
 tito
 titorei
 tituri
@@ -148113,6 +148100,7 @@ tonsukeruchi
 tonsura
 tonsuru
 tonteki
+tonton
 tontonton
 tontontonton
 tontoro
@@ -148147,6 +148135,7 @@ tooyamarin
 tooyamaseiei
 topakku
 topanga
+topazu
 topiari
 topido
 topidoka
@@ -148490,6 +148479,7 @@ torasuta
 torasute
 torasutevere
 torasuti
+torasutiberu
 toratani
 torato
 toratoken
@@ -149134,6 +149124,7 @@ tototarotto
 totovorufu
 totsu
 totsugaku
+totsugino
 totsukachou
 totsukadouro
 totsukana
@@ -149737,6 +149728,7 @@ tsudashinobu
 tsudashouko
 tsudason
 tsudayuu
+tsudefu
 tsudeizu
 tsudemachi
 tsudomu
@@ -149905,6 +149897,7 @@ tsujiyousuke
 tsujiyuka
 tsujiyukio
 tsujiyumi
+tsujon
 tsuka
 tsukadaerika
 tsukadamaki
@@ -150074,7 +150067,6 @@ tsunatosuto
 tsunbea
 tsunberugia
 tsunberuku
-tsunbo
 tsunderera
 tsunehirojou
 tsunejirou
@@ -150525,7 +150517,6 @@ udontani
 udora
 ueahausu
 uearaburu
-ueba
 uebbu
 uebbusaito
 uebupeji
@@ -150585,6 +150576,7 @@ uesutin
 uesutobaggu
 uesutobando
 uesutoberuto
+uesutoburu
 uesutodezain
 uesutoendo
 uesutogomu
@@ -150901,8 +150893,10 @@ uretanbusshu
 uretanchippu
 uretanfomu
 uretanjushi
+uretankoto
 uretankuria
 uretanmasuku
+uretanpaddo
 uretansoru
 uretansozai
 uretantoryou
@@ -151335,6 +151329,7 @@ varuten
 varuterrina
 varuto
 varutsu
+varuvara
 varuvaro
 varyu
 varyuzu
@@ -151558,6 +151553,7 @@ vienyafusuki
 viera
 vieri
 vierichika
+vierunu
 vietonamu
 vigan
 viganchizu
@@ -151652,6 +151648,7 @@ vintejiaroha
 vintejiato
 vintejibaggu
 vintejibaiku
+vintejibutsu
 vintejiea
 vintejigita
 vintejijinzu
@@ -151744,6 +151741,7 @@ viserisu
 vishasu
 vishi
 vishifuransu
+vishinyowa
 vishisowazu
 vishunu
 visseru
@@ -152114,6 +152112,7 @@ waidosukurin
 waidosupan
 waidosuribu
 waidosutairu
+waidosutando
 waidosutansu
 waidotaipu
 waidotaiya
@@ -153080,6 +153079,7 @@ yabumoto
 yabumurasaki
 yabumyouga
 yabun
+yabuninjin
 yabunishi
 yabuno
 yabunochou
@@ -155226,6 +155226,7 @@ yanguanimaru
 yangubakkusu
 yanguboizu
 yanguburaddo
+yanguburazzu
 yangudabi
 yangudonatsu
 yangudorai
@@ -155510,8 +155511,6 @@ yariao
 yariau
 yariawa
 yariba
-yaribusuma
-yarichin
 yarida
 yaridama
 yarido
@@ -155600,7 +155599,6 @@ yariya
 yariza
 yaro
 yarobuamu
-yarou
 yaroujidai
 yaru
 yarudabaoto
@@ -156662,7 +156660,6 @@ yobougaikou
 yoboujima
 yobousen
 yoboyobo
-yobu
 yobuki
 yobuko
 yobukodori
@@ -156791,6 +156788,7 @@ yogaserapi
 yogashima
 yogasutora
 yogaticha
+yogatore
 yogawa
 yoge
 yogen
@@ -156970,6 +156968,7 @@ yojirouyama
 yojiru
 yojitouge
 yojitsu
+yojiyamamoto
 yojiyo
 yojou
 yojouhan
@@ -157015,6 +157014,7 @@ yoki
 yokichi
 yokiguchi
 yokin
+yokindaka
 yokitogi
 yokiya
 yokiyama
@@ -158719,7 +158719,6 @@ youiku
 youin
 youja
 youjaku
-youji
 youjigawa
 youjin
 youjinbou
@@ -159909,6 +159908,7 @@ yunifa
 yunifai
 yunifaibu
 yunifaido
+yunifikeshon
 yunifo
 yunifomiti
 yunifomu
@@ -160899,7 +160899,6 @@ yuutousei
 yuutsukata
 yuuutsu
 yuuwa
-yuuwaku
 yuuwano
 yuuwaseisaku
 yuuwaundou
@@ -161157,7 +161156,6 @@ zadokieru
 zadokuta
 zadoraemonzu
 zadoraiba
-zaebu
 zaeirazu
 zaeruaporo
 zafan
@@ -161426,6 +161424,7 @@ zassetsu
 zasshu
 zasukupu
 zasumisu
+zasuneku
 zasupai
 zasuta
 zasutandado
@@ -161498,6 +161497,7 @@ zeinmariku
 zeiramu
 zeiseihakai
 zeizei
+zekaria
 zekariya
 zekka
 zekkageki
