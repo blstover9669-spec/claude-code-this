@@ -76,7 +76,7 @@ def gib_big(name,T,S,common=set(W)):
     if max(len(x) for x in f)<=5: return False
     def known(s):
         n=len(s)
-        return pieces(s,S) or any((s[i:j] in S and j-i>=5 or s[i:j] in common) and (j-i)*2>=n for i in range(n) for j in range(i+4,n+1))
+        return pieces(s,S) or any(s[i:j] in common and j-i>=5 or (s[i:j] in S and j-i>=5 or s[i:j] in common) and (j-i)*2>=n for i in range(n) for j in range(i+4,n+1))
     return all(not known(x) and (len(x)<=5 or sc(x)>T) for x in f)
 if __name__=='__main__':
     import sys
