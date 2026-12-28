@@ -1,0 +1,7 @@
+{
+ "v": 1,
+ "about": "Which owner a new stamp belongs to (the fingerprint of the ID it makes by itself). The Worker reads this; the game has the same in quest/scripts/identity.gd (TIED).",
+ "ties": {
+  "918aefd345f6f9d34017f540c8436a890c2d13946bed09a0711356cd6411de52": "owner"
+ }
+}

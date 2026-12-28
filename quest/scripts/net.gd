@@ -29,9 +29,10 @@ signal changed
 ## his bans count, and bans say why; 1.17.0, build 82: FIN is an owner, and
 ## the SHARK FIN, which older games don't know; 1.18.0, build 83: who plays
 ## through SteamVR, with its logo over their name)
+## (build 106: "P2-2", the owners' new stamps have to be known to everyone)
 ## "P2-1": patch 2 only plays with patch 2 (older games have the old IDs, roles
 ## and saves)
-const PROTO := "P2-1"
+const PROTO := "P2-2"
 const OTHER_VERSION := "That room has a different version of the game"
 const COLOR_NAMES := ["blue", "orange", "green", "pink", "purple", "yellow", "white", "navy"]
 const MAX_PLAYERS := 8

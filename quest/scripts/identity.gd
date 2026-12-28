@@ -18,6 +18,11 @@ extends RefCounted
 const ALPHABET := "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 const ID_LEN := 20
 const KEY_BITS := 2048
+## (build 106) Patch 2 couldn't be installed over the old game (its signing key
+## was lost), so the owners' headsets made new stamps. They keep their IDs:
+## whose a new stamp is, by the fingerprint of the ID it makes by itself (the
+## IDs aren't in here). tools/ties.json says the same to the Worker.
+const TIED := {"918aefd345f6f9d34017f540c8436a890c2d13946bed09a0711356cd6411de52": "owner"}
 const TIME_URL := "https://www.google.com/generate_204"
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -25,6 +30,10 @@ var key_path := "user://id_key.pem"
 var key: CryptoKey
 var pub_pem := ""
 var id := ""
+## the ID your stamp makes by itself (the same, unless it's a TIED one)
+var raw := ""
+## (self-test) more of them: the ID a stamp makes -> whose
+static var test_tied := {}
 ## true once the stamp is made (a moment after the very first start)
 var ready := false
 ## the web version can't go online: it just gets an ID (no stamp)
@@ -76,6 +85,7 @@ func drop() -> void:
 	key = null
 	ready = false
 	id = ""
+	raw = ""
 
 
 func _start() -> void:
@@ -136,6 +146,7 @@ func _use(k: CryptoKey) -> bool:
 	key = k
 	pub_pem = pem
 	id = id_of(pub_pem)
+	raw = raw_id(pub_pem)
 	ready = true
 	problem = ""
 	return true
@@ -157,8 +168,24 @@ func _web_id() -> void:
 	ready = true
 
 
+## What PlayFab knows you by: the ID your stamp makes by itself (a TIED one's
+## account is from before it was tied, and stays the same one).
+func account() -> String:
+	return raw if raw != "" else id
+
+
 ## The ID that goes with a stamp's public half.
 static func id_of(pem: String) -> String:
+	var r := raw_id(pem)
+	match str(TIED.get(r.sha256_text(), test_tied.get(r, ""))):
+		"owner":
+			return Roles.owner_id()
+		"pickles":
+			return Roles.pickles_id()
+	return r
+
+
+static func raw_id(pem: String) -> String:
 	var h := pem.strip_edges().sha256_buffer()
 	var out := ""
 	var acc := 0

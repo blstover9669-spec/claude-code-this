@@ -86,7 +86,7 @@ func _mp() -> void:
 func _pf() -> void:
 	if not await main.online.wait(limit):
 		_fail("pf", main.online.why_not)
-		_fail("lb", tr("it needs PlayFab"))
+		_fail("lb", "it needs PlayFab")
 		return
 	if not main.has_saved_name:
 		state["pf"] = "ok"
@@ -101,7 +101,7 @@ func _pf() -> void:
 			break
 		if _over(t0):
 			_fail("pf", tr(pf.problem))
-			_fail("lb", tr("it needs PlayFab"))
+			_fail("lb", "it needs PlayFab")
 			return
 		await get_tree().create_timer(AGAIN).timeout
 	state["pf"] = "ok"

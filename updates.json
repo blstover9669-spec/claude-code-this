@@ -1,7 +1,40 @@
 {
-  "build": 101,
-  "apk": "https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk",
+  "build": 106,
+  "apk": "https://github.com/blstover9669-spec/claude-code-this/blob/claude/wonderful-brahmagupta-z9wixs/UPDATE.md",
   "updates": [
+    {
+      "version": "P2-V1.0",
+      "date": "Dec 28, 2026",
+      "fixed": [
+        "The UPDATE button on the red screen was too far away to touch"
+      ],
+      "changed": [
+        "Everyone starts over: all saves are reset",
+        "Everything you have is saved online now",
+        "The game speaks English, Spanish, Russian and Japanese (LANGUAGE in SETTINGS)",
+        "Every sound is new, and most have a few versions",
+        "The loading screen really loads everything, and says what",
+        "No more gibberish names",
+        "New game icon and start picture",
+        "Everyone needs P2-V1.0 to play together"
+      ],
+      "removed": [
+        "Old saves, old roles and old bans"
+      ],
+      "lines": [
+        "Fixed: The UPDATE button on the red screen was too far away to touch",
+        "Changed: Everyone starts over: all saves are reset",
+        "Changed: Everything you have is saved online now",
+        "Changed: The game speaks English, Spanish, Russian and Japanese (LANGUAGE in SETTINGS)",
+        "Changed: Every sound is new, and most have a few versions",
+        "Changed: The loading screen really loads everything, and says what",
+        "Changed: No more gibberish names",
+        "Changed: New game icon and start picture",
+        "Changed: Everyone needs P2-V1.0 to play together",
+        "Removed: Old saves, old roles and old bans",
+        "Dec 28, 2026"
+      ]
+    },
     {
       "version": "V2.8.0",
       "date": "Dec 18, 2026",

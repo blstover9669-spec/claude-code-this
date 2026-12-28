@@ -4145,14 +4145,19 @@ func _updatelog_check() -> Dictionary:
 	var presets := ConfigFile.new()
 	if FileAccess.file_exists(repo) and presets.load("res://export_presets.cfg") == OK:
 		var real = UpdateLog.parse(FileAccess.get_file_as_string(repo))
-		var ver := "V" + str(presets.get_value("preset.0.options", "version/name", "?"))
+		var ver := str(presets.get_value("preset.0.options", "version/name", "?"))
+		ver = ver if ver.begins_with("P") else "V" + ver
 		# (V2.8.0, build 72) and it says this copy's build is the newest, with its APK
 		var meta := UpdateLog.parse_meta(FileAccess.get_file_as_string(repo))
 		# (build 84: a build can come out quietly, the log still saying the one
 		# before, so nobody gets the red PLEASE UPDATE screen because of it; never
 		# a newer one than this, or this copy would lock itself)
 		res["github_log_build_never_newer"] = int(meta["build"]) <= UpdateLock.BUILD and int(meta["build"]) >= 83 \
-			and int(presets.get_value("preset.0.options", "version/code", -1)) == UpdateLock.BUILD and meta["apk"] == UpdateLock.APK_URL
+			and int(presets.get_value("preset.0.options", "version/code", -1)) == UpdateLock.BUILD \
+			and (meta["apk"] == UpdateLock.APK_URL or (str(meta["apk"]).begins_with(UpdateLock.SAFE[0]) and str(meta["apk"]).ends_with("/UPDATE.md") \
+			and FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../UPDATE.md")).contains(UpdateLock.APK_URL)))
+		# (Patch 2: the UPDATE button opens a page with the steps, because the old
+		# game has to go first, this one time)
 		res["github_log_newest_is_this_version"] = real is Array and (real as Array).size() > 0 and real[0]["version"] == ver \
 			and (real[0]["lines"] as Array).size() > 0 and real[0].has("fixed") and str(real[0].get("date", "")) != ""
 		res["this_version"] = ver
@@ -5201,6 +5206,7 @@ func _onlinesave_check() -> Dictionary:
 	var be := func(k: CryptoKey, nm: String, shrooms: int, hats: Array) -> void:
 		k.save("user://ost_key.pem", false)
 		m.identity.id = Identity.id_of(k.save_to_string(true))
+		m.identity.raw = Identity.raw_id(k.save_to_string(true))
 		m.profile = ConfigFile.new()
 		m.profile.set_value("player", "name", nm)
 		m.profile.set_value("player", "color", 4)
@@ -5354,6 +5360,7 @@ func _onlinesave_check() -> Dictionary:
 	m.profile = was[1]
 	m.identity.key_path = was[2]
 	m.identity.id = was[3]
+	m.identity.raw = Identity.raw_id(was[5]) if str(was[5]) != "" else str(was[3])
 	P.pname = was[6]
 	pf.state = was[7]
 	m.has_saved_name = was[8]
@@ -5540,6 +5547,7 @@ func _services_check() -> Dictionary:
 	m.profile = was[1]
 	m.identity.key_path = was[2]
 	m.identity.id = was[3]
+	m.identity.raw = Identity.raw_id(was[9]) if str(was[9]) != "" else str(was[3])
 	P.pname = was[4]
 	pf.state = was[5]
 	m.has_saved_name = was[6]
@@ -5740,6 +5748,104 @@ func _langs_check() -> Dictionary:
 	if not off.is_empty():
 		res["not_like_before"] = off.slice(0, 5)
 	Lang.set_to(was)
+	return res
+
+
+## (build 106) The owner's headset has a new stamp since Patch 2 (the old game
+## had to be uninstalled): tied to the owner's ID, it's the owner again, with
+## the same PlayFab account and save, and the three things nobody can get any
+## more. Nobody else gets anything out of it.
+func _tied_check() -> Dictionary:
+	var res := {}
+	var r: Roles = m.roles
+	var idn: Identity = m.identity
+	idn.finish()
+	var was := [Roles.test_owner_id, Roles.test_owner_name_sha, Roles.test_pickles_id, P.pname, P.owned, P.hat, P.face_badge, m.profile, m.profile_path, idn.id, idn.raw]
+	# the real table: only fingerprints, and the Worker reads the same one
+	var there = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tools/ties.json")))
+	res["only_fingerprints"] = Identity.TIED.size() >= 1 and Identity.TIED.keys().all(func(k: String) -> bool: return k.length() == 64 and k.is_valid_hex_number()) \
+		and Identity.TIED.values().all(func(v: String) -> bool: return v in ["owner", "pickles"])
+	res["same_as_the_workers"] = typeof(there) == TYPE_DICTIONARY and there["ties"] == Identity.TIED
+	# a new stamp, before it's tied: a player like everyone else
+	var own_id := "WN3K7Q9X4RT8ZB3WP6HD"
+	Roles.test_owner_id = own_id
+	Roles.test_pickles_id = "PC3K7Q9X4RT8ZB3WP6HD"
+	Roles.test_owner_name_sha = "fuzzy".sha256_text()
+	m.profile_path = "user://selftest_tied.cfg"
+	m.profile = ConfigFile.new()
+	var pem := idn.pub_pem
+	var raw := Identity.raw_id(pem)
+	idn._use(idn.key)
+	P.pname = "FUZZY"
+	P.owned = PackedStringArray(["cap"])
+	r.load_saved()
+	res["not_tied_nobody"] = idn.id == raw and idn.raw == raw and not r.is_owner and P.owned == PackedStringArray(["cap"])
+	# tied: the owner's own ID, everything the owner had
+	Identity.test_tied = {raw: "owner"}
+	idn._use(idn.key)
+	r.load_saved()
+	res["the_old_id_is_back"] = idn.id == own_id and idn.raw == raw and Identity.id_of(pem) == own_id
+	res["the_owner_again"] = r.is_owner and r.is_developer and r.main_owner() and r.owner_things()
+	res["three_things_back"] = ["cap", "owner_badge", "og_badge", "candycane", "xmas_badge"].all(func(it: String) -> bool: return P.owned.has(it)) and P.owned.count("og_badge") == 1
+	r.load_saved()
+	res["only_once_each"] = P.owned.count("og_badge") == 1 and P.owned.count("candycane") == 1 and P.owned.count("xmas_badge") == 1
+	m.wardrobe._refresh_cosmetics()
+	res["in_the_wardrobe"] = ["og_badge", "candycane", "xmas_badge"].all(func(it: String) -> bool: return m.wardrobe._available(it))
+	P.set_hat("candycane")
+	P.set_face_badge("og_badge")
+	res["and_you_can_wear_them"] = P.hat == "candycane" and P.face_badge == "og_badge"
+	# what the new stamp marks counts as the owner's: roles, bans, rooms
+	var them := "K7M2X9QP4RT8ZB3WN6HD"
+	res["roles_and_bans_count"] = str(Roles.check_pass(r.make_pass(them, "MODERATOR"), them).get("role", "")) == "MODERATOR" and str(Roles.check_pass(r.make_pass(them, "DEVELOPER"), them).get("role", "")) == "DEVELOPER" \
+		and not Roles.check_ban(r.make_ban(them, 120, {}, "Toxicity"), them).is_empty()
+	res["rooms_let_you_in"] = Identity.id_of(pem) == idn.id and Identity.verify(pem, "join:7:x", idn.sign("join:7:x"))
+	# another stamp gets nothing out of it, even if it says it's that ID
+	var other := Crypto.new().generate_rsa(1024)
+	var opem := other.save_to_string(true)
+	res["nobody_else"] = Identity.id_of(opem) == Identity.raw_id(opem) and not Roles.is_owner_id(Identity.id_of(opem))
+	# PICKLES' (when he's tied): his ID, not the owner's things
+	Identity.test_tied = {raw: "pickles"}
+	idn._use(idn.key)
+	P.pname = "FUZZY"
+	P.owned = PackedStringArray(["cap"])
+	r.load_saved()
+	res["pickles_stays_pickles"] = idn.id == Roles.test_pickles_id and r.is_owner and not r.main_owner() and not P.owned.has("og_badge")
+	# --- PlayFab: the same account as before, and the save from before opens
+	Identity.test_tied = {}
+	var srv := FakePlayFab.new()
+	var pf := PlayFab.new()
+	m.add_child(pf)
+	pf.main = m
+	pf.fake = srv.answer
+	idn._use(idn.key)
+	await pf.sign_in()
+	var before: Array = srv.accounts.keys()
+	var sec := "s".sha256_text()
+	var cf := ConfigFile.new()
+	cf.set_value("player", "name", "FUZZY")
+	var old_save := OnlineSave.lock(JSON.stringify({"v": 1, "build": 105, "id": idn.id, "key": idn.key.save_to_string(false), "profile": cf.encode_to_text()}), sec)
+	Identity.test_tied = {raw: "owner"}
+	idn._use(idn.key)
+	await pf.sign_in()
+	res["same_playfab_account"] = before == [raw] and srv.accounts.keys() == before and srv.made == 1
+	var got := OnlineSave.open_save(old_save, sec)
+	res["the_save_from_before_opens"] = str(got.get("id", "")) == own_id
+	pf.queue_free()
+	# --- as it was
+	Identity.test_tied = {}
+	Roles.test_owner_id = was[0]
+	Roles.test_owner_name_sha = was[1]
+	Roles.test_pickles_id = was[2]
+	P.pname = was[3]
+	P.owned = was[4]
+	P.set_hat(was[5])
+	P.set_face_badge(was[6])
+	if FileAccess.file_exists("user://selftest_tied.cfg"):
+		DirAccess.remove_absolute("user://selftest_tied.cfg")
+	m.profile = was[7]
+	m.profile_path = was[8]
+	idn._use(idn.key)
+	r.load_saved()
 	return res
 
 
@@ -7353,7 +7459,7 @@ func _pickles_check() -> Dictionary:
 	# multiplayer version 1.10.0 (V2.8.0: every game in a room knows PICKLES
 	# is an owner and who the developer is): only the same one plays together
 	# (older games sent a number)
-	res["multiplayer_version"] = Net.PROTO == "P2-1" and not Net.same_version("1.18.0") and not Net.same_version("1.18.0-new") and Net.same_version("P2-1") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
+	res["multiplayer_version"] = Net.PROTO == "P2-2" and not Net.same_version("1.18.0") and not Net.same_version("1.18.0-new") and Net.same_version("P2-2") and not Net.same_version("1.17.0") and not Net.same_version("1.7.9") \
 		and not Net.same_version(4) and not Net.same_version(4.0) and not Net.same_version("1.76") and not Net.same_version("1.75")
 	# the host hides Pickles (no mod rank) only while they're really in the vents room
 	var in_room := {"pickles": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
@@ -7609,7 +7715,7 @@ func _spirit_check() -> Dictionary:
 	net._apply_profile(pk, {"name": "PK", "item": "banana", "pk": true})
 	res["pickles_cant_have_it"] = pk["item"] == ""
 	# (multiplayer version 1.10.0 since V2.8.0; older games just don't show it)
-	res["multiplayer_version"] = Net.PROTO == "P2-1"
+	res["multiplayer_version"] = Net.PROTO == "P2-2"
 	# the host hides spiritB (no mod rank) only while they're really in the vents room
 	var in_room := {"spirit": true, "pose": {"h": Vents.HALL + Vector3(1.0, 0.9, -0.5)}}
 	var on_island := {"spirit": true, "pose": {"h": Vector3(0, 1.5, 15)}}
@@ -8039,7 +8145,7 @@ func _steamvr_check() -> Dictionary:
 		listed[int(e["slot"])] = e
 	m.net.players = keep_players
 	res["room_knows_steamvr"] = bool(sp["svr"]) and bool(listed.get(2, {}).get("svr", false)) and not bool(listed.get(0, {}).get("svr", true)) \
-		and m.net._profile_fields().has("svr") and Net.PROTO == "P2-1"
+		and m.net._profile_fields().has("svr") and Net.PROTO == "P2-2"
 	return res
 
 
@@ -8237,7 +8343,7 @@ func _fin_check() -> Dictionary:
 	res["other_owners_owner_cap"] = av.cap_id.begins_with("OWNER|")
 	av.queue_free()
 	# multiplayer version 1.17.0 (build 82): FIN and the SHARK FIN
-	res["multiplayer_version"] = Net.PROTO == "P2-1" and not Net.same_version("1.18.0") and not Net.same_version("1.18.0-new") and Net.same_version("P2-1") and not Net.same_version("1.17.0")
+	res["multiplayer_version"] = Net.PROTO == "P2-2" and not Net.same_version("1.18.0") and not Net.same_version("1.18.0-new") and Net.same_version("P2-2") and not Net.same_version("1.17.0")
 	# (tidy up)
 	Roles.test_fin_id = keep_fin
 	Roles.test_owner_id = keep_oid
@@ -12211,7 +12317,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

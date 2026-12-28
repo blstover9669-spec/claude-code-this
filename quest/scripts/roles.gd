@@ -116,6 +116,9 @@ const FIN_ID_SHA := "eb7c39c744bb8aad11df38d3bd89994fd405b52b7914d6618abe26351ad
 ## what FIN may wear: the SHARK FIN, (build 84) the GIFT BOX from his Christmas
 ## present, the cap, the nametag
 const FIN_ITEMS := ["sharkfin", "gift_box", "role_hat", "nametag"]
+## (build 106) what the owner had before Patch 2 started everyone over, and
+## nobody can get any more: the owner's headset has them back
+const OWNER_HAD := ["og_badge", "candycane", "xmas_badge"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -386,6 +389,11 @@ func load_saved() -> void:
 		if not player.owned.has("owner_badge"):
 			player.owned.append("owner_badge")
 			changed = true
+		if is_main_owner_id(identity.id):
+			for it in OWNER_HAD:
+				if not player.owned.has(it):
+					player.owned.append(it)
+					changed = true
 	elif player.owned.has("owner_badge"):
 		# (every copy of it)
 		while player.owned.has("owner_badge"):

@@ -4,9 +4,7 @@
 //
 //   GET  /       Checks the key works. It also saves this Worker's address in
 //                PlayFab's Title Data ("worker_url"), so the game knows where
-//                to find it: open it once after every Deploy. And it turns on
-//                PlayFab's item catalog and player inventories (Economy v2)
-//                if they're off (PlayFab's website has no switch for it here).
+//                to find it: open it once after every Deploy.
 //   POST /role   {ticket, pass}: puts a player's role on their PlayFab account
 //                as a tag (OWNER, CO-OWNER, MODERATOR or CUSTOM-NAME), but only
 //                if the role's stamp checks out, the same check the game does
@@ -70,6 +68,16 @@ const PIECES_NEW = ["Z15", "Z13", "R7", "Z5", "R1", "K19", "M3", "P17", "B6", "C
 // pieces the same way
 const PIECES_PICKLES = ["K12", "C19", "615", "N1", "716", "L6", "Z13", "A3", "24", "910",
   "H20", "317", "N5", "C2", "M14", "L18", "X8", "X7", "P11", "J9"];
+// (4.1.0, the game's build 106) Patch 2 couldn't be installed over the old
+// game, so the owners' headsets made new stamps. Whose a new stamp is, by the
+// fingerprint of the ID it makes by itself (nobody can read an ID out of it):
+// this one, and the ones in the game's own list on GitHub, so this code doesn't
+// have to be pasted again for the next owner.
+const TIES = { "918aefd345f6f9d34017f540c8436a890c2d13946bed09a0711356cd6411de52": "owner" };
+const TIES_URL = "https://raw.githubusercontent.com/blstover9669-spec/claude-code-this/claude/wonderful-brahmagupta-z9wixs/tools/ties.json";
+const TIES_EVERY = 10 * 60 * 1000;
+let moreTies = {};
+let tiesAt = 0;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -121,38 +129,6 @@ async function pf(env, path, body) {
   return { ok: r.ok, data: j.data || {}, error: j.errorMessage || j.error || "HTTP " + r.status };
 }
 
-// Turns on PlayFab's item catalog (and with it, player inventories), keeping
-// the rest of its settings; adds a "cosmetic" content type if there's none.
-// Catalog settings take the game's own (title) token, made from the secret key.
-async function catalogOn(env) {
-  const t = await fetch(API + "Authentication/GetEntityToken", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-SecretKey": secret(env) },
-    body: "{}",
-  });
-  const tj = await t.json().catch(() => ({}));
-  const token = tj.data && tj.data.EntityToken;
-  if (!t.ok || !token) return { on: false, problem: tj.errorMessage || tj.error || "no title token" };
-  const call = async (path, body) => {
-    const r = await fetch(API + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-EntityToken": token },
-      body: JSON.stringify(body),
-    });
-    const j = await r.json().catch(() => ({}));
-    return { ok: r.ok, data: j.data || {}, error: j.errorMessage || j.error || "HTTP " + r.status };
-  };
-  const got = await call("Catalog/GetCatalogConfig", {});
-  if (!got.ok) return { on: false, problem: got.error };
-  const config = got.data.Config || {};
-  const types = (config.Catalog && config.Catalog.ContentTypes) || [];
-  if (config.IsCatalogEnabled && types.length) return { on: true };
-  config.IsCatalogEnabled = true;
-  config.Catalog = { ...(config.Catalog || {}), ContentTypes: types.length ? types : ["cosmetic"] };
-  const put = await call("Catalog/UpdateCatalogConfig", { Config: config });
-  return put.ok ? { on: true } : { on: false, problem: put.error };
-}
-
 // ------------------------------------------------- the game's stamps
 // The exact text the game stamps: keys in order, no spaces.
 function norm(v) {
@@ -165,6 +141,26 @@ function norm(v) {
   return v;
 }
 const canon = (d) => JSON.stringify(norm(d));
+
+// An ID a stamp makes by itself -> the player's ID: the same, or the owner's
+// (or PICKLES') if it's one of their new stamps.
+async function tied(id) {
+  const me = String(id || "");
+  if (!me) return "";
+  const mark = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(me)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (!(mark in TIES) && Date.now() - tiesAt > TIES_EVERY) {
+    tiesAt = Date.now();
+    try {
+      const r = await fetch(TIES_URL);
+      const j = r.ok ? await r.json() : {};
+      if (j.ties && typeof j.ties === "object") moreTies = j.ties;
+    } catch (e) {
+      // (no list right now: the ones from before stay)
+    }
+  }
+  const whose = TIES[mark] || moreTies[mark] || "";
+  return whose === "owner" ? solve(PIECES_NEW) : whose === "pickles" ? solve(PIECES_PICKLES) : me;
+}
 
 // The player ID that goes with a stamp's public half.
 async function idOf(pem) {
@@ -181,7 +177,7 @@ async function idOf(pem) {
     }
     if (out.length >= 20) break;
   }
-  return out;
+  return tied(out);
 }
 
 // Was this text stamped by the stamp whose public half is pem? (RSA, SHA-256)
@@ -232,15 +228,11 @@ function clean(n) {
 // ------------------------------------------------------- the calls
 async function health(request, env) {
   let works = false;
-  let catalog = { on: false };
   if (secret(env)) {
     const r = await pf(env, "Server/SetTitleData", { Key: "worker_url", Value: new URL(request.url).origin });
     works = r.ok;
-    if (works) catalog = await catalogOn(env);
   }
-  const out = { worker: "shroom-scramble", version: "4.0.0", key_works: works, game_knows_this_worker: works, catalog: catalog.on ? "on" : "off" };
-  if (catalog.problem) out.catalog_problem = catalog.problem;
-  return json(out);
+  return json({ worker: "shroom-scramble", version: "4.1.0", key_works: works, game_knows_this_worker: works });
 }
 
 // Who's asking (their PlayFab sign-in), or null.
@@ -251,7 +243,7 @@ async function signedIn(env, ticket) {
   const ti = user.TitleInfo || {};
   return {
     pfid: user.PlayFabId,
-    gameId: (user.CustomIdInfo && user.CustomIdInfo.CustomId) || "",
+    gameId: await tied((user.CustomIdInfo && user.CustomIdInfo.CustomId) || ""),
     name: ti.DisplayName || "",
     first: ti.FirstLogin || ti.Created || user.Created || "",
   };

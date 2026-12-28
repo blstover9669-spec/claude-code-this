@@ -149,8 +149,13 @@ static func open_save(b64: String, sec: String) -> Dictionary:
 	if typeof(d) != TYPE_DICTIONARY or int(d.get("v", 0)) != 1:
 		return {}
 	var k := CryptoKey.new()
-	if k.load_from_string(str(d.get("key", "")), false) != OK or Identity.id_of(k.save_to_string(true)) != str(d.get("id", "?")):
+	if k.load_from_string(str(d.get("key", "")), false) != OK:
 		return {}
+	# (build 106: a TIED one's save may still have the ID from before)
+	var pem := k.save_to_string(true)
+	if not str(d.get("id", "?")) in [Identity.id_of(pem), Identity.raw_id(pem)]:
+		return {}
+	d["id"] = Identity.id_of(pem)
 	var cf := ConfigFile.new()
 	if cf.parse(str(d.get("profile", ""))) != OK or str(cf.get_value("player", "name", "")) == "":
 		return {}
@@ -229,7 +234,7 @@ func _fetch() -> void:
 		if a != null:
 			got = a
 			break
-		why_not = tr(str(r.get("why", ""))) if not r.get("net", false) else pf._why(r)
+		why_not = str(r.get("why", "")) if not r.get("net", false) else pf._why(r)
 		if Time.get_ticks_msec() - started > (Services.LIMIT - Services.AGAIN) * 1000.0:
 			break
 		await get_tree().create_timer(Services.AGAIN).timeout

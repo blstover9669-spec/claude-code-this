@@ -140,7 +140,7 @@ func sign_in() -> void:
 	busy = true
 	state = "signing_in"
 	problem = ""
-	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.id,
+	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.account(),
 		"CreateAccount": true, "InfoRequestParameters": {"GetPlayerProfile": true, "GetUserAccountInfo": true, "GetTitleData": true,
 		"TitleDataKeys": ["worker_url"]}})
 	busy = false
@@ -185,7 +185,7 @@ func sign_in() -> void:
 func send_name() -> void:
 	var want := _want_name()
 	busy = true
-	for nm in [want, want.substr(0, NAME_MAX - 5) + "-" + main.identity.id.substr(0, 4)]:
+	for nm in [want, want.substr(0, NAME_MAX - 5) + "-" + main.identity.account().substr(0, 4)]:
 		var r: Dictionary = await _call("Client/UpdateUserTitleDisplayName", {"DisplayName": nm}, true)
 		if not _went(r):
 			busy = false
@@ -390,7 +390,7 @@ func send_myban() -> void:
 func _check_banned() -> void:
 	ban_check_at = clock + BAN_CHECK
 	busy = true
-	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.id, "CreateAccount": false})
+	var r: Dictionary = await _call("Client/LoginWithCustomID", {"TitleId": TITLE, "CustomId": main.identity.account(), "CreateAccount": false})
 	busy = false
 	if not r.get("net", false):
 		return
@@ -431,7 +431,7 @@ func _want_name() -> String:
 	if n == "":
 		return name_sent
 	if n.length() < NAME_MIN:
-		n += "-" + main.identity.id.substr(0, 4)
+		n += "-" + main.identity.account().substr(0, 4)
 	return n.substr(0, NAME_MAX)
 
 
