@@ -116,6 +116,7 @@ var vents: Vents
 ## TEST, the Testing place (through the vents): ropes, the EXAMPLE BUTTON, the
 ## player model and its toggle, a mirror, BACK
 var test_place: TestPlace
+var chatbot: ChatBot
 var shroomcraft: ShroomCraft
 ## the OG BADGE stand behind the spawn (Dec 11th until Dec 14th 2026, 12:00 PM)
 var og_stand: OGStand
@@ -1152,6 +1153,9 @@ func _build() -> void:
 	test_place = TestPlace.new()
 	add_child(test_place)
 	test_place.setup(self)
+	chatbot = ChatBot.new()
+	add_child(chatbot)
+	chatbot.setup(self)
 	shroomcraft = ShroomCraft.new()
 	add_child(shroomcraft)
 	shroomcraft.setup(self)
@@ -1713,6 +1717,7 @@ func step(dt: float, now: float) -> void:
 		gifts.update(dt, now)
 		tv_games.update(dt, now)
 		test_place.update(dt, now)
+		chatbot.update(dt, now)
 		shroomcraft.update(dt, now)
 		og_stand.update(dt, now)
 		death_dream.update(dt, now)
@@ -2794,6 +2799,30 @@ func _setup_shot() -> void:
 				_look(TestPlace.AT + Vector3(0.8, 2.3, 3.9), TestPlace.AT + Vector3(-0.4, 1.0, -3.0))
 			else:
 				_look(TestPlace.AT + Vector3(0.5, 1.6, -1.5), TestPlace.AT + Vector3(0.0, 1.1, TestPlace.HZ))
+		"gus", "gus_error":
+			# (build 108) TEST: GUS, the owner's chatbot, talking to you; or the
+			# sign that's there when he can't be reached
+			mode = "freecam"
+			identity.finish()
+			ui.my_id = identity.id
+			Roles.test_owner_id = identity.id
+			roles.load_saved()
+			playfab.state = "in"
+			playfab.worker = "https://worker"
+			chatbot.fake = func(path: String, _b: PackedByteArray, _w: Dictionary) -> Dictionary:
+				if shot_view == "gus_error":
+					return {"code": 503, "json": {"error": "THE PC IS OFF"}}
+				return {"code": 200, "json": {"heard": "Hi, how are you?", "say": "I'm spore-tacular, boss! How are you?"} if path == "/talk" else {}}
+			test_place._build()
+			test_place.inside = true
+			var gc := TestPlace.AT + Vector3(-1.5, 1.35, 2.5)
+			player.head = gc
+			_look(gc, TestPlace.AT + ChatBot.SPOT + Vector3(0, 1.12, 0))
+			if shot_view == "gus":
+				chatbot._tell_him(PackedByteArray())
+				chatbot.sound_len = 3.0
+			for i in range(40):
+				chatbot.update(0.05, clock + i * 0.05)
 		"craft_button":
 			# (build 95) TEST's right wall: the ShroomCraft BETA button
 			mode = "freecam"

@@ -121,6 +121,8 @@ var on := true
 var mic_on := true
 ## the scare wants to hear you even without a room
 var listen := false
+## (build 108) GUS hears you too: tap.call(40 ms of sound, is that you talking?)
+var tap := Callable()
 ## who you muted: their ID (or "slot:N" when it's hidden)
 var muted := {}
 var mic_player: AudioStreamPlayer
@@ -303,7 +305,7 @@ static func unpack(pkt: PackedByteArray, out: PackedFloat32Array) -> void:
 ## it silent, so your voice didn't reach anyone in the next room. Nothing is
 ## sent while you're not in a room.
 func _mic_wanted() -> bool:
-	return on and mic_on and (net.in_room() or listen or mic_player != null)
+	return on and mic_on and (net.in_room() or listen or tap.is_valid() or mic_player != null)
 
 
 func _start_mic() -> void:
@@ -392,6 +394,8 @@ func _read_mic(now: float) -> void:
 			sum += x * x
 		var rms := sqrt(sum / CHUNK)
 		hear_level(rms, now)
+		if tap.is_valid():
+			tap.call(chunk, speaking)
 		var can := net.in_room() and mic_on
 		if speaking and can:
 			# louder or softer to even it out (following your talking slowly)

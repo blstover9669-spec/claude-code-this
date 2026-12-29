@@ -1,0 +1,449 @@
+class_name ChatBot
+extends Node3D
+## (build 108) GUS, the owner's own chatbot: a mushroom standing in the Testing
+## place. Only the owner sees him (on the owner's headset, and on the PC he runs
+## on); he isn't sent to anyone else's game.
+##
+## His brain, ears and voice are on the owner's PC (GUS.cmd). What your
+## microphone hears while you talk goes there; his PC writes down what you said
+## ("Hi, how are you?"), thinks of an answer and says it. Over his head you read
+## both. There are two ways to him:
+##   - the game on that same PC: straight (his program leaves a note, here.json)
+##   - anywhere else: our Cloudflare Worker, which only lets the owner's sign-in
+##     through, and knows the key his PC made (/key)
+## Can't he be reached, his body disappears and a sign stands there: ERROR CANT
+## REACH MODEL, and why.
+
+enum { OFF, CHECKING, READY, HEARING, THINKING, TALKING, ERROR }
+
+## where he stands in the room (TestPlace.AT is its middle), and how high his eyes are
+const SPOT := Vector3(-4.0, 0, 1.0)
+const EYES := 0.86
+const COLOR_IDX := 6 # cream, like a mushroom's stem
+const RATE := 16000
+## what you say: a bit from before you started (40 ms bits), quiet for this long
+## and it's over, never longer than this; shorter than that isn't talking
+const BEFORE := 12
+const QUIET := 0.5
+const LONGEST := 14.0
+const SHORTEST := 0.32
+## looking if he's still there: this often, and this often when he's not
+const LOOK_EVERY := 30.0
+const RETRY := 8.0
+const RED := Color("#ff4d4d")
+const SAY := Color("#fff7e6")
+const YOU := Color("#b9c3d6")
+const ERROR_TITLE := "ERROR CANT REACH MODEL"
+
+var main
+var player: VRPlayer
+var state := OFF
+## why he can't be reached (under ERROR CANT REACH MODEL)
+var why := ""
+var body: RemoteAvatar
+var sign_node: Node3D
+var sign_why: Label3D
+var say_label: Label3D
+var you_label: Label3D
+var voice: AudioStreamPlayer3D
+var http: HTTPRequest
+var clock := 0.0
+var next_look := 0.0
+var since := 0.0
+## what he's saying: 16 bit sound, how many a second, when it started
+var sound := PackedByteArray()
+var sound_rate := 22050.0
+var sound_at := 0.0
+var sound_len := 0.0
+var text_until := 0.0
+## what you're saying
+var before: Array[PackedByteArray] = []
+var said := PackedByteArray()
+var quiet := 0.0
+var talked := 0.0
+var turn := 0.0
+var facing := 0.0
+var lift := 0.0
+## how many times you talked, and what was asked (for the self-test)
+var talks := 0
+var asked: Array = []
+## (self-test) answers instead of the internet: fake.call(path, body, headers) -> {code, json}
+var fake := Callable()
+static var test_here := ""
+
+
+func setup(p_main) -> void:
+	main = p_main
+	player = main.player
+
+
+# ================================================================ whose he is
+
+## The note his program leaves on the PC it runs on.
+static func here_path() -> String:
+	if test_here != "":
+		return test_here
+	if OS.get_name() != "Windows":
+		return ""
+	return OS.get_environment("APPDATA").path_join("ShroomScrambleGUS").path_join("here.json")
+
+
+static func here() -> Dictionary:
+	var p := here_path()
+	if p == "" or not FileAccess.file_exists(p):
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(p))
+	return d if typeof(d) == TYPE_DICTIONARY and str(d.get("token", "")).length() >= 16 else {}
+
+
+## Yours? The owner's own headsets, and the PC he runs on.
+func mine() -> bool:
+	return main.roles.main_owner() or not here().is_empty()
+
+
+## The way to him: {url, headers}, or {why} when there isn't one.
+func way() -> Dictionary:
+	var h := here()
+	if not h.is_empty():
+		if not bool(h.get("on", false)):
+			return {"why": str(h.get("why", "")) if str(h.get("why", "")) != "" else "THE PC IS OFF"}
+		return {"url": "http://127.0.0.1:%d" % int(h.get("port", 0)), "headers": ["Authorization: Bearer " + str(h["token"])], "near": true}
+	var pf: PlayFab = main.playfab
+	if pf == null or pf.state != "in":
+		return {"why": "NOT SIGNED IN TO PLAYFAB"}
+	if pf.worker == "":
+		return {"why": "NO WORKER"}
+	return {"url": pf.worker.trim_suffix("/") + "/bot", "headers": ["X-Ticket: " + pf.ticket], "near": false}
+
+
+# ============================================================== in and out
+
+## You came into the Testing place.
+func enter(room: Node3D) -> void:
+	if state != OFF or not mine():
+		return
+	_build(room)
+	_go(CHECKING)
+	_look_for_him()
+
+
+## You left it (the room, and what stood in it, goes away).
+func leave() -> void:
+	if state == OFF:
+		return
+	state = OFF
+	main.voice.tap = Callable()
+	if http and is_instance_valid(http):
+		http.cancel_request()
+		http.queue_free()
+	http = null
+	for n in [body, sign_node, say_label, you_label]:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+	body = null
+	sign_node = null
+	say_label = null
+	you_label = null
+	voice = null
+	said = PackedByteArray()
+	before.clear()
+
+
+func _build(room: Node3D) -> void:
+	body = RemoteAvatar.new()
+	room.add_child(body)
+	body.setup(main.level.meshes, main.fonts, main.level.phys, main.fx)
+	body.set_profile("GUS", COLOR_IDX, "cap", "", false)
+	body.set_role("", false, "", Color.WHITE, false)
+	body.visible = false
+	voice = AudioStreamPlayer3D.new()
+	voice.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	voice.unit_size = VoiceChat.NEAR_M
+	voice.max_distance = VoiceChat.FAR_M
+	voice.max_db = 3.0
+	voice.volume_db = 2.0
+	voice.bus = "Voice"
+	voice.position = Vector3(0, -0.06, 0.32)
+	body.body_root.add_child(voice)
+	say_label = _text(room, 0.0021, SAY)
+	say_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	you_label = _text(room, 0.0017, YOU)
+	_build_sign(room)
+	http = HTTPRequest.new()
+	http.accept_gzip = false
+	# (sending your voice may take a moment: not while the game waits)
+	http.use_threads = true
+	http.body_size_limit = 4000000
+	if main.playfab and main.playfab.proxy_host != "":
+		http.set_https_proxy(main.playfab.proxy_host, main.playfab.proxy_port)
+	if main.playfab and main.playfab.tls:
+		http.set_tls_options(main.playfab.tls)
+	add_child(http)
+	facing = PI * 0.5
+
+
+func _text(parent: Node3D, pix: float, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.font = main.fonts["bold"]
+	l.font_size = 48
+	l.pixel_size = pix
+	l.outline_size = 14
+	l.outline_modulate = Color(0.08, 0.06, 0.14, 0.95)
+	l.modulate = color
+	l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.width = 1.7 / pix
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	parent.add_child(l)
+	return l
+
+
+## The sign that stands there when he can't be reached.
+func _build_sign(room: Node3D) -> void:
+	sign_node = Node3D.new()
+	room.add_child(sign_node)
+	sign_node.position = SPOT
+	var to := TestPlace.ARRIVE - SPOT
+	sign_node.rotation.y = atan2(to.x, to.z)
+	var post := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.07, 1.0, 0.05)
+	post.mesh = pm
+	post.position = Vector3(0, 0.5, -0.05)
+	post.material_override = Level.lambert(Color("#2b2f3a"))
+	sign_node.add_child(post)
+	for q in [[Vector3(1.86, 0.62, 0.05), Vector3(0, 1.28, -0.012), RED], [Vector3(1.8, 0.56, 0.05), Vector3(0, 1.28, 0.0), Color("#14161d")]]:
+		var m := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = q[0]
+		m.mesh = bm
+		m.position = q[1]
+		m.material_override = Level.unshaded(q[2])
+		sign_node.add_child(m)
+	var title := Label3D.new()
+	sign_why = Label3D.new()
+	for l: Label3D in [title, sign_why]:
+		l.font = main.fonts["bold"]
+		l.font_size = 64
+		l.outline_size = 0
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		sign_node.add_child(l)
+	title.text = ERROR_TITLE
+	title.pixel_size = 0.0019
+	title.modulate = RED
+	title.position = Vector3(0, 1.38, 0.028)
+	sign_why.pixel_size = 0.0013
+	sign_why.modulate = Color("#ffe3e3")
+	sign_why.position = Vector3(0, 1.16, 0.028)
+	sign_node.visible = false
+
+
+func _go(to: int) -> void:
+	state = to
+	since = clock
+
+
+## He's there: his body shows, and he listens. He isn't: only the sign.
+func _there(on: bool, p_why := "") -> void:
+	if state == OFF:
+		return
+	why = p_why
+	var had := body.visible
+	if not on:
+		# (one long reason fits, too)
+		sign_why.text = "ERROR: " + why.left(60)
+		sign_why.pixel_size = minf(0.0013, 1.7 / maxf(1.0, (main.fonts["bold"] as Font).get_string_size(sign_why.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x))
+		voice.stop()
+		say_label.text = ""
+		you_label.text = ""
+		main.voice.tap = Callable()
+	if had != on:
+		main.fx.burst(TestPlace.AT + SPOT + Vector3(0, 0.6, 0), Color("#fff3bf") if on else RED, 22, 2.6, 0.7)
+	body.visible = on
+	sign_node.visible = not on
+	if on:
+		main.voice.tap = hear
+		if state == CHECKING or state == ERROR:
+			_go(READY)
+			if talks == 0:
+				you_label.text = "Talk to GUS!"
+				text_until = clock + 12.0
+	else:
+		_go(ERROR)
+	next_look = clock + (LOOK_EVERY if on else RETRY)
+
+
+# ========================================================= asking and hearing
+
+## One question to his PC: {ok, json} or {ok: false, why}.
+func _ask(path: String, sending: PackedByteArray, seconds: float) -> Dictionary:
+	var w := way()
+	if w.has("why"):
+		return {"ok": false, "why": w["why"]}
+	asked.append([path, sending.size()])
+	var code := 0
+	var bytes := PackedByteArray()
+	if fake.is_valid():
+		var f: Dictionary = fake.call(path, sending, w)
+		code = int(f.get("code", 0))
+		bytes = JSON.stringify(f.get("json", {})).to_utf8_buffer()
+	else:
+		http.timeout = seconds
+		var hs := PackedStringArray(w["headers"])
+		hs.append("Content-Type: application/octet-stream")
+		if http.request_raw(str(w["url"]) + path, hs, HTTPClient.METHOD_POST, sending) != OK:
+			return {"ok": false, "why": "COULDN'T ASK"}
+		var r: Array = await http.request_completed
+		if int(r[0]) == HTTPRequest.RESULT_TIMEOUT:
+			return {"ok": false, "why": "GUS TAKES TOO LONG"}
+		code = int(r[1]) if int(r[0]) == HTTPRequest.RESULT_SUCCESS else 0
+		bytes = r[3]
+	if code == 0:
+		return {"ok": false, "why": "GUS.CMD IS CLOSED" if bool(w.get("near", false)) else "NO INTERNET"}
+	var j = JSON.parse_string(bytes.get_string_from_utf8())
+	var d: Dictionary = j if typeof(j) == TYPE_DICTIONARY else {}
+	if code == 200:
+		return {"ok": true, "json": d}
+	if str(d.get("error", "")) != "":
+		return {"ok": false, "why": str(d["error"]).to_upper()}
+	return {"ok": false, "why": "CLOUDFLARE HAS THE OLD CODE" if code == 404 else "CODE %d" % code}
+
+
+func _look_for_him() -> void:
+	next_look = clock + 60.0
+	var r: Dictionary = await _ask("/hello", PackedByteArray(), 12.0)
+	if state in [CHECKING, READY, ERROR]:
+		_there(bool(r["ok"]), str(r.get("why", "")))
+
+
+## From the microphone, 40 ms at a time: the sound, and if that's you talking.
+func hear(chunk: PackedFloat32Array, talking: bool) -> void:
+	if state != READY and state != HEARING:
+		before.clear()
+		return
+	var b := PackedByteArray()
+	b.resize(chunk.size() * 2)
+	for i in range(chunk.size()):
+		b.encode_s16(i * 2, int(clampf(chunk[i], -1.0, 1.0) * 32767.0))
+	if state == READY:
+		if not talking:
+			before.append(b)
+			if before.size() > BEFORE:
+				before.pop_front()
+			return
+		said = PackedByteArray()
+		for p in before:
+			said.append_array(p)
+		before.clear()
+		quiet = 0.0
+		talked = 0.0
+		_go(HEARING)
+	said.append_array(b)
+	var s := chunk.size() / float(RATE)
+	quiet = 0.0 if talking else quiet + s
+	talked += s if talking else 0.0
+	if quiet >= QUIET or said.size() / 2.0 / RATE >= LONGEST:
+		if talked >= SHORTEST:
+			_tell_him(said)
+		else:
+			_go(READY)
+		said = PackedByteArray()
+
+
+## What you said goes to him, and he answers.
+func _tell_him(what: PackedByteArray) -> void:
+	talks += 1
+	_go(THINKING)
+	you_label.text = "..."
+	var r: Dictionary = await _ask("/talk", what, 30.0)
+	if state != THINKING:
+		return
+	if not bool(r["ok"]):
+		_there(false, str(r["why"]))
+		return
+	var d: Dictionary = r["json"]
+	next_look = clock + LOOK_EVERY
+	if str(d.get("heard", "")) == "" or str(d.get("say", "")) == "":
+		# (a noise, nobody talking)
+		you_label.text = ""
+		_go(READY)
+		return
+	you_label.text = "You: " + str(d["heard"]).left(200)
+	say_label.text = str(d["say"]).left(300)
+	sound = Marshalls.base64_to_raw(str(d.get("sound", "")))
+	sound_rate = clampf(float(d.get("rate", 22050)), 8000.0, 48000.0)
+	sound_len = sound.size() / 2.0 / sound_rate
+	if sound_len > 0.05:
+		var w := AudioStreamWAV.new()
+		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.mix_rate = int(sound_rate)
+		w.data = sound
+		voice.stream = w
+		voice.play()
+	sound_at = clock
+	text_until = clock + maxf(sound_len, 1.5) + 5.0
+	_go(TALKING)
+
+
+# ================================================================ every frame
+
+func update(dt: float, now: float) -> void:
+	clock = now
+	if state == OFF:
+		return
+	if now >= next_look and state in [READY, ERROR]:
+		_look_for_him()
+	if state == TALKING and now - sound_at > sound_len + 0.35:
+		_go(READY)
+	if text_until > 0.0 and now > text_until and state != THINKING and state != TALKING:
+		text_until = 0.0
+		say_label.text = ""
+		you_label.text = ""
+	if state == READY and text_until == 0.0:
+		# (why he doesn't hear you)
+		you_label.text = "" if main.voice.on and main.voice.mic_on else "Your mic is off (VOICE on the SERVERS board)"
+	if state == THINKING:
+		say_label.text = ".".repeat(1 + int(now * 3.0) % 3)
+	if body and body.visible:
+		_pose(dt, now)
+
+
+## How loud he is right now (0..1), for his mouth and hands.
+func loud() -> float:
+	if state != TALKING or sound.is_empty():
+		return 0.0
+	var at := int((clock - sound_at) * sound_rate)
+	var n := int(sound_rate * 0.03)
+	if at < 0 or (at + n) * 2 > sound.size():
+		return 0.0
+	var q := 0.0
+	for i in range(0, n, 12):
+		var x := sound.decode_s16((at + i) * 2) / 32768.0
+		q += x * x
+	return clampf(sqrt(q / (n / 12.0)) * 4.0, 0.0, 1.0)
+
+
+## He looks at you, bobs a little, leans in while you talk, and waves a hand
+## about while he does.
+func _pose(dt: float, now: float) -> void:
+	var at := TestPlace.AT + SPOT
+	var to := player.head - at
+	facing = lerp_angle(facing, atan2(to.x, to.z), 1.0 - exp(-dt * 4.0))
+	var f := Vector3(sin(facing), 0, cos(facing))
+	var right := Vector3.UP.cross(f) * -1.0
+	var l := loud()
+	lift = lerpf(lift, 1.0 if state == TALKING else (0.45 if state == THINKING else 0.0), 1.0 - exp(-dt * 6.0))
+	var head := at + Vector3(0, EYES + sin(now * 1.7) * 0.012 + l * 0.03, 0) + f * (0.05 if state == HEARING else 0.0)
+	var up := clampf(atan2(player.head.y - head.y, maxf(0.4, Vector2(to.x, to.z).length())), -0.5, 0.6)
+	var tip := 0.16 * sin(now * 0.9) if state != HEARING else 0.22
+	var look := Basis(Vector3.UP, facing + PI) * Basis(Vector3.RIGHT, up * 0.6) * Basis(Vector3.FORWARD, tip * 0.5)
+	var rest_l := at + right * -0.42 + f * 0.16 + Vector3(0, 0.07, 0)
+	var rest_r := at + right * 0.42 + f * 0.16 + Vector3(0, 0.07, 0)
+	var high := at + right * (0.46 + 0.05 * sin(now * 5.0)) + f * 0.34 + Vector3(0, 0.78 + 0.1 * sin(now * 7.0) * (0.3 + l), 0)
+	var hq := Basis(Vector3.UP, facing + PI).get_rotation_quaternion()
+	body._show_pose({"h": head, "hq": look.get_rotation_quaternion(), "l": rest_l, "lq": hq, "r": rest_r.lerp(high, lift), "rq": hq}, now)
+	if l > 0.0:
+		body.set_talk(l, now)
+	body.name_tag.global_position = at + Vector3(0, 1.5, 0)
+	you_label.global_position = at + Vector3(0, 1.66, 0)
+	say_label.global_position = at + Vector3(0, 1.76, 0)

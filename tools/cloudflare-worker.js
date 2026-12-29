@@ -37,6 +37,14 @@
 //                shows it with UNBAN, and back comes when the owner or a
 //                DEVELOPER last pressed UNBAN for them ("unbanned"): a ban
 //                made before that is gone in their game too.
+//   GUS, the owner's own chatbot (4.2.0; the Worker's secret CHATBOT_KEY, which
+//   GUS.cmd on the owner's PC makes with /key):
+//   POST /bot/online {url}, /bot/offline: his PC says where he is (the address
+//                of its Cloudflare tunnel). Only with the key.
+//   POST /bot/hello, /bot/talk: from the game in the Testing place, with the
+//                sign-in ticket in X-Ticket: for the owner only. What was said
+//                goes on to the PC (with the key), and his answer back. Nothing
+//                of it is kept here.
 //
 // 3.0.0 (the game's build 77): every role stamped before ROLES_RESET_AT
 // stopped counting, and PICKLES wasn't an owner. 3.0.1 (build 80): PICKLES
@@ -232,7 +240,7 @@ async function health(request, env) {
     const r = await pf(env, "Server/SetTitleData", { Key: "worker_url", Value: new URL(request.url).origin });
     works = r.ok;
   }
-  return json({ worker: "shroom-scramble", version: "4.1.1", key_works: works, game_knows_this_worker: works });
+  return json({ worker: "shroom-scramble", version: "4.2.0", key_works: works, game_knows_this_worker: works, chatbot_key: String(env.CHATBOT_KEY || "").trim() !== "" });
 }
 
 // Who's asking (their PlayFab sign-in), or null.
@@ -455,6 +463,73 @@ async function myban(request, env) {
   return json({ ok: true, unbanned: Number(e.u) || 0 });
 }
 
+// ------------------------------------------------- GUS, the owner's chatbot
+const BOT_KEY = "chatbot";
+const BOT_MOST = 700000;
+let bot = { url: "", at: 0 };
+const known = new Map(); // sign-ins checked in the last minutes: ticket -> until
+
+async function mark(text) {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const botNo = (error, status) => json({ ok: false, error }, status);
+
+async function botOnline(request, env, on) {
+  const key = String(env.CHATBOT_KEY || "").trim();
+  if (!key) return botNo("NO KEY IN CLOUDFLARE", 503);
+  const got = (request.headers.get("Authorization") || "").replace(/^Bearer /, "").trim();
+  if ((await mark(got)) !== (await mark(key))) return botNo("WRONG KEY", 401);
+  let url = "";
+  if (on) {
+    url = String((await request.json()).url || "");
+    if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url)) return botNo("NOT A TUNNEL", 400);
+  }
+  const saved = await pf(env, "Server/SetTitleInternalData", { Key: BOT_KEY, Value: JSON.stringify({ url, at: Math.floor(Date.now() / 1000) }) });
+  bot = { url, at: Date.now() };
+  return saved.ok ? json({ ok: true }) : botNo("PLAYFAB SAID NO", 502);
+}
+
+async function botUrl(env, again) {
+  if (!again && bot.url && Date.now() - bot.at < 60000) return bot.url;
+  const got = await pf(env, "Server/GetTitleInternalData", { Keys: [BOT_KEY] });
+  try {
+    bot = { url: String(JSON.parse((got.data.Data || {})[BOT_KEY] || "{}").url || ""), at: Date.now() };
+  } catch (e) {
+    bot = { url: "", at: Date.now() };
+  }
+  return bot.url;
+}
+
+async function botAsk(request, env, path) {
+  const key = String(env.CHATBOT_KEY || "").trim();
+  if (!key) return botNo("NO KEY IN CLOUDFLARE", 503);
+  const ticket = request.headers.get("X-Ticket") || "";
+  const m = await mark(ticket);
+  if (!(known.get(m) > Date.now())) {
+    const who = ticket ? await signedIn(env, ticket) : null;
+    if (!who) return botNo("NOT SIGNED IN", 403);
+    if (!isMainOwner(env, who.gameId)) return botNo("ONLY FOR THE OWNER", 403);
+    if (known.size > 50) known.clear();
+    known.set(m, Date.now() + 5 * 60 * 1000);
+  }
+  const body = await request.arrayBuffer();
+  if (body.byteLength > BOT_MOST) return botNo("THAT WAS TOO LONG", 413);
+  for (const again of [false, true]) {
+    const url = await botUrl(env, again);
+    if (!url) return botNo("THE PC IS OFF", 503);
+    try {
+      const r = await fetch(url + path, { method: "POST", body, signal: AbortSignal.timeout(28000),
+        headers: { Authorization: "Bearer " + key, "Content-Type": request.headers.get("Content-Type") || "application/octet-stream" } });
+      // (when the PC is off, Cloudflare answers for it, with a page)
+      if ((r.headers.get("Content-Type") || "").includes("json")) return new Response(await r.arrayBuffer(), { status: r.status, headers: { ...CORS, "Content-Type": "application/json" } });
+    } catch (e) {
+      if (e && e.name === "TimeoutError") return botNo("GUS TAKES TOO LONG", 504);
+    }
+  }
+  return botNo("THE PC IS OFF", 503);
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -465,6 +540,10 @@ export default {
       if (request.method === "POST" && path === "/players") return await players(request, env);
       if (request.method === "POST" && path === "/ban") return await ban(request, env);
       if (request.method === "POST" && path === "/myban") return await myban(request, env);
+      if (request.method === "POST" && path === "/bot/online") return await botOnline(request, env, true);
+      if (request.method === "POST" && path === "/bot/offline") return await botOnline(request, env, false);
+      if (request.method === "POST" && path === "/bot/hello") return await botAsk(request, env, "/hello");
+      if (request.method === "POST" && path === "/bot/talk") return await botAsk(request, env, "/talk");
       if (request.method === "GET" && path === "/") return await health(request, env);
       return json({ ok: false, problem: "nothing here" }, 404);
     } catch (e) {

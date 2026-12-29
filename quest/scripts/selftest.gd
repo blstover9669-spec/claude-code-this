@@ -5890,6 +5890,174 @@ func _tied_check() -> Dictionary:
 	return res
 
 
+## (build 108) GUS, the owner's own chatbot in the Testing place, with a
+## stand-in for his PC: only the owner sees him; he hears you, you read what you
+## said and what he says, and he says it; can't he be reached, his body's gone
+## and there's the ERROR sign.
+func _gus_check() -> Dictionary:
+	var res := {}
+	var g: ChatBot = m.chatbot
+	var tp: TestPlace = m.test_place
+	var r: Roles = m.roles
+	var pf: PlayFab = m.playfab
+	var was := [Roles.test_owner_id, r.is_owner, r.role, pf.state, pf.worker, pf.ticket, m.voice.on, m.voice.mic_on, P.owned, Roles.test_pickles_id]
+	m.identity.finish()
+	m.ui.my_id = m.identity.id
+	pf.state = "in"
+	pf.worker = "https://worker.example/"
+	pf.ticket = "TICKET"
+	m.voice.on = true
+	m.voice.mic_on = true
+	m.voice.test_mode = true
+	# half a second of a tone, as his voice: 16 bit, 22,000 a second
+	var tone := PackedByteArray()
+	tone.resize(22000)
+	for i in range(11000):
+		tone.encode_s16(i * 2, int(sin(i * 0.2) * 12000.0))
+	var pc := {"on": true, "code": 200, "json": {}, "got": []}
+	g.fake = func(path: String, sent: PackedByteArray, way: Dictionary) -> Dictionary:
+		pc["got"].append([path, sent.size(), way])
+		if not pc["on"]:
+			return {"code": pc["code"], "json": pc["json"]}
+		return {"code": 200, "json": {"name": "GUS"} if path == "/hello" else {"heard": "Hi, how are you?", "say": "I'm spore-tacular, boss!", "rate": 22000,
+			"sound": Marshalls.raw_to_base64(tone)}}
+	# --- a moderator in there: no GUS, and nothing's asked
+	r.role = {"role": "MODERATOR", "perms": Roles.ROLE_INFO["MODERATOR"]["perms"]}
+	tp.enter()
+	res["others_dont_see_him"] = tp.inside and g.state == ChatBot.OFF and g.body == null and pc["got"].is_empty() and not m.voice.tap.is_valid()
+	tp.leave()
+	# --- PICKLES, an owner too: not his
+	Roles.test_pickles_id = m.identity.id
+	r.refresh()
+	tp.enter()
+	res["pickles_neither"] = r.is_owner and g.state == ChatBot.OFF
+	tp.leave()
+	Roles.test_pickles_id = was[9]
+	# --- the owner: he's there, listening
+	Roles.test_owner_id = m.identity.id
+	r.refresh()
+	tp.enter()
+	g.update(DT, now)
+	res["the_owner_sees_him"] = g.state == ChatBot.READY and g.body.visible and not g.sign_node.visible and g.body.name_tag.text == "GUS" and m.voice.tap.is_valid()
+	var w: Dictionary = pc["got"][0][2] if not (pc["got"] as Array).is_empty() else {}
+	res["through_the_worker_with_your_sign_in"] = str(w.get("url", "")) == "https://worker.example/bot" and (w.get("headers", []) as Array).has("X-Ticket: TICKET") and pc["got"][0][0] == "/hello"
+	res["on_his_spot"] = g.body.body_root.global_position.distance_to(TestPlace.AT + ChatBot.SPOT) < 1.2 and P.head.distance_to(g.body.body_root.global_position) > 1.5
+	# --- you talk: a bit of quiet, a second of you, quiet again
+	var chunk := func(loud: float) -> PackedFloat32Array:
+		var c := PackedFloat32Array()
+		c.resize(VoiceChat.CHUNK)
+		for i in range(c.size()):
+			c[i] = sin(i * 0.15) * loud
+		return c
+	for i in range(20):
+		g.hear(chunk.call(0.001), false)
+	res["quiet_isnt_talking"] = g.state == ChatBot.READY
+	for i in range(25):
+		g.hear(chunk.call(0.3), true)
+	res["hears_you"] = g.state == ChatBot.HEARING
+	for i in range(14):
+		g.hear(chunk.call(0.001), false)
+	var got: Array = pc["got"][-1]
+	# (the bit from before you started, what you said, and the quiet after it)
+	res["sends_what_you_said"] = got[0] == "/talk" and absf(got[1] / 32000.0 - (0.48 + 1.0 + 0.52)) < 0.06
+	res["you_read_what_you_said"] = g.you_label.text == "You: Hi, how are you?"
+	res["and_what_he_says"] = g.state == ChatBot.TALKING and g.say_label.text == "I'm spore-tacular, boss!"
+	res["with_his_voice"] = g.voice.stream is AudioStreamWAV and (g.voice.stream as AudioStreamWAV).mix_rate == 22000 and absf(g.sound_len - 0.5) < 0.01 and g.voice.bus == "Voice"
+	# (his mouth moves with it, and he doesn't hear himself)
+	var open := 0.0
+	for i in range(10):
+		now += 0.04
+		g.update(0.04, now)
+		open = maxf(open, g.body.talk_amp)
+	g.hear(chunk.call(0.3), true)
+	res["mouth_moves"] = open > 0.3 and g.state == ChatBot.TALKING
+	now += 1.0
+	g.update(DT, now)
+	res["listens_again"] = g.state == ChatBot.READY and g.say_label.text != ""
+	now += 8.0
+	g.update(DT, now)
+	res["words_go_away"] = g.say_label.text == "" and g.you_label.text == ""
+	# --- a cough isn't talking
+	var n_asked: int = pc["got"].size()
+	for i in range(4):
+		g.hear(chunk.call(0.3), true)
+	for i in range(14):
+		g.hear(chunk.call(0.001), false)
+	res["a_cough_isnt"] = g.state == ChatBot.READY and pc["got"].size() == n_asked
+	# --- your mic's off: he says so
+	m.voice.mic_on = false
+	g.update(DT, now)
+	res["says_when_your_mic_is_off"] = g.you_label.text.begins_with("Your mic is off")
+	m.voice.mic_on = true
+	# --- the PC goes off while you're there: gone, and the sign
+	pc["on"] = false
+	pc["code"] = 503
+	pc["json"] = {"ok": false, "error": "THE PC IS OFF"}
+	now += ChatBot.LOOK_EVERY + 1.0
+	g.update(DT, now)
+	var texts := g.sign_node.find_children("*", "Label3D", true, false).map(func(l: Label3D) -> String: return l.text)
+	res["error_sign"] = g.state == ChatBot.ERROR and not g.body.visible and g.sign_node.visible and texts == ["ERROR CANT REACH MODEL", "ERROR: THE PC IS OFF"] and not m.voice.tap.is_valid()
+	# (other reasons)
+	pc["code"] = 0
+	now += ChatBot.RETRY + 0.1
+	g.update(DT, now)
+	var why1 := g.sign_why.text
+	pc["code"] = 404
+	pc["json"] = {"ok": false, "problem": "nothing here"}
+	now += ChatBot.RETRY + 0.1
+	g.update(DT, now)
+	res["says_why"] = why1 == "ERROR: NO INTERNET" and g.sign_why.text == "ERROR: CLOUDFLARE HAS THE OLD CODE"
+	# --- back again, by itself
+	pc["on"] = true
+	now += ChatBot.RETRY + 0.1
+	g.update(DT, now)
+	res["comes_back"] = g.state == ChatBot.READY and g.body.visible and not g.sign_node.visible and m.voice.tap.is_valid()
+	# --- he goes off just when you talk
+	pc["on"] = false
+	pc["code"] = 503
+	pc["json"] = {"error": "GUS sleeps until Saturday"}
+	g._tell_him(tone)
+	res["off_while_you_talk"] = g.state == ChatBot.ERROR and g.sign_why.text == "ERROR: GUS SLEEPS UNTIL SATURDAY"
+	tp.leave()
+	res["gone_with_the_room"] = g.state == ChatBot.OFF and g.body == null and not m.voice.tap.is_valid()
+	# --- on the PC he runs on: straight to him, whoever you are in the game
+	Roles.test_owner_id = "Q5HW2N8YD3RJ6KP4TZ9C"
+	r.refresh()
+	r.role = {"role": "MODERATOR", "perms": Roles.ROLE_INFO["MODERATOR"]["perms"]}
+	ChatBot.test_here = ProjectSettings.globalize_path("user://selftest_here.json")
+	var note := func(on: bool, why: String) -> void:
+		var f := FileAccess.open(ChatBot.test_here, FileAccess.WRITE)
+		f.store_string(JSON.stringify({"v": 1, "on": on, "port": 8767, "token": "0123456789abcdef0123", "why": why}))
+		f.close()
+	note.call(true, "")
+	pc["on"] = true
+	(pc["got"] as Array).clear()
+	tp.enter()
+	var w2: Dictionary = pc["got"][0][2] if not (pc["got"] as Array).is_empty() else {}
+	res["same_pc_straight_to_him"] = g.state == ChatBot.READY and str(w2.get("url", "")) == "http://127.0.0.1:8767" and (w2.get("headers", []) as Array) == ["Authorization: Bearer 0123456789abcdef0123"]
+	tp.leave()
+	note.call(false, "GUS SLEEPS UNTIL SATURDAY")
+	tp.enter()
+	res["same_pc_asleep"] = g.state == ChatBot.ERROR and g.sign_why.text == "ERROR: GUS SLEEPS UNTIL SATURDAY"
+	tp.leave()
+	DirAccess.remove_absolute(ChatBot.test_here)
+	ChatBot.test_here = ""
+	# --- as it was
+	g.fake = Callable()
+	g.talks = 0
+	Roles.test_owner_id = was[0]
+	r.role = was[2]
+	pf.state = was[3]
+	pf.worker = was[4]
+	pf.ticket = was[5]
+	m.voice.on = was[6]
+	m.voice.mic_on = was[7]
+	m.voice.test_mode = false
+	P.owned = was[8]
+	r.refresh()
+	return res
+
+
 func _through_proxy(pf: PlayFab) -> void:
 	var proxy := OS.get_environment("HTTPS_PROXY")
 	if proxy != "":
@@ -12363,7 +12531,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "gus": _gus_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

@@ -12,6 +12,7 @@ extends Node3D
 ##     it); poke it again, red, and you're your fuzz again. (You stay the
 ##     Monk when you leave, until you switch it off or the game closes.)
 ##   - a big mirror, to see yourself,
+##   - (build 108) GUS, the owner's chatbot (ChatBot): only the owner sees him,
 ##   - (build 95) ShroomCraft BETA, on the right wall: into a world of blocks,
 ##   - BACK, on the wall behind you as you come in: back to the island's spawn.
 ## Like the vents, nobody outside sees or hears you in here.
@@ -305,6 +306,8 @@ func _build() -> void:
 	_btn(cb, "craft", "ShroomCraft BETA", Vector2(0, 0), Vector2(2.6, 0.62), GRASS)
 	if main.shroomcraft:
 		main.shroomcraft.prepare()
+	if main.chatbot:
+		main.chatbot.enter(room)
 	_paint()
 
 
@@ -314,6 +317,8 @@ func _unbuild() -> void:
 	inside = false
 	if room == null:
 		return
+	if main.chatbot:
+		main.chatbot.leave()
 	# (the ropes go: let go of them first, the last added first)
 	for i in range(ropes_added.size() - 1, -1, -1):
 		main.ropes.remove_rope(int(ropes_added[i]))
