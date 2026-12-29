@@ -4,7 +4,7 @@
 
 PARTS holds what others made and this one packs: py312.zip (python.org's
 embeddable Python for Windows), wheels/ (numpy, tokenizers, sherpa-onnx, its
-core, msvc-runtime: all for cp312 win_amd64), ears/ (Whisper base.en int8) and
+core, pycryptodome, certifi, msvc-runtime: all for cp312 win_amd64), ears/ (Whisper base.en int8) and
 voice/ (a Piper voice, its tokens.txt and espeak-ng-data)."""
 import glob, os, shutil, sys, zipfile
 
@@ -28,7 +28,7 @@ for w in glob.glob(parts + "/wheels/*.whl"):
             if not n.lower().endswith(".dll") or "sherpa-onnx-c" in n:
                 continue
             t = os.path.join(py, os.path.basename(n))
-        elif "/tests/" in n or "/test/" in n or n.startswith("bin/") or n.endswith((".lib", ".h", ".pyi")):
+        elif "/tests/" in n or "/test/" in n or "/SelfTest/" in n or n.startswith("bin/") or n.endswith((".lib", ".h", ".pyi")):
             continue
         else:
             t = os.path.join(lib, n)
@@ -36,7 +36,7 @@ for w in glob.glob(parts + "/wheels/*.whl"):
             continue
         os.makedirs(os.path.dirname(t), exist_ok=True)
         open(t, "wb").write(z.read(n))
-for n in ("gus.py", "brain.py", "helpers.py", "careful.py"):
+for n in ("gus.py", "brain.py", "helpers.py", "careful.py", "way.py"):
     shutil.copy(os.path.join(here, "pc", n), files)
 shutil.copytree(os.path.join(parts, "ears"), os.path.join(files, "ears"))
 shutil.copytree(os.path.join(parts, "voice"), os.path.join(files, "voice"))

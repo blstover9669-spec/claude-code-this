@@ -5919,6 +5919,8 @@ func _gus_check() -> Dictionary:
 		pc["got"].append([path, sent.size(), way])
 		if not pc["on"]:
 			return {"code": pc["code"], "json": pc["json"]}
+		if pc.has("squeezed") and path == "/talk":
+			return {"code": 200, "json": {"heard": "Hi!", "say": "Hello!", "rate": 22000, "loud": Marshalls.raw_to_base64(PackedByteArray([200, 220, 240, 200, 200, 200, 200, 200, 200, 200, 200, 200, 90]))}, "sound": pc["squeezed"]}
 		return {"code": 200, "json": {"name": "GUS"} if path == "/hello" else {"heard": "Hi, how are you?", "say": "I'm spore-tacular, boss!", "rate": 22000,
 			"sound": Marshalls.raw_to_base64(tone)}}
 	# --- a moderator in there: no GUS, and nothing's asked
@@ -5940,7 +5942,7 @@ func _gus_check() -> Dictionary:
 	g.update(DT, now)
 	res["the_owner_sees_him"] = g.state == ChatBot.READY and g.body.visible and not g.sign_node.visible and g.body.name_tag.text == "GUS" and m.voice.tap.is_valid()
 	var w: Dictionary = pc["got"][0][2] if not (pc["got"] as Array).is_empty() else {}
-	res["through_the_worker_with_your_sign_in"] = str(w.get("url", "")) == "https://worker.example/bot" and (w.get("headers", []) as Array).has("X-Ticket: TICKET") and pc["got"][0][0] == "/hello"
+	res["the_key_from_the_worker_with_your_sign_in"] = str(w.get("url", "")) == "https://worker.example/bot/way" and w.get("near") == false and (w.get("headers", []) as Array).has("X-Ticket: TICKET") and pc["got"][0][0] == "/hello"
 	res["on_his_spot"] = g.body.body_root.global_position.distance_to(TestPlace.AT + ChatBot.SPOT) < 1.2 and P.head.distance_to(g.body.body_root.global_position) > 1.5
 	# --- you talk: a bit of quiet, a second of you, quiet again
 	var chunk := func(loud: float) -> PackedFloat32Array:
@@ -5959,7 +5961,8 @@ func _gus_check() -> Dictionary:
 		g.hear(chunk.call(0.001), false)
 	var got: Array = pc["got"][-1]
 	# (the bit from before you started, what you said, and the quiet after it)
-	res["sends_what_you_said"] = got[0] == "/talk" and absf(got[1] / 32000.0 - (0.48 + 1.0 + 0.52)) < 0.06
+	# (squeezed: half a byte a sample)
+	res["sends_what_you_said"] = got[0] == "/talk" and absf(got[1] / 8000.0 - (0.48 + 1.0 + 0.52)) < 0.06
 	res["you_read_what_you_said"] = g.you_label.text == "You: Hi, how are you?"
 	res["and_what_he_says"] = g.state == ChatBot.TALKING and g.say_label.text == "I'm spore-tacular, boss!"
 	res["with_his_voice"] = g.voice.stream is AudioStreamWAV and (g.voice.stream as AudioStreamWAV).mix_rate == 22000 and absf(g.sound_len - 0.5) < 0.01 and g.voice.bus == "Voice"
@@ -5977,6 +5980,33 @@ func _gus_check() -> Dictionary:
 	now += 8.0
 	g.update(DT, now)
 	res["words_go_away"] = g.say_label.text == "" and g.you_label.text == ""
+	# --- from afar his voice comes squeezed, with how loud he is
+	var sq := PackedByteArray()
+	sq.resize(5500)
+	var wave := PackedFloat32Array()
+	for i in range(11000):
+		wave.append(sin(i * 0.2) * 0.4)
+	VoiceChat.adpcm_encode(wave, PackedInt32Array([0, 0]), sq, 0)
+	pc["squeezed"] = sq
+	g._tell_him(PackedByteArray([1, 2]))
+	var wav := g.voice.stream as AudioStreamWAV
+	var open2 := 0.0
+	for i in range(10):
+		now += 0.04
+		g.update(0.04, now)
+		open2 = maxf(open2, g.body.talk_amp)
+	res["his_voice_from_afar"] = wav.format == AudioStreamWAV.FORMAT_IMA_ADPCM and wav.data == sq and absf(g.sound_len - 0.5) < 0.01 and g.state == ChatBot.TALKING and open2 > 0.3
+	# (and it plays as the same sound: what the engine makes of it)
+	var plays := wav.instantiate_playback()
+	plays.start()
+	var mixed: PackedVector2Array = plays.mix_audio(22000.0 / AudioServer.get_mix_rate(), 4000)
+	var most := 0.0
+	for v in mixed:
+		most = maxf(most, absf(v.x))
+	res["the_engine_plays_it"] = absf(most - 0.4) < 0.05
+	pc.erase("squeezed")
+	now += 12.0
+	g.update(DT, now)
 	# --- a cough isn't talking
 	var n_asked: int = pc["got"].size()
 	for i in range(4):
@@ -6075,6 +6105,136 @@ func _gus_check() -> Dictionary:
 	return res
 
 
+## A stand-in for one of the rooms' message servers.
+class StandInServer extends RefCounted:
+	signal message(topic: String, payload: PackedByteArray)
+	var connected := true
+	var ws = null
+	var subs := []
+	var sent := []
+
+	func subscribe(t: String) -> void:
+		subs.append(t)
+
+	func unsubscribe(t: String) -> void:
+		subs.erase(t)
+
+	func publish(t: String, p: PackedByteArray, _retain := false) -> void:
+		sent.append([t, p])
+
+
+## (build 109) The way to GUS from afar (chat_way.gd): locked letters over the
+## servers of the online rooms, with stand-ins for those and for his PC.
+func _gusway_check() -> Dictionary:
+	var res := {}
+	var key := PackedByteArray()
+	key.resize(32)
+	key.fill(7)
+	var b := [StandInServer.new(), StandInServer.new(), StandInServer.new()]
+	b[0].connected = false
+	var w := ChatWay.new()
+	w.clock = 100.0
+	w.open(b, key)
+	var pc := ChatWay.new()
+	pc.set_key(key)
+	# --- the same as his program on the PC makes (tools/chatbot/test_pc.py)
+	res["the_same_place"] = w.topic == "shroomscramble/gus/dacadfa9801317caec37250285aa4a24" and b.all(func(x) -> bool: return x.subs == [w.topic + "/a"])
+	var o := w.open_letter("a", Marshalls.base64_to_raw("AAECAwQFBgcICQoLDA0ODx8ZSpK/sFRcDbBZQ3KGEYWlZt/iLZZKgK8YP8WxDjkGfVsyOEugtv91xnHwNvfLgc9zyfLqdo+J/k7/qTNDWRIU1xiW6GBhp9909mp5duZfbhD2XLzjj465HYEbJlrU6Qa4DkkL8kcESp+E1X0OV9o="))
+	res["reads_a_letter_from_the_pc"] = o.size() == 5 and o[0] == "ABCDEFGH".to_ascii_buffer() and o[1] == ChatWay.LETTER and o[2] == 0 and o[3] == 1 \
+		and (o[4] as PackedByteArray).slice(4, 42).get_string_from_utf8() == '{"t":"said","heard":"Hi, how are you?"' and (o[4] as PackedByteArray)[-1] == 19
+	# (the other way round, for test_pc.py)
+	print("LETTER_FOR_THE_PC " + Marshalls.raw_to_base64(w.close_letter("q", "HGFEDCBA".to_ascii_buffer(), {"t": "talk", "pred": -5}, PackedByteArray([1, 2, 3]))[0]))
+	var got := []
+	var ask := func(d: Dictionary, sound: PackedByteArray, seconds: float) -> void:
+		got.append(await w.ask(d, sound, seconds))
+	# what his PC has got over one server: [d, sound, name] (all the parts there)
+	var reads := func(i: int) -> Array:
+		var whole := PackedByteArray()
+		var name := PackedByteArray()
+		for x: Array in b[i].sent:
+			var q := pc.open_letter("q", x[1])
+			if q.is_empty() or x[0] != pc.topic + "/q":
+				return []
+			name = q[0]
+			whole.append_array(q[4])
+		b[i].sent.clear()
+		if whole.is_empty():
+			return []
+		var n := whole.decode_u32(0)
+		return [JSON.parse_string(whole.slice(4, 4 + n).get_string_from_utf8()), whole.slice(4 + n), name]
+	var says := func(i: int, name: PackedByteArray, d: Dictionary, sound := PackedByteArray(), kind := ChatWay.LETTER, mixed_up := false) -> void:
+		var parts := pc.close_letter("a", name, d, sound, kind)
+		if mixed_up:
+			parts.reverse()
+		for p in parts:
+			b[i].message.emit(pc.topic + "/a", p)
+	# --- are you there? Over every server that's connected; the first answer counts
+	ask.call({"t": "hello"}, PackedByteArray(), 8.0)
+	var h1: Array = reads.call(1)
+	var h2: Array = reads.call(2)
+	res["hello_over_every_server"] = b[0].sent.is_empty() and h1.size() == 3 and h2.size() == 3 and h1[0] == {"t": "hello"} and h1[2] == h2[2]
+	says.call(2, h2[2], {"t": "hello", "on": true, "why": "", "s": "abc"}, PackedByteArray(), ChatWay.NOTE)
+	says.call(1, h1[2], {"t": "hello", "on": true, "why": "", "s": "abc"}, PackedByteArray(), ChatWay.NOTE)
+	res["he_is_there"] = got.size() == 1 and got[0]["ok"] and w.best == 2 and w.session == "abc" and w.asking.is_empty()
+	# --- a long question goes over his best server, in parts; the answer comes in
+	# parts, too, and mixed up
+	var long := Crypto.new().generate_random_bytes(30000)
+	ask.call({"t": "talk", "pred": 12, "step": 3}, long, 30.0)
+	res["not_everything_at_once"] = b[1].sent.is_empty() and b[2].sent.size() == 3
+	var q1: Array = reads.call(2)
+	res["he_gets_all_of_it"] = q1.size() == 3 and q1[1] == long and q1[0] == {"t": "talk", "pred": 12.0, "step": 3.0, "s": "abc"}
+	w.poll(101.0)
+	says.call(2, q1[2], {"t": "got"}, PackedByteArray(), ChatWay.NOTE)
+	w.poll(108.0)
+	res["got_it_so_he_waits"] = b[1].sent.is_empty() and b[2].sent.is_empty() and got.size() == 1
+	says.call(2, q1[2], {"t": "said", "heard": "Hi!", "say": "Hello!"}, long, ChatWay.LETTER, true)
+	res["the_whole_answer"] = got.size() == 2 and got[1]["ok"] and got[1]["json"]["say"] == "Hello!" and got[1]["sound"] == long
+	# --- nobody says "got it": the same question over the next server
+	ask.call({"t": "talk"}, PackedByteArray([5]), 30.0)
+	var q2: Array = reads.call(2)
+	w.poll(110.0)
+	w.poll(111.1)
+	var q3: Array = reads.call(1)
+	res["then_the_next_server"] = q3.size() == 3 and q3[2] == q2[2] and q3[1] == PackedByteArray([5]) and b[2].sent.is_empty()
+	# --- he was started again since: once more, with his new start
+	says.call(1, q3[2], {"t": "old", "s": "def"}, PackedByteArray(), ChatWay.NOTE)
+	var q4: Array = reads.call(1)
+	res["started_again"] = q4.size() == 3 and q4[0]["s"] == "def" and q4[2] == q3[2] and w.session == "def"
+	says.call(1, q4[2], {"t": "no", "why": "GUS SLEEPS UNTIL SATURDAY"})
+	res["he_says_why_not"] = got.size() == 3 and not got[2]["ok"] and got[2]["why"] == "GUS SLEEPS UNTIL SATURDAY"
+	# --- letters that aren't his: another key, a changed one, one that wasn't asked for
+	ask.call({"t": "talk"}, PackedByteArray([6]), 30.0)
+	var q5: Array = reads.call(1)
+	var other := ChatWay.new()
+	other.set_key(Crypto.new().generate_random_bytes(32))
+	b[1].message.emit(w.topic + "/a", other.close_letter("a", q5[2], {"t": "said", "say": "I'm not GUS"})[0])
+	var changed: PackedByteArray = pc.close_letter("a", q5[2], {"t": "said", "say": "Hello"})[0]
+	changed[20] = changed[20] ^ 1
+	b[1].message.emit(w.topic + "/a", changed)
+	b[1].message.emit(w.topic + "/a", pc.close_letter("q", q5[2], {"t": "said", "say": "Hello"})[0])
+	b[1].message.emit(w.topic + "/a", PackedByteArray([1, 2, 3]))
+	b[1].message.emit("shroomscramble/p2/rooms", pc.close_letter("a", q5[2], {"t": "said", "say": "Hello"})[0])
+	says.call(1, Crypto.new().generate_random_bytes(8), {"t": "said", "say": "Hello"})
+	res["only_his_letters"] = got.size() == 3
+	says.call(1, q5[2], {"t": "said", "say": "It's me!"})
+	res["and_those"] = got.size() == 4 and got[3]["json"]["say"] == "It's me!"
+	# --- his program is closed; the servers don't answer; you go
+	ask.call({"t": "hello"}, PackedByteArray(), 8.0)
+	for i in range(100):
+		w.poll(111.1 + i * 0.1)
+	res["nobody_there"] = got.size() == 5 and got[4]["why"] == "NO ANSWER FROM GUS.CMD" and got[4]["silent"] and b[1].sent.size() == 4
+	b[1].connected = false
+	b[2].connected = false
+	ask.call({"t": "hello"}, PackedByteArray(), 8.0)
+	for i in range(100):
+		w.poll(121.1 + i * 0.1)
+	res["no_servers"] = got.size() == 6 and got[5]["why"] == "THE ROOM SERVERS DON'T ANSWER"
+	ask.call({"t": "hello"}, PackedByteArray(), 8.0)
+	w.close()
+	res["you_go"] = got.size() == 7 and not got[6]["ok"] and b.all(func(x) -> bool: return x.subs.is_empty() and x.message.get_connections().is_empty())
+	return res
+
+
 ## (build 108, live: tools/chatbot/whole.sh) The whole way to GUS: a spoken
 ## sentence into the microphone (--say=, 48,000 a second), the real Worker code
 ## (--worker=), and his real program behind it.
@@ -6098,6 +6258,7 @@ func _guslive_check() -> Dictionary:
 		while Time.get_ticks_msec() - t0 < seconds * 1000.0:
 			await m.get_tree().process_frame
 			now += 1.0 / 60.0
+			m.net.pump(Time.get_ticks_msec() / 1000.0)
 			m.voice.update(1.0 / 60.0, now)
 			g.update(1.0 / 60.0, now)
 			if until.call():
@@ -12603,7 +12764,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "gus": _gus_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

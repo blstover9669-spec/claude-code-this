@@ -16,8 +16,8 @@ sherpa-onnx by k2-fsa, Apache License 2.0. onnxruntime by Microsoft, MIT License
 Python by the Python Software Foundation, PSF License (python/LICENSE.txt).
 numpy, BSD License. tokenizers by Hugging Face, Apache License 2.0.
 Microsoft Visual C++ runtime files, by Microsoft.
-cloudflared by Cloudflare, Apache License 2.0 (downloaded from its own page the
-  first time GUS goes online).
+pycryptodome, BSD License and public domain. certifi (Mozilla's list of who to
+  trust on the internet), Mozilla Public License 2.0.
 
 Apache License 2.0: www.apache.org/licenses/LICENSE-2.0
 MIT License: opensource.org/license/mit

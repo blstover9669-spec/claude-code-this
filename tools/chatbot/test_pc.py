@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Tests GUS's PC program (pc/gus.py) without his brain: the key, his two days,
-the door the game talks through, and what he says about Cloudflare. Runs with
-any Python, also the Windows one:   test_pc.py [FOLDER_WITH_GUS_PY]"""
-import datetime, http.client, json, os, sys, tempfile, threading, time
+"""Tests GUS's PC program (pc/gus.py, pc/way.py) without his brain: the key, his
+two days, the door for the game on this PC, the way from afar over real message
+servers, and what he says about Cloudflare. test_pc.sh starts those servers. Runs
+with any Python, also the Windows one:   test_pc.py [FOLDER_WITH_GUS_PY]"""
+import base64, datetime, http.client, json, os, shutil, subprocess, sys, tempfile, threading, time
+import numpy as np
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -27,8 +29,11 @@ class Worker(BaseHTTPRequestHandler):
 
 w = ThreadingHTTPServer(("127.0.0.1", 0), Worker)
 threading.Thread(target=w.serve_forever, daemon=True).start()
+# (one that works, one whose certificate nobody knows, and one whose first door is shut)
+os.environ["GUS_SERVERS"] = "ws://127.0.0.1:19001/mqtt,wss://localhost:19443/mqtt,wss://localhost:19444/mqtt"
 os.environ.update(GUS_KEEP=os.path.join(d, "keep"), GUS_PORT="8797", GUS_WORKER="http://127.0.0.1:%d" % w.server_port, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
 import gus
+import way
 
 said, res = [], {}
 gus.say = lambda text="", color="": said.append(text)
@@ -36,6 +41,10 @@ gus.say = lambda text="", color="": said.append(text)
 
 class Lock:
     __enter__ = __exit__ = lambda *a: None
+
+
+# two seconds of a tone, getting louder: 16 bit, 25,000 a second
+VOICE = (np.sin(np.arange(50000) * 0.1) * np.linspace(500, 20000, 50000)).astype("<i2").tobytes()
 
 
 class FakeHead:
@@ -49,13 +58,16 @@ class FakeHead:
     def listen(self, pcm):
         return "Hi, how are you?" if len(pcm) > 100 else ""
 
+    thought = 0
+
     def answer(self, t):
+        self.thought += 1
         if t == "crash":
             raise ValueError("boom")
         return "You said " + t
 
     def speak(self, t):
-        return 25000, b"\1\0" * 500
+        return 25000, VOICE
 
 
 class Day(datetime.date):
@@ -148,12 +160,20 @@ try:
     res["not_twice"] = False
 except OSError:
     res["not_twice"] = True
-# --- Cloudflare: what's missing, then online, then off
-fake = os.path.join(d, "tunnel.py")
-open(fake, "w").write("import time\nprint('INF |  https://moss-rain-hat.trycloudflare.com  |', flush=True)\ntime.sleep(60)\n")
-g.tunnel_program = lambda: "x"
-g.tunnel_command = lambda exe: [sys.executable, fake]
-g.quit.wait = lambda s=None: None  # (no waiting for the tunnel to be ready)
+# --- the letters: the same as the game's (selftest.gd, _gusway_check)
+box = way.Box(bytes([7]) * 32)
+o = box.open(b"q", base64.b64decode("GJ+Ks+LyTcuIk1rdDw+Aq3M+FgjkKDbQTVRp1wx+qL5zgPxcMS8Oxa8MEitHNSy9wTwkW8m9d720FoECNKRVIArECa+acrl/j82GirPB8FHSm6mSnUZcWx+gFq5PV9jY"))
+res["reads_a_letter_from_the_game"] = box.topic == "shroomscramble/gus/dacadfa9801317caec37250285aa4a24" and o[:4] == (b"HGFEDCBA", 1, 0, 1) and way.unpack(o[4]) == ({"t": "talk", "pred": -5}, b"\1\2\3")
+long = os.urandom(30000)
+parts = box.close(b"a", b"12345678", {"say": "how are you"}, long)
+res["locked"] = len(parts) == 3 and not any(b"how are you" in p or long[100:120] in p for p in parts) and len(set(p[:16] for p in parts)) == 3
+bad = bytearray(parts[0]); bad[40] ^= 1
+res["only_ours"] = box.open(b"q", parts[0]) is None and box.open(b"a", bytes(bad)) is None and box.open(b"a", b"") is None and way.Box(bytes(32)).open(b"a", parts[0]) is None and box.open(b"a", parts[0]) is not None
+sq = way.squeeze(VOICE)
+x, y = np.frombuffer(VOICE, "<i2").astype(float), np.frombuffer(way.unsqueeze(sq), "<i2").astype(float)
+clean = 10 * np.log10((x ** 2).mean() / ((x - y) ** 2).mean())
+res["squeezed_sounds_the_same"] = len(sq) * 4 == len(VOICE) and bool(clean > 20)
+# --- online: only when a letter came back, and Cloudflare has the key
 threading.Thread(target=g.stay_online, daemon=True).start()
 
 
@@ -162,13 +182,55 @@ def until(what, seconds=15):
     while time.time() < end:
         if any(what in s for s in said):
             return True
-        time.sleep(0.1)
+        time.sleep(0.05)
     return False
+
+
+class Game:
+    """The game's end of the way (chat_way.gd), as much as it takes."""
+
+    def __init__(self, key, url):
+        self.box, self.got_them, self.parts = way.Box(way.way_of(key)), [], {}
+        self.line = way.Line(url, self, "a")
+        self.line.start()
+
+    def got(self, line, packet):
+        o = self.box.open(b"a", packet)
+        if o is None:
+            return
+        p = self.parts.setdefault(o[:2], {})
+        p[o[2]] = o[4]
+        if len(p) == o[3]:
+            d, s = way.unpack(b"".join(p[k] for k in range(o[3])))
+            del self.parts[o[:2]]
+            if d["t"] == "probe":
+                line.good = time.time()
+            else:
+                self.got_them.append((o[0], d, s))
+
+    def ask(self, name, d, sound=b""):
+        for p in self.box.close(b"q", name, d, sound):
+            self.line.put(self.box.topic + "/q", p)
+
+    def hears(self, name, t, seconds=8, n=1):
+        """The n-th letter t about this question: (d, sound), or None."""
+        end = time.time() + seconds
+        while time.time() < end:
+            a = [(d, s) for q, d, s in list(self.got_them) if q == name and d["t"] == t]
+            if len(a) >= n:
+                return a[n - 1]
+            time.sleep(0.02)
+        return None
 
 
 res["old_code"] = until("still has the old code")
 note = json.load(open(os.path.join(os.environ["GUS_KEEP"], "here.json")))
 res["note_for_the_game"] = note["on"] is True and note["port"] == 8797 and note["token"] == g.keep.local and len(note["token"]) >= 32
+end = time.time() + 15
+while time.time() < end and len(g.way.good()) < 3:
+    time.sleep(0.05)
+res["all_three_servers"] = len(g.way.good()) == 3 and [l.strict for l in g.way.lines] == [True, False, False]
+res["not_online_yet"] = not any("ONLINE" in s for s in said)
 answer["code"] = 503
 g.kick.set()
 res["no_secret_yet"] = until("doesn't have the key yet")
@@ -177,21 +239,91 @@ g.kick.set()
 res["another_key"] = until("is a different one")
 answer["code"] = 200
 g.kick.set()
-res["online"] = until("is ONLINE!")
+res["online"] = until("is ONLINE! A test message came back over 3 of 3 servers.")
 if gus.WINDOWS:
     # (asked in the thread that keeps the PC awake: it answers with what was set)
     res["pc_stays_awake"] = g.napless is True and until("doesn't go to sleep by itself")
 p, key, b = answer["got"][-1]
-res["tells_the_worker"] = p == "/bot/online" and key == "Bearer " + k and b["url"] == "https://moss-rain-hat.trycloudflare.com"
-t = g.tunnel
+res["asks_the_worker"] = p == "/bot/check" and key == "Bearer " + k
+# --- the game asks from afar, over each of the servers
+a, b, c = [Game(k, u) for u in way.SERVERS]
+a.ask(b"hello001", {"t": "hello"})
+h = a.hears(b"hello001", "hello")
+res["he_is_there"] = h is not None and h[0]["on"] is True and h[0]["s"] == g.way.session and until("Your game found him!")
+s = h[0]["s"] if h else ""
+g.head.thought = 0
+q = way.squeeze(np.zeros(16000 * 9, "<i2").tobytes())  # (nine seconds: six parts)
+b.ask(b"talk0001", {"t": "talk", "pred": 0, "step": 0, "s": s}, q)
+t = b.hears(b"talk0001", "said")
+res["he_answers_from_afar"] = len(q) > 5 * way.PART and t is not None and t[0]["heard"] == "Hi, how are you?" and t[0]["say"] == "You said Hi, how are you?" and t[0]["rate"] == 25000 and b.hears(b"talk0001", "got", 1) is not None
+loud = list(base64.b64decode(t[0]["loud"])) if t else [0]
+res["his_voice_squeezed"] = t is not None and t[1] == way.squeeze(VOICE) and len(loud) == 50 and loud[-1] > loud[0] + 100
+c.ask(b"talk0001", {"t": "talk", "pred": 0, "step": 0, "s": s}, q)
+t2 = c.hears(b"talk0001", "said")
+res["the_same_question_twice"] = t2 is not None and t2[0] == t[0] and g.head.thought == 1
+a.ask(b"talk0002", {"t": "talk", "s": "an old one"}, q)
+res["from_before_he_restarted"] = (a.hears(b"talk0002", "old") or [{}])[0].get("s") == s and g.head.thought == 1
+x = Game("gus-somebody-else", way.SERVERS[0])
+x.box.topic = a.box.topic
+x.ask(b"talk0003", {"t": "talk", "s": s}, q)
+a.line.put(a.box.topic + "/q", b"hello?")
+a.ask(b"hello002", {"t": "hello"})
+res["nobody_elses_letters"] = a.hears(b"hello002", "hello") is not None and g.head.thought == 1 and not a.hears(b"talk0003", "said", 0.3)
+# --- good night: the servers stay, so the sign can say until when he sleeps
 g.command("/offline")
+a.ask(b"hello003", {"t": "hello"})
+h = a.hears(b"hello003", "hello")
+a.ask(b"talk0004", {"t": "talk", "s": s}, q)
+res["good_night"] = h is not None and h[0]["on"] is False and h[0]["why"] == "GUS IS SLEEPING" and (a.hears(b"talk0004", "no") or [{}])[0].get("why") == "GUS IS SLEEPING" and ask("/hello", key=k)[1]["error"] == "GUS IS SLEEPING"
+# --- a new key: a new place, the old one's gone
+g.command("/online")
+g.command("/key new")
+k2 = g.keep.get("key")
 end = time.time() + 15
-while time.time() < end and (answer["got"][-1][0] != "/bot/offline" or t.poll() is None):
-    time.sleep(0.1)
-res["good_night"] = answer["got"][-1][0] == "/bot/offline" and t.poll() is not None and ask("/hello", key=k)[1]["error"] == "GUS IS SLEEPING"
+while time.time() < end and not (g.way.key == k2 and g.way.good()):
+    time.sleep(0.05)
+n = Game(k2, way.SERVERS[0])
+n.ask(b"hello004", {"t": "hello"})
+a.ask(b"hello005", {"t": "hello"})
+res["a_new_key_a_new_place"] = n.hears(b"hello004", "hello") is not None and a.hears(b"hello005", "hello", 1) is None
+# --- a certificate that's known is checked
+os.environ["SSL_CERT_FILE"] = os.path.join(tempfile.gettempdir() if len(sys.argv) < 3 else sys.argv[2], "ca.pem")
+if os.path.exists(os.environ["SSL_CERT_FILE"]):
+    m = Game(k2, way.SERVERS[1])
+    m.ask(b"hello006", {"t": "hello"})
+    res["a_known_certificate"] = m.hears(b"hello006", "hello") is not None and m.line.strict is True
+# --- a server goes away and comes back
+if shutil.which("mosquitto"):
+    f = os.path.join(d, "m.conf")
+    open(f, "w").write("listener 19010 127.0.0.1\nprotocol websockets\nallow_anonymous true\n")
+    server = subprocess.Popen(["mosquitto", "-c", f], stderr=subprocess.DEVNULL)
+    y = way.Way(k2, g.from_afar, g.awake, g.found, ["ws://127.0.0.1:19010/mqtt"])
+
+    def is_good(want, seconds):
+        end = time.time() + seconds
+        while time.time() < end and bool(y.good()) != want:
+            time.sleep(0.05)
+        return bool(y.good()) == want
+    r = [is_good(True, 10)]
+    server.kill()
+    r.append(is_good(False, 5))
+    server = subprocess.Popen(["mosquitto", "-c", f], stderr=subprocess.DEVNULL)
+    r.append(is_good(True, 15))
+    server.kill()
+    y.close()
+    res["a_server_comes_back"] = r == [True] * 3
+# --- no servers at all: he says so, and doesn't say ONLINE
+g.way.close()
+g.way = way.Way(k2, g.from_afar, g.awake, g.found, ["ws://127.0.0.1:9/mqtt"])
+g.way.opened -= 30
+said.clear()
+g.link = ""
+g.kick.set()
+res["no_servers"] = until("can't be reached from this PC") and any("127.0.0.1: " in s and "refused" in s.lower() for s in said) and not any("ONLINE" in s for s in said)
 g.stop()
 note = json.load(open(os.path.join(os.environ["GUS_KEEP"], "here.json")))
 res["off"] = note["on"] is False and note["why"] == "THE PC IS OFF"
 no = [n for n, v in res.items() if v is not True]
+print("squeezed sound: %.0f dB clean" % clean)
 print("GUS'S PC PROGRAM on %s: %d checks; false: %d %s" % (sys.platform, len(res), len(no), no), flush=True)
 os._exit(len(no))

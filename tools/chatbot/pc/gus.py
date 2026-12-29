@@ -8,15 +8,13 @@ to speech), and the door the game talks to him through. GUS.cmd starts this.
     anything else you type, you say to him
 
 The game reaches him in two ways: the copy on this PC straight away, and the
-Quest through Cloudflare: Worker -> a Cloudflare tunnel -> this PC. The tunnel
-only leads to GUS, and only someone with the key gets an answer."""
+Quest over the servers of the online rooms (way.py), locked with the key."""
 import base64
 import datetime
 import hmac
 import json
 import os
 import queue
-import random
 import re
 import secrets
 import subprocess
@@ -42,11 +40,11 @@ if os.name == "nt":
 import numpy as np  # noqa: E402
 from careful import Words, serious  # noqa: E402
 from helpers import clock, my_days, sums  # noqa: E402
+from way import Way, squeeze, tls, unsqueeze  # noqa: E402
 
-VERSION = "1.0"
+VERSION = "1.2"
 NAME = "GUS"
 WORKER = os.environ.get("GUS_WORKER", "https://shroombans.blstover9669.workers.dev")
-TUNNEL_EXE = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
 WINDOWS = os.name == "nt"
 KEEP = os.environ.get("GUS_KEEP") or (os.path.join(os.environ["APPDATA"], "ShroomScrambleGUS") if WINDOWS else os.path.expanduser("~/.local/share/ShroomScrambleGUS"))
 PORT = int(os.environ.get("GUS_PORT", "8767"))
@@ -215,27 +213,6 @@ class Head:
         return self.brain.answer(text[:300], fine=self.words.fine)
 
 
-def off_together(child):
-    """Windows: when this program ends, however that happens, the child ends, too
-    (a "job" that's closed with us). Keep what it gives back."""
-    import ctypes
-    from ctypes import c_int64, c_size_t, c_uint32, c_uint64, c_void_p
-
-    class Basic(ctypes.Structure):
-        _fields_ = [("a", c_int64), ("b", c_int64), ("flags", c_uint32), ("c", c_size_t), ("d", c_size_t), ("e", c_uint32), ("f", c_size_t), ("g", c_uint32), ("h", c_uint32)]
-
-    class Limits(ctypes.Structure):
-        _fields_ = [("basic", Basic), ("io", c_uint64 * 6), ("i", c_size_t), ("j", c_size_t), ("k", c_size_t), ("l", c_size_t)]
-    k = ctypes.windll.kernel32
-    k.CreateJobObjectW.restype = c_void_p
-    job = k.CreateJobObjectW(None, None)
-    x = Limits()
-    x.basic.flags = 0x2000  # (kill on close)
-    k.SetInformationJobObject(c_void_p(job), 9, ctypes.byref(x), ctypes.sizeof(x))
-    k.AssignProcessToJobObject(c_void_p(job), c_void_p(int(child._handle)))
-    return job
-
-
 # ------------------------------------------------------------- the whole thing
 
 class Gus:
@@ -245,8 +222,8 @@ class Gus:
         self.napless = False
         self.forced = None  # a day he was woken up (or sent to sleep) by hand
         self.link = "starting"
-        self.tunnel = None
-        self.url = ""
+        self.way = None
+        self.asked = 0.0  # when the game asked for him last, from afar
         self.last = 0.0
         self.quit = threading.Event()
         self.kick = threading.Event()
@@ -287,19 +264,38 @@ class Gus:
             self.last = time.time()
         say("  you: " + heard, GRAY)
         say("  %s: %s" % (NAME, t), PINK)
-        return {"heard": heard, "say": t, "rate": rate, "sound": base64.b64encode(sound).decode(), "took": round(time.time() - now, 2)}
+        return {"heard": heard, "say": t, "rate": rate, "sound": sound, "took": round(time.time() - now, 2)}
+
+    def from_afar(self, d, sound):
+        """What the game asked over the servers -> his answer, the sound squeezed."""
+        up, why = self.awake()
+        if not up:
+            return {"t": "no", "why": why}, b""
+        a = self.talk(pcm=unsqueeze(sound[:MOST_SOUND // 4], d.get("pred", 0), d.get("step", 0)))
+        s = a.pop("sound", b"")
+        # (how loud he is, every 40 ms: for his mouth)
+        x, n = np.frombuffer(s, "<i2").astype(np.float32) / 32768, int(a.get("rate", 22050) * 0.04)
+        loud = [min(255, int(float(np.sqrt(np.mean(x[i:i + n] ** 2))) * 4 * 255)) for i in range(0, len(x), n)]
+        return {"t": "said", **a, "loud": base64.b64encode(bytes(loud)).decode()}, squeeze(s)
+
+    def found(self):
+        """The game asked for him."""
+        now = time.time()
+        if now - self.asked > 600:
+            say("  Your game found him!", GREEN)
+        self.asked = now
 
     def allowed(self, header):
         w = (header or "").removeprefix("Bearer ").strip().encode()
         return any(k and hmac.compare_digest(w, k.encode()) for k in (self.keep.get("key", ""), self.keep.local))
 
-    # --- Cloudflare: the tunnel, and telling the Worker where it is
+    # --- Cloudflare: does it have the same key? (the game gets it from there)
 
     def worker(self, path, data, seconds=20):
         """-> (code, answer): 0 when it can't be reached."""
         r = urllib.request.Request(WORKER + path, json.dumps(data).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + self.keep.get("key", ""), "User-Agent": "GUS/" + VERSION})
         try:
-            with urllib.request.urlopen(r, timeout=seconds) as a:
+            with urllib.request.urlopen(r, timeout=seconds, context=tls() if WORKER.startswith("https") else None) as a:
                 return a.status, json.loads(a.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:
@@ -308,76 +304,6 @@ class Gus:
                 return e.code, {}
         except (OSError, ValueError) as e:
             return 0, {"error": str(e)}
-
-    def tunnel_program(self):
-        for f in (os.environ.get("GUS_TUNNEL", ""), os.path.join(HERE, "cloudflared.exe")):
-            if f and os.path.exists(f):
-                return f
-        if not WINDOWS:
-            return ""
-        say("  Getting Cloudflare's tunnel program (only this one time, about 60 MB)...", GRAY)
-        f = os.path.join(HERE, "cloudflared.exe")
-        try:
-            with urllib.request.urlopen(urllib.request.Request(TUNNEL_EXE, headers={"User-Agent": "GUS/" + VERSION}), timeout=60) as a, open(f + ".new", "wb") as o:
-                while True:
-                    b = a.read(1 << 18)
-                    if not b:
-                        break
-                    o.write(b)
-            if os.path.getsize(f + ".new") < 5_000_000:
-                raise OSError("the file is too small")
-            os.replace(f + ".new", f)
-            return f
-        except (OSError, ValueError) as e:
-            say("  Couldn't get it: %s" % e, RED)
-            return ""
-
-    def tunnel_command(self, exe):
-        return [exe, "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % PORT]
-
-    def open_tunnel(self):
-        """Starts the tunnel; its address, or "" """
-        exe = self.tunnel_program()
-        if not exe:
-            return ""
-        try:
-            self.tunnel = subprocess.Popen(self.tunnel_command(exe), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, creationflags=0x08000000 if WINDOWS else 0)
-            if WINDOWS:
-                self.job = off_together(self.tunnel)
-        except OSError as e:
-            say("  The tunnel program didn't start: %s" % e, RED)
-            return ""
-        lines = queue.Queue()
-
-        def read(p=self.tunnel):
-            for b in p.stdout:
-                lines.put(b.decode("utf-8", "replace"))
-            lines.put(None)
-        threading.Thread(target=read, daemon=True).start()
-        end = time.time() + 45
-        while time.time() < end:
-            try:
-                l = lines.get(timeout=1)
-            except queue.Empty:
-                continue
-            if l is None:
-                break
-            m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", l)
-            if m and "api." not in m.group(0):
-                # (what it says from now on isn't needed, but it has to be read)
-                return m.group(0)
-        self.close_tunnel()
-        return ""
-
-    def close_tunnel(self):
-        if self.tunnel:
-            try:
-                self.tunnel.terminate()
-            except OSError:
-                pass
-        self.tunnel = None
-        self.url = ""
 
     def status(self, now, text, color):
         if now != self.link:
@@ -400,44 +326,46 @@ class Gus:
                 say("  (While he's awake, this PC doesn't go to sleep by itself. The screen may go off.)", GRAY)
 
     def stay_online(self):
-        """In the background: awake and there's a key -> the Worker knows where
-        he is. Asleep -> the tunnel's closed."""
-        told = 0.0
+        """In the background: with a key, he's there for the game on the servers of
+        the online rooms. ONLINE is only said when a letter really came back over
+        one, and Cloudflare has the same key."""
+        checked = 0.0
         while not self.quit.is_set():
             up, why = self.awake()
             self.keep.here(up, why)
             self.no_nap(up)
-            wait = 20
+            key, wait = self.keep.get("key"), 15
+            if key and (self.way is None or self.way.key != key):
+                if self.way:
+                    self.way.close()
+                self.way = Way(key, self.from_afar, self.awake, self.found)
+                checked = 0.0
             if not up:
-                if self.url:
-                    self.worker("/bot/offline", {})
-                    self.close_tunnel()
+                # (the servers stay: the sign in the game says until when he sleeps)
                 self.link = "asleep"
-            elif not self.keep.get("key"):
+            elif not key:
                 self.status("nokey", "\n  %s is awake, and the game on THIS PC can talk to him.\n  For your Quest he needs a key: type /key" % NAME, YELLOW)
             else:
-                if self.tunnel and self.tunnel.poll() is not None:
-                    self.close_tunnel()
-                if not self.url:
-                    self.url = self.open_tunnel()
-                    told = 0.0
-                    if self.url:
-                        self.quit.wait(4)
-                if not self.url:
-                    self.status("notunnel", "\n  No way to Cloudflare right now. Is the internet on? Trying again...", RED)
-                elif time.time() - told > 300 or self.link != "online":
-                    code, a = self.worker("/bot/online", {"url": self.url, "name": NAME})
+                good, wait = self.way.good(), 2
+                if not good:
+                    if time.time() - self.way.opened > 20:
+                        self.status("noway", "\n  The servers of your online rooms can't be reached from this PC:\n%s\n  Trying again..." % "\n".join("     %s: %s" % (l.host, l.why[:70]) for l in self.way.lines), RED)
+                elif self.link != "online" or time.time() - checked > 600:
+                    wait = 10
+                    code, a = self.worker("/bot/check", {})
                     if code == 200:
-                        told = time.time()
-                        self.status("online", "\n  %s is ONLINE! Go to the Testing place and talk to him." % NAME, GREEN + BOLD)
+                        checked, wait = time.time(), 15
+                        self.status("online", "\n  %s is ONLINE! A test message came back over %d of %d servers.\n  Go to the Testing place and talk to him." % (NAME, len(good), len(self.way.lines)), GREEN + BOLD)
                     elif code == 404:
-                        self.status("oldworker", "\n  Cloudflare still has the old code. Paste worker-code.txt in your Worker first.\n  (I look again every 20 seconds.)", YELLOW)
+                        self.status("oldworker", "\n  Cloudflare still has the old code. Paste the new worker-code.txt in your Worker.\n  (I look again every 10 seconds.)", YELLOW)
                     elif code == 503:
-                        self.status("nosecret", "\n  Cloudflare doesn't have the key yet. Add it there as a Secret named CHATBOT_KEY.\n  (I look again every 20 seconds.)", YELLOW)
+                        self.status("nosecret", "\n  Cloudflare doesn't have the key yet. Add it there as a Secret named CHATBOT_KEY.\n  (I look again every 10 seconds.)", YELLOW)
                     elif code in (401, 403):
-                        self.status("badkey", "\n  The key in Cloudflare is a different one. Type /key and put that one in CHATBOT_KEY.\n  (I look again every 20 seconds.)", YELLOW)
+                        self.status("badkey", "\n  The key in Cloudflare is a different one. Type /key and put that one in CHATBOT_KEY.\n  (I look again every 10 seconds.)", YELLOW)
                     else:
                         self.status("noworker", "\n  Your Worker doesn't answer (%s). Trying again..." % (code or a.get("error", "no internet")), RED)
+                else:
+                    wait = 15
             self.kick.wait(wait)
             self.kick.clear()
 
@@ -466,6 +394,13 @@ class Gus:
             def body(self):
                 n = int(self.headers.get("Content-Length") or 0)
                 if n > MOST_SOUND + 4096:
+                    # (heard to the end, or the other side doesn't hear the no)
+                    n = min(n, 4000000)
+                    while n > 0:
+                        b = self.rfile.read(min(n, 65536))
+                        if not b:
+                            break
+                        n -= len(b)
                     self.close_connection = True
                     return None
                 return self.rfile.read(n)
@@ -486,9 +421,10 @@ class Gus:
                     if self.path == "/hello":
                         return self.back(200, {"name": NAME, "awake": True, "parameters": g.head.brain.parameters})
                     if self.path == "/talk":
-                        if "json" in (self.headers.get("Content-Type") or ""):
-                            return self.back(200, g.talk(text=str(json.loads(b or b"{}").get("text", ""))[:300].strip()))
-                        return self.back(200, g.talk(pcm=b))
+                        a = g.talk(text=str(json.loads(b or b"{}").get("text", ""))[:300].strip()) if "json" in (self.headers.get("Content-Type") or "") else g.talk(pcm=b)
+                        if "sound" in a:
+                            a["sound"] = base64.b64encode(a["sound"]).decode()
+                        return self.back(200, a)
                     self.back(404, {"error": "NOTHING HERE"})
                 except (ConnectionError, TimeoutError):
                     pass
@@ -560,11 +496,13 @@ class Gus:
         elif c == "/online":
             self.forced = (datetime.date.today(), True)
             say("  %s is awake!" % NAME, GREEN)
+            self.keep.here(*self.awake())  # (the game on this PC knows it at once)
             self.link = ""
             self.kick.set()
         elif c == "/offline":
             self.forced = (datetime.date.today(), False)
             say("  Good night, %s! (/online wakes him up again)" % NAME, YELLOW)
+            self.keep.here(*self.awake())
             self.kick.set()
         elif c == "/days":
             self.set_days(w[5:])
@@ -618,10 +556,8 @@ class Gus:
         self.quit.set()
         self.kick.set()
         self.keep.here(False, "THE PC IS OFF")
-        had = self.url
-        self.close_tunnel()
-        if had:
-            self.worker("/bot/offline", {}, 3)
+        if self.way:
+            self.way.close()
         all_written(1.0)
 
     def when_closed(self):

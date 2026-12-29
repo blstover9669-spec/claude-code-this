@@ -7,20 +7,12 @@ const src = readFileSync(here + "cloudflare-worker.js", "utf8");
 const mod = await import("data:text/javascript;base64," + Buffer.from(src + "\nexport { idOf, tied, solve, PIECES_NEW, PIECES_PICKLES, TIES, canon };").toString("base64"));
 const W = mod.default, env = { PLAYFAB_SECRET: "x" };
 const sha = async (t) => Buffer.from(await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(t))).toString("hex");
-// GUS's PC, behind its tunnel: off, on, or slow
-let pc = "off", heard = [], kept = {};
-const gus = (url, o) => {
-  if (pc === "off" || !url.startsWith("https://moss-rain-hat.trycloudflare.com/")) return new Response("<html>Error 1033</html>", { status: 530, headers: { "Content-Type": "text/html" } });
-  if (o.headers.Authorization !== "Bearer gus-right") return new Response(JSON.stringify({ error: "WRONG KEY" }), { status: 401, headers: { "Content-Type": "application/json" } });
-  heard.push([url.split(".com")[1], o.body.byteLength, o.headers["Content-Type"]]);
-  return new Response(JSON.stringify({ heard: "Hi, how are you?", say: "Spore-tacular!" }), { status: 200, headers: { "Content-Type": "application/json" } });
-};
+let kept = {};
 let online = {}, github = 0, player = {}, tags = [], calls = [];
 globalThis.fetch = async (url, o = {}) => {
   url = String(url);
   const ok = (d) => new Response(JSON.stringify(d), { status: 200 });
   if (url.startsWith("https://raw.githubusercontent.com/")) { github++; return ok({ v: 1, ties: online }); }
-  if (url.includes("trycloudflare.com")) return gus(url, o);
   const b = JSON.parse(o.body || "{}"), path = url.split(".com/")[1]; calls.push(path);
   if (path === "Server/AuthenticateSessionTicket") return ok({ data: { UserInfo: player } });
   if (path === "Server/SetTitleInternalData") { kept[b.Key] = b.Value; return ok({ data: {} }); }
@@ -61,29 +53,27 @@ player = { PlayFabId: "BBBB2222", CustomIdInfo: { CustomId: kid.id }, TitleInfo:
 is("someone else's stamp: no", (await post("/role", { ticket: "t", pass: await kid.pass(kid.id, "OWNER") })).code === 403 && (await post("/players", { ticket: "t" })).code === 403);
 is("asks GitHub only now and then", github === 2);
 const h = await (await W.fetch(new Request("https://w.dev/"), env)).json();
-is("the front page", h.version === "4.2.0" && h.chatbot_key === false && h.key_works === true && !("catalog" in h) && !calls.some((c) => c.includes("Catalog")));
+is("the front page", h.version === "4.3.0" && h.chatbot_key === false && h.key_works === true && !("catalog" in h) && !calls.some((c) => c.includes("Catalog")));
 // --- GUS, the owner's own chatbot
 const bot = async (path, body, headers = {}) => { const r = await W.fetch(new Request("https://w.dev/bot/" + path, { method: "POST", body, headers }), env); return { code: r.status, ...(await r.json()) }; };
-const right = { Authorization: "Bearer gus-right" }, sound = new Uint8Array(32000), url = "https://moss-rain-hat.trycloudflare.com";
+const right = { Authorization: "Bearer gus-right" };
 player = { PlayFabId: "AAAA1111", CustomIdInfo: { CustomId: me.id }, TitleInfo: {} };
-is("bot: no key in Cloudflare yet", (await bot("online", JSON.stringify({ url }), right)).code === 503 && (await bot("talk", sound, { "X-Ticket": "t1" })).error === "NO KEY IN CLOUDFLARE");
+is("bot: no key in Cloudflare yet", (await bot("check", "{}", right)).code === 503 && (await bot("way", "", { "X-Ticket": "t1" })).error === "NO KEY IN CLOUDFLARE");
 env.CHATBOT_KEY = " gus-right\n";
-is("bot: a wrong key", (await bot("online", JSON.stringify({ url }), { Authorization: "Bearer gus-wrong" })).code === 401 && (await bot("online", JSON.stringify({ url }))).code === 401 && !kept.chatbot);
-is("bot: only a tunnel's address", (await bot("online", JSON.stringify({ url: "https://evil.example.com" }), right)).code === 400 && (await bot("online", JSON.stringify({ url: url + ".evil.com" }), right)).code === 400 && !kept.chatbot);
-is("bot: nobody's home", (await bot("talk", sound, { "X-Ticket": "t1" })).error === "THE PC IS OFF");
-is("bot: online", (await bot("online", JSON.stringify({ url }), right)).ok === true && JSON.parse(kept.chatbot).url === url);
-is("bot: the PC went off", (await bot("hello", "", { "X-Ticket": "t1" })).code === 503);
-pc = "on";
-const said = await bot("talk", sound, { "X-Ticket": "t1", "Content-Type": "application/octet-stream" });
-is("bot: the owner talks to him", said.code === 200 && said.heard === "Hi, how are you?" && said.say === "Spore-tacular!" && heard.length === 1 && heard[0][0] === "/talk" && heard[0][1] === 32000);
-is("bot: too long", (await bot("talk", new Uint8Array(800000), { "X-Ticket": "t1" })).code === 413);
+is("bot: the PC asks if it's the same key", (await bot("check", "{}", right)).ok === true && (await bot("check", "{}", { Authorization: "Bearer gus-wrong" })).code === 401 && (await bot("check", "{}")).code === 401);
+// (what way.py's way_of("gus-right") makes)
+const WAY = "LFyT8okTl5k5Fqogv7iCkRp27sgnv+GnIByqx13x8+E=";
+const w1 = await bot("way", "", { "X-Ticket": "t1" });
+is("bot: the owner's game gets what the letters are locked with", w1.code === 200 && w1.way === WAY && !JSON.stringify(w1).includes("gus-right"));
 player = { PlayFabId: "BBBB2222", CustomIdInfo: { CustomId: kid.id }, TitleInfo: {} };
-is("bot: nobody else", (await bot("talk", sound, { "X-Ticket": "t2" })).error === "ONLY FOR THE OWNER" && (await bot("hello", "")).code === 403);
+const w2 = await bot("way", "", { "X-Ticket": "t2" }), w3 = await bot("way", "");
+is("bot: nobody else", w2.error === "ONLY FOR THE OWNER" && !w2.way && w3.code === 403 && !w3.way);
 player = { PlayFabId: "DDDD4444", CustomIdInfo: { CustomId: pic.id }, TitleInfo: {} };
-is("bot: not PICKLES either", (await bot("talk", sound, { "X-Ticket": "t3" })).error === "ONLY FOR THE OWNER");
+is("bot: not PICKLES either", (await bot("way", "", { "X-Ticket": "t3" })).error === "ONLY FOR THE OWNER");
 player = { PlayFabId: "CCCC3333", CustomIdInfo: { CustomId: OWNER }, TitleInfo: {} };
-is("bot: not who only knows the ID", (await bot("talk", sound, { "X-Ticket": "t4" })).code === 403 && heard.length === 1);
-is("bot: good night", (await bot("offline", "{}", right)).ok === true && (await bot("hello", "", { "X-Ticket": "t1" })).error === "THE PC IS OFF");
+is("bot: not who only knows the ID", (await bot("way", "", { "X-Ticket": "t4" })).code === 403);
+is("bot: the old game and the old GUS hear that they're old", (await bot("hello", "", { "X-Ticket": "t1" })).error === "THIS NEEDS BUILD 109 AND THE NEW GUS" && (await bot("online", "{}", right)).code === 410 && Object.keys(kept).every((k) => k !== "chatbot"));
+is("no tunnel anywhere in it", !src.includes("trycloudflare"));
 const h2 = await (await W.fetch(new Request("https://w.dev/"), env)).json();
 is("the front page says there's a key, not which", h2.chatbot_key === true && !JSON.stringify(h2).includes("gus-"));
 const list = JSON.parse(readFileSync(here + "ties.json", "utf8")).ties;

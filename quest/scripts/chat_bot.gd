@@ -9,8 +9,9 @@ extends Node3D
 ## ("Hi, how are you?"), thinks of an answer and says it. Over his head you read
 ## both. There are two ways to him:
 ##   - the game on that same PC: straight (his program leaves a note, here.json)
-##   - anywhere else: our Cloudflare Worker, which only lets the owner's sign-in
-##     through, and knows the key his PC made (/key)
+##   - anywhere else (build 109): over the servers of the online rooms, locked
+##     (chat_way.gd). The key for it comes from our Cloudflare Worker, which only
+##     tells it to the owner's sign-in.
 ## Can't he be reached, his body disappears and a sign stands there: ERROR CANT
 ## REACH MODEL, and why.
 
@@ -49,6 +50,10 @@ var voice: AudioStreamPlayer3D
 ## one for asking if he's there, one for talking (they can be at the same time)
 var http: HTTPRequest
 var http_look: HTTPRequest
+## the way from afar, when its key came, and if he was silent there the last time
+var far := ChatWay.new()
+var far_at := -100000
+var far_silent := false
 var clock := 0.0
 var next_look := 0.0
 var since := 0.0
@@ -58,9 +63,15 @@ var sound_rate := 22050.0
 var sound_at := 0.0
 var sound_len := 0.0
 var text_until := 0.0
-## what you're saying
-var before: Array[PackedByteArray] = []
+## (from afar his sound comes squeezed, with how loud he is every 40 ms)
+var louds := PackedByteArray()
+## what you're saying: on the same PC 16 bit sound, from afar squeezed like the
+## voice chat (a quarter as big), with where the squeezing was when you started
+var before: Array = []
 var said := PackedByteArray()
+var said_from := PackedInt32Array([0, 0])
+var said_s := 0.0
+var squeezing := PackedInt32Array([0, 0])
 var quiet := 0.0
 var talked := 0.0
 var turn := 0.0
@@ -116,7 +127,8 @@ func near() -> bool:
 	return near_is
 
 
-## The way to him: {url, headers}, or {why} when there isn't one.
+## The way to him: {near, url, headers} on the same PC, {near: false, url,
+## headers} (where the key for the way from afar is), or {why} when there's none.
 func way() -> Dictionary:
 	var h := here()
 	if not h.is_empty():
@@ -128,7 +140,7 @@ func way() -> Dictionary:
 		return {"why": "NOT SIGNED IN TO PLAYFAB"}
 	if pf.worker == "":
 		return {"why": "NO WORKER"}
-	return {"url": pf.worker.trim_suffix("/") + "/bot", "headers": ["X-Ticket: " + pf.ticket], "near": false}
+	return {"url": pf.worker.trim_suffix("/") + "/bot/way", "headers": ["X-Ticket: " + pf.ticket], "near": false}
 
 
 # ============================================================== in and out
@@ -154,6 +166,8 @@ func leave() -> void:
 			h.queue_free()
 	http = null
 	http_look = null
+	far.close()
+	far.key = PackedByteArray()
 	for n in [body, sign_node, say_label, you_label]:
 		if n != null and is_instance_valid(n):
 			n.queue_free()
@@ -298,33 +312,56 @@ func _there(on: bool, p_why := "") -> void:
 
 # ========================================================= asking and hearing
 
-## One question to his PC: {ok, json} or {ok: false, why}.
+## One question to his PC: {ok, json, sound} or {ok: false, why}.
 func _ask(path: String, sending: PackedByteArray, seconds: float) -> Dictionary:
 	var w := way()
 	if w.has("why"):
 		return {"ok": false, "why": w["why"]}
 	asked.append([path, sending.size()])
-	var code := 0
-	var bytes := PackedByteArray()
 	if fake.is_valid():
 		var f: Dictionary = fake.call(path, sending, w)
-		code = int(f.get("code", 0))
-		bytes = JSON.stringify(f.get("json", {})).to_utf8_buffer()
-	else:
-		var h := http if path == "/talk" else http_look
-		h.timeout = seconds
-		var hs := PackedStringArray(w["headers"])
-		hs.append("Content-Type: application/octet-stream")
-		if h.request_raw(str(w["url"]) + path, hs, HTTPClient.METHOD_POST, sending) != OK:
-			return {"ok": false, "why": "COULDN'T ASK"}
-		var r: Array = await h.request_completed
-		if int(r[0]) == HTTPRequest.RESULT_TIMEOUT:
-			return {"ok": false, "why": "GUS TAKES TOO LONG"}
-		code = int(r[1]) if int(r[0]) == HTTPRequest.RESULT_SUCCESS else 0
-		bytes = r[3]
+		var got := _read(int(f.get("code", 0)), f.get("json", {}), w)
+		if f.has("sound"):
+			got["sound"] = f["sound"]
+		return got
+	if bool(w["near"]):
+		return await _http(http if path == "/talk" else http_look, w, str(w["url"]) + path, sending, seconds)
+	# --- from afar: first the key for it (and once more when he's silent: maybe
+	# there's a new one)
+	if far.key.is_empty() or (far_silent and Time.get_ticks_msec() - far_at > 20000):
+		var r: Dictionary = await _http(http_look, w, str(w["url"]), PackedByteArray(), seconds)
+		if not bool(r["ok"]):
+			return r
+		if state == OFF:
+			return {"ok": false, "why": "YOU LEFT"}
+		far_at = Time.get_ticks_msec()
+		var k := Marshalls.base64_to_raw(str(r["json"].get("way", "")))
+		if k.size() != 32:
+			return {"ok": false, "why": "CLOUDFLARE HAS THE OLD CODE"}
+		if k != far.key:
+			far.open(main.net.brokers, k)
+	far.clock = Time.get_ticks_msec() / 1000.0
+	var d := {"t": "hello"} if path == "/hello" else {"t": "talk", "pred": said_from[0], "step": said_from[1]}
+	var a: Dictionary = await far.ask(d, sending, seconds)
+	far_silent = bool(a.get("silent", false))
+	return a
+
+
+func _http(h: HTTPRequest, w: Dictionary, url: String, sending: PackedByteArray, seconds: float) -> Dictionary:
+	h.timeout = seconds
+	var hs := PackedStringArray(w["headers"])
+	hs.append("Content-Type: application/octet-stream")
+	if h.request_raw(url, hs, HTTPClient.METHOD_POST, sending) != OK:
+		return {"ok": false, "why": "COULDN'T ASK"}
+	var r: Array = await h.request_completed
+	if int(r[0]) == HTTPRequest.RESULT_TIMEOUT:
+		return {"ok": false, "why": "GUS TAKES TOO LONG" if bool(w["near"]) else "CLOUDFLARE TAKES TOO LONG"}
+	return _read(int(r[1]) if int(r[0]) == HTTPRequest.RESULT_SUCCESS else 0, JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8()), w)
+
+
+func _read(code: int, j: Variant, w: Dictionary) -> Dictionary:
 	if code == 0:
-		return {"ok": false, "why": "GUS.CMD IS CLOSED" if bool(w.get("near", false)) else "NO INTERNET"}
-	var j = JSON.parse_string(bytes.get_string_from_utf8())
+		return {"ok": false, "why": "GUS.CMD IS CLOSED" if bool(w["near"]) else "NO INTERNET"}
 	var d: Dictionary = j if typeof(j) == TYPE_DICTIONARY else {}
 	if code == 200:
 		return {"ok": true, "json": d}
@@ -346,27 +383,35 @@ func hear(chunk: PackedFloat32Array, talking: bool) -> void:
 		before.clear()
 		return
 	var b := PackedByteArray()
-	b.resize(chunk.size() * 2)
-	for i in range(chunk.size()):
-		b.encode_s16(i * 2, int(clampf(chunk[i], -1.0, 1.0) * 32767.0))
+	var from := squeezing.duplicate()
+	if near():
+		b.resize(chunk.size() * 2)
+		for i in range(chunk.size()):
+			b.encode_s16(i * 2, int(clampf(chunk[i], -1.0, 1.0) * 32767.0))
+	else:
+		b.resize((chunk.size() + 1) / 2)
+		VoiceChat.adpcm_encode(chunk, squeezing, b, 0)
+	var s := chunk.size() / float(RATE)
 	if state == READY:
 		if not talking:
-			before.append(b)
+			before.append([b, from])
 			if before.size() > BEFORE:
 				before.pop_front()
 			return
 		said = PackedByteArray()
-		for p in before:
-			said.append_array(p)
+		said_from = from if before.is_empty() else before[0][1]
+		said_s = before.size() * s
+		for p: Array in before:
+			said.append_array(p[0])
 		before.clear()
 		quiet = 0.0
 		talked = 0.0
 		_go(HEARING)
 	said.append_array(b)
-	var s := chunk.size() / float(RATE)
+	said_s += s
 	quiet = 0.0 if talking else quiet + s
 	talked += s if talking else 0.0
-	if quiet >= QUIET or said.size() / 2.0 / RATE >= LONGEST:
+	if quiet >= QUIET or said_s >= LONGEST:
 		if talked >= SHORTEST:
 			_tell_him(said)
 		else:
@@ -394,12 +439,14 @@ func _tell_him(what: PackedByteArray) -> void:
 		return
 	you_label.text = "You: " + str(d["heard"]).left(200)
 	say_label.text = str(d["say"]).left(300)
-	sound = Marshalls.base64_to_raw(str(d.get("sound", "")))
 	sound_rate = clampf(float(d.get("rate", 22050)), 8000.0, 48000.0)
-	sound_len = sound.size() / 2.0 / sound_rate
+	louds = Marshalls.base64_to_raw(str(d.get("loud", "")))
+	var squeezed := r.has("sound")
+	sound = r["sound"] if squeezed else Marshalls.base64_to_raw(str(d.get("sound", "")))
+	sound_len = sound.size() * (2.0 if squeezed else 0.5) / sound_rate
 	if sound_len > 0.05:
 		var w := AudioStreamWAV.new()
-		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.format = AudioStreamWAV.FORMAT_IMA_ADPCM if squeezed else AudioStreamWAV.FORMAT_16_BITS
 		w.mix_rate = int(sound_rate)
 		w.data = sound
 		voice.stream = w
@@ -415,6 +462,7 @@ func update(dt: float, now: float) -> void:
 	clock = now
 	if state == OFF:
 		return
+	far.poll(Time.get_ticks_msec() / 1000.0)
 	if now >= next_look and state in [READY, ERROR]:
 		_look_for_him()
 	if state == TALKING and now - sound_at > sound_len + 0.35:
@@ -437,6 +485,9 @@ func update(dt: float, now: float) -> void:
 func loud() -> float:
 	if state != TALKING or sound.is_empty():
 		return 0.0
+	if not louds.is_empty():
+		var k := int((clock - sound_at) / 0.04)
+		return louds[k] / 255.0 if k >= 0 and k < louds.size() else 0.0
 	var at := int((clock - sound_at) * sound_rate)
 	var n := int(sound_rate * 0.03)
 	if at < 0 or (at + n) * 2 > sound.size():
