@@ -14,5 +14,6 @@ final class Native {
     static native byte[] certificate(String apk);
     static native int online();                                     // 2 = connected
     static native int permission(String name);                      // 0 = granted
+    static native int volume(int set);                             // 0..15; -1 only asks
     private Native() {}
 }

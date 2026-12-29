@@ -26,7 +26,7 @@ tls_t *tls_open(tcp_t *t, const char *host, u32 timeout_ms, char *err, int cap);
 void url_join(const char *base, const char *rel, char *out, int cap);
 /* HTTP; follows redirects, understands chunked and gzip */
 typedef struct {
-    char url[1024], type[80], file[100], err[120]; int status; u8 *body; u32 len;
+    char url[1024], type[80], file[100], err[200]; int status; u8 *body; u32 len;
     volatile u32 got, total; volatile bool cancel; const char *post; int post_len; u32 max; char stage[60]; str_t *cookies;
     const char *method, *headers; bool keep_headers, no_redirect; str_t reply; char reason[60];      /* headers: complete lines to add; reply: the answer's headers */
 } http_t;

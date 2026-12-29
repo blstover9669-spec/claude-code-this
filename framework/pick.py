@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""pick.py ALL.jar OUT.jar: the parts of Android 6.0.1's framework that a phone without telephone, NFC, printer or TV needs.
+"""pick.py ALL.jar OUT.jar: Android 6.0.1's framework for apps: everything public, without the parts only a real phone's services use.
 Classes that the kept parts mention are added back, together with their inner classes."""
 import struct, sys, zipfile
-DROP = '''android/icu/ android/bluetooth/ android/nfc/ android/telecom/ android/renderscript/ android/filterfw/ android/filterpacks/ android/hardware/camera2/ android/hardware/usb/ android/hardware/hdmi/ android/hardware/soundtrigger/ android/hardware/radio/ android/hardware/fingerprint/ android/hardware/location/
-android/speech/ android/print/ android/printservice/ android/service/ android/security/ android/ddm/ android/drm/ android/mtp/ android/test/ android/tv/ android/inputmethodservice/ android/media/tv/ android/media/midi/ android/media/browse/ android/media/effect/ android/media/projection/ android/net/wifi/p2p/ android/net/wifi/passpoint/ android/net/nsd/ android/net/dhcp/ android/net/sip/ android/net/rtp/ android/net/ip/ android/app/backup/ android/graphics/pdf/ android/emoji/
-com/android/internal/telephony/ com/android/internal/telecom/ com/android/internal/backup/ com/android/internal/net/ com/android/internal/location/ com/android/internal/midi/ com/android/internal/http/ com/android/internal/logging/ com/android/internal/statusbar/ com/android/internal/print/ com/android/internal/hardware/'''.split()
-KEEP = ('android/', 'java/', 'javax/', 'libcore/', 'dalvik/', 'org/', 'com/android/internal/', 'sun/', 'com/google/android/collect')
-BAD = ('javax/sip/', 'javax/obex/', 'org/apache/http/', 'org/junit', 'java/sql/', 'javax/sql/', 'com/android/internal/os/ZygoteInit')
+DROP = '''android/icu/ android/filterfw/ android/filterpacks/ android/hardware/hdmi/ android/hardware/soundtrigger/ android/hardware/radio/ android/hardware/location/ android/ddm/ android/test/ android/tv/ android/net/wifi/passpoint/ android/net/dhcp/ android/net/ip/ android/emoji/ android/bluetooth/client/
+com/android/internal/telephony/ com/android/internal/telecom/ com/android/internal/backup/ com/android/internal/net/ com/android/internal/location/ com/android/internal/midi/ com/android/internal/logging/ com/android/internal/statusbar/ com/android/internal/print/ com/android/internal/hardware/'''.split()
+KEEP = ('android/', 'java/', 'javax/', 'libcore/', 'dalvik/', 'org/', 'com/android/internal/', 'com/android/okhttp/', 'sun/', 'com/google/android/collect')
+BAD = ('javax/sip/', 'javax/obex/', 'org/junit', 'android/net/http/HttpResponseCache', 'java/sql/', 'javax/sql/', 'com/android/internal/os/ZygoteInit')
 ROOTS = ('android/app/', 'android/view/', 'android/widget/', 'android/content/', 'android/os/', 'android/text/', 'android/graphics/', 'android/util/', 'android/preference/', 'android/webkit/', 'android/media/', 'android/animation/', 'android/transition/', 'com/android/internal/policy', 'com/android/internal/app', 'com/android/internal/view', 'com/android/internal/widget')
 def refs(d):                                                           # class names in a class file's constant pool
     n = struct.unpack_from('>H', d, 8)[0]; o = 10; i = 1; u = {}; c = []

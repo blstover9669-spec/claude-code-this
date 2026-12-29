@@ -32,7 +32,7 @@ jobj *os_fdobj(jthread *t, int i) { jobj *o = jnew(t, "java/io/FileDescriptor", 
 static int flush(hnd_t *h) { if (h->kind != H_FILE || !h->dirty) return 0; h->dirty = false; int r = vfs_write(h->path, h->d ? h->d : (u8 *)"", h->n); if (r) kprintf("apk: writing %s: %d\n", h->path, r); return r; }
 static int hclose(hnd_t *h) { if (--h->refs > 0) return 0; int r = flush(h); if (h->kind == H_PIPE && h->peer) { h->peer->peer = NULL; wake(h->peer); } if (h->close) h->close(h); kfree(h->d); kfree(h); return r; }
 static void sync_path(jvm *vm, const char *p) { os_t *s = OS(vm); for (int i = 3; i < MAXFD; i++) if (s->h[i] && s->h[i]->dirty && !strcmp(s->h[i]->path, p)) flush(s->h[i]); }
-void os_end(jvm *vm) { os_t *s = vm->os; if (!s) return; for (int i = 3; i < MAXFD; i++) if (s->h[i]) { s->h[i]->refs = 1; hclose(s->h[i]); s->h[i] = NULL; } kfree(s); vm->os = NULL; }
+void os_end(jvm *vm) { db_end(vm); dev_end(vm); media_end(vm); os_t *s = vm->os; if (!s) return; for (int i = 3; i < MAXFD; i++) if (s->h[i]) { s->h[i]->refs = 1; hclose(s->h[i]); s->h[i] = NULL; } kfree(s); vm->os = NULL; }
 static bool grow(hnd_t *h, u32 n) { if (n <= h->cap) return true; u32 c = MAX(n + n / 2, 256u); u8 *d = krealloc(h->d, c); if (!d) return false; memset(d + h->cap, 0, c - h->cap); h->d = d; h->cap = c; return true; }
 static int special(const char *p) { return !strcmp(p, "/dev/urandom") || !strcmp(p, "/dev/random") ? H_RANDOM : !strcmp(p, "/dev/null") || !strcmp(p, "/dev/zero") ? H_NULL : 0; }
 static bool procfile(const char *p, str_t *s) {
@@ -138,13 +138,13 @@ N(pr_mem) { RJ(r, kmem_total()); } N(pr_free) { RJ(r, kmem_free()); } N(pr_m1) {
 
 /* message queues: the main one also delivers touches, keys and window changes */
 typedef struct { volatile bool woken, polling; bool main; } mq_t;
-extern bool apk_events(jthread *t); extern void *apk_wait_obj(jvm *vm);
+extern bool apk_events(jthread *t), sens_poll(jthread *t, void *mq); extern bool media_poll(jthread *t); extern u32 sens_wait(void *mq, u32 w), media_wait(jvm *vm, u32 w); extern void *apk_wait_obj(jvm *vm);
 N(mq_new) { mq_t *q = kzalloc(sizeof *q); q->main = t->id == 1; RJ(r, (u32)q); } N(mq_free) { kfree(PTR(mq_t, 0)); }
 N(mq_poll) {
     mq_t *q = PTR(mq_t, 1); int to = (int)a[3]; u32 t0 = now_ms(); void *o = q->main && apk_wait_obj(t->vm) ? apk_wait_obj(t->vm) : (void *)q;
     for (;;) {
-        if (q->woken) { q->woken = false; return; } if (t->vm->dying || *t->vm->stop) return; if (q->main && apk_events(t)) return; if (t->exc) return;
-        u32 el = now_ms() - t0; if (to >= 0 && el >= (u32)to) return; u32 w = to < 0 ? 500 : MIN((u32)to - el, 500u); u32 f = irq_save(); if (q->woken) { irq_restore(f); continue; } q->polling = true; gil_unlock(t); wait_on(o, MAX(w, 1u)); irq_restore(f); gil_lock(t); q->polling = false;
+        if (q->woken) { q->woken = false; return; } if (t->vm->dying || *t->vm->stop) return; if (q->main && (apk_events(t) || media_poll(t))) return; if (t->exc || sens_poll(t, q)) return;
+        u32 el = now_ms() - t0; if (to >= 0 && el >= (u32)to) return; u32 w = sens_wait(q, to < 0 ? 500 : MIN((u32)to - el, 500u)); if (q->main) w = media_wait(t->vm, w); u32 f = irq_save(); if (q->woken) { irq_restore(f); continue; } q->polling = true; gil_unlock(t); wait_on(o, MAX(w, 1u)); irq_restore(f); gil_lock(t); q->polling = false;
     }
 }
 N(mq_wake) { mq_t *q = PTR(mq_t, 0); q->woken = true; wake(q); if (q->main && apk_wait_obj(t->vm)) wake(apk_wait_obj(t->vm)); } N(mq_isp) { r[0] = PTR(mq_t, 0)->polling; }

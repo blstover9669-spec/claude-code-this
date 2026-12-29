@@ -10,7 +10,7 @@ final class Activities extends Services.Svc {
     static void back() { Rec r = top(); if (r != null) try { finish(r, 0, null); } catch (RemoteException e) { } }
 
     static void begin(IApplicationThread t) throws RemoteException {
-        app = t; ApplicationInfo ai = PackageParser.generateApplicationInfo(Packages.p, 0, new PackageUserState(), 0); t.bindApplication(ai.processName, ai, Packages.providers(), null, null, null, null, null, 0, false, false, false, Main.config(), compat(), new HashMap<String, IBinder>(), new Bundle());
+        app = t; ApplicationInfo ai = PackageParser.generateApplicationInfo(Packages.p, 0, new PackageUserState(), 0); t.bindApplication(ai.processName, ai, Packages.providers(0), null, null, null, null, null, 0, false, false, false, Main.config(), compat(), new HashMap<String, IBinder>(), new Bundle());
         Intent i = new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_LAUNCHER); List<ResolveInfo> l = Packages.query(i, null, 0, 0); if (l.isEmpty()) { i.removeCategory(Intent.CATEGORY_LAUNCHER); l = Packages.query(i, null, 0, 0); } if (l.isEmpty()) { Native.crash("This app has no screen that can be opened."); return; }
         i = new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_LAUNCHER); i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED); i.setComponent(new ComponentName(l.get(0).activityInfo.packageName, l.get(0).activityInfo.name)); launch(i, l.get(0).activityInfo, null, null, -1);
     }

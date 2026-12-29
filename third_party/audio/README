@@ -1,0 +1,4 @@
+Audio decoders, both in the public domain:
+  stb_vorbis.c  Ogg Vorbis, by Sean Barrett (v1.22)
+  dr_mp3.[ch]   MP3, by David Reid, based on minimp3 (CC0)
+Taken from the source package of miniaudio 1.73 (https://pypi.org/project/miniaudio/).

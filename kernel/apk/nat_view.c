@@ -112,7 +112,8 @@ static void rn_calc(rn_t *n) {
     else { m3_t m = ID3; float p[9], x[9] = { 1, 0, -n->px, 0, 1, -n->py, 0, 0, 1 }, y[9] = { 1, 0, n->px + n->tx, 0, 1, n->py + n->ty, 0, 0, 1 }; m3rot(&m, 0, n->rx); m3rot(&m, 1, n->ry); m3rot(&m, 2, -n->rz); m3proj(&m, 0, 0, n->cam * 72, p); mmul(p, p, x); mmul(p, y, p); mmul(n->m, p, sc); }
     if (!gfx_invert(n->inv, n->m)) memcpy(n->inv, ID9, 36);
 }
-N(rn_new) { rn_t *n = kzalloc(sizeof *n); n->alpha = n->sx = n->sy = 1; n->cam = -8; n->dirty = true; n->ovl = true; RJ(r, (u32)n); } N(rn_free) { kfree(PTR(rn_t, 0)); }
+N(rn_new) { char nm[16] = ""; if (a[0]) str_utf8(REF(a[0]), nm, sizeof nm); if (!strcmp(nm, "Compose")) { jthrow(t, "java/lang/UnsupportedOperationException", "no hardware layers: drawing is done in software"); return; }          /* Jetpack Compose tries this first and then uses ordinary views */
+    rn_t *n = kzalloc(sizeof *n); n->alpha = n->sx = n->sy = 1; n->cam = -8; n->dirty = true; n->ovl = true; RJ(r, (u32)n); } N(rn_free) { kfree(PTR(rn_t, 0)); }
 #define RF(nm, f, d) N(rn_s##nm) { RN; float v = F_(2); if (n->f == v) return; n->f = v; if (d) n->dirty = true; r[0] = 1; } N(rn_g##nm) { r[0] = FB(PTR(rn_t, 0)->f); }
 RF(alpha, alpha, 0) RF(tx, tx, 1) RF(ty, ty, 1) RF(tz, tz, 0) RF(el, el, 0) RF(rz, rz, 1) RF(rx, rx, 1) RF(ry, ry, 1) RF(sx, sx, 1) RF(sy, sy, 1) RF(cam, cam, 1)
 N(rn_spx) { RN; float v = F_(2); if (n->pset && n->px == v) return; n->px = v; n->pset = n->dirty = true; r[0] = 1; } N(rn_spy) { RN; float v = F_(2); if (n->pset && n->py == v) return; n->py = v; n->pset = n->dirty = true; r[0] = 1; } N(rn_gpx) { RN; rn_calc(n); r[0] = FB(n->px); } N(rn_gpy) { RN; rn_calc(n); r[0] = FB(n->py); } N(rn_pset) { r[0] = PTR(rn_t, 0)->pset; }

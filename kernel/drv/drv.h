@@ -77,5 +77,4 @@ blkdev_t *ramdisk_new(u32 bytes);
 void snd_init(void);
 bool snd_ready(void);
 void snd_tone(int freq, int ms, int kind);            /* kind: 0 sine, 1 square, 2 noise */
-void snd_pcm(const i16 *mono, int samples, int rate);
 extern int g_volume;                                  /* 0..100 */

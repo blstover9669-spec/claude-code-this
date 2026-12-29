@@ -57,6 +57,15 @@ char *strstr(const char *h, const char *n) {
     for (; *h; h++) if (*h == *n && !strncmp(h, n, l)) return (char *)h;
     return l ? NULL : (char *)h;
 }
+size_t strcspn(const char *s, const char *set) { size_t n = 0; while (s[n] && !strchr(set, s[n])) n++; return n; }
+static void swap_n(u8 *a, u8 *b, size_t n) { while (n--) { u8 t = *a; *a++ = *b; *b++ = t; } }
+void qsort(void *base, size_t n, size_t sz, int (*cmp)(const void *, const void *)) {
+    u8 *b = base; if (n < 2) return;
+    for (size_t start = n / 2, end = n; end > 1;) {
+        if (start) start--; else { end--; swap_n(b, b + end * sz, sz); if (end < 2) return; }
+        for (size_t i = start, k; (k = 2 * i + 1) < end; i = k) { if (k + 1 < end && cmp(b + k * sz, b + (k + 1) * sz) < 0) k++; if (cmp(b + i * sz, b + k * sz) >= 0) break; swap_n(b + i * sz, b + k * sz, sz); }
+    }
+}
 char *stristr(const char *h, const char *n) {
     size_t l = strlen(n);
     for (; *h; h++) if (!strnicmp(h, n, l)) return (char *)h;

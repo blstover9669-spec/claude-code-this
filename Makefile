@@ -7,10 +7,13 @@ CFLAGS  := -m32 -march=pentium4 -msse2 -mfpmath=sse -mno-sse3 -O2 -g -std=gnu11 
            -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
            -Wno-misleading-indentation -Wno-sign-compare -Wno-unused-function -nostdlib
 SRC     := $(sort $(wildcard kernel/*/*.c))
-TP      := $(sort $(wildcard third_party/bearssl/src/*.c third_party/bearssl/src/*/*.c))
+TP      := $(sort $(wildcard third_party/bearssl/src/*.c third_party/bearssl/src/*/*.c)) third_party/sqlite/sqlite3.c third_party/audio/dr_mp3.c third_party/audio/stb_vorbis.c
 EXTRA_tls := -Ithird_party/libc -Ithird_party/bearssl/inc
 ASM     := $(wildcard kernel/*/*.asm)
 OBJ     := $(SRC:%.c=$B/%.o) $(TP:%.c=$B/%.o) $(ASM:%.asm=$B/%.asm.o)
+EXTRA_sqlite3 := -DSQLITE_OS_OTHER=1 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MEMSTATUS=0 \
+           -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_BACKWARDS -DSQLITE_ENABLE_FTS4 -DSQLITE_OMIT_DEPRECATED -DSQLITE_DISABLE_INTRINSIC -DSQLITE_DEFAULT_AUTOVACUUM=1
+EXTRA_stb_vorbis := -DSTB_VORBIS_NO_STDIO -DSTB_VORBIS_NO_PUSHDATA_API
 EXTRA_interp := -Wno-override-init -fno-gcse
 LIBGCC  := $(shell $(CC) -m32 -print-libgcc-file-name)
 
@@ -22,7 +25,7 @@ $B/%.o: %.c
 	@$(CC) $(CFLAGS) $(EXTRA_$(notdir $*)) -MMD -MP -c $< -o $@
 $B/third_party/%.o: third_party/%.c
 	@mkdir -p $(@D)
-	@$(CC) $(CFLAGS) -w -Ithird_party/libc -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -DBR_USE_URANDOM=0 -DBR_USE_UNIX_TIME=0 -DBR_RDRAND=0 -c $< -o $@
+	@$(CC) $(CFLAGS) -w -Ithird_party/libc -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -DBR_USE_URANDOM=0 -DBR_USE_UNIX_TIME=0 -DBR_RDRAND=0 $(EXTRA_$(notdir $*)) -c $< -o $@
 $B/%.asm.o: %.asm
 	@mkdir -p $(@D)
 	@echo "  ASM  $<"

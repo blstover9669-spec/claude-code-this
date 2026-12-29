@@ -23,3 +23,17 @@
 -keep class com.android.internal.widget.** { *; }
 -keep class com.android.internal.R$* { *; }
 -keepclassmembers enum * { *; }
+-keep class com.android.internal.** { *; }
+-keep class android.transition.** { *; }
+-keep class android.preference.** { *; }
+-keep class android.hardware.** { *; }
+-keep class android.database.** { *; }
+-keep class android.media.** { *; }
+-keep class android.net.** { *; }
+-keep class android.webkit.** { *; }
+-keep class org.kxml2.** { *; }
+-keep class android.speech.** { *; }
+-keep class android.security.** { *; }
+-keep class android.bluetooth.** { *; }
+-keep class org.apache.http.** { public protected *; }
+-keep class com.android.okhttp.** { *; }

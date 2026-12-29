@@ -12,7 +12,7 @@ public final class Main {
         c.screenLayout = Configuration.SCREENLAYOUT_SIZE_NORMAL | Configuration.SCREENLAYOUT_LONG_YES | Configuration.SCREENLAYOUT_LAYOUTDIR_LTR; c.uiMode = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_NO; c.seq = 1; return c;
     }
     public static void start(String pkg, String apk, int w, int hh) throws Throwable {
-        W = w; H = areaH = hh; Main.pkg = pkg; Main.apk = apk; Looper.prepareMainLooper(); h = new Handler(); Packages.load(); android.os.Environment.initForCurrentUser(); Choreographer.setFrameDelay(16);
+        W = w; H = areaH = hh; Main.pkg = pkg; Main.apk = apk; Looper.prepareMainLooper(); h = new Handler(); Packages.load(); android.os.Environment.initForCurrentUser(); DisplayMetrics dm = new DisplayMetrics(); display().getAppMetrics(dm); Resources.getSystem().updateConfiguration(config(), dm); Choreographer.setFrameDelay(16);
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() { public void uncaughtException(Thread t, Throwable e) { crash(e); } });
         thread = new ActivityThread(); ActivityThread.sCurrentActivityThread = thread; thread.mSystemThread = false; ActivityThread.sMainThreadHandler = thread.getHandler(); com.android.internal.os.RuntimeInit.setApplicationObject(thread.mAppThread.asBinder());
         Activities.begin(thread.mAppThread); Looper.loop();

@@ -11,7 +11,7 @@ public final class Services {
         private final HashMap<String, IInterface> made = new HashMap<String, IInterface>();
         @Override public synchronized IInterface queryLocalInterface(String d) {
             IInterface i = made.get(d); if (i != null) return i;
-            try { i = (IInterface) make(Class.forName(d), service(d), this); } catch (ClassNotFoundException e) { return null; }
+            try { i = (IInterface) make(Class.forName(d.indexOf('.') < 0 ? "android.os.storage." + d : d), service(d), this); } catch (ClassNotFoundException e) { return null; }
             made.put(d, i); return i;
         }
     }
@@ -47,7 +47,7 @@ public final class Services {
         case "android.os.IPowerManager": return new Svc() { Object call(String m, Object[] a) { return m.equals("isInteractive") || m.equals("isWakeLockLevelSupported") || m.equals("isScreenOn") ? (Object) true : NONE; } };
         case "android.os.IUserManager": return new Svc() { Object call(String m, Object[] a) { return m.equals("getUserInfo") || m.equals("getProfileParent") ? (Object) new UserInfo(0, "Owner", UserInfo.FLAG_PRIMARY) : m.equals("getApplicationRestrictions") || m.equals("getUserRestrictions") ? (Object) new Bundle() : m.equals("getProfiles") ? (Object) new ArrayList<UserInfo>(Collections.singletonList(new UserInfo(0, "Owner", UserInfo.FLAG_PRIMARY))) : NONE; } };
         case "android.os.storage.IMountService": case "IMountService": return new Svc() { Object call(String m, Object[] a) { return m.equals("getVolumeList") ? (Object) new android.os.storage.StorageVolume[] { new android.os.storage.StorageVolume("emulated", 1, new java.io.File("/storage/emulated/0"), "Internal storage", true, false, true, 0L, false, 0L, new UserHandle(0), null, "mounted") } : m.equals("getVolumeState") ? (Object) "mounted" : m.equals("isExternalStorageEmulated") ? (Object) true : NONE; } };
-        case "android.media.IAudioService": return new Svc() { Object call(String m, Object[] a) { return m.equals("getStreamMaxVolume") || m.equals("getLastAudibleStreamVolume") ? (Object) 15 : m.equals("getStreamVolume") ? (Object) 9 : m.equals("getRingerModeExternal") || m.equals("getRingerModeInternal") ? (Object) 2 : m.equals("requestAudioFocus") || m.equals("abandonAudioFocus") ? (Object) 1 : NONE; } };
+        case "android.media.IAudioService": return new Svc() { Object call(String m, Object[] a) { return m.equals("getStreamMaxVolume") || m.equals("getLastAudibleStreamVolume") ? (Object) 15 : m.equals("getStreamVolume") ? (Object) Native.volume(-1) : m.equals("setStreamVolume") ? (Object) Native.volume((Integer) a[1]) : m.equals("adjustSuggestedStreamVolume") || m.equals("adjustStreamVolume") ? (Object) Native.volume(Math.max(0, Math.min(15, Native.volume(-1) + (Integer) a[m.length() == 18 ? 1 : 0]))) : m.equals("getRingerModeExternal") || m.equals("getRingerModeInternal") ? (Object) 2 : m.equals("requestAudioFocus") || m.equals("abandonAudioFocus") ? (Object) 1 : NONE; } };
         case "com.android.internal.app.IAppOpsService": return nothing();
         default: return nothing();
         }

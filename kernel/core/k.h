@@ -60,6 +60,8 @@ static inline char *memchr_(const char *s, int c, int n) { for (; n > 0; n--, s+
 char  *strrchr(const char *s, int c);
 char  *strstr(const char *h, const char *n);
 char  *stristr(const char *h, const char *n);
+size_t strcspn(const char *s, const char *set);
+void   qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));   /* heapsort: no recursion, no extra memory */
 size_t strlcpy(char *d, const char *s, size_t n);
 size_t strlcat(char *d, const char *s, size_t n);
 bool   str_ends(const char *s, const char *suffix);       /* case-insensitive */

@@ -282,7 +282,7 @@ static void close_all(void) { for (app_t *a = apps, *n; a; a = n) { n = a->next;
 extern void net_start(void), surf_init(void);
 int shell_run(void) {
     conf_reload(); dev = -1; theme_set(conf_int("dark", 0)); g_volume = conf_int("volume", 60); int want = CLAMP(conf_int("height", 800), 560, 1200); if (want != U.H) ui_resize(480, want);
-    wall_id = -1; make_wall(); pkg_scan(); surf_init(); net_start(); at_home = true; recents = shade = false; end_act = 0; toast_s[0] = 0; ui_flush_input();
+    wall_id = -1; make_wall(); pkg_scan(); surf_init(); net_start(); snd_init(); at_home = true; recents = shade = false; end_act = 0; toast_s[0] = 0; ui_flush_input();
     if (g_os.h.flags & OSF_FRESH) { g_os.h.flags &= ~OSF_FRESH; osd_put_header(); toast("Welcome to SansasOS"); }
     kprintf("shell: home\n"); int minute = -1;
     for (;;) {

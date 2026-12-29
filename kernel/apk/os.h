@@ -10,4 +10,4 @@ int    os_path(jvm *vm, const char *in, char *o, int cap);       /* app path to 
 int    os_new(jthread *t, int kind); hnd_t *os_h(jthread *t, jobj *fd); jobj *os_fdobj(jthread *t, int i);
 int    os_open(jthread *t, const char *path, int flags); int os_open_mem(jthread *t, const char *name, u8 *d, u32 n);   /* takes d */
 int    os_read(jthread *t, hnd_t *h, u8 *b, u32 n, i64 at); int os_write(jthread *t, hnd_t *h, const u8 *b, u32 n, i64 at);
-void   os_end(jvm *vm);
+void   os_end(jvm *vm); void db_end(jvm *vm); void dev_end(jvm *vm); void media_end(jvm *vm);

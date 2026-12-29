@@ -10,8 +10,8 @@ def cert(name, san, days="-days 30", ca="ca"):
 if not os.path.exists("ok.chain"):
     for c in ("ca", "bad"): sh(f"openssl req -x509 -newkey rsa:2048 -nodes -keyout {c}.key -out {c}.pem -days 3650 -subj '/CN=SansasOS test {c}' -addext 'basicConstraints=critical,CA:TRUE'")
     sh("openssl x509 -in ca.pem -outform DER -out ca.der"); cert("ok", "secure.test"); cert("evil", "evil.test", ca="bad"); cert("other", "someone-else.test")
-    for h, c in {"www.google.com": "google", "html.duckduckgo.com": "ddg"}.items(): cert(c, h)
-PLAY = {"www.google.com": "google", "html.duckduckgo.com": "ddg"}     # names answered with our own made-up pages
+    cert("google", "www.google.com")
+PLAY = {"www.google.com": "google"}     # names answered with our own made-up pages
 class DNS(threading.Thread):
     def run(s):
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", 53))
@@ -34,7 +34,6 @@ class H(http.server.BaseHTTPRequestHandler):
         p = s.path.split("?")[0]; T = "text/html; charset=utf-8"
         host = (s.headers.get("Host") or "").split(":")[0]; q = parse_qs(urlparse(s.path).query).get("q", [""])[0]
         if host == "www.google.com" and p == "/search": return s.send(200, b'<html><head><title>Google Search</title><noscript><meta http-equiv="refresh" content="0;url=/httpservice/retry/enablejs?sei=x"></noscript></head><body>Please click <a href="/httpservice/retry/enablejs?sei=x">here</a> if you are not redirected within a few seconds.</body></html>', Content_Type=T)
-        if host == "html.duckduckgo.com": return s.send(200, open("www/search.html").read().replace("sansas operating system", html.escape(q)).encode(), Content_Type=T)
         if p == "/redir": return s.send(302, Location="/hello?from=redirect", Set_Cookie="taste=good; Path=/")
         if p == "/hello": return s.send(200, ("<title>Hello</title><h1>Hello phone</h1><p>path %s</p><p>cookie %s</p><p>agent %s</p>" % (s.path, s.headers.get("Cookie"), s.headers.get("User-Agent"))).encode(), Content_Type=T)
         if p == "/gzip": return s.send(200, gzip.compress(b"<h1>Packed</h1>" + b"<p>line</p>" * 3000), Content_Type=T, Content_Encoding="gzip", Transfer_Encoding="chunked")

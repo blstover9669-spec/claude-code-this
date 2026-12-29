@@ -32,6 +32,6 @@ public final class System {
     public static String setProperty(String n, String v) { return (String) props.setProperty(n, v); } public static String clearProperty(String n) { return (String) props.remove(n); }
     public static String lineSeparator() { return "\n"; }
     public static SecurityManager getSecurityManager() { return null; } public static void setSecurityManager(SecurityManager s) { if (s != null) throw new SecurityException(); }
-    public static void load(String p) { Runtime.getRuntime().load(p); } public static void loadLibrary(String n) { Runtime.getRuntime().loadLibrary(n); } public static String mapLibraryName(String n) { return "lib" + n + ".so"; }
+    public static void load(String p) { Runtime.getRuntime().load(p); } public static void loadLibrary(String n) { Runtime.getRuntime().loadLibrary(n, dalvik.system.VMStack.getCallingClassLoader()); } public static String mapLibraryName(String n) { return "lib" + n + ".so"; }
     public static void logE(String m) { err.println(m); } public static void logE(String m, Throwable t) { err.println(m); t.printStackTrace(); } public static void logI(String m) { out.println(m); } public static void logI(String m, Throwable t) { out.println(m); } public static void logW(String m) { out.println(m); } public static void logW(String m, Throwable t) { out.println(m); }
 }
