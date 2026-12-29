@@ -36,7 +36,7 @@ for w in glob.glob(parts + "/wheels/*.whl"):
             continue
         os.makedirs(os.path.dirname(t), exist_ok=True)
         open(t, "wb").write(z.read(n))
-for n in ("gus.py", "brain.py", "helpers.py"):
+for n in ("gus.py", "brain.py", "helpers.py", "careful.py"):
     shutil.copy(os.path.join(here, "pc", n), files)
 shutil.copytree(os.path.join(parts, "ears"), os.path.join(files, "ears"))
 shutil.copytree(os.path.join(parts, "voice"), os.path.join(files, "voice"))

@@ -623,7 +623,7 @@
 > Do you want to hear a secret?
 = Ooh, yes! But keep addresses and passwords to yourself, okay?
 > I like someone.
-= Aww! That's sweet. Your secret is safe under my cap.
+= Aww! That's sweet. My dots are blushing.
 
 > I made a new map.
 = Wow, boss! What's on it?
@@ -648,7 +648,7 @@
 = Okay! I'll be here, being round.
 
 > Can you keep a secret?
-= I'm a mushroom of my word.
+= The funny ones, yes! Heavy ones belong with a grown-up you trust.
 > I ate the last cookie.
 = Gasp! I'll tell them it was Turbo.
 

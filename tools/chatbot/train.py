@@ -12,6 +12,7 @@ the first lesson it answers exactly like the small AI did.
 import copy, glob, json, math, os, random, sys, time
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from patterns import practice
 from talks import read_persona
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -131,10 +132,10 @@ def lesson():
     one = []
     for t in hand_one:
         for q in t[0]:
-            for a in rng.sample(t[1], min(3, len(t[1]))):
+            for a in rng.sample(t[1], min(2, len(t[1]))):
                 one.append([q, a])
-    one += [name_talk() for _ in range(260)]
-    longer = [pick(t) for t in hand_long for _ in range(5)] + [list(t) for t in lines for _ in range(3)] + [list(t) for t in more]
+    one += [name_talk() for _ in range(200)] + [practice(rng) for _ in range(1500)]
+    longer = [pick(t) for t in hand_long for _ in range(5)] + [list(t) for t in lines for _ in range(2)] + [list(t) for t in more]
     al = one + longer
     rng.shuffle(al)
     res = []
@@ -168,7 +169,9 @@ model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float32)
 probe = torch.tensor([encode(["Hi, how are you?"])[0]])
 with torch.no_grad():
     before = model(probe).logits
-fresh = grow(model)
+# (a second time at school: he has them already)
+again = model.config.num_hidden_layers > 30
+fresh = [p for i in range(4) for p in model.model.layers[NEW_AFTER[i] + 1 + i].parameters()] if again else grow(model)
 with torch.no_grad():
     after = model(probe).logits
 total = sum(p.numel() for p in model.parameters())
@@ -222,7 +225,7 @@ while time.time() - t0 < MINUTES * 60:
         if step % 50 == 0 or step in (5, 10, 20):
             print("%4.1f min  lesson %d  step %d  loss %.3f  %d tokens/s  %.1f GB" % ((time.time() - t0) / 60, part, step, avg, seen / (time.time() - t0),
                 int(open("/proc/self/statm").read().split()[1]) * 4096 / 1e9), flush=True)
-        if step % 300 == 0:
+        if step % 250 == 0:
             print("   " + "\n   ".join(q + "  ->  " + answer(q) for q in rng.sample(TRY, 4)), flush=True)
             model.save_pretrained(out)
             tk.save_pretrained(out)

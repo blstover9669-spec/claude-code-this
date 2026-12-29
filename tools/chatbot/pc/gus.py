@@ -11,7 +11,6 @@ The game reaches him in two ways: the copy on this PC straight away, and the
 Quest through Cloudflare: Worker -> a Cloudflare tunnel -> this PC. The tunnel
 only leads to GUS, and only someone with the key gets an answer."""
 import base64
-import codecs
 import datetime
 import hmac
 import json
@@ -37,6 +36,8 @@ if os.name == "nt" and "OPENBLAS_CORETYPE" not in os.environ:
     if ctypes.windll.kernel32.IsProcessorFeaturePresent(40):
         os.environ["OPENBLAS_CORETYPE"] = "Haswell"
 import numpy as np  # noqa: E402
+from careful import Words, serious  # noqa: E402
+from helpers import clock, sums  # noqa: E402
 
 VERSION = "1.0"
 NAME = "GUS"
@@ -172,13 +173,8 @@ class Head:
             vits=sherpa_onnx.OfflineTtsVitsModelConfig(model=os.path.join(v, model), tokens=os.path.join(v, "tokens.txt"), data_dir=os.path.join(v, "espeak-ng-data")), num_threads=n)))
         tell("his brain")
         self.brain = Brain(os.path.join(HERE, "brain", "gus.brain"), os.path.join(HERE, "brain", "tokenizer.json"))
-        roots = [l.split(" ", 1) for l in open(os.path.join(HERE, "brain", "rude.txt"), encoding="utf-8").read().strip().split("\n")]
-        self.rude = re.compile("|".join(codecs.decode(p, "rot13") for k, p in roots if k in ("*", "en", "+")))
-        self.fine = re.compile([codecs.decode(p, "rot13") for k, p in roots if k == "="][0])
+        self.words = Words(os.path.join(HERE, "brain", "rude.txt"))
         self.lock = threading.Lock()
-
-    def clean(self, text):
-        return not any(self.rude.search(self.fine.sub("", w)) for w in re.findall(r"[a-z]+", text.lower()))
 
     def listen(self, pcm):
         """16 bit sound, 16,000 a second -> what was said."""
@@ -201,13 +197,13 @@ class Head:
         return int(a.sample_rate * PITCH), (x * 32767).astype("<i2").tobytes()
 
     def answer(self, text):
-        from helpers import sums, clock
-        t = sums(text) or clock(text)
+        # (serious things aren't left to a small AI, and sums aren't its thing)
+        t = serious(text) or sums(text) or clock(text)
         if t:
             self.brain.talk += [text, t]
             self.brain.read(self.brain.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s<|im_end|>\n" % (text, t)))
             return t
-        return self.brain.answer(text[:300], fine=self.clean)
+        return self.brain.answer(text[:300], fine=self.words.fine)
 
 
 # ------------------------------------------------------------- the whole thing
@@ -590,7 +586,6 @@ def try_out():
     """For testing the files: he says something, hears himself, and answers."""
     h = Head(lambda t: print("loading", t, flush=True))
     out = {"parameters": h.brain.parameters}
-    from helpers import sums
     rate, sound = h.speak("Hi, how are you?")
     x = np.frombuffer(sound, "<i2").astype(np.float32)
     y = np.interp(np.linspace(0, len(x) - 1, int(len(x) * 16000 / rate)), np.arange(len(x)), x).astype("<i2").tobytes()
