@@ -138,7 +138,7 @@ class Keep:
 
 # "Hey Gus" and what it's written down as instead (tried out with 7 voices)
 HELLO = r"hey|hi|hello|yo|bye|goodbye|good ?night|good morning|good evening|good afternoon|thanks|thank you|sorry|okay|ok|wake up|night|morning|come on"
-SOUNDS_LIKE_HIM = r"guys|gosh|guess|gas|gaz|goose|gust|thus|dust|dus|gus|cuss|bus|guus|guss|gussy|us|gauss|goss|guests?|kas|kass|cass|cas|kosh|gras|grass|russ|duff|girls|toss"
+SOUNDS_LIKE_HIM = r"guys|ghost|puss|goes|kuss|gosh|guess|gas|gaz|goose|gust|thus|dust|dus|gus|cuss|bus|guus|guss|gussy|us|gauss|goss|guests?|kas|kass|cass|cas|kosh|gras|grass|russ|duff|girls|toss"
 NAMED = re.compile(r"^((?:%s)[,.!]? )(?:%s)\b" % (HELLO, SOUNDS_LIKE_HIM), re.I)
 ONLY_HIM = re.compile(r"^(?:hate us|hate gus|take us|hey ?gas|eggas|hey, ?gus|a gus|hey,? (?:%s))[.!?]*$" % SOUNDS_LIKE_HIM, re.I)
 HOW_ARE_YOU = re.compile(r"^(?:(?:i|aye|eye|high|hi|hey|hay),? how(?: are| is|'re|)? you|i(?:'m|'ll| am)? (?:halfway|half way|have a|have for|have with|have|hover),? you)[.!?]*$", re.I)
@@ -155,6 +155,7 @@ def heard_right(t):
     if ONLY_HIM.match(t):
         return "Hey Gus!"
     t = NAMED.sub(lambda m: m.group(1) + "Gus", t)
+    t = re.sub(r"\b(\w+)(?:,? \1\b){3,}", r"\1", t, flags=re.I)  # (it got stuck on a word)
     t = re.sub(r"\b(?:shrums?|trooms|shroom's)\b", "Shrooms", t, flags=re.I)
     # (what it makes up when it's quiet)
     if t.lower().strip(" .!") in ("you", "thank you for watching", "thanks for watching", "bye-bye", "the end", "uh", "thank you very much for watching", "i'll see you next time"):
