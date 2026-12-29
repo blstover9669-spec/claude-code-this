@@ -79,3 +79,12 @@ float cosf(float x) { return (float)cos(x); }
 float atan2f(float y, float x) { return (float)atan2(y, x); }
 float fmodf(float x, float y) { return (float)fmod(x, y); }
 float powf(float x, float y) { return (float)pow(x, y); }
+/* the rest of C's list, used by the JavaScript engine */
+double log2(double x) { return x < 0 || x != x ? __builtin_nan("") : x == 0 ? -__builtin_inf() : x == __builtin_inf() ? x : (double)log2l_(x); }
+static ld log1pl_(ld x) { ld r; if (x > -0.29L && x < 0.29L) { __asm__("fyl2xp1" : "=t"(r) : "0"(x), "u"((ld)1) : "st(1)"); return r * LN2L; } return log2l_(1 + x) * LN2L; }
+double log1p(double x) { return x < -1 || x != x ? __builtin_nan("") : x == -1 ? -__builtin_inf() : x == 0 || x == __builtin_inf() ? x : (double)log1pl_(x); }
+double expm1(double x) { if (x != x || x == 0) return x; ld v = (ld)x * L2EL; if (v > -1 && v < 1) { __asm__("f2xm1" : "+t"(v)); return (double)v; } return (double)(exp2l_(v) - 1); }
+double asinh(double x) { ld a = fabs(x), r; if (x != x || x == 0 || a == __builtin_inf()) return x; r = a > 1e9L ? (log2l_(a) + 1) * LN2L : log1pl_(a + a * a / (1 + sqrtl_(1 + a * a))); return x < 0 ? (double)-r : (double)r; }
+double acosh(double x) { if (!(x >= 1)) return __builtin_nan(""); if (x == __builtin_inf()) return x; if (x > 1e9) return (double)((log2l_(x) + 1) * LN2L); ld t = (ld)x - 1; return (double)log1pl_(t + sqrtl_(2 * t + t * t)); }
+double atanh(double x) { double a = fabs(x); if (!(a <= 1)) return __builtin_nan(""); if (a == 1) return x < 0 ? -__builtin_inf() : __builtin_inf(); if (x == 0) return x; ld r = log1pl_(2 * (ld)a / (1 - (ld)a)) / 2; return x < 0 ? (double)-r : (double)r; }
+double modf(double x, double *i) { double t = trunc(x); *i = t; return fabs(x) == __builtin_inf() ? __builtin_copysign(0.0, x) : __builtin_copysign(x - t, x); }

@@ -1,0 +1,5 @@
+<body><script>
+fetch('basic.json').then(async q => { const b = await q.arrayBuffer(); console.log('ab', b.byteLength, q.url, q.type, [...q.headers].length); });
+const u = new TextEncoder().encode('héllo'); console.log('enc', u.length, u[1], new TextDecoder().decode(u));
+const x = new XMLHttpRequest(); x.open('GET', 'basic.json'); x.onload = () => console.log('xhr', x.status, x.responseText.length, x.getResponseHeader('content-length')); x.send();
+</script>

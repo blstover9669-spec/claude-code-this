@@ -1,0 +1,4 @@
+<body><div id=x>one</div><script>
+const wait = ms => new Promise(r => setTimeout(r, ms)); addEventListener('popstate', e => console.log('pop', JSON.stringify(e.state), location.href));
+(async () => { await wait(200); console.log('start', location.href, history.length); history.replaceState({ n: 0 }, ''); console.log('replaced'); history.pushState({ n: 1 }, '', '?p=1'); console.log(location.search, history.state.n); await wait(100); history.back(); await wait(300); console.log('after back', location.href, history.state && history.state.n); location.hash = 'zz'; await wait(100); console.log(location.href); })();
+</script>

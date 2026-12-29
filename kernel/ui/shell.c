@@ -21,6 +21,7 @@ static void draw_toast(void) {
 typedef struct { char title[96], *msg, b0[28], b1[28]; dlg_fn fn; void *arg; bool input, warn; edit_t ed; void (*tfn)(void *, const char *); u32 t0; int n; char items[8][48]; menu_fn mfn; } dlg_t;
 static dlg_t dlgs[6]; static int nd;
 static dlg_t *dlg_new(const char *title) { if (nd == ARRAY_LEN(dlgs)) return NULL; dlg_t *d = &dlgs[nd++]; memset(d, 0, sizeof *d); strlcpy(d->title, title, sizeof d->title); d->t0 = now_ms(); U.last_focus = U.focus = 0; U.dirty = true; ev_kick(); return d; }
+bool dialog_open(void) { return nd > 0; }
 void dialog(const char *t, const char *m, const char *b0, const char *b1, dlg_fn fn, void *arg) {
     dlg_t *d = dlg_new(t); if (!d) return;
     d->msg = kstrdup(m ? m : ""); if (b0) strlcpy(d->b0, b0, 28); if (b1) strlcpy(d->b1, b1, 28); d->fn = fn; d->arg = arg; d->warn = !strcmp(t, "Warning"); kprintf("dialog: %s: %s\n", t, m ? m : "");

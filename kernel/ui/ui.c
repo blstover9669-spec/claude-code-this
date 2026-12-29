@@ -34,7 +34,7 @@ static void test_hook(void) {                                                   
 void ui_begin(void) {
     bool want = g_text_trace; test_hook(); bool again = U.dirty && !want;
     u32 n = now_ms(); U.dt = MIN((n - U.now) / 1000.0f, 0.05f); U.now = n;
-    U.pressed = U.released = U.longp = false; U.dx = U.dy = U.wheel = U.clicks = 0; U.nkeys = 0; U.anim = false; U.dirty = again && g_text_trace;
+    U.pressed = U.released = U.longp = false; U.dx = U.dy = U.wheel = U.clicks = 0; U.nkeys = U.nups = 0; U.anim = false; U.dirty = again && g_text_trace;
     U.g = gc_for(U.scr); U.clip = R(0, 0, U.W, U.H); U.enabled = true;
     static event_t held; static bool have; event_t e;
     static u32 up_t; static int up_x, up_y; static bool longfired;
@@ -49,6 +49,7 @@ void ui_begin(void) {
             break;
         case EV_WHEEL: U.wheel += e.wheel; break;
         case EV_KEY: if (U.nkeys < ARRAY_LEN(U.keys)) U.keys[U.nkeys++] = e; break;
+        case EV_KEYUP: if (U.nups < ARRAY_LEN(U.ups)) U.ups[U.nups++] = e; break;
         }
     }
     if (U.down && (ABS_(U.mx - U.px) > 9 || ABS_(U.my - U.py) > 9)) U.moved = true;

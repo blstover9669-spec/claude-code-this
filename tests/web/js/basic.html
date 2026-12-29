@@ -1,0 +1,15 @@
+<!doctype html><html><head><title>Basic</title><meta charset="utf-8"><style>body{font:16px sans-serif;margin:12px}button{margin:4px 0}.on{background:#dfd;color:#060}#log{white-space:pre-line;border:1px solid #ccc;padding:6px}</style></head>
+<body><h1 id="h">Before</h1><button id="b" onclick="this.textContent='inline '+(++n)">Inline</button> <button id="c">Listener</button> <input id="t" placeholder="type here"> <div id="log"></div>
+<script>
+var n = 0; const L = (...a) => { console.log(...a); document.getElementById('log').textContent += a.join(' ') + '\n'; };
+document.getElementById('h').textContent = 'After ' + [1,2,3].map(x => x * x).join(',');
+document.querySelector('#c').addEventListener('click', e => { e.target.classList.toggle('on'); L('clicked', e.type, e.isTrusted, e.target.className); });
+document.getElementById('t').addEventListener('input', e => L('input', e.target.value)); document.getElementById('t').addEventListener('keydown', e => L('key', e.key, e.keyCode));
+L('ready', document.readyState, typeof window, navigator.userAgent.length > 10, innerWidth > 300);
+document.addEventListener('DOMContentLoaded', () => L('dom', document.readyState)); window.onload = () => L('load', document.readyState);
+setTimeout(() => L('timer'), 20); requestAnimationFrame(t => L('frame', typeof t)); Promise.resolve().then(() => L('promise')); queueMicrotask(() => L('micro'));
+const ul = document.createElement('ul'); for (let i = 0; i < 3; i++) { const li = document.createElement('li'); li.append('item ', i); ul.appendChild(li); } document.body.append(ul);
+L('children', ul.children.length, ul.innerHTML); const r = ul.getBoundingClientRect(); L('box', r.width > 100, r.height > 30);
+(async () => { const q = await fetch('basic.json'); L('fetch', q.status, q.headers.get('content-type'), JSON.stringify(await q.json())); try { await fetch('none.json').then(r => L('missing', r.ok, r.status)); } catch (e) { L('err', e.name); } })();
+localStorage.setItem('a', 'b'); L('store', localStorage.a, localStorage.length); document.cookie = 'x=1; path=/'; L('cookie', document.cookie);
+</script></body></html>

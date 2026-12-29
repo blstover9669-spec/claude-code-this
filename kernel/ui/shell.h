@@ -23,6 +23,7 @@ void   toast(const char *f, ...) PRINTF(1, 2);
 typedef void (*dlg_fn)(void *arg, int button);            /* 0 = first button, 1 = second, -1 = dismissed */
 void   dialog(const char *title, const char *msg, const char *b0, const char *b1, dlg_fn fn, void *arg);
 void   dialog_input(const char *title, const char *initial, const char *ok, void (*fn)(void *arg, const char *text), void *arg);
+bool   dialog_open(void);
 typedef void (*menu_fn)(void *arg, int item);
 void   sheet(const char *title, const char *const *items, int n, menu_fn fn, void *arg);     /* bottom menu */
 void   busy(const char *title, u64 bytes, int (*work)(void *arg), void *arg, void (*done)(void *arg, int rc));    /* runs work() on its own thread; bytes = expected drive traffic */

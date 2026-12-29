@@ -181,3 +181,11 @@ int deflate_raw(const u8 *d, u32 n, u8 **out) {                                 
     }
     bw_sym(&w, 256); if (w.nb) bw_put(&w, 0, 8 - w.nb); kfree(hd); kfree(pv); *out = w.o; return (int)w.n;
 }
+void sha1(const void *data, size_t n, u8 out[20]) {
+    u32 h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 }, w[80]; const u8 *p = data; u64 bits = (u64)n * 8; u8 b[64]; bool one = false, end = false;
+    while (!end) {
+        size_t k = MIN(n, 64u); memset(b, 0, 64); memcpy(b, p, k); p += k; n -= k; if (k < 64) { if (!one) { b[k] = 0x80; one = true; } if (k < 56) { for (int i = 0; i < 8; i++) b[56 + i] = (u8)(bits >> (56 - 8 * i)); end = true; } }
+        for (int i = 0; i < 16; i++) w[i] = (u32)b[i * 4] << 24 | (u32)b[i * 4 + 1] << 16 | (u32)b[i * 4 + 2] << 8 | b[i * 4 + 3]; for (int i = 16; i < 80; i++) { u32 v = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = v << 1 | v >> 31; }
+        u32 a = h[0], c = h[1], d = h[2], e = h[3], f = h[4]; for (int i = 0; i < 80; i++) { u32 g = i < 20 ? ((c & d) | (~c & e)) + 0x5A827999 : i < 40 ? (c ^ d ^ e) + 0x6ED9EBA1 : i < 60 ? ((c & d) | (c & e) | (d & e)) + 0x8F1BBCDC : (c ^ d ^ e) + 0xCA62C1D6, t = (a << 5 | a >> 27) + g + f + w[i]; f = e; e = d; d = c << 30 | c >> 2; c = a; a = t; } h[0] += a; h[1] += c; h[2] += d; h[3] += e; h[4] += f; }
+    for (int i = 0; i < 20; i++) out[i] = (u8)(h[i / 4] >> (24 - 8 * (i % 4)));
+}

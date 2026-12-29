@@ -41,7 +41,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/slow": time.sleep(20); return s.send(200, b"late")
         f = "www/" + host + p if host in PLAY and host != "www.google.com" else "www" + p
         if os.path.isdir(f): f = f.rstrip("/") + "/index.html"
-        if os.path.isfile(f): return s.send(200, open(f, "rb").read(), Content_Type={"html": T, "png": "image/png", "css": "text/css", "apk": "application/vnd.android.package-archive", "txt": "text/plain"}.get(f.rsplit(".", 1)[-1], T if host in PLAY else "application/octet-stream"))
+        if os.path.isfile(f): return s.send(200, open(f, "rb").read(), Content_Type={"html": T, "png": "image/png", "css": "text/css", "apk": "application/vnd.android.package-archive", "txt": "text/plain", "js": "text/javascript", "mjs": "text/javascript", "json": "application/json", "svg": "image/svg+xml", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "woff2": "font/woff2", "ttf": "font/ttf", "mp3": "audio/mpeg", "ogg": "audio/ogg", "wav": "audio/wav"}.get(f.rsplit(".", 1)[-1], T if host in PLAY else "application/octet-stream"))
         s.send(404, b"<h1>Not here</h1>", Content_Type=T)
     def do_POST(s): b = s.rfile.read(int(s.headers.get("Content-Length", 0))); s.send(200, b"<h1>Posted</h1><p>" + b + b"</p>", Content_Type="text/html")
     def log_message(s, f, *a): print(s.server.server_port, f % a, flush=True)

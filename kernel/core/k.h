@@ -24,7 +24,11 @@ typedef int8_t  i8;   typedef int16_t  i16; typedef int32_t  i32; typedef int64_
 static inline void outb(u16 p, u8 v)  { __asm__ volatile("outb %0,%1" :: "a"(v), "Nd"(p)); }
 static inline void outw(u16 p, u16 v) { __asm__ volatile("outw %0,%1" :: "a"(v), "Nd"(p)); }
 static inline void outl(u16 p, u32 v) { __asm__ volatile("outl %0,%1" :: "a"(v), "Nd"(p)); }
+#ifdef HOST
+static inline u8  inb(u16 p) { (void)p; return 0xFF; }
+#else
 static inline u8  inb(u16 p) { u8 v;  __asm__ volatile("inb %1,%0"  : "=a"(v) : "Nd"(p)); return v; }
+#endif
 static inline u16 inw(u16 p) { u16 v; __asm__ volatile("inw %1,%0"  : "=a"(v) : "Nd"(p)); return v; }
 static inline u32 inl(u16 p) { u32 v; __asm__ volatile("inl %1,%0"  : "=a"(v) : "Nd"(p)); return v; }
 static inline void insw(u16 p, void *b, u32 n)        { __asm__ volatile("cld; rep insw"  : "+D"(b), "+c"(n) : "d"(p) : "memory"); }
@@ -88,7 +92,7 @@ void str_free(str_t *b);
 double sin(double), cos(double), tan(double), atan(double), atan2(double, double), asin(double), acos(double);
 double sqrt(double), exp(double), log(double), log10(double), pow(double, double), fmod(double, double);
 double floor(double), ceil(double), fabs(double), round(double), trunc(double), cbrt(double), hypot(double, double);
-double sinh(double), cosh(double), tanh(double), rint(double);
+double sinh(double), cosh(double), tanh(double), rint(double), log2(double), log1p(double), expm1(double), asinh(double), acosh(double), atanh(double), modf(double, double *);
 static inline float sqrtf(float v) { __asm__("sqrtss %0,%0" : "+x"(v)); return v; }
 static inline float fabsf(float v) { return __builtin_fabsf(v); }
 float floorf(float), ceilf(float), sinf(float), cosf(float), atan2f(float, float), fmodf(float, float), powf(float, float), roundf(float);
@@ -125,6 +129,7 @@ u64  now_us(void);
 typedef struct { int year, month, day, hour, min, sec, wday; } datetime_t;
 void rtc_now(datetime_t *dt);
 u32  time_unix(void);                                     /* seconds since 1970, from the RTC */
+u64  time_ms(void);                                       /* the same in milliseconds, never stepping back */
 void unix_to_date(u32 t, datetime_t *dt);
 
 /* ---- threads ---- */

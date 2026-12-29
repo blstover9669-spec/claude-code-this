@@ -11,7 +11,7 @@ typedef struct {
     bool down, pressed, released, moved, longp;           /* edges are true for exactly one frame */
     int clicks; u32 press_t;                              /* clicks: 1 or 2 when released without moving */
     u32 active, focus, last_focus;                        /* captured widget, focused text field */
-    event_t keys[24]; int nkeys;
+    event_t keys[24], ups[16]; int nkeys, nups;           /* keys pressed and let go this frame */
     rect_t clip; bool enabled;                            /* hit-testing limits for the layer being drawn */
     u32 now; float dt; bool anim, dirty;                  /* anim: keep drawing frames */
     bool touch_kb;                                        /* last text input came from the pointer */

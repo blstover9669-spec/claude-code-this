@@ -23,10 +23,14 @@ typedef struct tls tls_t;
 tls_t *tls_open(tcp_t *t, const char *host, u32 timeout_ms, char *err, int cap); int tls_send(tls_t *s, const void *d, int n); int tls_recv(tls_t *s, void *b, int max); void tls_close(tls_t *s); void tls_forget(void);
 
 #define HTTP_AGENT "Mozilla/5.0 (Linux; Android 6.0.1; SansasOS) SansasOS/" OS_VERSION
+enum { URL_MAX = 4096 };
 void url_join(const char *base, const char *rel, char *out, int cap);
+/* cookies (cookie.c) */
+void cookies_set(str_t *jar, const char *url, const char *line, bool script); void cookies_get(const str_t *jar, const char *url, bool script, str_t *o); void cookies_load(str_t *jar); void cookies_save(const str_t *jar);
+bool same_site(const char *url1, const char *url2);
 /* HTTP; follows redirects, understands chunked and gzip */
 typedef struct {
-    char url[1024], type[80], file[100], err[200]; int status; u8 *body; u32 len;
+    char url[URL_MAX], type[80], file[100], err[200]; int status; u8 *body; u32 len;
     volatile u32 got, total; volatile bool cancel; const char *post; int post_len; u32 max; char stage[60]; str_t *cookies;
     const char *method, *headers; bool keep_headers, no_redirect; str_t reply; char reason[60];      /* headers: complete lines to add; reply: the answer's headers */
 } http_t;
