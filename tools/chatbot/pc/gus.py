@@ -155,6 +155,7 @@ def heard_right(t):
     if ONLY_HIM.match(t):
         return "Hey Gus!"
     t = HOW_OLD.sub("How old are you", t)
+    t = re.sub(r"^(hey|hi|hello)[,.!]? (?:that's|it's|this|does|just),? (?=how are you\b)", r"\1 Gus, ", t, flags=re.I)
     t = NAMED.sub(lambda m: m.group(1) + "Gus", t)
     t = re.sub(r"\b(\w+)(?:,? \1\b){3,}", r"\1", t, flags=re.I)  # (it got stuck on a word)
     t = re.sub(r"\b(?:shrums?|trooms|shroom's)\b", "Shrooms", t, flags=re.I)

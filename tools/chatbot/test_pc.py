@@ -107,7 +107,7 @@ HEARD = {
     "Hey guys!": "Hey Gus!", "He guess": "Hey Gus!", "Hey guess, do you like pizza?": "Hey Gus, do you like pizza?", "Good night, pass.": "Good night, Gus.",
     "Hey, Ghost, how are you?": "Hey, Gus, how are you?", "Hey guess what's up?": "Hey Gus what's up?",
     "Time how are you?": "Hi, how are you?", "Huh, how are you?": "Hi, how are you?", "How and how are you?": "Hi, how are you?", "I'm having you.": "Hi, how are you?", "Huh, how will you?": "Hi, how are you?",
-    "How old were you?": "How old are you?", "Hold are you?": "How old are you?",
+    "How old were you?": "How old are you?", "Hold are you?": "How old are you?", "Hey, that's how are you?": "Hey Gus, how are you?",
     # and these are right already
     "Hey, guess what!": "Hey, guess what!", "Okay, guess my favorite color.": "Okay, guess my favorite color.", "Hey, pass me the ball!": "Hey, pass me the ball!", "Okay, toss it.": "Okay, toss it.",
     "How are you?": "How are you?", "I'm with you.": "I'm with you.", "How do you do that?": "How do you do that?", "I have a new game.": "I have a new game.", "Hi, how are you doing?": "Hi, how are you doing?",
