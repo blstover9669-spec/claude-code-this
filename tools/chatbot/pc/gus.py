@@ -42,7 +42,7 @@ from careful import Words, serious  # noqa: E402
 from helpers import clock, my_days, sums  # noqa: E402
 from way import Way, squeeze, tls, unsqueeze  # noqa: E402
 
-VERSION = "1.2"
+VERSION = "1.3"
 NAME = "GUS"
 WORKER = os.environ.get("GUS_WORKER", "https://shroombans.blstover9669.workers.dev")
 WINDOWS = os.name == "nt"
@@ -57,7 +57,7 @@ PINK, GREEN, YELLOW, RED, GRAY, BOLD, END = ("\033[95m", "\033[92m", "\033[93m",
 ART = r"""
         .-'''''-.
       .'  o   O  '.
-     /  O    o   o \      %s%sG U S%s
+     /  O    o   o \      %s%sG U S  %s%s
      '-.._______..-'      your own AI, 149 million numbers big
           | . . |
           |  u  |
@@ -144,6 +144,22 @@ HOW_ARE_YOU = re.compile(r"^(?:(?:%s)[,.!]? how(?: are| is| were| will|'re|)? yo
 HOW_OLD = re.compile(r"^(?:how old (?:were|will|is|all)|hold are) you\b", re.I)
 
 
+# the game's own words: speech to text doesn't know them, and writes what sounds
+# like them ("close room", "from scramble", "love or rise"; tried out with 6 voices)
+GLOW = r"(?:glow|glue|blow|glo|gloa|gloss|glaw|glove|grow|closed?|glosh|gloash|gloach)[ -]?(?:sh?|t|b|d|f|ch)?r(?:oo|u|ew)[mn]e?"
+NOT_SHROOM = r"(?!(?:can|then|them|him|been|run|came|come|some|same|than|ten|fun|sun|son|done|game|time|name)\b)"
+SHROOM = NOT_SHROOM + r"(?:s|sh|shr|shur|c|ch|chr|t|tr|d|dr|th|thr|str|cr|f|fr|b|br|g|gr|sw|r)[aeiou]{1,2}r?(?:m|n|mp|b)[eb]?'?s?|shroom'?s?|through"
+GAME_WORDS = [(re.compile(a, re.I), b) for a, b in (
+    (r"\b(?!glowshroom's)(?:%s|(?:b|be|g)?l(?:ow|oo|aw)[ -]?shroom)'?s\b" % GLOW, "glowshrooms"),
+    (r"\b(?:%s|(?:b|be|g)?l(?:ow|oo|aw)[ -]?shroom|grocery room|gloshem|glossem)\b(?!'s)|\bglow through\b(?! (?:the|my|your|a|an|it|that|this|all)\b)" % GLOW, "glowshroom"),
+    (r"\b(?:%s),?[ -](?:scrambled?|scrabbled?|scrammell?)\b(?! eggs?\b)" % SHROOM, "Shroom Scramble"),
+    (r"\bshroom'?s?[ -]?(?:s?cramble|scrample|crumble|ramble)\b", "Shroom Scramble"),
+    (r"\b(?:lava|larva|larver|laver|lauver|lover)[ -]?(?:or |a )?(?:rise|rice|arise|rhys|rides)\b|\blove (?:or (?:rise|rice|eyes)|a?rise|a rice(?![ -]\w))\b", "Lava Rise"),
+    (r"\bplace (?=Shroom Scramble)", "play "),
+    (r"\b(?:shrums?|trooms|shroom's|shurims|shrumes|shrunes)\b", "Shrooms"),
+)]
+
+
 def heard_right(t):
     """What speech to text gets wrong about talking to him: "Hey guys" is "Hey
     Gus". And it writes [Music] or (laughs) for noises: that's nobody talking."""
@@ -158,9 +174,10 @@ def heard_right(t):
     t = re.sub(r"^(hey|hi|hello)[,.!]? (?:that's|it's|this|does|just),? (?=how are you\b)", r"\1 Gus, ", t, flags=re.I)
     t = NAMED.sub(lambda m: m.group(1) + "Gus", t)
     t = re.sub(r"\b(\w+)(?:,? \1\b){3,}", r"\1", t, flags=re.I)  # (it got stuck on a word)
-    t = re.sub(r"\b(?:shrums?|trooms|shroom's)\b", "Shrooms", t, flags=re.I)
-    # (what it makes up when it's quiet)
-    if t.lower().strip(" .!") in ("you", "thank you for watching", "thanks for watching", "bye-bye", "the end", "uh", "thank you very much for watching", "i'll see you next time"):
+    for a, b in GAME_WORDS:
+        t = a.sub(b, t)
+    # (what it makes up when it's quiet, and sounds that aren't words)
+    if t.lower().strip(" .,!") in ("ah", "um", "umm", "hm", "hmm", "mm", "mmm", "er", "erm", "you", "thank you for watching", "thanks for watching", "bye-bye", "the end", "uh", "thank you very much for watching", "i'll see you next time"):
         return ""
     return t[0].upper() + t[1:]
 
@@ -444,7 +461,7 @@ class Gus:
 
     # --- the window
 
-    def make_key(self, new=False):
+    def make_key(self, new=False, show=False):
         key = self.keep.get("key", "")
         fresh = new or not key
         if fresh:
@@ -457,10 +474,13 @@ class Gus:
                 copied = subprocess.run("clip", input=key.encode("ascii"), shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
             except (OSError, subprocess.SubprocessError):
                 pass
-        say("\n  Your API key%s%s:\n" % ("" if fresh else " (the same one as before)", ", it's already copied" if copied else ""), BOLD)
-        say("     " + key + "\n", GREEN + BOLD)
-        say("  Put it in Cloudflare, nowhere else: your Worker > Settings > Variables and Secrets > Add")
-        say("     Type: Secret     Name: CHATBOT_KEY     Value: paste it     then Deploy")
+        # (never the whole key by itself: it would be in every picture and log)
+        say("\n  Your API key%s: %s" % ("" if fresh else " (the same one as before)", key if show else key[:8] + "..."), GREEN + BOLD)
+        if not show:
+            say("  It's copied already, just paste it. (I only show how it starts, so nobody can read it in a picture.)" if copied else "  Type /key show to see all of it.")
+        say("\n  Put it in Cloudflare, nowhere else: your Worker > Settings > Variables and Secrets")
+        say("     CHATBOT_KEY is there already? Edit it.  It isn't? Add it: Type Secret, Name CHATBOT_KEY")
+        say("     Value: paste it     then Deploy")
         say("  Never show it to anyone, not in a video and not in a chat." + ("" if fresh else "  (/key new makes a new one.)"), YELLOW)
         self.kick.set()
 
@@ -493,7 +513,7 @@ class Gus:
         if c in ("/quit", "/exit", "/close", "quit", "exit"):
             return False
         if c == "/key":
-            self.make_key("new" in w.lower().split(" ")[1:])
+            self.make_key("new" in w.lower().split(" ")[1:], "show" in w.lower().split(" ")[1:])
         elif c == "/online":
             self.forced = (datetime.date.today(), True)
             say("  %s is awake!" % NAME, GREEN)
@@ -518,7 +538,7 @@ class Gus:
     def run(self):
         if WINDOWS:
             os.system("")  # (colors in the window)
-        say(ART % (BOLD, PINK, END))
+        say(ART % (BOLD, PINK, VERSION, END))
         try:
             door = self.open_door()
         except OSError:

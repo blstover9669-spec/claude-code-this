@@ -108,7 +108,15 @@ HEARD = {
     "Hey, Ghost, how are you?": "Hey, Gus, how are you?", "Hey guess what's up?": "Hey Gus what's up?",
     "Time how are you?": "Hi, how are you?", "Huh, how are you?": "Hi, how are you?", "How and how are you?": "Hi, how are you?", "I'm having you.": "Hi, how are you?", "Huh, how will you?": "Hi, how are you?",
     "How old were you?": "How old are you?", "Hold are you?": "How old are you?", "Hey, that's how are you?": "Hey Gus, how are you?",
+    # the game's own words
+    "Where can I find a close room?": "Where can I find a glowshroom?", "The glow trunes are yellow.": "The glowshrooms are yellow.", "There's only one glow through in the game.": "There's only one glowshroom in the game.",
+    "From Scramble is my game.": "Shroom Scramble is my game.", "I place room scramble with my friends.": "I play Shroom Scramble with my friends.", "Let us play love or rise.": "Let us play Lava Rise.", "Larva Rhys!": "Lava Rise!",
+    "Shroom's Crumble is my game.": "Shroom Scramble is my game.", "I took a low shroom.": "I took a glowshroom.", "You can scramble up the wall.": "You can scramble up the wall.", "Inside a glowshroom's cap": "Inside a glowshroom's cap",
+    "I'll glue them.": "I'll glue them.", "The lava rises!": "The lava rises!", "When does the lava rise?": "When does the Lava Rise?",
+    "Ah.": "", "Hmm": "",
     # and these are right already
+    "I love rice.": "I love rice.", "I made scrambled eggs.": "I made scrambled eggs.", "Close the room!": "Close the room!", "The lights glow through the fog.": "The lights glow through the fog.", "My room is big.": "My room is big.",
+    "I came from school.": "I came from school.", "Oh": "Oh", "Huh?": "Huh?",
     "Hey, guess what!": "Hey, guess what!", "Okay, guess my favorite color.": "Okay, guess my favorite color.", "Hey, pass me the ball!": "Hey, pass me the ball!", "Okay, toss it.": "Okay, toss it.",
     "How are you?": "How are you?", "I'm with you.": "I'm with you.", "How do you do that?": "How do you do that?", "I have a new game.": "I have a new game.", "Hi, how are you doing?": "Hi, how are you doing?",
     "How old is your snail?": "How old is your snail?", "Time to go!": "Time to go!", "[Music]": "", "Thanks for watching!": "",
@@ -120,9 +128,13 @@ res["hears_right"] = not wrong
 # --- the key
 g.command("/key")
 k = g.keep.get("key")
-res["key_made"] = k.startswith("gus-") and len(k) >= 40 and any(k in s for s in said) and k.replace("-", "").isalnum()
+res["key_made"] = k.startswith("gus-") and len(k) >= 40 and any(k[:8] + "..." in s for s in said) and k.replace("-", "").isalnum()
 g.command("/key")
 res["same_key_again"] = g.keep.get("key") == k
+# (never the whole one in the window, unless you ask for it)
+res["key_not_shown"] = not any(k[:14] in s for s in said)
+g.command("/key show")
+res["key_shown_when_asked"] = any(k in s for s in said) and g.keep.get("key") == k
 g.command("/key new")
 res["new_key"] = g.keep.get("key") != k and gus.Keep().get("key") == g.keep.get("key")
 k = g.keep.get("key")
