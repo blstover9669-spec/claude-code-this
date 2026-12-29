@@ -18450,7 +18450,6 @@ afagais
 afagamos
 afagan
 afagas
-afago
 afailal
 afakir
 afalaga
@@ -29769,7 +29768,6 @@ antoan
 antoanela
 antoaneta
 antofaga
-antofago
 antofilo
 antohi
 antoine
@@ -37122,8 +37120,6 @@ atafagad
 atafagan
 atafagar
 atafagas
-atafago
-atafagos
 atafague
 atafarra
 atafea
@@ -38535,7 +38531,6 @@ atraere
 atraeria
 atraes
 atrafaga
-atrafago
 atraia
 atraiais
 atraian
@@ -42277,7 +42272,6 @@ balero
 baleros
 bales
 baleztena
-balfagon
 balfego
 bali
 balibrea
@@ -74697,7 +74691,6 @@ desfacia
 desfaga
 desfagan
 desfagas
-desfago
 desfaja
 desfajad
 desfajan
@@ -76696,18 +76689,34 @@ dezmados
 dezmais
 dezmamos
 dezman
+dezmando
 dezmar
 dezmara
+dezmaran
+dezmaras
 dezmare
+dezmaren
+dezmares
+dezmaria
+dezmaron
 dezmas
 dezmase
+dezmasen
+dezmases
+dezmaste
 dezme
 dezmeis
+dezmemos
 dezmen
 dezmena
+dezmenas
 dezmeno
+dezmenos
 dezmera
+dezmeras
+dezmeria
 dezmero
+dezmeros
 dezmes
 dezmo
 dharma
@@ -76715,6 +76724,7 @@ dharminder
 dia
 diab
 diabasa
+diabasas
 diabate
 diabel
 diabetes
@@ -84540,7 +84550,6 @@ esnifo
 esnob
 esnobs
 eso
-esofago
 esohe
 esono
 esopica
@@ -86651,11 +86660,6 @@ fafian
 fagacea
 fagaceo
 fages
-fago
-fagoaga
-fagos
-fagote
-fagotes
 fagueno
 fagundes
 fagundez
@@ -92486,7 +92490,6 @@ geo
 geoda
 geodas
 geofaga
-geofago
 geoffrey
 geofrey
 geoide
@@ -101320,7 +101323,6 @@ isobata
 isobel
 isoca
 isocas
-isofago
 isofena
 isofona
 isofono
@@ -152293,7 +152295,6 @@ traerte
 traes
 trafa
 trafaga
-trafago
 trafas
 trafica
 traficante
@@ -161496,7 +161497,6 @@ zonzo
 zonzos
 zoo
 zoofaga
-zoofago
 zoofito
 zooide
 zooides

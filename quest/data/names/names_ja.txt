@@ -15674,7 +15674,6 @@ aruetto
 arufa
 arufadiosu
 arufado
-arufago
 arufama
 arufamon
 arufan
@@ -35430,9 +35429,7 @@ fafuna
 fafuniru
 fagan
 fagason
-fagetto
 fagi
-fago
 fahaba
 fahado
 fai
@@ -44877,6 +44874,7 @@ gofuusou
 gogakujin
 gogan
 gogatsunohae
+gogogaru
 gogoichi
 gogojagura
 gogokare
@@ -45653,6 +45651,7 @@ guatape
 guayakiru
 guayakoru
 gubbai
+gubbaigaru
 gubbaiheiro
 gubbio
 gubiana
@@ -46286,6 +46285,7 @@ gurekare
 gurekku
 gurekoma
 guremaketto
+guremeranji
 guremi
 guremitoto
 guremon

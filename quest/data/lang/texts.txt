@@ -143,6 +143,11 @@ no puedes poner un nombre sin sentido
 нельзя писать абракадабру в имени
 でたらめな なまえは つかえません
 
+cannot put bad words in name
+no puedes poner palabrotas en el nombre
+нельзя писать плохие слова в имени
+わるい ことばは つかえません
+
 # ---------------------------------------------------------------- the modes
 TAG
 LAS TRAES

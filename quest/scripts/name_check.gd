@@ -21,12 +21,17 @@ const LEET := {"4": "a", "3": "e", "1": "i", "0": "o", "5": "s", "7": "t", "8": 
 const LOOKS := 1.0
 const WAIT_TEXT := "Give me a second..."
 const NO_TEXT := "cannot put gibberish in name"
+## (build 108) bad words: the same word roots the lists were cleaned with (their
+## letters moved by 13, so nobody reads them by accident)
+const RUDE_TEXT := "cannot put bad words in name"
+const RUDE_FILE := DIR + "rude.txt"
 const GRAY := Color("#85858c")
 const RED := Color("#f0261c")
 
 ## language -> {common, all (both A to Z), pairs, m, s, w, limit}
 static var lists := {}
 static var task := -1
+static var roots := {}
 
 
 ## All four, in the background, as soon as a name keyboard's open (they take
@@ -65,6 +70,7 @@ static func done() -> bool:
 static func forget() -> void:
 	ready()
 	lists = {}
+	roots = {}
 
 
 static func ready() -> bool:
@@ -106,6 +112,93 @@ static func gibberish(name: String) -> bool:
 			if fine_in(s, lists[l]):
 				return false
 	return true
+
+
+## (build 108) Is there a bad word in it? Also with numbers for letters, with
+## spaces between them, with one letter many times, or stuck to normal words.
+## Names made of normal words are fine (GRASSHOPPER), and so are the ones that
+## only look like it (PEACOCK, the "=" line).
+static func rude(name: String) -> bool:
+	if roots.is_empty():
+		_read_roots()
+	var n := name.to_lower()
+	var words := Array(n.split(" ", false)).map(letters)
+	if ready() and not words.is_empty() and words.all(_normal):
+		return false
+	var forms := []
+	for one in ["i", "l"]:
+		var s := ""
+		for c in n:
+			s += one if c == "1" else str(LEET.get(c, c))
+		for f: String in [letters(n), letters(s), _at_most(letters(s), 1), _at_most(letters(s), 2), letters(s).lstrip("x").rstrip("x")]:
+			f = (roots["="] as RegEx).sub(f, "", true)
+			if f != "" and not forms.has(f):
+				forms.append(f)
+	for w: String in forms + words.filter(func(q: String) -> bool: return (roots["="] as RegEx).search(q) == null):
+		if not _normal(w) and roots["any"].any(func(r: RegEx) -> bool: return r.search(w) != null):
+			return true
+	# (stuck to normal words: a whole bad word is what's left of them)
+	for f: String in forms:
+		for i in range(f.length() - 2):
+			if i > 0 and not _normal(f.left(i)):
+				continue
+			for k in range(3, f.length() - i + 1):
+				if (i > 0 or i + k < f.length()) and (i + k == f.length() or _normal(f.substr(i + k))) \
+						and roots["words"].any(func(r: RegEx) -> bool: return r.search(f.substr(i, k)) != null):
+					return true
+	return false
+
+
+## rude.txt: a language, "*" (all of them) or "+" (only for names), and its word
+## roots. "=": innocent words. "any": looked for anywhere; "words": the ones
+## that are bad only as a word of their own (^...$), your language's and English.
+static func _read_roots() -> void:
+	roots = {"any": [], "words": []}
+	for line in FileAccess.get_file_as_string(RUDE_FILE).split("\n", false):
+		var l := line.left(line.find(" "))
+		var t := _by_13(line.substr(line.find(" ") + 1))
+		if l == "=":
+			roots["="] = RegEx.create_from_string(t)
+			continue
+		roots["any"].append(RegEx.create_from_string(t))
+		if l in ["*", "+", "en", Lang.now]:
+			var alone := []
+			var from := 0
+			var deep := 0
+			for i in range(t.length() + 1):
+				var c := t[i] if i < t.length() else "|"
+				deep += 1 if c in "([{" else (-1 if c in ")]}" else 0)
+				if c == "|" and deep == 0:
+					var one := t.substr(from, i - from)
+					if one.begins_with("^"):
+						alone.append(one)
+					from = i + 1
+			if not alone.is_empty():
+				roots["words"].append(RegEx.create_from_string("|".join(alone)))
+
+
+static func _by_13(s: String) -> String:
+	var out := ""
+	for c in s:
+		var u := c.unicode_at(0)
+		if u >= 97 and u <= 122:
+			c = char((u - 97 + 13) % 26 + 97)
+		out += c
+	return out
+
+
+## fuuuun -> fun (1) or fuun (2)
+static func _at_most(s: String, k: int) -> String:
+	var out := ""
+	for c in s:
+		if not out.ends_with(c.repeat(k)):
+			out += c
+	return out
+
+
+## A word of your language, or an English one (there are no bad ones in the lists).
+static func _normal(w: String) -> bool:
+	return w.length() >= 3 and ["en", Lang.now].any(func(l: String) -> bool: return lists.has(l) and _has(lists[l]["all"], w))
 
 
 ## asdfgh, or poiuyt

@@ -129,7 +129,7 @@ def load(src):
 
 # What's rude and doesn't belong in a file for everyone: rude_marks.txt has the
 # marks (not the words) of what big lists of bad words in all four languages
-# have, rude_roots.txt the word roots (letters moved by 13, so nobody reads
+# have, quest/data/names/rude.txt the word roots (letters moved by 13, so nobody reads
 # them by accident): "* " in every language, "ru " only in Russian ...
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -141,7 +141,7 @@ def mark(x):
 
 @functools.lru_cache(None)
 def rude_rules(l):
-    q = [x.split(" ", 1) for x in open(os.path.join(HERE, "rude_roots.txt")).read().strip().split("\n")]
+    q = [x.split(" ", 1) for x in open(os.path.join(HERE, "../../quest/data/names/rude.txt")).read().strip().split("\n")]
     return frozenset(open(os.path.join(HERE, "rude_marks.txt")).read().split()), re.compile("|".join(codecs.decode(p, "rot13") for k, p in q if k in ("*", l)))
 
 

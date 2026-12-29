@@ -5605,6 +5605,24 @@ func _names_check() -> Dictionary:
 	now += 1.0
 	w._press(w.find_key("DEL"), now, null)
 	res["another_try"] = w.typed == "UAGSISCSJ" and not w.no_plate.visible
+	# (build 108) a bad word: its own sign (the letters are moved by 13 here)
+	var plain := func(q: String) -> String: return NameCheck._by_13(q.to_lower()).to_upper()
+	w.typed = plain.call("FHCREOVGPU")
+	NameCheck.ready()
+	now += 1.0
+	w._press(w.find_key("ENTER"), now, null)
+	now += 1.1
+	w.update(DT, now)
+	res["bad_word_its_own_sign"] = w.no_plate.visible and (w.no_plate.get_child(0) as Label3D).text == "cannot put bad words in name" and P.pname != w.typed
+	NameCheck.read_ahead()
+	NameCheck.ready()
+	res["bad_words_refused"] = ["shpx", "s h p x", "SHHHPXRE", "fu1g", "4FFUBYR", "OVTQ1PX", "zl nff", "avttn", "CHFFL99", "chgn", "oylng", "xhfb"].all(
+		func(q: String) -> bool: return NameCheck.rude(plain.call(q)))
+	res["good_names_still_fine"] = ["GRASSHOPPER", "PEACOCK", "DICKENS", "MISS HITCH", "ASSASSIN", "SHIITAKE", "SHROOMIE", "NAMEGA", "MOSSY", "PICKLES",
+		"FIN", "SPIRITB", "SCRAMBLE", "BASSBOY", "KAKASHI", "HELLO KITTY", "GAMER99", "Zorvex"].all(func(q: String) -> bool: return not NameCheck.rude(q))
+	var t1 := Time.get_ticks_msec()
+	NameCheck.rude("WXYZABCDEFGH")
+	res["quick_enough"] = Time.get_ticks_msec() - t1 < 60
 	w.typed = "SAKURA"
 	now += 1.0
 	w._press(w.find_key("ENTER"), now, null)
@@ -5629,6 +5647,13 @@ func _names_check() -> Dictionary:
 	var g3: bool = tu.no_label.visible and tu.no_label.text == NameCheck.NO_TEXT and P.pname == "SAKURA" and not tu.wait_plate.visible
 	tu.press("DEL")
 	res["tutorial_too"] = g1 and g2 and g3 and not tu.no_label.visible and tu.typed == "HJKDFSG"
+	tu.typed = plain.call("FHCREOVGPU")
+	NameCheck.ready()
+	now += 1.0
+	tu.press("ENTER")
+	now += 1.1
+	tu.update(DT, now)
+	res["tutorial_bad_word_too"] = tu.no_label.visible and tu.no_label.text == NameCheck.RUDE_TEXT and P.pname == "SAKURA"
 	tu.typed = "DMITRI"
 	now += 1.0
 	tu.press("ENTER")

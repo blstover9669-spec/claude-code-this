@@ -1015,7 +1015,8 @@ func _look_at_name(nm: String, t: float) -> void:
 
 func _looked() -> void:
 	looking = -1.0
-	is_gibberish = is_gibberish or NameCheck.gibberish(looked_name)
+	var bad := NameCheck.rude(looked_name)
+	is_gibberish = is_gibberish or bad or NameCheck.gibberish(looked_name)
 	wait_plate.visible = false
 	for k in keys:
 		if k["view"] == "name":
@@ -1023,6 +1024,7 @@ func _looked() -> void:
 			k["inside"] = [true, true]
 	if is_gibberish:
 		is_gibberish = false
+		(no_plate.get_child(0) as Label3D).text = NameCheck.RUDE_TEXT if bad else NameCheck.NO_TEXT
 		_say_no(true)
 		sfx.no()
 		return

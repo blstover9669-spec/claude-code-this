@@ -39101,8 +39101,6 @@ fage
 fagelskomu
 fagelsone
 fagi
-fagom
-fagov
 fagradyanu
 fagu
 fahraddinovu
@@ -144192,9 +144190,11 @@ upaslo
 upast
 upasti
 upasu
+upasut
 upatov
 upatovym
 upav
+upayat
 upech
 upek
 upeki

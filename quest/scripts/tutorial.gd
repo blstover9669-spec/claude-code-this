@@ -944,8 +944,10 @@ func _looked() -> void:
 	looking = -1.0
 	wait_plate.visible = false
 	_gray(false)
-	if is_gibberish or NameCheck.gibberish(looked_name):
+	var bad := NameCheck.rude(looked_name)
+	if is_gibberish or bad or NameCheck.gibberish(looked_name):
 		is_gibberish = false
+		no_label.text = NameCheck.RUDE_TEXT if bad else NameCheck.NO_TEXT
 		no_label.visible = true
 		sfx.no()
 		return
