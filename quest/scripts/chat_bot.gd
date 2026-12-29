@@ -425,7 +425,8 @@ func update(dt: float, now: float) -> void:
 		you_label.text = ""
 	if state == READY and text_until == 0.0:
 		# (why he doesn't hear you)
-		you_label.text = "" if main.voice.on and main.voice.mic_on else "Your mic is off (VOICE on the SERVERS board)"
+		you_label.text = "Your mic is off (VOICE on the SERVERS board)" if not (main.voice.on and main.voice.mic_on) \
+			else ("Your microphone is silent" if not main.voice.mic_ok and now - since > 12.0 else "")
 	if state == THINKING:
 		say_label.text = ".".repeat(1 + int(now * 3.0) % 3)
 	if body and body.visible:

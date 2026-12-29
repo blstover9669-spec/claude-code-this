@@ -5989,6 +5989,16 @@ func _gus_check() -> Dictionary:
 	g.update(DT, now)
 	res["says_when_your_mic_is_off"] = g.you_label.text.begins_with("Your mic is off")
 	m.voice.mic_on = true
+	# (nothing at all from the microphone: he says that, too)
+	var had_mic: bool = m.voice.mic_ok
+	m.voice.mic_ok = false
+	now += 13.0
+	g.update(DT, now)
+	res["says_when_your_mic_is_silent"] = g.you_label.text == "Your microphone is silent"
+	m.voice.mic_ok = true
+	g.update(DT, now)
+	res["quiet_when_all_is_well"] = g.you_label.text == ""
+	m.voice.mic_ok = had_mic
 	# --- the PC goes off while you're there: gone, and the sign
 	pc["on"] = false
 	pc["code"] = 503

@@ -25,6 +25,17 @@ torch.set_num_threads(int(os.environ.get("THREADS", "4")))
 rng = random.Random(3)
 torch.manual_seed(3)
 
+# (on a CPU with AMX: big tables in bf16, attention is faster in normal numbers)
+_attention = torch.nn.functional.scaled_dot_product_attention
+
+
+def attention(q, k, v, *a, **kw):
+    with torch.autocast("cpu", enabled=False):
+        return _attention(q.float(), k.float(), v.float(), *a, **kw)
+
+
+torch.nn.functional.scaled_dot_product_attention = attention
+
 tk = AutoTokenizer.from_pretrained(base)
 END = tk.convert_tokens_to_ids("<|im_end|>")
 
@@ -130,14 +141,14 @@ def lesson():
     while al:
         t = al.pop()
         # (half of them after something else was said, like in a real talk)
-        while al and len(t) < 8 and rng.random() < 0.45:
+        while al and len(t) < 6 and rng.random() < 0.38:
             t = t + al.pop()
         res.append(encode([sloppy(x) if i % 2 == 0 else x for i, x in enumerate(t)]))
     res += [encode(t, "You are a helpful AI assistant named SmolLM, trained by Hugging Face") for t in rng.sample(everyday, min(len(everyday), len(res) // 14))]
-    return [(i[:420], l[:420]) for i, l in res]
+    return [(i[:256], l[:256]) for i, l in res]
 
 
-def batches(data, most=5200):
+def batches(data, most=2200):
     data = sorted(data, key=lambda x: len(x[0]) + rng.random() * 12)
     out, cur = [], []
     for d in data:
@@ -147,7 +158,7 @@ def batches(data, most=5200):
         cur.append(d)
     out.append(cur)
     rng.shuffle(out)
-    return out
+    return out  # (2,200 tokens at once need about 6 GB)
 
 
 model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float32)
@@ -183,7 +194,7 @@ while time.time() - t0 < MINUTES * 60:
         gone = (time.time() - t0) / (MINUTES * 60)
         if gone >= 1:
             break
-        k = min(1, (step + 1) / 60) * (0.5 + 0.5 * math.cos(math.pi * gone)) + 0.02
+        k = min(1, (step + 1) / 100) * (0.5 + 0.5 * math.cos(math.pi * gone)) + 0.02
         for g in opt.param_groups:
             g["lr"] = g["k"] * k
         L = max(len(i) for i, _ in b)
@@ -197,16 +208,19 @@ while time.time() - t0 < MINUTES * 60:
             t = y[:, 1:]
             keep = t != -100
             loss = torch.nn.functional.cross_entropy(model.lm_head(h[keep]).float(), t[keep])
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
-        opt.zero_grad(set_to_none=True)
+        (loss / 2).backward()
         step += 1
+        if step % 2 == 0:
+            # (two batches for each step it takes)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+            opt.zero_grad(set_to_none=False)
         seen += int(x.numel())
         avg = loss.item() if avg is None else avg * 0.97 + loss.item() * 0.03
-        if step % 50 == 0:
-            print("%4d min  lesson %d  step %d  loss %.3f  %d tokens/s" % ((time.time() - t0) / 60, part, step, avg, seen / (time.time() - t0)), flush=True)
-        if step % 400 == 0:
+        if step % 50 == 0 or step in (5, 10, 20):
+            print("%4.1f min  lesson %d  step %d  loss %.3f  %d tokens/s  %.1f GB" % ((time.time() - t0) / 60, part, step, avg, seen / (time.time() - t0),
+                int(open("/proc/self/statm").read().split()[1]) * 4096 / 1e9), flush=True)
+        if step % 300 == 0:
             print("   " + "\n   ".join(q + "  ->  " + answer(q) for q in rng.sample(TRY, 4)), flush=True)
             model.save_pretrained(out)
             tk.save_pretrained(out)
