@@ -62,13 +62,33 @@ ART = r"""
 """
 
 
+# (a click into a Windows window stops everything that writes into it: only this
+# one line-writer waits then, and GUS goes on)
+to_write = queue.Queue()
+
+
 def say(text="", color=""):
-    with say.lock:
-        sys.stdout.write("\r" + color + text + (END if color else "") + "\n")
-        sys.stdout.flush()
+    to_write.put("\r" + color + text + (END if color else "") + "\n")
 
 
-say.lock = threading.Lock()
+def _writer():
+    while True:
+        t = to_write.get()
+        try:
+            sys.stdout.write(t)
+            sys.stdout.flush()
+        except (OSError, ValueError):
+            pass
+        to_write.task_done()
+
+
+def all_written(most=2.0):
+    end = time.time() + most
+    while to_write.unfinished_tasks and time.time() < end:
+        time.sleep(0.02)
+
+
+threading.Thread(target=_writer, daemon=True).start()
 
 
 # ---------------------------------------------------------------- what's kept
@@ -248,11 +268,11 @@ class Gus:
 
     # --- Cloudflare: the tunnel, and telling the Worker where it is
 
-    def worker(self, path, data):
+    def worker(self, path, data, seconds=20):
         """-> (code, answer): 0 when it can't be reached."""
         r = urllib.request.Request(WORKER + path, json.dumps(data).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + self.keep.get("key", ""), "User-Agent": "GUS/" + VERSION})
         try:
-            with urllib.request.urlopen(r, timeout=20) as a:
+            with urllib.request.urlopen(r, timeout=seconds) as a:
                 return a.status, json.loads(a.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:
@@ -515,12 +535,14 @@ class Gus:
             door = self.open_door()
         except OSError:
             say("  %s is already running in another window. Close that one first." % NAME, RED)
+            all_written()
             return 1
         self.keep.here(False, NAME + " IS WAKING UP")
         try:
             self.head = Head(lambda t: say("  waking up %s..." % t, GRAY))
         except Exception as e:
             say("\n  He doesn't wake up: %s\n  Is everything unzipped? The folder \"files\" has to be next to GUS.cmd." % e, RED)
+            all_written()
             return 1
         say("\n  Awake! Type something to talk to him, or /help.  (Keep this window open: when it's closed, he's off.)", GREEN)
         self.show_awake()
@@ -546,9 +568,11 @@ class Gus:
         self.quit.set()
         self.kick.set()
         self.keep.here(False, "THE PC IS OFF")
-        if self.url:
-            self.worker("/bot/offline", {})
+        had = self.url
         self.close_tunnel()
+        if had:
+            self.worker("/bot/offline", {}, 3)
+        all_written(1.0)
 
     def when_closed(self):
         """The window's X: off everywhere, too."""
