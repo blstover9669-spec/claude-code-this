@@ -89,6 +89,22 @@ g.command("/days monday tuesday friday")
 res["always_two"] = g.keep.days() == [4, 6]
 g.command("/days sat sun")
 res["short_names"] = g.keep.days() == [5, 6]
+# --- what speech to text writes, and what was said
+HEARD = {
+    # his name and "Hi, how are you?"
+    "Hey guys!": "Hey Gus!", "He guess": "Hey Gus!", "Hey guess, do you like pizza?": "Hey Gus, do you like pizza?", "Good night, pass.": "Good night, Gus.",
+    "Hey, Ghost, how are you?": "Hey, Gus, how are you?", "Hey guess what's up?": "Hey Gus what's up?",
+    "Time how are you?": "Hi, how are you?", "Huh, how are you?": "Hi, how are you?", "How and how are you?": "Hi, how are you?", "I'm having you.": "Hi, how are you?", "Huh, how will you?": "Hi, how are you?",
+    "How old were you?": "How old are you?", "Hold are you?": "How old are you?",
+    # and these are right already
+    "Hey, guess what!": "Hey, guess what!", "Okay, guess my favorite color.": "Okay, guess my favorite color.", "Hey, pass me the ball!": "Hey, pass me the ball!", "Okay, toss it.": "Okay, toss it.",
+    "How are you?": "How are you?", "I'm with you.": "I'm with you.", "How do you do that?": "How do you do that?", "I have a new game.": "I have a new game.", "Hi, how are you doing?": "Hi, how are you doing?",
+    "How old is your snail?": "How old is your snail?", "Time to go!": "Time to go!", "[Music]": "", "Thanks for watching!": "",
+}
+wrong = {t: gus.heard_right(t) for t, s in HEARD.items() if gus.heard_right(t) != s}
+if wrong:
+    print("heard wrong:", wrong)
+res["hears_right"] = not wrong
 # --- the key
 g.command("/key")
 k = g.keep.get("key")
@@ -162,6 +178,9 @@ res["another_key"] = until("is a different one")
 answer["code"] = 200
 g.kick.set()
 res["online"] = until("is ONLINE!")
+if gus.WINDOWS:
+    # (asked in the thread that keeps the PC awake: it answers with what was set)
+    res["pc_stays_awake"] = g.napless is True and until("doesn't go to sleep by itself")
 p, key, b = answer["got"][-1]
 res["tells_the_worker"] = p == "/bot/online" and key == "Bearer " + k and b["url"] == "https://moss-rain-hat.trycloudflare.com"
 t = g.tunnel

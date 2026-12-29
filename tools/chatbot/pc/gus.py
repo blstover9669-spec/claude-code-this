@@ -138,10 +138,12 @@ class Keep:
 
 # "Hey Gus" and what it's written down as instead (tried out with 7 voices)
 HELLO = r"hey|hi|hello|yo|bye|goodbye|good ?night|good morning|good evening|good afternoon|thanks|thank you|sorry|okay|ok|wake up|night|morning|come on"
-SOUNDS_LIKE_HIM = r"guys|ghost|puss|goes|kuss|gosh|guess|gas|gaz|goose|gust|thus|dust|dus|gus|cuss|bus|guus|guss|gussy|us|gauss|goss|guests?|kas|kass|cass|cas|kosh|gras|grass|russ|duff|girls|toss"
+SOUNDS_LIKE_HIM = r"guys|ghost|puss|goes|kuss|gosh|gas|gaz|goose|gust|thus|dust|dus|gus|cuss|bus|guus|guss|gussy|us|gauss|goss|guests?|kas|kass|cass|cas|kosh|gras|grass|russ|duff|girls|(?:guess|toss|pass)(?!,? (?:what(?!\')|who(?!\')|whose|my|me|the|how|where|when|which|why|it|that|this|these|your|a|an|again|if|his|her|their|and)\b)"
 NAMED = re.compile(r"^((?:%s)[,.!]? )(?:%s)\b" % (HELLO, SOUNDS_LIKE_HIM), re.I)
-ONLY_HIM = re.compile(r"^(?:hate us|hate gus|take us|hey ?gas|eggas|hey, ?gus|a gus|hey,? (?:%s))[.!?]*$" % SOUNDS_LIKE_HIM, re.I)
-HOW_ARE_YOU = re.compile(r"^(?:(?:i|aye|eye|high|hi|hey|hay),? how(?: are| is|'re|)? you|i(?:'m|'ll| am)? (?:halfway|half way|have a|have for|have with|have|hover),? you)[.!?]*$", re.I)
+ONLY_HIM = re.compile(r"^(?:he (?:guess|goes|gus)|agos|hate us|hate gus|take us|hey ?gas|eggas|hey, ?gus|a gus|hey,? (?:%s))[.!?]*$" % SOUNDS_LIKE_HIM, re.I)
+HI = r"i|i'm|aye|eye|high|hi|hey|hay|ha|hah|huh|hut|hot|han|hun|ham|hum|ah|a|time|kai|tie|how|how and|and"
+HOW_ARE_YOU = re.compile(r"^(?:(?:%s)[,.!]? how(?: are| is| were| will|'re|)? you|i(?:'m|'ll| am)? (?:halfway|half way|having|have a|have for|have with|have|hover),? you)[.!?]*$" % HI, re.I)
+HOW_OLD = re.compile(r"^(?:how old (?:were|will|is|all)|hold are) you\b", re.I)
 
 
 def heard_right(t):
@@ -154,6 +156,7 @@ def heard_right(t):
         return "Hi, how are you?"
     if ONLY_HIM.match(t):
         return "Hey Gus!"
+    t = HOW_OLD.sub("How old are you", t)
     t = NAMED.sub(lambda m: m.group(1) + "Gus", t)
     t = re.sub(r"\b(\w+)(?:,? \1\b){3,}", r"\1", t, flags=re.I)  # (it got stuck on a word)
     t = re.sub(r"\b(?:shrums?|trooms|shroom's)\b", "Shrooms", t, flags=re.I)
@@ -239,6 +242,7 @@ class Gus:
     def __init__(self):
         self.keep = Keep()
         self.head = None
+        self.napless = False
         self.forced = None  # a day he was woken up (or sent to sleep) by hand
         self.link = "starting"
         self.tunnel = None
@@ -380,6 +384,21 @@ class Gus:
             self.link = now
             say(text, color)
 
+    def no_nap(self, up):
+        """While he's awake, Windows doesn't fall asleep by itself (the screen may
+        go off). Not on battery. Always from the same thread: it counts for that."""
+        if not WINDOWS:
+            return
+        import ctypes
+        power = (ctypes.c_ubyte * 12)()
+        ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(power))
+        on = bool(up and power[0] != 0)
+        if on != self.napless:
+            self.napless = on
+            ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000001 if on else 0x80000000))
+            if on:
+                say("  (While he's awake, this PC doesn't go to sleep by itself. The screen may go off.)", GRAY)
+
     def stay_online(self):
         """In the background: awake and there's a key -> the Worker knows where
         he is. Asleep -> the tunnel's closed."""
@@ -387,6 +406,7 @@ class Gus:
         while not self.quit.is_set():
             up, why = self.awake()
             self.keep.here(up, why)
+            self.no_nap(up)
             wait = 20
             if not up:
                 if self.url:
