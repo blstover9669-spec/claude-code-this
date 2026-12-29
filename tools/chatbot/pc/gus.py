@@ -30,6 +30,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+if os.name == "nt" and "OPENBLAS_CORETYPE" not in os.environ:
+    # (numpy's math doesn't know the newest chips and would take the slow way:
+    # every chip with AVX2, nearly all since 2013, can do it like this)
+    import ctypes
+    if ctypes.windll.kernel32.IsProcessorFeaturePresent(40):
+        os.environ["OPENBLAS_CORETYPE"] = "Haswell"
 import numpy as np  # noqa: E402
 
 VERSION = "1.0"

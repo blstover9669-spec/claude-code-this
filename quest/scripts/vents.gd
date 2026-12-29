@@ -1573,7 +1573,13 @@ func special_ids() -> Array:
 ## Into the vents: mod ranks, and Pickles, spiritB and (build 82) FIN for
 ## their things on the SPECIAL BOARD.
 func may_enter() -> bool:
-	return mod_ok() or pickles_ok() or spirit_ok() or fin_ok()
+	return mod_ok() or pickles_ok() or spirit_ok() or fin_ok() or gus_ok()
+
+
+## (build 108) The PC GUS runs on (the owner's): in to the Testing place, to
+## talk to him, rank or not. Nothing else in here is for it.
+func gus_ok() -> bool:
+	return main != null and main.chatbot != null and main.chatbot.near()
 
 
 ## The NonSaver copy: the mod vents and everything on their boards (the JAR

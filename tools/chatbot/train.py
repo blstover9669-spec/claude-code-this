@@ -81,6 +81,7 @@ def encode(turns, system=SYSTEM):
 
 
 hand = read_persona(os.path.join(HERE, "persona.txt"))
+lines = [[p.strip() for p in l.split(" || ")] for l in open(os.path.join(HERE, "more.txt"), encoding="utf-8").read().split("\n") if " || " in l]
 more = [json.loads(l)["t"] for l in open(talks)]
 everyday = []
 if "everyday" in opts:
@@ -107,7 +108,7 @@ def name_talk():
 
 hand_one = [t for t in hand if len(t) == 2]
 hand_long = [t for t in hand if len(t) > 2]
-print("%d talks by hand, %d by the bigger AI, %d normal ones" % (len(hand), len(more), len(everyday)), flush=True)
+print("%d + %d talks by hand, %d by the bigger AI, %d normal ones" % (len(hand), len(lines), len(more), len(everyday)), flush=True)
 
 
 def pick(t):
@@ -122,7 +123,7 @@ def lesson():
             for a in rng.sample(t[1], min(3, len(t[1]))):
                 one.append([q, a])
     one += [name_talk() for _ in range(260)]
-    longer = [pick(t) for t in hand_long for _ in range(5)] + [list(t) for t in more]
+    longer = [pick(t) for t in hand_long for _ in range(5)] + [list(t) for t in lines for _ in range(3)] + [list(t) for t in more]
     al = one + longer
     rng.shuffle(al)
     res = []

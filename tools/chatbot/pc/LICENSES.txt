@@ -1,0 +1,23 @@
+What GUS is made of, and whose it is
+------------------------------------
+GUS's personality, his program and his game body: made for Shroom Scramble.
+
+His brain started from SmolLM2-135M-Instruct by Hugging Face
+  (huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct), Apache License 2.0.
+  Changed: 4 new layers were added and all of it was taught again.
+  Some of the talks he learned from were written by Qwen3-4B (Apache 2.0), and a
+  few come from everyday-conversations-llama3.1-2k (Apache 2.0).
+His ears: Whisper base.en by OpenAI, MIT License, made smaller for sherpa-onnx.
+His voice: a Piper voice (github.com/rhasspy/piper, MIT License), see
+  voice/MODEL_CARD for the recordings it was made from.
+How words are said: espeak-ng (github.com/espeak-ng/espeak-ng), GNU GPL v3; its
+  source code is at that address. It's inside sherpa-onnx.
+sherpa-onnx by k2-fsa, Apache License 2.0. onnxruntime by Microsoft, MIT License.
+Python by the Python Software Foundation, PSF License (python/LICENSE.txt).
+numpy, BSD License. tokenizers by Hugging Face, Apache License 2.0.
+Microsoft Visual C++ runtime files, by Microsoft.
+cloudflared by Cloudflare, Apache License 2.0 (downloaded from its own page the
+  first time GUS goes online).
+
+Apache License 2.0: www.apache.org/licenses/LICENSE-2.0
+MIT License: opensource.org/license/mit

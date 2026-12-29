@@ -46,7 +46,9 @@ var sign_why: Label3D
 var say_label: Label3D
 var you_label: Label3D
 var voice: AudioStreamPlayer3D
+## one for asking if he's there, one for talking (they can be at the same time)
 var http: HTTPRequest
+var http_look: HTTPRequest
 var clock := 0.0
 var next_look := 0.0
 var since := 0.0
@@ -70,6 +72,8 @@ var asked: Array = []
 ## (self-test) answers instead of the internet: fake.call(path, body, headers) -> {code, json}
 var fake := Callable()
 static var test_here := ""
+var near_is := false
+var near_next := 0
 
 
 func setup(p_main) -> void:
@@ -99,6 +103,17 @@ static func here() -> Dictionary:
 ## Yours? The owner's own headsets, and the PC he runs on.
 func mine() -> bool:
 	return main.roles.main_owner() or not here().is_empty()
+
+
+## Is this the PC he runs on? (looked up now and then: it's asked every frame)
+func near() -> bool:
+	if here_path() == "":
+		return false
+	var t := Time.get_ticks_msec()
+	if t >= near_next:
+		near_next = t + 4000
+		near_is = not here().is_empty()
+	return near_is
 
 
 ## The way to him: {url, headers}, or {why} when there isn't one.
@@ -133,10 +148,12 @@ func leave() -> void:
 		return
 	state = OFF
 	main.voice.tap = Callable()
-	if http and is_instance_valid(http):
-		http.cancel_request()
-		http.queue_free()
+	for h in [http, http_look]:
+		if h != null and is_instance_valid(h):
+			h.cancel_request()
+			h.queue_free()
 	http = null
+	http_look = null
 	for n in [body, sign_node, say_label, you_label]:
 		if n != null and is_instance_valid(n):
 			n.queue_free()
@@ -169,17 +186,23 @@ func _build(room: Node3D) -> void:
 	say_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	you_label = _text(room, 0.0017, YOU)
 	_build_sign(room)
-	http = HTTPRequest.new()
-	http.accept_gzip = false
-	# (sending your voice may take a moment: not while the game waits)
-	http.use_threads = true
-	http.body_size_limit = 4000000
-	if main.playfab and main.playfab.proxy_host != "":
-		http.set_https_proxy(main.playfab.proxy_host, main.playfab.proxy_port)
-	if main.playfab and main.playfab.tls:
-		http.set_tls_options(main.playfab.tls)
-	add_child(http)
+	http = _new_http()
+	http_look = _new_http()
 	facing = PI * 0.5
+
+
+func _new_http() -> HTTPRequest:
+	var h := HTTPRequest.new()
+	h.accept_gzip = false
+	# (sending your voice may take a moment: not while the game waits)
+	h.use_threads = true
+	h.body_size_limit = 4000000
+	if main.playfab and main.playfab.proxy_host != "":
+		h.set_https_proxy(main.playfab.proxy_host, main.playfab.proxy_port)
+	if main.playfab and main.playfab.tls:
+		h.set_tls_options(main.playfab.tls)
+	add_child(h)
+	return h
 
 
 func _text(parent: Node3D, pix: float, color: Color) -> Label3D:
@@ -288,12 +311,13 @@ func _ask(path: String, sending: PackedByteArray, seconds: float) -> Dictionary:
 		code = int(f.get("code", 0))
 		bytes = JSON.stringify(f.get("json", {})).to_utf8_buffer()
 	else:
-		http.timeout = seconds
+		var h := http if path == "/talk" else http_look
+		h.timeout = seconds
 		var hs := PackedStringArray(w["headers"])
 		hs.append("Content-Type: application/octet-stream")
-		if http.request_raw(str(w["url"]) + path, hs, HTTPClient.METHOD_POST, sending) != OK:
+		if h.request_raw(str(w["url"]) + path, hs, HTTPClient.METHOD_POST, sending) != OK:
 			return {"ok": false, "why": "COULDN'T ASK"}
-		var r: Array = await http.request_completed
+		var r: Array = await h.request_completed
 		if int(r[0]) == HTTPRequest.RESULT_TIMEOUT:
 			return {"ok": false, "why": "GUS TAKES TOO LONG"}
 		code = int(r[1]) if int(r[0]) == HTTPRequest.RESULT_SUCCESS else 0

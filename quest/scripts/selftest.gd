@@ -6029,7 +6029,13 @@ func _gus_check() -> Dictionary:
 		var f := FileAccess.open(ChatBot.test_here, FileAccess.WRITE)
 		f.store_string(JSON.stringify({"v": 1, "on": on, "port": 8767, "token": "0123456789abcdef0123", "why": why}))
 		f.close()
+	r.role = {}
+	m.vents.update(0.0, m.clock)
+	res["a_player_cant_get_in"] = not m.vents.may_enter() and not m.vents.door.visible
 	note.call(true, "")
+	g.near_next = 0
+	m.vents.update(0.0, m.clock)
+	res["his_pc_gets_in_no_mod_things"] = m.vents.may_enter() and m.vents.door.visible and not m.vents.mod_ok() and not r.can_vent()
 	pc["on"] = true
 	(pc["got"] as Array).clear()
 	tp.enter()
@@ -6042,6 +6048,7 @@ func _gus_check() -> Dictionary:
 	tp.leave()
 	DirAccess.remove_absolute(ChatBot.test_here)
 	ChatBot.test_here = ""
+	res["only_his_pc"] = not g.near() and not m.vents.may_enter()
 	# --- as it was
 	g.fake = Callable()
 	g.talks = 0
@@ -6055,6 +6062,61 @@ func _gus_check() -> Dictionary:
 	m.voice.test_mode = false
 	P.owned = was[8]
 	r.refresh()
+	return res
+
+
+## (build 108, live: tools/chatbot/whole.sh) The whole way to GUS: a spoken
+## sentence into the microphone (--say=, 48,000 a second), the real Worker code
+## (--worker=), and his real program behind it.
+func _guslive_check() -> Dictionary:
+	var res := {}
+	var g: ChatBot = m.chatbot
+	var pf: PlayFab = m.playfab
+	m.identity.finish()
+	m.ui.my_id = m.identity.id
+	Roles.test_owner_id = m.identity.id
+	m.roles.refresh()
+	pf.state = "in"
+	pf.worker = _mp_arg("--worker=")
+	pf.ticket = _mp_arg("--ticket=")
+	m.voice.on = true
+	m.voice.mic_on = true
+	m.voice.test_mode = true
+	# (in real time: his PC answers when it answers)
+	var wait := func(seconds: float, until: Callable) -> bool:
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < seconds * 1000.0:
+			await m.get_tree().process_frame
+			now += 1.0 / 60.0
+			m.voice.update(1.0 / 60.0, now)
+			g.update(1.0 / 60.0, now)
+			if until.call():
+				return true
+		return false
+	m.test_place.enter()
+	res["there"] = await wait.call(20.0, func() -> bool: return g.state == ChatBot.READY or g.state == ChatBot.ERROR)
+	res["ready"] = g.state == ChatBot.READY
+	res["why"] = g.why
+	if g.state == ChatBot.READY and _mp_arg("--say=") != "":
+		var snd := FileAccess.get_file_as_bytes(_mp_arg("--say=")).to_float32_array()
+		m.voice.step = 48000.0 / VoiceChat.RATE
+		var t1 := Time.get_ticks_msec()
+		var at := [0]
+		var fed := func() -> bool:
+			# (800 of them every 60th of a second, like a real microphone)
+			if at[0] < snd.size() + 48000:
+				var bit := snd.slice(at[0], at[0] + 800)
+				bit.resize(800)
+				m.voice.fake_mic.append_array(bit)
+				at[0] += 800
+			return g.state == ChatBot.TALKING or g.state == ChatBot.ERROR
+		res["he_answers"] = await wait.call(60.0, fed) and g.state == ChatBot.TALKING
+		res["took_ms"] = Time.get_ticks_msec() - t1
+		res["heard"] = g.you_label.text
+		res["says"] = g.say_label.text
+		res["voice_seconds"] = snappedf(g.sound_len, 0.01)
+		res["with_a_voice"] = g.sound_len > 0.4 and g.voice.stream is AudioStreamWAV
+	m.test_place.leave()
 	return res
 
 
@@ -12531,7 +12593,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "gus": _gus_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "gus": _gus_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
