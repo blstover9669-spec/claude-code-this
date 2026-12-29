@@ -206,6 +206,27 @@ class Head:
         return self.brain.answer(text[:300], fine=self.words.fine)
 
 
+def off_together(child):
+    """Windows: when this program ends, however that happens, the child ends, too
+    (a "job" that's closed with us). Keep what it gives back."""
+    import ctypes
+    from ctypes import c_int64, c_size_t, c_uint32, c_uint64, c_void_p
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("a", c_int64), ("b", c_int64), ("flags", c_uint32), ("c", c_size_t), ("d", c_size_t), ("e", c_uint32), ("f", c_size_t), ("g", c_uint32), ("h", c_uint32)]
+
+    class Limits(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", c_uint64 * 6), ("i", c_size_t), ("j", c_size_t), ("k", c_size_t), ("l", c_size_t)]
+    k = ctypes.windll.kernel32
+    k.CreateJobObjectW.restype = c_void_p
+    job = k.CreateJobObjectW(None, None)
+    x = Limits()
+    x.basic.flags = 0x2000  # (kill on close)
+    k.SetInformationJobObject(c_void_p(job), 9, ctypes.byref(x), ctypes.sizeof(x))
+    k.AssignProcessToJobObject(c_void_p(job), c_void_p(int(child._handle)))
+    return job
+
+
 # ------------------------------------------------------------- the whole thing
 
 class Gus:
@@ -309,6 +330,8 @@ class Gus:
         try:
             self.tunnel = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % PORT], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, creationflags=0x08000000 if WINDOWS else 0)
+            if WINDOWS:
+                self.job = off_together(self.tunnel)
         except OSError as e:
             say("  The tunnel program didn't start: %s" % e, RED)
             return ""
