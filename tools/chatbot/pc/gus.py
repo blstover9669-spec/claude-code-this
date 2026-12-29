@@ -29,11 +29,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-if os.name == "nt" and "OPENBLAS_CORETYPE" not in os.environ:
+# (half the processor at most, and the game on the same PC goes first)
+HALF = max(1, min(6, (os.cpu_count() or 2) // 2))
+os.environ.setdefault("OPENBLAS_NUM_THREADS", str(HALF))
+if os.name == "nt":
+    import ctypes
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)
     # (numpy's math doesn't know the newest chips and would take the slow way:
     # every chip with AVX2, nearly all since 2013, can do it like this)
-    import ctypes
-    if ctypes.windll.kernel32.IsProcessorFeaturePresent(40):
+    if "OPENBLAS_CORETYPE" not in os.environ and ctypes.windll.kernel32.IsProcessorFeaturePresent(40):
         os.environ["OPENBLAS_CORETYPE"] = "Haswell"
 import numpy as np  # noqa: E402
 from careful import Words, serious  # noqa: E402
@@ -162,7 +166,7 @@ class Head:
     def __init__(self, tell=lambda t: None):
         import sherpa_onnx
         from brain import Brain
-        n = max(1, min(4, (os.cpu_count() or 2) // 2))
+        n = min(4, HALF)
         tell("his ears")
         e = os.path.join(HERE, "ears", "base.en-")
         self.ears = sherpa_onnx.OfflineRecognizer.from_whisper(encoder=e + "encoder.int8.onnx", decoder=e + "decoder.int8.onnx", tokens=e + "tokens.txt", num_threads=n)
