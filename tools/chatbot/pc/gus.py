@@ -41,7 +41,7 @@ if os.name == "nt":
         os.environ["OPENBLAS_CORETYPE"] = "Haswell"
 import numpy as np  # noqa: E402
 from careful import Words, serious  # noqa: E402
-from helpers import clock, sums  # noqa: E402
+from helpers import clock, my_days, sums  # noqa: E402
 
 VERSION = "1.0"
 NAME = "GUS"
@@ -177,6 +177,7 @@ class Head:
             vits=sherpa_onnx.OfflineTtsVitsModelConfig(model=os.path.join(v, model), tokens=os.path.join(v, "tokens.txt"), data_dir=os.path.join(v, "espeak-ng-data")), num_threads=n)))
         tell("his brain")
         self.brain = Brain(os.path.join(HERE, "brain", "gus.brain"), os.path.join(HERE, "brain", "tokenizer.json"))
+        self.days = "Saturdays and Sundays"
         self.words = Words(os.path.join(HERE, "brain", "rude.txt"))
         self.lock = threading.Lock()
 
@@ -202,7 +203,7 @@ class Head:
 
     def answer(self, text):
         # (serious things aren't left to a small AI, and sums aren't its thing)
-        t = serious(text) or sums(text) or clock(text)
+        t = serious(text) or sums(text) or clock(text) or my_days(text, self.days)
         if t:
             self.brain.talk += [text, t]
             self.brain.read(self.brain.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s<|im_end|>\n" % (text, t)))
@@ -511,6 +512,7 @@ class Gus:
             say("  He's awake on %s. Two other days: /days friday saturday" % self.days_text())
             return
         self.keep.set("days", sorted(d))
+        self.head.days = self.days_text().replace(" ", "s ", 1) + "s"
         self.forced = None
         say("  OK! Now he's awake on %s." % self.days_text(), GREEN)
         self.show_awake()
@@ -567,6 +569,7 @@ class Gus:
             say("\n  He doesn't wake up: %s\n  Is everything unzipped? The folder \"files\" has to be next to GUS.cmd." % e, RED)
             all_written()
             return 1
+        self.head.days = self.days_text().replace(" ", "s ", 1) + "s"
         say("\n  Awake! Type something to talk to him, or /help.  (Keep this window open: when it's closed, he's off.)", GREEN)
         self.show_awake()
         threading.Thread(target=self.stay_online, daemon=True).start()

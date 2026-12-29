@@ -96,7 +96,7 @@ class Brain:
         self.talk = []
         self.read(self.ids("<|im_start|>system\n%s<|im_end|>\n" % SYSTEM))
 
-    def answer(self, said, heat=0.7, top=0.9, most=60, fine=None):
+    def answer(self, said, heat=0.55, top=0.85, most=56, fine=None):
         """What GUS says to that. fine(text): may he say it? (a few tries)"""
         ask = self.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n" % said)
         if self.n + len(ask) + most + 8 > MOST - 8 or len(self.talk) > 12:
@@ -117,12 +117,15 @@ class Brain:
             self.n = after
             p, got = first, []
             for _ in range(most):
-                l = p.astype(np.float64) / (heat + 0.05 * tries)
-                for g in set(got):
-                    l[g] -= 0.35
+                l = p.astype(np.float64)
                 for g in lately:
-                    l[g] -= 0.12
-                k = np.argpartition(-l, 50)[:50]
+                    l[g] -= 0.1
+                # (never the same three pieces of words twice)
+                for i in range(len(got) - 2):
+                    if got[i:i + 2] == got[-2:]:
+                        l[got[i + 2]] -= 50
+                l /= heat + 0.08 * tries
+                k = np.argpartition(-l, 40)[:40]
                 k = k[np.argsort(-l[k])]
                 w = np.exp(l[k] - l[k[0]])
                 w /= w.sum()

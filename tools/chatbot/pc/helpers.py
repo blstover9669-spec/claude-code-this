@@ -1,4 +1,5 @@
-"""Two things a small AI is bad at, so GUS looks them up: sums and the clock."""
+"""Things a small AI is bad at, so GUS looks them up: sums, the clock, and which
+days he's awake."""
 import datetime
 import random
 import re
@@ -36,6 +37,13 @@ def sums(text):
         return "That's a number way too big for my cap!"
     s = "{:,}".format(int(r)) if abs(r - round(r)) < 1e-9 else "about {:,.2f}".format(r)
     return random.choice(["That's %s!", "%s! I counted my dots.", "It's %s. My cap is getting warm!", "%s, boss!", "Easy! %s."]) % (s if s[0] != "a" else s) if s[0] != "a" else "That's %s." % s
+
+
+def my_days(text, days):
+    """"When are you online?" -> his real two days, or ""."""
+    if re.search(r"\b(?:when|what days?|which days?|how often)\b.{0,24}\b(?:you|gus)\b.{0,12}\b(?:online|awake|on|up|around)\b(?!\s+(?:to|my|the))|\bcan i talk to you\b.*\bwhen\b|\bwhen can i talk to you\b", text, re.I):
+        return random.choice(["I'm awake on %s. The other five days I nap!", "On %s, boss! Even mushrooms need their beauty sleep.", "%s are my days! Unless you wake me up on your PC."]) % days
+    return ""
 
 
 def clock(text, now=None):
