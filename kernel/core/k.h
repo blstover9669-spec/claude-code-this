@@ -10,7 +10,7 @@ typedef int8_t  i8;   typedef int16_t  i16; typedef int32_t  i32; typedef int64_
 
 #define OS_NAME      "SansasOS"
 #define OS_VERSION   "0.0.1.0"
-#define OS_BUILD     2            /* bumped for every system image; drives "Updating" */
+#define OS_BUILD     3            /* bumped for every system image; drives "Updating" */
 
 #define ARRAY_LEN(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define MIN(a, b)    ((a) < (b) ? (a) : (b))

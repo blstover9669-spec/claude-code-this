@@ -93,10 +93,20 @@ static int put_system(sfs_t *s, log_fn log) {
     }
     int c = sfs_commit(s); return r ? r : c;
 }
+/* writes zeros over blocks and reads them back */
+static int wipe(blkdev_t *d, u64 lba, u32 n, log_fn log) {
+    u8 *z = kmalloc(256 * 4096); if (!z) return E_NOMEM; int r = 0; memset(z, 0, 256 * 4096);
+    for (u32 b = 0; b < n && !r; b += 256) { r = blk_write(d, lba + (u64)b * 8, MIN(256u, n - b) * 8, z); if (log && b && b % 16384 == 0) say(log, "overwriting old data: %u of %u MB", b / 256, n / 256); }
+    if (!r) r = blk_flush(d);
+    for (u32 b = 0; b < n && !r; b += 256) { u32 k = MIN(256u, n - b); r = blk_read(d, lba + (u64)b * 8, k * 8, z); for (u32 i = 0; i < k * 1024 && !r; i++) if (((u32 *)z)[i]) r = E_IO; }
+    kfree(z); return r ? E_IO : 0;
+}
 int osd_install(blkdev_t *d, log_fn log) {
     if (!si()) { say(log, "error: system image missing from the disc"); return E_NOENT; }
     say(log, "fetching iso://SANSASOS/boot/system.img");
     say(log, "found %s %s build %u, %d files", OS_NAME, simg_version(), simg_build(), simg_count());
+    u64 olba = 0; u32 on = 0;                                             /* the part of the old data area that was ever written */
+    if (g_os.dev == d && hdr_ok(&g_os.h)) { sfs_t *o = g_os.data ? g_os.data : sfs_mount(d, g_os.h.data_lba, g_os.h.data_blocks); olba = g_os.h.data_lba; on = MIN(MAX(o ? o->high : 16384u, 16u), g_os.h.data_blocks); if (o && !g_os.data) sfs_unmount(o); }
     if (g_os.sys) { sfs_unmount(g_os.sys); g_os.sys = NULL; }
     if (g_os.data) { sfs_unmount(g_os.data); g_os.data = NULL; }
     u32 installs = g_os.dev == d ? g_os.h.installs : 0;
@@ -112,6 +122,7 @@ int osd_install(blkdev_t *d, log_fn log) {
     say(log, "erasing %s (%s, %u MB)", d->name, d->model[0] ? d->model : "disk", total / 2048);
     u8 *z = kzalloc(65536); int r = z ? blk_write(d, 0, 128, z) : E_NOMEM; kfree(z);
     if (r) { say(log, "error: cannot write to the drive"); return E_IO; }
+    if (on) { say(log, "overwriting old data (%u MB)", (on + 255) / 256); if ((r = wipe(d, olba, on, log))) { say(log, "error: the old data could not be erased"); return r; } say(log, "old data is gone, checked"); }
     u8 mbr[512] = {0}; struct { u8 st, c0[3], type, c1[3]; u32 lba, n; } PACKED pt[3] = {
         { 0x80, {0xFE,0xFF,0xFF}, 0xDA, {0xFE,0xFF,0xFF}, h.boot_lba, h.boot_secs }, { 0, {0xFE,0xFF,0xFF}, 0xDA, {0xFE,0xFF,0xFF}, h.sys_lba, h.sys_blocks * 8 }, { 0, {0xFE,0xFF,0xFF}, 0xDA, {0xFE,0xFF,0xFF}, h.data_lba, h.data_blocks * 8 } };
     memcpy(mbr + 446, pt, sizeof pt); mbr[510] = 0x55; mbr[511] = 0xAA;
@@ -151,11 +162,8 @@ int osd_update(volatile u64 *plan) {
 int osd_wipe_data(volatile u64 *plan) {
     oshdr_t *h = &g_os.h; sfs_t *s = g_os.data ? g_os.data : sfs_mount(g_os.dev, h->data_lba, h->data_blocks);
     u32 n = s ? s->high : MIN(h->data_blocks, 16384u); n = MIN(MAX(n, 16u), h->data_blocks); sfs_unmount(s); g_os.data = NULL;
-    *plan = (u64)n * 4096 * 2 + 65536; u8 *z = kmalloc(256 * 4096); if (!z) return E_NOMEM;
-    int r = 0; memset(z, 0, 256 * 4096); for (u32 b = 0; b < n && !r; b += 256) r = blk_write(g_os.dev, h->data_lba + b * 8, MIN(256u, n - b) * 8, z);
-    if (!r) r = blk_flush(g_os.dev);
-    for (u32 b = 0; b < n && !r; b += 256) { u32 k = MIN(256u, n - b); r = blk_read(g_os.dev, h->data_lba + b * 8, k * 8, z); for (u32 i = 0; i < k * 1024 && !r; i++) if (((u32 *)z)[i]) r = E_IO; }
-    kfree(z); kprintf("factory reset: %u KB overwritten and read back, %s\n", n * 4, r ? "FAILED" : "all empty"); if (r) return E_IO;
+    *plan = (u64)n * 4096 * 2 + 65536; int r = wipe(g_os.dev, h->data_lba, n, NULL);
+    kprintf("factory reset: %u KB overwritten and read back, %s\n", n * 4, r ? "FAILED" : "all empty"); if (r) return E_IO;
     r = sfs_format(g_os.dev, h->data_lba, h->data_blocks); if (r) return E_IO;
     sfs_t *u = sfs_mount(g_os.dev, h->data_lba, h->data_blocks); if (!u) return E_IO;
     static const char *const dirs[] = { "notes", "download", "app", "user" };

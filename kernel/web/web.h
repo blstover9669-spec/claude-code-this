@@ -28,7 +28,7 @@ enum { AL_LEFT, AL_CENTER, AL_RIGHT }; enum { WS_NORMAL, WS_NOWRAP, WS_PRE, WS_P
 typedef struct { float px, pc; bool set; } len_t;                                         /* px + pc percent of the surrounding width */
 typedef struct cvar { struct cvar *next; const char *name, *val; } cvar_t;
 typedef struct style {
-    u8 display, align, valign, ws, list, pos, fl, clear, just, items, self, mset; bool bold, mono, under, strike, upper, hidden, border_box, column, wrap, clip, mauto, centers, collapse, ital; i8 z;      /* mauto: has an automatic side margin; centers: old <center> style */
+    u8 display, align, valign, ws, list, pos, fl, clear, just, items, self, mset; bool bold, mono, under, strike, upper, hidden, border_box, column, wrap, clip, mauto, centers, collapse, ital, masked; i8 z;      /* mauto: has an automatic side margin; centers: old <center> style */
     float fs, lh, grow, gap, rad, op; u32 color, bg, bg2, bc[4]; u8 gdir; float bw[4]; len_t w, maxw, minw, h, minh, maxh, m[4], p[4], off[4], basis; const char *cols; cvar_t *vars;
 } style_t;
 typedef struct rule rule_t;

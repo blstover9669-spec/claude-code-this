@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """A small private internet for tests: a DNS server and web servers (plain and TLS) on this machine only.
-servers.py DIR : makes a certificate authority in DIR and serves DIR/www until killed."""
+servers.py DIR : makes a certificate authority in DIR and serves DIR/www until killed.
+A folder in DIR/www with a dot in its name plays the site of that name (tests/web/sites has some made-up ones)."""
 import gzip, html, http.server, os, socket, ssl, subprocess, sys, threading, time
 from urllib.parse import parse_qs, urlparse
 D = sys.argv[1]; os.makedirs(D + "/www", exist_ok=True); os.chdir(D)
 def sh(c): subprocess.run(c, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def cert(name, san, days="-days 30", ca="ca"):
-    sh(f"openssl req -newkey rsa:2048 -nodes -keyout {name}.key -out {name}.csr -subj '/CN={san}' && printf 'subjectAltName=DNS:{san}\\n' > {name}.ext && openssl x509 -req -in {name}.csr -CA {ca}.pem -CAkey {ca}.key -CAcreateserial {days} -extfile {name}.ext -out {name}.crt && cat {name}.crt {ca}.pem > {name}.chain")
+    sh(f"openssl req -newkey rsa:2048 -nodes -keyout {name}.key -out {name}.csr -subj '/CN={san.split(",")[0]}' && printf 'subjectAltName=DNS:{san}\\n' > {name}.ext && openssl x509 -req -in {name}.csr -CA {ca}.pem -CAkey {ca}.key -CAcreateserial {days} -extfile {name}.ext -out {name}.crt && cat {name}.crt {ca}.pem > {name}.chain")
 if not os.path.exists("ok.chain"):
     for c in ("ca", "bad"): sh(f"openssl req -x509 -newkey rsa:2048 -nodes -keyout {c}.key -out {c}.pem -days 3650 -subj '/CN=SansasOS test {c}' -addext 'basicConstraints=critical,CA:TRUE'")
     sh("openssl x509 -in ca.pem -outform DER -out ca.der"); cert("ok", "secure.test"); cert("evil", "evil.test", ca="bad"); cert("other", "someone-else.test")
-    cert("google", "www.google.com")
-PLAY = {"www.google.com": "google"}     # names answered with our own made-up pages
+PLAY = ["www.google.com"] + sorted(n for n in os.listdir("www") if "." in n and os.path.isdir("www/" + n))
+cert("play", ",DNS:".join(PLAY))
 class DNS(threading.Thread):
     def run(s):
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", 53))
@@ -38,15 +39,16 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/hello": return s.send(200, ("<title>Hello</title><h1>Hello phone</h1><p>path %s</p><p>cookie %s</p><p>agent %s</p>" % (s.path, s.headers.get("Cookie"), s.headers.get("User-Agent"))).encode(), Content_Type=T)
         if p == "/gzip": return s.send(200, gzip.compress(b"<h1>Packed</h1>" + b"<p>line</p>" * 3000), Content_Type=T, Content_Encoding="gzip", Transfer_Encoding="chunked")
         if p == "/slow": time.sleep(20); return s.send(200, b"late")
-        f = "www" + p
-        if os.path.isfile(f): return s.send(200, open(f, "rb").read(), Content_Type={"html": T, "png": "image/png", "css": "text/css", "apk": "application/vnd.android.package-archive"}.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
+        f = "www/" + host + p if host in PLAY and host != "www.google.com" else "www" + p
+        if os.path.isdir(f): f = f.rstrip("/") + "/index.html"
+        if os.path.isfile(f): return s.send(200, open(f, "rb").read(), Content_Type={"html": T, "png": "image/png", "css": "text/css", "apk": "application/vnd.android.package-archive", "txt": "text/plain"}.get(f.rsplit(".", 1)[-1], T if host in PLAY else "application/octet-stream"))
         s.send(404, b"<h1>Not here</h1>", Content_Type=T)
     def do_POST(s): b = s.rfile.read(int(s.headers.get("Content-Length", 0))); s.send(200, b"<h1>Posted</h1><p>" + b + b"</p>", Content_Type="text/html")
     def log_message(s, f, *a): print(s.server.server_port, f % a, flush=True)
 def ctx(name): c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(name + ".chain", name + ".key"); return c
 def serve(port, name=None):
     v = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
-    if name: c = ctx(name); c.sni_callback = lambda k, n, _: setattr(k, "context", ctx(PLAY[n])) if n in PLAY and name == "ok" else None; v.socket = c.wrap_socket(v.socket, server_side=True, do_handshake_on_connect=False)
+    if name: c = ctx(name); c.sni_callback = lambda k, n, _: setattr(k, "context", ctx("play")) if n in PLAY and name == "ok" else None; v.socket = c.wrap_socket(v.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=v.serve_forever, daemon=True).start()
 DNS(daemon=True).start(); serve(80); serve(443, "ok"); serve(8443, "evil"); serve(9443, "other"); print("ready", flush=True)
 while True: time.sleep(60)

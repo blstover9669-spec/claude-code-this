@@ -1,0 +1,518 @@
+# Sansas Search: the part of the web it knows before it has read anything itself.
+# rank|address|name|what it is|more words people use      rank 1 = very well known; + = reads well without JavaScript
+# >words|address     pages worth reading for a topic: %s Black_hole  %T Black_Hole  %t Black-Hole  %l blackhole
+>|https://en.wikipedia.org/wiki/%s
+>|https://en.wikipedia.org/wiki/%T
+>|https://simple.wikipedia.org/wiki/%s
+>define definition meaning means word spell|https://en.wiktionary.org/wiki/%l
+>how to|https://www.wikihow.com/%t
+>weather forecast temperature|https://wttr.in/%s
+>minecraft|https://minecraft.wiki/w/%T
+>terraria|https://terraria.wiki.gg/wiki/%T
+>roblox|https://roblox.fandom.com/wiki/%T
+>pokemon|https://pokemondb.net/pokedex/%l
+>osdev|https://wiki.osdev.org/%T
+>arch linux|https://wiki.archlinux.org/title/%T
+>recipe|https://en.wikibooks.org/wiki/Cookbook:%T
+>quote quotes|https://en.wikiquote.org/wiki/%T
+>country|https://www.cia.gov/the-world-factbook/countries/%l
+1|www.youtube.com|YouTube|Watch, upload and share videos|yt video videos music clips shorts streaming watch vlog
+1|www.google.com|Google|Search, maps, mail and more from Google|search engine google.com
+1+|www.wikipedia.org|Wikipedia|The free encyclopedia that anyone can edit|encyclopedia facts information wiki article learn
+1|www.facebook.com|Facebook|Connect with friends, family and groups|fb social network login meta
+1|www.instagram.com|Instagram|Share photos, stories and reels|ig insta social photos login
+1|www.tiktok.com|TikTok|Short videos from people around the world|social videos trends dance
+1|www.reddit.com|Reddit|Communities for every topic, with posts and comments|forum subreddit discussion memes
+2+|old.reddit.com|Reddit (old design)|The simple version of Reddit, easier on small phones|forum subreddit lite
+1|x.com|X (formerly Twitter)|Short posts and news as it happens|twitter tweets tweet social
+1|www.whatsapp.com|WhatsApp|Free messages and calls|chat messenger texting call
+1|discord.com|Discord|Talk, chat and hang out with friends and communities|chat voice server gaming login
+1|www.snapchat.com|Snapchat|Send photos and videos that disappear|snap social chat
+1|telegram.org|Telegram|Fast and secure messaging|chat messenger
+2|signal.org|Signal|Private messenger with encryption|chat messenger secure privacy
+1|www.linkedin.com|LinkedIn|Professional network for work and careers|jobs business career resume
+1|www.pinterest.com|Pinterest|Ideas for style, home, food and crafts|pins pictures inspiration diy
+2|www.tumblr.com|Tumblr|Blogs, art and fandom posts|blog social
+2|mastodon.social|Mastodon|Open social network without ads|fediverse social
+2|bsky.app|Bluesky|Open social network for short posts|social twitter alternative
+2|www.threads.com|Threads|Text conversations from Instagram|social
+1|www.twitch.tv|Twitch|Live streams of games, music and talk|streaming streamers live gaming
+2|kick.com|Kick|Live streaming site|streaming streamers live
+1|www.netflix.com|Netflix|Movies and series to stream|tv shows films watch streaming
+1|www.disneyplus.com|Disney+|Disney, Pixar, Marvel, Star Wars and more to stream|movies tv shows disney plus
+1|www.hulu.com|Hulu|Stream series and movies|tv shows streaming
+2|www.max.com|Max|HBO series and movies to stream|hbo streaming tv
+2|www.primevideo.com|Prime Video|Movies and series from Amazon|amazon streaming tv
+2|www.crunchyroll.com|Crunchyroll|Anime streaming|anime manga episodes japan
+2|www.peacocktv.com|Peacock|Series, movies and sport to stream|nbc streaming tv
+2|www.paramountplus.com|Paramount+|Series, movies and sport to stream|streaming tv nickelodeon
+2|tubitv.com|Tubi|Free movies and series with ads|free movies tv streaming
+2|pluto.tv|Pluto TV|Free live TV channels|free tv channels streaming
+2|vimeo.com|Vimeo|Video hosting for creators|videos film
+2|www.dailymotion.com|Dailymotion|Videos from around the world|video watch
+1|open.spotify.com|Spotify|Music and podcasts to stream|songs music playlist podcast
+2|soundcloud.com|SoundCloud|Music from independent artists|songs rap music upload
+2|music.youtube.com|YouTube Music|Songs, albums and music videos|music songs
+2|music.apple.com|Apple Music|Songs and playlists from Apple|music songs itunes
+2|bandcamp.com|Bandcamp|Buy music directly from artists|music albums indie
+2|genius.com|Genius|Song lyrics and what they mean|lyrics songs rap words
+2|www.azlyrics.com|AZLyrics|Song lyrics from A to Z|lyrics songs words
+3|www.last.fm|Last.fm|Track the music you play|music scrobble charts
+3|www.billboard.com|Billboard|Music charts and news|hot 100 music charts songs top
+3|musescore.com|MuseScore|Sheet music to read and share|sheet music notes piano
+3|www.ultimate-guitar.com|Ultimate Guitar|Guitar tabs and chords|guitar tabs chords songs
+2|freesound.org|Freesound|Free sound effects and recordings|sound effects sfx audio samples
+1|www.roblox.com|Roblox|Play and create millions of 3D games|games robux obby play game
+2|create.roblox.com|Roblox Creator Hub|Make Roblox games with Studio and Lua|roblox studio scripting lua create game
+1|www.minecraft.net|Minecraft|Build and explore in the block game|game mojang blocks java bedrock download
+1+|minecraft.wiki|Minecraft Wiki|Everything about Minecraft: crafting, mobs, blocks, commands|minecraft crafting recipes creeper blocks mobs enchanting
+2|www.curseforge.com|CurseForge|Mods and add-ons for Minecraft and other games|minecraft mods addons modpacks
+2|modrinth.com|Modrinth|Minecraft mods, packs and shaders|minecraft mods shaders fabric forge
+2|www.planetminecraft.com|Planet Minecraft|Minecraft maps, skins and builds|minecraft skins maps texture packs
+1|www.fortnite.com|Fortnite|Battle royale and creative game|game epic battle royale vbucks skins
+1|store.steampowered.com|Steam|Shop and community for PC games|pc games valve download buy
+1|store.epicgames.com|Epic Games Store|PC games with a free game every week|pc games free fortnite launcher
+2|www.gog.com|GOG|PC games without copy protection|pc games drm free classic
+1|itch.io|itch.io|Indie games, many free, from small creators|indie games free game jam download
+2|www.ea.com|EA|Games such as EA Sports FC, The Sims and Battlefield|games sims fifa madden apex
+2|www.ubisoft.com|Ubisoft|Assassin's Creed, Just Dance, Far Cry and more|games assassins creed
+2|www.rockstargames.com|Rockstar Games|Grand Theft Auto and Red Dead Redemption|gta gta5 gta6 grand theft auto rdr2 games
+2|www.callofduty.com|Call of Duty|Shooter games: Warzone, Black Ops, Modern Warfare|cod warzone game
+2|playvalorant.com|Valorant|Team shooter from Riot Games|valorant riot game
+2|www.leagueoflegends.com|League of Legends|Team strategy game from Riot Games|lol league riot game
+2|genshin.hoyoverse.com|Genshin Impact|Open world adventure game|genshin hoyoverse game
+2|www.innersloth.com|Innersloth|Makers of Among Us|among us game
+2|www.pokemon.com|Pokemon|Official Pokemon games, cards and shows|pikachu cards tcg game nintendo
+2+|bulbapedia.bulbagarden.net|Bulbapedia|The Pokemon encyclopedia|pokemon wiki pokedex moves
+2+|pokemondb.net|Pokemon Database|Pokedex, moves, types and evolution charts|pokemon pokedex type chart evolution
+1|www.nintendo.com|Nintendo|Switch consoles and games like Mario and Zelda|switch mario zelda kirby game console
+1|www.playstation.com|PlayStation|PS5 consoles and games|ps5 ps4 sony console games
+1|www.xbox.com|Xbox|Xbox consoles, games and Game Pass|microsoft console game pass games
+2|www.unity.com|Unity|Engine for making 2D and 3D games|game engine make games c#
+2|www.unrealengine.com|Unreal Engine|Engine for making 3D games|game engine epic make games
+2+|godotengine.org|Godot Engine|Free and open source game engine|game engine make games open source
+2|scratch.mit.edu|Scratch|Make games and stories with blocks of code|coding for kids programming blocks games
+2|www.coolmathgames.com|Coolmath Games|Free brain and puzzle games|cool math games free online run puzzle
+2|poki.com|Poki|Free online games|free games online play browser
+2|www.crazygames.com|CrazyGames|Free browser games|free games online play browser
+2|www.newgrounds.com|Newgrounds|Games, movies and art by the community|flash games animation
+2|www.miniclip.com|Miniclip|Online and mobile games such as 8 Ball Pool|8 ball pool agar games
+2|www.friv.com|Friv|Lots of small free games|free games kids online
+2|www.armorgames.com|Armor Games|Free online games|free games strategy
+2|www.addictinggames.com|Addicting Games|Free online games|free games
+2|agar.io|Agar.io|Eat cells and grow|io games agar
+2|slither.io|Slither.io|Snake game against other players|io games snake
+2|krunker.io|Krunker|Fast browser shooter|io games fps shooter
+2|play2048.co|2048|The number puzzle game|2048 puzzle numbers tiles
+1|www.chess.com|Chess.com|Play chess online and learn|chess puzzles learn game
+2+|lichess.org|Lichess|Free chess server without ads|chess free play puzzles
+2|www.geoguessr.com|GeoGuessr|Guess where in the world you are|geography game map
+2|www.nytimes.com/games/wordle/index.html|Wordle|Guess the word in six tries|word game daily puzzle nyt
+2|www.sporcle.com|Sporcle|Quizzes about everything|quiz trivia test
+2|www.boardgamegeek.com|BoardGameGeek|Everything about board games|board games tabletop
+2|www.speedrun.com|Speedrun.com|World records of finishing games fast|speedrun records
+2|www.ign.com|IGN|Game and movie reviews, news and guides|game reviews news walkthrough
+2|www.gamespot.com|GameSpot|Game news and reviews|game reviews news
+2|www.polygon.com|Polygon|Games and entertainment news|game news
+2|kotaku.com|Kotaku|Game news and culture|game news
+2+|gamefaqs.gamespot.com|GameFAQs|Cheats, codes and guides for games|cheats codes walkthrough guide
+2|www.metacritic.com|Metacritic|Review scores for games, movies and music|reviews scores rating
+2|www.fandom.com|Fandom|Wikis about games, movies and series|wiki fan characters lore
+2|www.nexusmods.com|Nexus Mods|Mods for PC games such as Skyrim|mods skyrim fallout stardew
+2|www.retroarch.com|RetroArch|Play classic games from many systems|emulator retro games
+2|dolphin-emu.org|Dolphin Emulator|GameCube and Wii emulator|emulator wii gamecube
+2|www.scummvm.org|ScummVM|Play classic adventure games|retro adventure games
+1+|f-droid.org|F-Droid|Free and open source Android apps to download as APK|apk apps android download open source store
+2|www.apkmirror.com|APKMirror|APK files of Android apps|apk download android apps install
+2|apkpure.com|APKPure|Download APK files|apk download android games
+2|www.uptodown.com|Uptodown|Apps for Android, Windows and Mac|apk download apps
+2|www.xda-developers.com|XDA|Android guides, news and custom ROMs|android rom root custom forum phones
+1|play.google.com|Google Play|Android apps, games and books|play store android apps download
+1|www.apple.com/app-store|App Store|Apps for iPhone and iPad|ios apps iphone download
+1|www.android.com|Android|Google's phone operating system|android phone os version
+2|developer.android.com|Android Developers|Tools and guides for making Android apps|android studio sdk api app development kotlin
+2+|source.android.com|Android Open Source Project|The source code of Android|aosp source code build
+2+|lineageos.org|LineageOS|Android without extras for many phones|custom rom android aosp
+2|grapheneos.org|GrapheneOS|Private and secure Android for Pixel phones|custom rom privacy pixel
+1+|www.virtualbox.org|VirtualBox|Run other operating systems inside a window|virtual machine vm vbox iso download oracle
+2+|www.qemu.org|QEMU|Emulator for whole machines|emulator virtual machine vm
+2|www.vmware.com|VMware|Virtual machine software|virtual machine vm workstation
+2+|wiki.osdev.org|OSDev Wiki|How to write your own operating system|osdev kernel bootloader operating system development
+2|os.phil-opp.com|Writing an OS in Rust|Blog series about a small kernel|osdev kernel rust tutorial
+1|ubuntu.com|Ubuntu|The most popular desktop Linux|linux download iso os
+2+|www.debian.org|Debian|The universal free operating system|linux download iso os
+2|fedoraproject.org|Fedora|Linux with the newest software|linux download iso os
+2+|archlinux.org|Arch Linux|Simple, always up to date Linux|linux download iso os btw
+2+|wiki.archlinux.org|ArchWiki|Detailed Linux help|linux help guide configuration
+2|linuxmint.com|Linux Mint|Friendly desktop Linux|linux download iso os beginner
+2|pop.system76.com|Pop!_OS|Linux from System76|linux download iso
+2|www.kali.org|Kali Linux|Linux for security testing|linux security hacking
+2|manjaro.org|Manjaro|Easy Linux based on Arch|linux download iso
+2+|www.kernel.org|The Linux Kernel Archives|Source code of Linux|linux kernel source download
+2+|www.gnu.org|GNU|Free software and its licences|gnu gpl free software
+2|www.freebsd.org|FreeBSD|Free Unix-like operating system|bsd unix os
+2+|reactos.org|ReactOS|Free system that runs Windows programs|windows clone os
+2|www.haiku-os.org|Haiku|Open source system inspired by BeOS|beos os
+2+|distrowatch.com|DistroWatch|News and ranking of Linux distributions|linux distro list ranking
+1|www.microsoft.com|Microsoft|Windows, Office and Surface|windows office company
+1|www.microsoft.com/software-download/windows11|Download Windows 11|Windows 11 installer from Microsoft|windows 11 iso download install
+1|www.apple.com|Apple|iPhone, iPad, Mac and Apple Watch|iphone ipad mac company ios
+1|www.samsung.com|Samsung|Galaxy phones, TVs and more|galaxy phone tv company
+2|store.google.com|Google Store|Pixel phones and Nest devices|pixel phone buy
+2|www.oneplus.com|OnePlus|Android phones|phone company
+2|www.mi.com|Xiaomi|Phones and smart devices|redmi poco phone company
+2|www.motorola.com|Motorola|Phones|moto phone company
+2|www.nokia.com|Nokia|Networks and phones|phone company
+2|www.huawei.com|Huawei|Phones and networks|phone company
+2|www.sony.com|Sony|Electronics, games, music and film|company playstation camera
+2|www.lg.com|LG|TVs, monitors and appliances|tv company
+2|www.dell.com|Dell|Laptops and PCs|laptop computer company alienware
+2|www.hp.com|HP|Laptops, PCs and printers|laptop printer computer company
+2|www.lenovo.com|Lenovo|ThinkPad laptops and PCs|laptop computer thinkpad
+2|www.asus.com|ASUS|Laptops, motherboards and ROG|laptop computer rog
+2|www.acer.com|Acer|Laptops and monitors|laptop computer predator
+2|www.intel.com|Intel|Processors|cpu processor core company
+2|www.amd.com|AMD|Ryzen processors and Radeon graphics|cpu gpu ryzen radeon
+1|www.nvidia.com|NVIDIA|GeForce graphics cards and drivers|gpu geforce rtx graphics drivers
+2|www.logitech.com|Logitech|Mice, keyboards and webcams|mouse keyboard gaming
+2|www.razer.com|Razer|Gaming mice, keyboards and laptops|gaming mouse keyboard
+2|www.gsmarena.com|GSMArena|Every phone's specifications and reviews|phone specs compare reviews
+2|www.ifixit.com|iFixit|Repair guides and parts|repair fix phone screen battery guide
+2|www.raspberrypi.com|Raspberry Pi|Tiny affordable computers|raspberry pi computer board
+2|www.arduino.cc|Arduino|Boards for electronics projects|electronics microcontroller board
+1|github.com|GitHub|Where developers keep and share code|git code open source repository
+2|gitlab.com|GitLab|Code hosting and automation|git code repository
+2|sourceforge.net|SourceForge|Open source programs to download|download open source software
+1|stackoverflow.com|Stack Overflow|Questions and answers about programming|programming code error help
+2|stackexchange.com|Stack Exchange|Questions and answers on many topics|questions answers help
+1|www.w3schools.com|W3Schools|Learn HTML, CSS, JavaScript, Python and more|html css javascript python tutorial learn coding
+2+|developer.mozilla.org|MDN Web Docs|Reference for HTML, CSS and JavaScript|html css javascript reference web
+2|www.freecodecamp.org|freeCodeCamp|Learn to code for free|learn coding programming course free
+2|www.codecademy.com|Codecademy|Coding lessons|learn coding programming course
+2|www.geeksforgeeks.org|GeeksforGeeks|Programming articles and exercises|programming algorithms c java python
+2|leetcode.com|LeetCode|Programming puzzles|coding interview problems
+2|replit.com|Replit|Write and run code in the browser|online compiler code editor
+2|www.python.org|Python|The Python programming language|python download programming
+2+|docs.python.org|Python documentation|Manual and library reference of Python|python docs library
+2+|en.cppreference.com|cppreference|Reference for C and C++|c++ c reference std
+2|www.rust-lang.org|Rust|The Rust programming language|rust programming
+2|go.dev|Go|The Go programming language|golang programming
+2|www.java.com|Java|Download Java|java download runtime
+2|kotlinlang.org|Kotlin|The Kotlin programming language|kotlin programming android
+2|nodejs.org|Node.js|JavaScript outside the browser|node javascript npm
+2|react.dev|React|Library for web interfaces|react javascript
+2+|www.sqlite.org|SQLite|Small, fast database|database sql
+2|code.visualstudio.com|Visual Studio Code|Free code editor|vscode editor programming download
+2|www.docker.com|Docker|Run programs in containers|containers devops
+2+|www.gutenberg.org|Project Gutenberg|Over 70,000 free ebooks|free books ebooks classic read
+1|archive.org|Internet Archive|Free books, movies, music, software and old web pages|wayback machine old websites books
+2|web.archive.org|Wayback Machine|See how web pages looked in the past|archive old websites history
+2|openlibrary.org|Open Library|Every book, and many to borrow|books read borrow library
+2|www.goodreads.com|Goodreads|Book reviews and lists|books reviews reading
+2|librivox.org|LibriVox|Free audiobooks read by volunteers|audiobooks free books
+2|www.wattpad.com|Wattpad|Stories written by readers|stories fanfiction read
+2|archiveofourown.org|Archive of Our Own|Fan fiction archive|ao3 fanfiction stories
+2|www.webtoons.com|WEBTOON|Comics to read for free|comics manga manhwa read
+2|mangadex.org|MangaDex|Manga in many languages|manga read
+2|xkcd.com|xkcd|Webcomic about science and life|comic funny science
+2|www.gocomics.com|GoComics|Garfield, Calvin and Hobbes and more|comics garfield calvin
+2|www.marvel.com|Marvel|Marvel heroes, comics and movies|spiderman avengers comics movies
+2|www.dc.com|DC|Batman, Superman and other heroes|batman superman comics
+2|www.starwars.com|Star Wars|Official Star Wars site|jedi movies lego
+2|www.lego.com|LEGO|Bricks, sets and games|bricks sets toys
+1|www.imdb.com|IMDb|Movies, series and actors|movies actors films rating cast tv
+2|www.rottentomatoes.com|Rotten Tomatoes|Movie and series reviews|movies reviews score
+2|letterboxd.com|Letterboxd|Diary and reviews for films|movies films reviews
+2|www.themoviedb.org|The Movie Database|Posters and facts about films|movies tmdb films
+2|myanimelist.net|MyAnimeList|Anime and manga lists and reviews|anime manga list
+2|www.cartoonnetwork.com|Cartoon Network|Shows and games|cartoons kids shows
+2|www.nick.com|Nickelodeon|SpongeBob and more|spongebob cartoons kids
+2|www.disney.com|Disney|Movies, parks and shows|mickey movies kids parks
+2|pbskids.org|PBS KIDS|Games and videos for children|kids games learning
+2|www.funbrain.com|Funbrain|Learning games for kids|kids games math reading
+1|www.bbc.com|BBC|News, sport and more from Britain|news world uk
+1|www.bbc.com/news|BBC News|World and UK news|news world uk headlines
+1|www.cnn.com|CNN|Breaking news and video|news us world headlines
+2+|lite.cnn.com|CNN Lite|CNN headlines as plain text|news text headlines
+2+|text.npr.org|NPR text version|News as plain text|news text headlines radio
+2|www.npr.org|NPR|News, culture and radio|news radio us
+1|www.reuters.com|Reuters|International news|news world business headlines
+1|apnews.com|AP News|News from the Associated Press|news world us headlines
+1|www.nytimes.com|The New York Times|News and opinion|news newspaper us world nyt
+2|www.washingtonpost.com|The Washington Post|News and politics|news newspaper us
+1|www.theguardian.com|The Guardian|News from Britain and the world|news newspaper uk world
+2|www.wsj.com|The Wall Street Journal|Business and world news|news business finance
+2|www.aljazeera.com|Al Jazeera|World news|news world middle east
+2|www.foxnews.com|Fox News|US news|news us
+2|www.nbcnews.com|NBC News|US and world news|news us
+2|abcnews.go.com|ABC News|US and world news|news us
+2|www.cbsnews.com|CBS News|US and world news|news us
+2|www.usatoday.com|USA TODAY|US news, sport and life|news us newspaper
+2|www.dw.com|DW|News from Germany in 30 languages|news germany deutsch world
+2|www.spiegel.de|DER SPIEGEL|German news|news germany nachrichten deutsch
+2|www.lemonde.fr|Le Monde|French news|news france actualites
+2|elpais.com|EL PAIS|Spanish news|news spain noticias espanol
+2|news.google.com|Google News|Headlines from many sources|news headlines
+2+|news.ycombinator.com|Hacker News|Links about computers and startups|tech news programming startups
+2|slashdot.org|Slashdot|News for nerds|tech news linux
+2|techcrunch.com|TechCrunch|Startup and technology news|tech news startups
+2|www.theverge.com|The Verge|Technology news and reviews|tech news phones reviews
+2|arstechnica.com|Ars Technica|Technology and science news|tech news science
+2|www.wired.com|WIRED|Technology and culture|tech news magazine
+2|www.engadget.com|Engadget|Gadget news and reviews|tech news gadgets
+2|www.cnet.com|CNET|Tech reviews and how-tos|tech reviews gadgets
+2|www.tomshardware.com|Tom's Hardware|PC hardware reviews|pc hardware gpu cpu
+2|www.androidauthority.com|Android Authority|Android news and reviews|android phones news
+2|www.phoronix.com|Phoronix|Linux hardware news|linux news benchmarks
+2|www.forbes.com|Forbes|Business news and rich lists|business money rich
+2|www.bloomberg.com|Bloomberg|Business and markets|business finance stocks
+2|www.economist.com|The Economist|World politics and business|news economy
+2|time.com|TIME|News magazine|news magazine
+2|www.buzzfeed.com|BuzzFeed|Quizzes and entertainment|quiz funny lists
+2|www.theonion.com|The Onion|Satire, not real news|funny satire jokes
+1+|www.weather.gov|National Weather Service|Weather forecasts and warnings for the USA|weather forecast rain storm tornado us
+1|weather.com|The Weather Channel|Weather forecasts for everywhere|weather forecast rain temperature
+2|www.accuweather.com|AccuWeather|Weather forecasts|weather forecast radar
+2+|wttr.in|wttr.in|Weather as plain text for any city|weather forecast text
+2|www.metoffice.gov.uk|Met Office|Weather for the UK|weather forecast uk
+2|www.windy.com|Windy|Wind and weather map|weather wind map radar
+2+|www.nhc.noaa.gov|National Hurricane Center|Hurricane tracking|hurricane storm tracker weather
+2|earthquake.usgs.gov|USGS Earthquakes|Latest earthquakes|earthquake map today
+1|www.google.com/maps|Google Maps|Maps, directions and street view|maps directions route navigation
+1|www.openstreetmap.org|OpenStreetMap|Free map of the world|map directions free
+2|earth.google.com|Google Earth|The world in 3D|globe satellite map
+2|www.mapquest.com|MapQuest|Maps and directions|map directions route
+1|www.amazon.com|Amazon|Online shop for almost everything|shop buy shopping store online
+1|www.ebay.com|eBay|Buy and sell new and used things|shop buy sell auction used
+1|www.walmart.com|Walmart|Supermarket and online shop|shop store groceries buy
+2|www.target.com|Target|Shop for home, clothes and toys|shop store buy
+2|www.bestbuy.com|Best Buy|Electronics shop|shop electronics laptop tv buy
+2|www.costco.com|Costco|Wholesale shop|shop store wholesale
+2|www.etsy.com|Etsy|Handmade and vintage things|shop handmade gifts crafts
+2|www.aliexpress.com|AliExpress|Cheap things from China|shop cheap buy
+2|www.temu.com|Temu|Cheap online shop|shop cheap buy
+2|www.shein.com|SHEIN|Cheap clothes|clothes fashion shop
+2|www.ikea.com|IKEA|Furniture and home|furniture home shop desk bed
+2|www.homedepot.com|The Home Depot|Tools and building materials|tools hardware store
+2|www.nike.com|Nike|Shoes and sportswear|shoes sneakers jordan clothes
+2|www.adidas.com|adidas|Shoes and sportswear|shoes sneakers clothes
+2|www.hm.com|H&M|Clothes|clothes fashion shop
+2|www.zara.com|Zara|Clothes|clothes fashion shop
+2|www.gamestop.com|GameStop|Games and consoles|games console shop
+2|www.newegg.com|Newegg|PC parts|pc parts computer shop gpu
+2|pcpartpicker.com|PCPartPicker|Plan a PC and compare part prices|pc build parts compare
+2+|www.craigslist.org|craigslist|Local ads: for sale, jobs, housing|ads sell used jobs apartments
+1|www.paypal.com|PayPal|Send and receive money|money pay payment
+2|cash.app|Cash App|Send money|money pay payment
+2|www.coinbase.com|Coinbase|Buy and sell cryptocurrency|bitcoin crypto ethereum
+2|coinmarketcap.com|CoinMarketCap|Cryptocurrency prices|bitcoin price crypto ethereum
+2|www.xe.com|Xe|Currency converter|currency converter exchange rate dollar euro
+2|finance.yahoo.com|Yahoo Finance|Stock prices and news|stocks market finance price
+2|www.investopedia.com|Investopedia|Money terms explained|finance investing explained
+1|mail.google.com|Gmail|Email from Google|email mail inbox login google
+1|outlook.live.com|Outlook|Email from Microsoft|email mail hotmail login
+2|mail.yahoo.com|Yahoo Mail|Email from Yahoo|email mail login
+2|proton.me|Proton|Private email, VPN and storage|email private vpn protonmail
+1|www.yahoo.com|Yahoo|News, mail and finance|news mail portal
+2|www.bing.com|Bing|Microsoft's search site|search engine microsoft
+1|translate.google.com|Google Translate|Translate text into other languages|translate language translation english spanish
+2|www.deepl.com|DeepL|Accurate translator|translate language translation german
+1|docs.google.com|Google Docs|Write documents online|document write word online
+1|drive.google.com|Google Drive|Store files online|cloud storage files
+2|www.dropbox.com|Dropbox|Store and share files|cloud storage files
+2|mega.nz|MEGA|Encrypted cloud storage|cloud storage files download
+2|www.mediafire.com|MediaFire|File sharing|download files share
+2|www.icloud.com|iCloud|Apple's cloud|apple cloud photos find my iphone
+2|www.office.com|Microsoft 365|Word, Excel and PowerPoint online|word excel powerpoint office
+2|www.libreoffice.org|LibreOffice|Free office programs|free word excel office download
+2|www.notion.so|Notion|Notes and planning|notes planner
+2|www.canva.com|Canva|Make posters, slides and logos|design poster logo make
+2|www.figma.com|Figma|Design interfaces together|design ui
+2|www.adobe.com|Adobe|Photoshop, Acrobat and Premiere|photoshop pdf premiere
+2+|www.gimp.org|GIMP|Free photo editor|photo editor free photoshop alternative download
+2|www.blender.org|Blender|Free 3D modelling and animation|3d modeling animation free download
+2|krita.org|Krita|Free painting program|drawing painting free art
+2|www.photopea.com|Photopea|Photo editor in the browser|photo editor online photoshop
+2|www.remove.bg|remove.bg|Remove picture backgrounds|background remover photo
+2+|www.videolan.org|VideoLAN|VLC media player|vlc video player download
+2|obsproject.com|OBS Studio|Record and stream your screen|screen recorder streaming record
+2|www.audacityteam.org|Audacity|Record and edit sound|audio editor record sound
+2|www.7-zip.org|7-Zip|Open and make zip files|zip unzip rar extract
+2|www.mozilla.org/firefox|Firefox|Free and private web browser|browser download mozilla
+2|www.google.com/chrome|Google Chrome|Web browser from Google|browser download chrome
+2|brave.com|Brave|Browser that blocks ads|browser adblock privacy
+2|www.opera.com|Opera|Web browser|browser opera gx
+2|www.torproject.org|Tor Project|Anonymous browsing|tor browser privacy anonymous
+2|bitwarden.com|Bitwarden|Free password manager|password manager free
+2|haveibeenpwned.com|Have I Been Pwned|Check whether your email was in a leak|password leak hacked check
+2|www.virustotal.com|VirusTotal|Check files and links for viruses|virus scan apk safe check malware
+2|www.malwarebytes.com|Malwarebytes|Virus and malware removal|antivirus malware remove virus
+2|www.speedtest.net|Speedtest|Measure your internet speed|internet speed test wifi
+2|fast.com|FAST.com|Measure your internet speed|internet speed test
+2|www.timeanddate.com|timeanddate.com|Clocks, calendars and countdowns|time zone clock calendar countdown moon
+2|time.is|Time.is|The exact time|time clock exact
+2|www.calculator.net|Calculator.net|Calculators for money, health and maths|calculator bmi mortgage percent
+2|www.desmos.com|Desmos|Graphing calculator|graph calculator math plot
+2|www.wolframalpha.com|WolframAlpha|Works out maths and facts|math solver calculator equation
+2|www.symbolab.com|Symbolab|Solves maths step by step|math solver equation steps
+2|www.mathway.com|Mathway|Solves maths problems|math solver algebra
+1|www.khanacademy.org|Khan Academy|Free lessons in maths, science and more|learn math science school lessons free
+1|quizlet.com|Quizlet|Flashcards and practice tests|flashcards study school test
+2|kahoot.com|Kahoot!|Quiz games for class|quiz game school play
+2|kahoot.it|Kahoot! join|Enter a game PIN|kahoot join pin
+2|www.blooket.com|Blooket|Quiz games for class|blooket join play school
+2|www.gimkit.com|Gimkit|Quiz games for class|gimkit join school
+1|www.duolingo.com|Duolingo|Learn languages for free|learn language spanish french english
+2|classroom.google.com|Google Classroom|Classes and homework|school homework class
+2|brainly.com|Brainly|Homework help|homework answers school help
+2|www.coursera.org|Coursera|Courses from universities|course online learn university
+2|www.edx.org|edX|Courses from universities|course online learn university
+2|ocw.mit.edu|MIT OpenCourseWare|Free MIT course material|course free university lectures
+2|www.ted.com|TED|Talks about ideas|talks speech ideas video
+2|www.sparknotes.com|SparkNotes|Book summaries and study guides|book summary study guide shakespeare
+2|www.grammarly.com|Grammarly|Checks spelling and grammar|grammar spelling check
+2|www.britannica.com|Encyclopaedia Britannica|Encyclopedia articles|encyclopedia history facts
+2|www.merriam-webster.com|Merriam-Webster|English dictionary|dictionary definition meaning word
+2|www.dictionary.com|Dictionary.com|English dictionary|dictionary definition meaning word
+2|www.thesaurus.com|Thesaurus.com|Words with the same meaning|synonyms words
+2+|en.wiktionary.org|Wiktionary|Free dictionary of all languages|dictionary definition meaning word
+2|www.urbandictionary.com|Urban Dictionary|Slang words explained|slang meaning definition
+2+|simple.wikipedia.org|Simple English Wikipedia|Encyclopedia in easy English|encyclopedia easy kids learn
+2+|en.wikibooks.org|Wikibooks|Free textbooks|books textbook cookbook learn
+2|www.wikihow.com|wikiHow|How to do anything, step by step|how to guide steps tutorial
+2|www.instructables.com|Instructables|Things to build yourself|diy projects build make how to
+2|www.quora.com|Quora|Questions and answers|question answer
+2|www.howtogeek.com|How-To Geek|Computer help|computer help how to windows
+2|www.snopes.com|Snopes|Checks rumours and hoaxes|fact check hoax true false
+1|www.nasa.gov|NASA|Space missions, planets and rockets|space moon mars rocket astronaut
+2|www.esa.int|ESA|European Space Agency|space rocket europe
+2|www.spacex.com|SpaceX|Rockets and Starship|space rocket starship launch elon
+2|www.space.com|Space.com|Space news|space news planets stars
+2|www.nationalgeographic.com|National Geographic|Nature, animals and science|animals nature science
+2|kids.nationalgeographic.com|Nat Geo Kids|Animals and science for children|animals kids science
+2|www.sciencedaily.com|ScienceDaily|Science news|science news research
+2|www.livescience.com|Live Science|Science news|science news animals
+2|www.nature.com|Nature|Science journal|science research journal
+2|www.smithsonianmag.com|Smithsonian Magazine|History, science and culture|history science museum
+2|www.history.com|HISTORY|History articles and shows|history war ancient
+2|www.si.edu|Smithsonian|Museums in Washington|museum history
+2|www.worldatlas.com|WorldAtlas|Countries, flags and maps|country flag map geography
+2|www.worldometers.info|Worldometer|Live statistics of the world|population statistics world count
+2|www.cia.gov/the-world-factbook|The World Factbook|Facts about every country|country facts population capital
+2|www.usa.gov|USA.gov|Services of the US government|government us services
+2|www.gov.uk|GOV.UK|Services of the UK government|government uk services
+2|www.canada.ca|Canada.ca|Services of the Canadian government|government canada
+2|european-union.europa.eu|European Union|The EU's official site|eu europe government
+2|www.un.org|United Nations|The United Nations|un world peace
+2|www.whitehouse.gov|The White House|The US president's office|president government us
+2|www.nps.gov|National Park Service|Parks of the USA|national park yellowstone
+2|www.usps.com|USPS|US mail and tracking|mail tracking package post
+2|www.ups.com|UPS|Parcels and tracking|package tracking delivery
+2|www.fedex.com|FedEx|Parcels and tracking|package tracking delivery
+1|www.who.int|World Health Organization|Health information|health disease virus
+2|www.cdc.gov|CDC|Health information from the USA|health disease vaccine
+2|www.nhs.uk|NHS|Health information from the UK|health symptoms doctor medicine
+2|www.mayoclinic.org|Mayo Clinic|Diseases and symptoms explained|health symptoms disease doctor
+2|www.webmd.com|WebMD|Health information|health symptoms doctor medicine
+2+|medlineplus.gov|MedlinePlus|Health topics and medicines|health medicine symptoms drugs
+2|988lifeline.org|988 Suicide & Crisis Lifeline|Call or text 988 in the USA, any time|suicide help crisis depression hotline
+2|findahelpline.com|Find A Helpline|Free, confidential support in your country|suicide help crisis hotline self harm
+2|www.stopbullying.gov|StopBullying.gov|What to do about bullying|bullying help school
+1|www.espn.com|ESPN|Sports scores and news|sports scores football basketball nfl nba
+2|www.nba.com|NBA|Basketball league|basketball scores lebron curry
+2|www.nfl.com|NFL|American football league|football scores super bowl
+2|www.mlb.com|MLB|Baseball league|baseball scores
+2|www.nhl.com|NHL|Ice hockey league|hockey scores
+2|www.fifa.com|FIFA|World football|soccer football world cup
+2|www.uefa.com|UEFA|European football|soccer football champions league
+2|www.premierleague.com|Premier League|English football league|soccer football england table
+2|www.skysports.com|Sky Sports|Sports news|sports football scores
+2|www.bbc.com/sport|BBC Sport|Sports news|sports football scores
+2|www.goal.com|GOAL|Football news|soccer football ronaldo messi
+2|www.transfermarkt.com|Transfermarkt|Football transfers and values|soccer football player value
+2|www.olympics.com|Olympics|The Olympic Games|olympic games medals
+2|www.formula1.com|Formula 1|Motor racing|f1 racing cars verstappen hamilton
+2|www.wwe.com|WWE|Wrestling|wrestling raw smackdown
+2|www.ufc.com|UFC|Mixed martial arts|mma fight
+2|www.cricbuzz.com|Cricbuzz|Cricket scores|cricket scores ipl
+2|www.espncricinfo.com|ESPNcricinfo|Cricket scores and news|cricket scores ipl
+1|www.booking.com|Booking.com|Hotels and stays|hotel travel book
+2|www.airbnb.com|Airbnb|Homes to rent|rent travel stay
+2|www.expedia.com|Expedia|Flights and hotels|flight hotel travel
+2|www.tripadvisor.com|Tripadvisor|Travel reviews|travel restaurant hotel reviews
+2|www.uber.com|Uber|Rides and food delivery|taxi ride
+2|www.lyft.com|Lyft|Rides|taxi ride
+2|www.flightradar24.com|Flightradar24|Planes in the air right now|flight tracker planes live
+2|www.marinetraffic.com|MarineTraffic|Ships at sea right now|ship tracker boats live
+2|www.yelp.com|Yelp|Restaurants and local businesses|restaurant near me reviews
+2|www.doordash.com|DoorDash|Food delivery|food delivery order
+2|www.ubereats.com|Uber Eats|Food delivery|food delivery order
+2|www.mcdonalds.com|McDonald's|Burgers and fries|mcdonalds menu burger fast food
+2|www.kfc.com|KFC|Fried chicken|menu chicken fast food
+2|www.burgerking.com|Burger King|Burgers|menu burger fast food
+2|www.tacobell.com|Taco Bell|Tacos and burritos|menu taco fast food
+2|www.wendys.com|Wendy's|Burgers|menu burger fast food
+2|www.subway.com|Subway|Sandwiches|menu sandwich fast food
+2|www.dominos.com|Domino's|Pizza delivery|pizza order delivery
+2|www.pizzahut.com|Pizza Hut|Pizza delivery|pizza order delivery
+2|www.chick-fil-a.com|Chick-fil-A|Chicken sandwiches|menu chicken fast food
+2|www.starbucks.com|Starbucks|Coffee|coffee menu drinks
+2|www.dunkindonuts.com|Dunkin'|Coffee and donuts|coffee donuts menu
+2|www.coca-cola.com|Coca-Cola|Drinks|coke soda drink
+2|www.allrecipes.com|Allrecipes|Recipes from home cooks|recipe cooking food dinner cookies cake
+2|www.bbcgoodfood.com|BBC Good Food|Tested recipes|recipe cooking food dinner baking cake
+2|www.foodnetwork.com|Food Network|Recipes and shows|recipe cooking food
+2|www.seriouseats.com|Serious Eats|Recipes explained|recipe cooking food science
+2|www.budgetbytes.com|Budget Bytes|Cheap recipes|recipe cheap cooking
+1|chatgpt.com|ChatGPT|AI assistant from OpenAI|ai chat openai gpt bot
+1|claude.ai|Claude|AI assistant from Anthropic|ai chat anthropic bot
+2|gemini.google.com|Gemini|AI assistant from Google|ai chat google bot
+2|openai.com|OpenAI|Makers of ChatGPT|ai research gpt
+2|www.anthropic.com|Anthropic|Makers of Claude|ai research claude
+2|huggingface.co|Hugging Face|Open AI models|ai models machine learning
+2|www.indeed.com|Indeed|Find jobs|jobs work hiring career
+2|www.glassdoor.com|Glassdoor|Jobs and company reviews|jobs salary company reviews
+2|www.zillow.com|Zillow|Homes for sale and rent|house home buy rent apartment
+2|www.cars.com|Cars.com|New and used cars|car buy used
+2|www.tesla.com|Tesla|Electric cars|electric car elon
+2|www.toyota.com|Toyota|Cars|car company
+2|www.ford.com|Ford|Cars and trucks|car truck mustang company
+2|www.bmw.com|BMW|Cars and motorcycles|car company
+2|www.ferrari.com|Ferrari|Sports cars|car fast company
+2|www.giphy.com|GIPHY|Animated GIFs|gif funny animated meme
+2|imgur.com|Imgur|Pictures and memes|images memes upload
+2|9gag.com|9GAG|Memes and funny pictures|memes funny
+2|knowyourmeme.com|Know Your Meme|Where memes come from|meme meaning origin
+2|imgflip.com|Imgflip|Make your own memes|meme maker generator
+2|unsplash.com|Unsplash|Free photos|free photos images wallpaper
+2|www.pexels.com|Pexels|Free photos and videos|free photos images stock
+2|pixabay.com|Pixabay|Free pictures, video and music|free photos images music
+2|commons.wikimedia.org|Wikimedia Commons|Free pictures, sounds and videos|free images photos media
+2|www.deviantart.com|DeviantArt|Art community|art drawing fan art
+2|www.artstation.com|ArtStation|Professional digital art|art concept 3d
+2|fonts.google.com|Google Fonts|Free fonts|fonts free typeface
+2|www.dafont.com|dafont|Free fonts|fonts free download
+2|coolors.co|Coolors|Colour palettes|color palette generator
+2|www.pointerpointer.com|Pointer Pointer|Photos of people pointing at your pointer|fun useless bored website
+2|theuselessweb.com|The Useless Web|Takes you to a random pointless site|fun bored random website
+2+|www.example.com|Example Domain|A tiny page for testing|test example
+2|neal.fun|Neal.fun|Fun interactive pages: Infinite Craft, Password Game|infinite craft password game fun bored
+2|www.boredpanda.com|Bored Panda|Funny and creative stories|funny art animals
+2|www.akc.org|American Kennel Club|Dog breeds|dog breed puppy
+2|www.petfinder.com|Petfinder|Adopt a pet|dog cat adopt pet
+2|www.guinnessworldrecords.com|Guinness World Records|Records of all kinds|world record biggest tallest fastest
+2|www.noradsanta.org|NORAD Tracks Santa|Follow Santa on Christmas Eve|santa tracker christmas
+2|santatracker.google.com|Google Santa Tracker|Christmas games|santa christmas games
+2|www.sec.gov|SEC|US financial regulator|company filings
+2|letsencrypt.org|Let's Encrypt|Free certificates for websites|https ssl certificate
+2|www.cloudflare.com|Cloudflare|Makes websites fast and safe|dns cdn
+2+|www.ietf.org|IETF|Makes the internet's standards|rfc internet standards
+2|www.w3.org|W3C|Makes the web's standards|html css standards
+2|www.icann.org|ICANN|Looks after domain names|domain names
+2|www.eff.org|EFF|Defends digital rights|privacy rights
+2|creativecommons.org|Creative Commons|Licences for sharing|license copyright free
+2|www.openai.com/sora|Sora|Video made by AI|ai video
+2|www.capcut.com|CapCut|Video editor|video editor edit tiktok
+2|www.davidsuzuki.org|David Suzuki Foundation|Environment and climate|climate environment nature
+2|www.worldwildlife.org|WWF|Protecting animals and nature|animals endangered panda nature
+2|ourworldindata.org|Our World in Data|Charts about the world's big problems|statistics charts data
