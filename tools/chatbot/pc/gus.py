@@ -327,13 +327,16 @@ class Gus:
             say("  Couldn't get it: %s" % e, RED)
             return ""
 
+    def tunnel_command(self, exe):
+        return [exe, "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % PORT]
+
     def open_tunnel(self):
         """Starts the tunnel; its address, or "" """
         exe = self.tunnel_program()
         if not exe:
             return ""
         try:
-            self.tunnel = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % PORT], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            self.tunnel = subprocess.Popen(self.tunnel_command(exe), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, creationflags=0x08000000 if WINDOWS else 0)
             if WINDOWS:
                 self.job = off_together(self.tunnel)
