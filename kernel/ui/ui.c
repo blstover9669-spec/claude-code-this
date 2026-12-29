@@ -2,11 +2,11 @@
 #include "ui.h"
 ui_t U; theme_t T;
 
-void theme_set(bool dark) {
-    T = dark ? (theme_t){ true, 0xFF0D0F18, 0xFF191C29, 0xFF232738, 0xFFF1F2F8, 0xFF989EB8, 0xFF2A2E41, 0xFF7F95FF, 0xFF0B1030, 0xFFFF6B6F, 0xFF45C98A, 0xFFFFB84D, 0xFF232738 }
+theme_t theme_of(bool dark) {
+    return dark ? (theme_t){ true, 0xFF0D0F18, 0xFF191C29, 0xFF232738, 0xFFF1F2F8, 0xFF989EB8, 0xFF2A2E41, 0xFF7F95FF, 0xFF0B1030, 0xFFFF6B6F, 0xFF45C98A, 0xFFFFB84D, 0xFF232738 }
              : (theme_t){ false, 0xFFF2F4FA, 0xFFFFFFFF, 0xFFEDF0F8, 0xFF14172B, 0xFF666C86, 0xFFE2E5F0, 0xFF3654F0, 0xFFFFFFFF, 0xFFD93A40, 0xFF22935B, 0xFFC77A08, 0xFFEDF0F8 };
-    U.dirty = true;
 }
+void theme_set(bool dark) { T = theme_of(dark); U.dirty = true; }
 void ui_resize(int w, int h) {
     video_canvas(w, h); if (g_vid.pw) { w = g_vid.cw; h = g_vid.ch; }
     bmp_free(U.scr); U.scr = bmp_new(w, h); if (!U.scr) panic("no memory for the screen");
@@ -16,6 +16,7 @@ void ui_init(int w, int h) { theme_set(false); ui_resize(w, h); }
 void ui_flush_input(void) { event_t e; while (ev_pop(&e)) {} U.down = U.pressed = U.released = false; U.active = 0; U.nkeys = 0; U.wheel = 0; U.clicks = 0; }
 
 bool ui_wait(u32 idle) {
+    u32 spent = now_ms() - U.now; if (spent > 8 && spent < 5000) sleep_ms(MIN(spent / 3, 15));      /* slow frames: leave time for downloads and apps, which run below the interface */
     for (u32 t0 = now_ms();;) {
         pointer_poll();
         if (U.dirty || ev_pending() || ((inb(0x3FD) & 1) && inb(0x3FD) != 0xFF)) return true;

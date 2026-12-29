@@ -29,7 +29,7 @@ bool ui_key(int key);                                     /* key pressed this fr
 
 typedef struct { bool dark; u32 bg, card, card2, text, sub, line, accent, on_accent, danger, ok, warn, field; } theme_t;
 extern theme_t T;
-void theme_set(bool dark);
+void theme_set(bool dark); theme_t theme_of(bool dark);
 
 /* ---- widgets ---- */
 typedef struct { gc_t g; rect_t clip; } clipsave_t;

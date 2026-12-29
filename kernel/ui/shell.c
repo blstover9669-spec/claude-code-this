@@ -287,7 +287,7 @@ int shell_run(void) {
     kprintf("shell: home\n"); int minute = -1;
     for (;;) {
         bool due = ui_wait(500); datetime_t t; rtc_now(&t); if (!due && t.min == minute) continue;
-        minute = t.min; ui_begin();
+        minute = t.min; { extern void google_poll(void); google_poll(); } ui_begin();
         for (int i = 0; i < U.nkeys; i++) if (!(U.keys[i].mods & 0x80) && U.keys[i].ch >= 32) U.touch_kb = false;                /* typing on the real keyboard hides the soft one */
         if (ui_key(KEY_F(2)) || (key_down(KEY_POWER) && key_down(KEY_VOLUP))) shell_end(ACT_MENU);       /* the kernel takes over */
         if (!nd && !bz.on) { if (ui_key(KEY_SUPER) || ui_key(KEY_F(3))) go_home(); if (ui_key(KEY_F(4))) { if (app_top()) snap(app_top()); recents = !recents; focus_change(); } if (ui_key(KEY_POWER)) show_power_menu(); if (ui_key(KEY_ESC)) back(); }
