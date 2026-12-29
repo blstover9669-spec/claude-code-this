@@ -10,7 +10,7 @@ static void mix_tone(voice_t *v, i32 *a, int n, float g) {
     static u32 noise = 1; float st = (float)v->freq / SND_RATE;
     for (int i = 0; i < n && v->left; i++, v->left--) {
         float s; if (v->tone == 2) { if ((v->ph += st) >= 1 || !v->played) { v->ph -= floorf(v->ph); noise = noise * 1103515245 + 12345; } s = ((noise >> 16) & 0x7FFF) / 16384.0f - 1; } else { v->ph += st; if (v->ph >= 1) v->ph -= 1; s = v->tone == 1 ? (v->ph < 0.5f ? 0.5f : -0.5f) : sinf(v->ph * 6.2831853f); }
-        float e = MIN(v->played, 240u) / 240.0f; if (v->left < 480) e *= v->left / 480.0f; i32 x = (i32)(s * e * g * v->vl * 11000); a[2 * i] += x; a[2 * i + 1] += x; v->played++;
+        float e = MIN(v->played, 240u) / 240.0f; if (v->left < 480) e *= v->left / 480.0f; i32 x = (i32)(s * e * g * v->vl * 24000); a[2 * i] += x; a[2 * i + 1] += x; v->played++;
     } if (!v->left) ended(v);
 }
 static void mix_voice(voice_t *v, i32 *a, int n, float g) {
