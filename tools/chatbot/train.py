@@ -149,16 +149,19 @@ def lesson():
 
 
 def batches(data, most=2200):
-    data = sorted(data, key=lambda x: len(x[0]) + rng.random() * 12)
-    out, cur = [], []
+    # (lengths in steps of 32, and always as many as fit: the same few sizes all
+    # the time, so the memory doesn't fill up with holes; about 7 GB)
+    size = lambda d: (len(d[0]) + 31) // 32 * 32
+    kinds = {}
     for d in data:
-        if cur and len(d[0]) * (len(cur) + 1) > most:
-            out.append(cur)
-            cur = []
-        cur.append(d)
-    out.append(cur)
+        kinds.setdefault(size(d), []).append(d)
+    out = []
+    for L, ds in kinds.items():
+        rng.shuffle(ds)
+        k = max(1, most // L)
+        out += [ds[i:i + k] for i in range(0, len(ds), k)]
     rng.shuffle(out)
-    return out  # (2,200 tokens at once need about 6 GB)
+    return [(max(size(d) for d in b), b) for b in out]
 
 
 model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float32)
@@ -190,14 +193,13 @@ step, seen, avg, part = 0, 0, None, 0
 model.train()
 while time.time() - t0 < MINUTES * 60:
     part += 1
-    for b in batches(lesson()):
+    for L, b in batches(lesson()):
         gone = (time.time() - t0) / (MINUTES * 60)
         if gone >= 1:
             break
         k = min(1, (step + 1) / 100) * (0.5 + 0.5 * math.cos(math.pi * gone)) + 0.02
         for g in opt.param_groups:
             g["lr"] = g["k"] * k
-        L = max(len(i) for i, _ in b)
         x = torch.full((len(b), L), END)
         y = torch.full((len(b), L), -100)
         for r, (i, l) in enumerate(b):

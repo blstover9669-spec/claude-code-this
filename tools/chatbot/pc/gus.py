@@ -111,20 +111,29 @@ class Keep:
 
 # ------------------------------------------------------ ears, brain and voice
 
-GUESSED = re.compile(r"^((?:hey|hi|hello|yo|bye|goodbye|good night|good morning|good evening|good afternoon|thanks|thank you|sorry|okay|ok|wake up|night|morning)[,.!]? )(guys|gosh|guess|gas|goose|gust|thus|dust|gus|gas|cuss|bus|guus|guss|gussy|us|gauss|guests?)\b", re.I)
+# "Hey Gus" and what it's written down as instead (tried out with 7 voices)
+HELLO = r"hey|hi|hello|yo|bye|goodbye|good ?night|good morning|good evening|good afternoon|thanks|thank you|sorry|okay|ok|wake up|night|morning|come on"
+SOUNDS_LIKE_HIM = r"guys|gosh|guess|gas|gaz|goose|gust|thus|dust|dus|gus|cuss|bus|guus|guss|gussy|us|gauss|goss|guests?|kas|kass|cass|cas|kosh|gras|grass|russ|duff|girls|toss"
+NAMED = re.compile(r"^((?:%s)[,.!]? )(?:%s)\b" % (HELLO, SOUNDS_LIKE_HIM), re.I)
+ONLY_HIM = re.compile(r"^(?:hate us|hate gus|take us|hey ?gas|eggas|hey, ?gus|a gus|hey,? (?:%s))[.!?]*$" % SOUNDS_LIKE_HIM, re.I)
+HOW_ARE_YOU = re.compile(r"^(?:(?:i|aye|eye|high|hi|hey|hay),? how(?: are| is|'re|)? you|i(?:'m|'ll| am)? (?:halfway|half way|have a|have for|have with|have|hover),? you)[.!?]*$", re.I)
 
 
 def heard_right(t):
-    """Speech to text doesn't know him: "Hey guys" is "Hey Gus". And it writes
-    [Music] or (laughs) for noises: that's nobody talking."""
-    t = re.sub(r"\[[^\]]*\]|\([^)]*\)|♪[^♪]*♪?|\*[^*]*\*", "", t).strip()
-    t = GUESSED.sub(lambda m: m.group(1) + "Gus", t)
-    t = re.sub(r"\b(sh?rums?|shrooms?|trooms|shroom's)\b", lambda m: "Shrooms" if m.group(0).lower().rstrip("'s") != "shroom" or m.group(0).lower().endswith("s") else "Shroom", t, flags=re.I)
+    """What speech to text gets wrong about talking to him: "Hey guys" is "Hey
+    Gus". And it writes [Music] or (laughs) for noises: that's nobody talking."""
+    t = re.sub(r"\[[^\]]*\]|\([^)]*\)|\u266a[^\u266a]*\u266a?|\*[^*]*\*", "", t).strip()
     if not re.search(r"[A-Za-z0-9]", t):
         return ""
+    if HOW_ARE_YOU.match(t):
+        return "Hi, how are you?"
+    if ONLY_HIM.match(t):
+        return "Hey Gus!"
+    t = NAMED.sub(lambda m: m.group(1) + "Gus", t)
+    t = re.sub(r"\b(?:shrums?|trooms|shroom's)\b", "Shrooms", t, flags=re.I)
     # (what it makes up when it's quiet)
-    if t.lower().strip(" .!") in ("you", "thank you for watching", "thanks for watching", "bye-bye", "the end", "so", "uh"):
-        return "" if t.lower().strip(" .!") != "so" else t
+    if t.lower().strip(" .!") in ("you", "thank you for watching", "thanks for watching", "bye-bye", "the end", "uh", "thank you very much for watching", "i'll see you next time"):
+        return ""
     return t[0].upper() + t[1:]
 
 

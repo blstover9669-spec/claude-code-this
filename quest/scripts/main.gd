@@ -2029,7 +2029,8 @@ func _fake_room() -> void:
 
 
 ## (P2; pictures) --typed=NAME on a keyboard, --looked=wait: ENTER pressed, it's
-## being looked at; --looked=no: it was gibberish.
+## being looked at; --looked=no: it was gibberish; --looked=rude: a bad word
+## (only its sign, for a picture).
 func _shot_typed(k) -> void:
 	for a in args:
 		if a.begins_with("--typed="):
@@ -2041,10 +2042,12 @@ func _shot_typed(k) -> void:
 			else:
 				k.press("ENTER")
 			k.looking = 1e12
-			if a.ends_with("no"):
+			if a.ends_with("no") or a.ends_with("rude"):
 				k.is_gibberish = true
 				NameCheck.ready()
 				k._looked()
+				if a.ends_with("rude"):
+					(k.no_label if k is Tutorial else k.no_plate.get_child(0)).text = NameCheck.RUDE_TEXT
 
 
 ## (build 82, shots) You're FIN: his ID (a stand-in: this game's own), his
