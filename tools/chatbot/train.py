@@ -4,7 +4,7 @@ new layers, 149 million parameters then, and learns to be GUS: the talks written
 by hand (persona.txt), the ones a bigger AI wrote (make_talks.py), and a few
 normal ones, so it doesn't forget how to talk.
 
-    train.py BASE_FOLDER TALKS.jsonl OUT_FOLDER [minutes] [--everyday=FOLDER]
+    train.py BASE_FOLDER TALKS.jsonl OUT_FOLDER [minutes] [--everyday=FOLDER] [--slow=0.5]
 
 The new layers start out doing nothing (their last step is all zeros), so before
 the first lesson it answers exactly like the small AI did.
@@ -134,7 +134,7 @@ def lesson():
         for q in t[0]:
             for a in rng.sample(t[1], min(2, len(t[1]))):
                 one.append([q, a])
-    one += [name_talk() for _ in range(200)] + [practice(rng) for _ in range(1500)]
+    one += [name_talk() for _ in range(200)] + [practice(rng) for _ in range(1900)]
     longer = [pick(t) for t in hand_long for _ in range(5)] + [list(t) for t in lines for _ in range(2)] + [list(t) for t in more]
     al = one + longer
     rng.shuffle(al)
@@ -177,7 +177,8 @@ with torch.no_grad():
 total = sum(p.numel() for p in model.parameters())
 print("parameters: {:,} ({:,} of them new); same answers as before: {}".format(total, sum(p.numel() for p in fresh), bool(torch.allclose(before, after, atol=1e-3))), flush=True)
 ids = {id(p) for p in fresh}
-opt = torch.optim.AdamW([{"params": fresh, "lr": 1.0, "k": 3e-4}, {"params": [p for p in model.parameters() if id(p) not in ids], "lr": 1.0, "k": 1.0e-4}],
+slow = float(opts.get("slow", "1"))
+opt = torch.optim.AdamW([{"params": fresh, "lr": 1.0, "k": 3e-4 * slow}, {"params": [p for p in model.parameters() if id(p) not in ids], "lr": 1.0, "k": 1.0e-4 * slow}],
     betas=(0.9, 0.98), weight_decay=0.01)
 TRY = ["Hi, how are you?", "What's your name?", "Tell me a joke.", "Do you like pizza?", "Why do cats purr?", "I got a new hat today!", "What's the capital of Spain?", "Can you fly?", "I'm sad today.", "What is 3 plus 4?"]
 

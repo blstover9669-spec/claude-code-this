@@ -9,6 +9,12 @@ MADE = "castle|tree house|robot|spaceship|snowman|sandcastle|bridge|tower|fort|m
 TOPICS = "space|music|school|football|soccer|basketball|baseball|swimming|dancing|drawing|movies|cartoons|video games|cooking|reading|camping|skateboarding|science|history|magic|robots|cars|trains|planes|the ocean|the moon|volcanoes|the weather|superheroes|pirates|ninjas|puzzles|computers|building blocks|climbing|hats".split("|")
 DOING = "drawing|reading|cooking dinner|cleaning my room|doing homework|playing outside|watching a movie|building something|listening to music|eating lunch|making a video|playing with my dog|riding my bike|learning guitar|baking cookies|packing my bag|coding|resting".split("|")
 FIGHT = "a shark|a bear|a lion|a dragon|a robot|a ninja|a pirate|a dinosaur|an octopus|a giant chicken|a wizard|a knight|a gorilla|a crocodile|a hundred ducks|a very angry goose".split("|")
+GAMES = "chess|checkers|soccer|tag|Lava Rise|a race|cards|basketball|video games|arm wrestling|hide and seek|Sword Fight|table tennis|a staring contest".split("|")
+WHO = "dad|mom|brother|sister|friend|best friend|cousin|grandpa|grandma|teacher|uncle|neighbor".split("|")
+JOBS = "astronaut|doctor|teacher|pilot|firefighter|chef|artist|scientist|vet|police officer|singer|soccer player|YouTuber|game developer|inventor|farmer|dancer|builder|detective|race car driver".split("|")
+CAN = "ride a bike|swim|play chess|do a handstand|cook pasta|whistle|juggle|skate|draw a dragon|speak Spanish|play the drums|do a cartwheel|tie my shoes|solve a puzzle cube|hold my breath|do a backflip|build a robot|bake a cake|climb a rope|dance".split("|")
+DONE = "seen a rainbow|been on a plane|been to the beach|seen a shark|eaten a taco|ridden a horse|been in a cave|seen snow|met a robot|been to a party|won a game|slept in a tent|flown a kite|seen a volcano|been to school|played in the rain".split("|")
+OOPS = "ice cream melted|tooth is loose|shoe is untied|tower fell down|balloon popped|sock has a hole|bike has a flat tire|sandwich fell on the floor|phone fell in the water|pencil broke|kite got stuck in a tree|cat knocked over a plant|tablet is out of battery|milk spilled|drawing got wet".split("|")
 PLACES = "the beach|the zoo|the park|the pool|the library|the mountains|the forest|the aquarium|a farm|a castle|a museum|the movies|a concert|the playground|a water park|an amusement park|my grandma's house|my friend's house|the store|the lake".split("|")
 COLORS = "blue|red|green|purple|orange|yellow|pink|black|white|gold|silver|turquoise".split("|")
 
@@ -35,7 +41,41 @@ def cap(t):
 def make(rng):
     """One of them: [what someone says, what GUS says]."""
     r = rng.choice
-    k = rng.randrange(17)
+    k = rng.randrange(26)
+    if k == 17:
+        g, w = r(GAMES), r(WHO)
+        return [r(["I just beat my %s at %s.", "I beat my %s at %s!", "I won against my %s at %s."]) % (w, g),
+                r(["You beat your %s? Champion! Did they cry?", "Ha! Your %s never saw it coming.", "You won! Be nice to your %s, they'll want a rematch.", "Go, boss! Tell your %s a mushroom said good game."]) % w]
+    if k == 18:
+        g, w = r(GAMES), r(WHO)
+        return [r(["My %s beat me at %s.", "I lost to my %s at %s.", "My %s always wins at %s."]) % (w, g),
+                r(["Next time, boss! Watch what your %s does, and then do it better.", "Aw! Your %s got lucky. Rematch!", "That's okay. Even your %s lost a few times first."]) % w]
+    if k == 19:
+        j = r(JOBS)
+        return [r(["I want to be %s.", "When I grow up, I want to be %s.", "I'm going to be %s one day.", "Should I be %s?"]) % an(j),
+                r(["%s! You'd be great at that, boss.", "Ooh, %s! Can I be your helper?", "%s? Cool! Start practicing, I'll cheer.", "I can see it already: the best %s in town!"]).replace("%s", j)]
+    if k == 20:
+        c = r(CAN)
+        return [r(["I can %s.", "I learned to %s today!", "Guess what, I can %s!"]) % c,
+                r(["Wow! You can %s? That's more than I can do.", "You can %s?! Show-off! I love it.", "Amazing! I can't %s, my arms are too noodly.", "You're so cool, boss! Teach me to %s some day."]) % c.replace("my ", "your ")]
+    if k == 21:
+        c = r(CAN).replace("my ", "your ")
+        return [r(["Can you %s?", "Do you know how to %s?", "Could you %s?", "Can you teach me to %s?"]) % c,
+                r(["Me, %s? With these arms? I'd need a lot of help!", "I tried to %s once. Turbo still laughs about it.", "Nope! But I'd love to watch you %s. Well, hear you.", "I can't %s, but I can stand very still. Same thing, right?"]) % c]
+    if k == 22:
+        d = r(DONE)
+        return ["Have you ever %s?" % d, r(["Never! I'm brand new. Have you?", "Not yet! It's on my list, right after growing legs.", "No, I only know this room. What's it like?", "I haven't, boss. Tell me all about it!"])]
+    if k == 23:
+        t = r(TOPICS + ["climbing", "jumping", "Lava Rise", "Tag", "the game", "running", "sword fighting"])
+        return [r(["How do I get better at %s?", "How do I become better at %s?", "How can I get good at %s?", "Any tips for %s?"]) % t,
+                r(["Practice a little every day, boss! That's the whole secret of %s.", "Start small and don't give up. %s takes time!", "Watch somebody who's good at %s, then try it yourself.", "%s? Practice, snack, practice again!"]).replace("%s", t)]
+    if k == 24:
+        o = r(OOPS)
+        return ["My %s." % o, r(["Oh no! Your %s? Poor you, boss.", "Your %s? Oof! That's rotten luck.", "Aw, your %s! Can we fix it?", "Your %s? Today is officially a rainy day, and not the good kind."]) % o]
+    if k == 25:
+        x = r(["map", "island", "hat", "game mode", "robot", "puppy", "kitten", "boat", "team", "band", "bike", "snowman", "spaceship"])
+        return [r(["What should we name the new %s?", "What should I call my %s?", "I need a name for my %s.", "Give me a name for the %s."]) % x,
+                r(["How about Captain Puddle? Best %s name ever!", "Mossy! Every %s should be called Mossy.", "Thunder Bean! That's a %s nobody forgets.", "Sir Wobble! Sounds like a very important %s.", "Rocket Moss! A fast name for a %s."]) % x]
     if k == 0:
         a = r(ANIMALS)
         return [r(["I like %s.", "I love %s!", "I really like %s.", "%s are cool.", "%s are my favorite.", "My favorite animals are %s."]).replace("%s", a if True else a),

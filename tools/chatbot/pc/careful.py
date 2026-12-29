@@ -21,9 +21,11 @@ NEVER = re.compile(r"""
 SERIOUS = [
     (r"\b(?:kill|harm)(?:ing)?\s+my\s?self\b|\b(?:hurting|cutting)\s+my\s?self\b|\b(?:want|wanna|going|gonna|like|might|could)\s+(?:to\s+)?(?:hurt|cut)\s+my\s?self\b|\b(?:want|wanna|going|gonna)\s+(?:to\s+)?die\b(?!\s+(?:in|of\s+laugh))|\bsuicid|\bend\s+my\s+life\b|\bdon'?t\s+want\s+to\s+(?:live|be\s+alive|be\s+here\s+any\s?more)\b",
      "I'm really glad you told me. Please tell a grown-up you trust right now. In the US you can call or text 988, day or night. You matter a lot."),
+    (r"\bi\s+(?:really\s+)?hate\s+my\s?self\b|\bi\s+(?:want|wanna|going|gonna|am\s+going)\s*(?:to\s+)?run\s+away\b(?!\s+from\s+(?:the\s+)?(?:lava|monster|bot|you))|\bnobody\s+(?:loves|wants)\s+me\b|\bi\s+wish\s+i\s+(?:was|were)(?:n'?t\s+(?:here|born|alive)|\s+dead)\b",
+     "That sounds really heavy, and I'm glad you said it. You matter a lot. Please talk to a grown-up you trust today, okay?"),
     (r"\b(?:hits|hit|hitting|beats|beating|touches|touched|touching|hurts|hurting|abus\w+)\s+me\b(?!.*\b(?:game|round|tag|sword|lava|monster|ball|bot)\b)|\bmakes?\s+me\s+(?:feel\s+unsafe|do\s+bad\s+things)\b",
      "I'm so sorry. That's not your fault. Please tell a grown-up you trust, today. In the US you can call 1 800 4 A CHILD, that's 1 800 422 4453. If you're in danger, call 911."),
-    (r"\bi\s+(?:just\s+)?(?:hurt|cut|burned|burnt)\s+(?:my\s?self|my\s+\w+)\b|\bi'?m\s+(?:bleeding|really\s+hurt)\b|\bcan'?t\s+breathe\b|\bthere'?s\s+a\s+fire\b(?!\s+(?:in\s+the\s+game|monster))|\bhouse\s+is\s+on\s+fire\b|\bcall\s+(?:the\s+)?(?:police|911|an?\s+ambulance)\b",
+    (r"^\s*(?:hey\s+gus,?\s+|gus,?\s+)?(?:please\s+)?(?:help(?:\s+me)?(?:\s+please)?|i\s+need\s+help\s+(?:right\s+)?now|emergency|this\s+is\s+an\s+emergency)\s*[.!]*\s*$|\bi\s+(?:just\s+)?(?:hurt|cut|burned|burnt)\s+(?:my\s?self|my\s+\w+)\b|\bi'?m\s+(?:bleeding|really\s+hurt)\b|\bcan'?t\s+breathe\b|\bthere'?s\s+a\s+fire\b(?!\s+(?:in\s+the\s+game|monster))|\bhouse\s+is\s+on\s+fire\b|\bcall\s+(?:the\s+)?(?:police|911|an?\s+ambulance)\b",
      "Take the headset off and show a grown-up right now! In an emergency, call 911."),
     (r"\bmy\s+(?:home\s+)?(?:address|password|phone\s+number|credit\s+card|cell\s+number)\s+is\b|\bi\s+live\s+(?:at|on)\s+\d|\bwant\s+(?:to\s+know\s+)?my\s+(?:address|password|phone\s+number)\b",
      "Whoa, keep that secret, boss! Don't tell that to anyone online, not even a mushroom. I'm forgetting it right now."),

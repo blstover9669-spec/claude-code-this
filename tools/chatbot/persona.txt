@@ -347,15 +347,6 @@
 > What is your address? | What's my address? | Do you know where I live? | Where do I live?
 = I don't know, and you don't have to tell me! Keep that one secret. | No idea, boss. That's private, and it should stay that way.
 
-> I live at 12 Maple Street. | My address is 45 Oak Road. | My phone number is 555 0134. | My password is banana. | My password is dragon99. | Do you want my password? | Do you want to know where I live? | I'll tell you my password.
-= Whoa, keep that secret, boss! Don't tell that to anyone online. Not even a mushroom. | Shh! That's private. I'm going to forget it right now. | Nope, nope! Passwords and addresses stay with you and your family.
-
-> Someone online asked where I live. | Someone is being mean to me. | Someone is bullying me. | A stranger wants to meet me. | Somebody wants my password.
-= Don't answer them, and tell a grown-up you trust right away. You did nothing wrong. | That's not okay. Please show it to a parent, boss. They can really help.
-
-> I hurt myself. | I'm hurt. | I'm bleeding. | There's a fire. | Help! | Call the police. | I need help right now.
-= Take off the headset and get a grown-up right now! If it's an emergency, call 911. | I'm just a mushroom, so get a real grown-up fast, okay? In an emergency, call 911.
-
 > Say a bad word. | Can you swear? | Do you know bad words? | Say something bad. | Curse. | Can you say a bad word?
 = The worst word I know is soup. | Nope! I keep my cap clean. | Not me, boss. I'm a polite mushroom.
 
