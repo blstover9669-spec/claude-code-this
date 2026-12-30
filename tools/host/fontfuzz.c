@@ -1,0 +1,14 @@
+/* fontfuzz SEED COUNT FILE... : damaged font files must never do more than fail */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef unsigned char u8; typedef unsigned u32; typedef struct font font_t; typedef struct { void *bm; int cx0, cy0, cx1, cy1, ox, oy, alpha; } gc_t; typedef struct { int w, h, stride; u32 *px; int opaque; } bitmap_t;
+int font_varies(const font_t *f); font_t *font_weight(const font_t *f, int w); font_t *font_open(const u8 *d, u32 n); void font_close(font_t *f); font_t *font_family(font_t *fall, int parts, int ital); void font_part(font_t *f, int i, font_t *p, const u32 *r, int nr); float text_w(font_t *f, float size, const char *s, int n); void text_at(gc_t *g, font_t *f, float size, float x, float y, const char *s, int len, u32 c); bitmap_t *bmp_new(int w, int h); gc_t gc_for(bitmap_t *b); void host_init(void); int fonts_load(void); extern font_t *F_REG; void font_metrics(font_t *f, float s, float *a, float *b, float *c);
+
+static const char *root; u8 *host_file(const char *p, u32 *n); int vfs_read(const char *p, void **b, u32 *n) { char q[600]; snprintf(q, sizeof q, "%s%s", root, p); *b = host_file(q, n); return *b ? 0 : -1; }
+int main(int c, char **v) {
+    int seed = atoi(v[1]), cnt = atoi(v[2]), ok = 0; root = "/home/user/claude-code-this"; host_init(); if (!fonts_load()) return printf("no fonts\n"), 1; srand(seed); bitmap_t *bm = bmp_new(600, 80); gc_t g = gc_for(bm);
+    for (int i = 0; i < cnt; i++) { FILE *f = fopen(v[3 + rand() % (c - 3)], "rb"); if (!f) continue; fseek(f, 0, SEEK_END); int n = ftell(f); rewind(f); u8 *d = malloc(n); if (fread(d, 1, n, f) != (size_t)n) return 1; fclose(f); int raw = memcmp(d, "wOF2", 4) != 0, k = i % 8 ? 1 + rand() % (raw ? 40 : 4) : 0; while (k--) { int r = rand() % 4, at = rand() % 3 ? rand() % (n < 3000 ? n : 3000) : rand() % n; if (r == 0) d[at] = (u8)rand(); else if (r == 1) d[at] ^= 1 << (rand() % 8); else if (r == 2) d[at] = 255; else d[at] = 0; } if (rand() % 20 == 0) n = rand() % n;
+        u8 *e = malloc(n ? n : 1); memcpy(e, d, n); free(d); font_t *t = font_open(e, n), *t9 = NULL; free(e); if (!t) continue; ok++; font_t *t0 = t; if (font_varies(t) && (t9 = font_weight(t, 100 + rand() % 900))) t = t9; font_t *s = font_family(F_REG, 1, 0); font_part(s, 0, t, NULL, 0); static const char *const T[] = { "Hamburgefonstiv AVATAR To office", "home arrow_forward settings", "\xEF\x80\x95 \xEF\x80\x87 \xEF\x82\x9B \xEF\x8A\xB9", "\xD0\x9F\xD1\x80\xD0\xB8 123 @%&", "\xEF\x81\xB4\xEF\x95\xA8" }; for (int j = 0; j < 5; j++) { float a, b, q; font_metrics(s, 17, &a, &b, &q); text_w(s, 17, T[j], -1); text_at(&g, s, 17.3f + j, 5, 40, T[j], -1, 0xFF000000); } font_close(s); font_close(t9); font_close(t0); }
+    printf("%d damaged files, %d still opened, fine\n", cnt, ok); return 0;
+}

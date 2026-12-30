@@ -34,6 +34,7 @@ typedef struct {
     volatile u32 got, total; volatile bool cancel; const char *post; int post_len; u32 max; char stage[60]; str_t *cookies;
     const char *method, *headers; bool keep_headers, no_redirect; str_t reply; char reason[60];      /* headers: complete lines to add; reply: the answer's headers */
 } http_t;
+int   unbrotli(const u8 *in, u32 n, u8 **out, u32 max);
 int  http_get(http_t *h);                                 /* 0 on success; h->url becomes the final address */
 void http_free(http_t *h);
 

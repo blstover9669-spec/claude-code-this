@@ -75,8 +75,8 @@ static inline u32 with_a(u32 c, int a) { return (c & 0xFFFFFF) | (u32)a << 24; }
 /* ---- fonts ---- */
 typedef struct font font_t;
 font_t *font_load(const u8 *ttf, u32 len);                                              /* data must stay alive */
-font_t *font_open(const u8 *d, u32 n); void font_close(font_t *f);                       /* a file from the web: TTF, OTF, WOFF or WOFF2 */
-font_t *font_family(font_t *fall, int parts, bool ital); void font_part(font_t *f, int i, font_t *p, const u32 *range, int nr); bool font_wanted(const font_t *f, int i); bool font_pairs(const font_t *f); void font_hide(font_t *f, bool on);      /* a family of several files, each for some characters (pairs of first and last; none: all); p NULL: not here yet; fall: for what they lack; pairs: letters may stand closer than usual */
+font_t *font_open(const u8 *d, u32 n); void font_close(font_t *f); bool font_varies(const font_t *f); font_t *font_weight(const font_t *f, int w);                       /* a file from the web: TTF, OTF, WOFF or WOFF2; varies: one file for all weights; weight: such a file at one of them, needs f to stay */
+font_t *font_family(font_t *fall, int parts, bool ital); void font_part(font_t *f, int i, font_t *p, const u32 *range, int nr); bool font_wanted(const font_t *f, int i); bool font_pairs(const font_t *f); bool font_own(const font_t *f); void font_hide(font_t *f, bool on);      /* a family of several files, each for some characters (pairs of first and last; none: all); p NULL: not here yet; fall: for what they lack; pairs: letters may stand closer than usual; own: a file of the page says how high lines are */
 extern font_t *F_REG, *F_BOLD, *F_MONO;                                                 /* interface fonts */
 enum { FAM_SANS, FAM_SERIF, FAM_MONO };
 font_t *font_face(int fam, int weight, bool italic);                                    /* Roboto and friends, for web pages and apps; read when first needed */
@@ -97,6 +97,7 @@ int   text_wrap(font_t *f, float size, const char *s, int maxw, tline_t *lines, 
 int   text_para(gc_t *g, font_t *f, float size, rect_t r, const char *s, int align, u32 c, float leading);  /* returns height; g NULL = measure */
 
 /* ---- images ---- */
-bitmap_t *img_decode(const u8 *data, u32 len);                                          /* PNG, JPEG, BMP, GIF (first frame) */
+bitmap_t *img_decode(const u8 *data, u32 len);                                          /* PNG, JPEG, BMP, GIF and WebP (first frame) */
+bitmap_t *webp_decode(const u8 *d, u32 n);
 bitmap_t *img_scale(const bitmap_t *b, int w, int h);
 bool      img_png(const bitmap_t *b, str_t *out);                                         /* appends a PNG file */

@@ -6,7 +6,7 @@ typedef struct { float m[6]; int x0, y0, x1, y1; u8 *mask; bool own; } cstate_t;
 typedef struct { int kind; u32 color; paint_t p; void *free; wimg_t *img; bool rx, ry; } ink_t;      /* 0 colour, 1 gradient, 2 picture */
 struct canvas {
     struct canvas *next; dom_t *d; bitmap_t *bm; bool dirty; cstate_t s[CVMAX]; int n; path_t path, kept; float cx, cy, sx, sy; ink_t ink[2];                        /* ink: fill, stroke */
-    float width, miter, alpha, size, dash[16], dash_at, sh_x, sh_y, sh_blur; int ndash, cap, join, op; bool bold, mono, ital, smooth; u32 sh_col;
+    float width, miter, alpha, size, dash[16], dash_at, sh_x, sh_y, sh_blur; int ndash, cap, join, op; bool ital, smooth; font_t *f; u32 sh_col;
 };
 void cv_save(canvas_t *c); void cv_restore(canvas_t *c); void cv_matrix(canvas_t *c, bool set, const float *v);
 void cv_path(canvas_t *c, int op, const float *v);                        /* 0 move 1 line 2 close 3 cubic 4 quadratic 5 ellipse 6 arcTo 7 rect 8 round rect */

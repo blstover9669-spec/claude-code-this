@@ -13,8 +13,8 @@ bitmap_t *web_svg(const char *s, int n, int *w, int *h, bool *shape, int pw, int
 typedef struct dom {
     struct dom *parent, *first, *last, *next, *prev; u8 tag; const char *name, *text; int len, cap; attr_t *attrs; const char *id, *cls; struct style *st;
     const struct rule **mr; u16 nmr, cmr; u32 mver; u8 inval; bool kinval; struct anim *an;       /* rules that match, for which version of the sheet; inval: style out of date, 1 with all below, 2 itself; kinval: something below is; animations */
-    float bx, by, bw, bh, cw, ch, sx, sy; short grp;                                          /* where layout put its box, in page pixels (bw < 0: nowhere); size of its content; how far that is scrolled; what moves it (dlist_t.g) */
-    wimg_t *img; edit_t *ed; bool checked, seen; u8 modal, state; int sel; u16 idx, kids;            /* idx: position among element siblings, from 1 */
+    float bx, by, bw, bh, cw, ch, sx, sy; short grp;                                          /* where layout put its box, in page pixels (bw < 0: nowhere); size of its content; how far that is scrolled; dens: pixels of the picture for each pixel of the page, 0: one; what moves it (dlist_t.g) */
+    wimg_t *img; float dens; edit_t *ed; bool checked, seen; u8 modal, state; int sel; u16 idx, kids;            /* idx: position among element siblings, from 1 */
     char *over; int ocap; struct dom *shadow, *host, *tpl, *src; u32 stamp; void *js, *cv;                                           /* declarations of running script animations; shadow tree and the way back; what a template holds, or the copy that stands for a <use>; what that was made from, and how it looked; script object; canvas */
 } dom_t;
 enum { ST_FOCUS = 1, ST_WITHIN = 2, ST_HOVER = 4, ST_ACTIVE = 8, ST_TARGET = 16 };                /* state */
@@ -63,7 +63,7 @@ const sel_t *css_compile(arena_t *a, const char *s);                            
 bool css_fits(const dom_t *d, const sel_t *q, const dom_t *scope); bool css_media(const char *s, float vw, float vh); bool css_known(const char *prop, const char *val, bool quirks); bool css_supports(const char *cond);
 u32 css_mix(u32 a, u32 b, float t, int space); bool css_color(const char *v, u32 cur, u32 *o); bool css_old_color(const char *v, u32 *o); void css_color_text(u32 c, str_t *o);
 bool css_size(const char **p, const style_t *s, float vw, float vh, float root, len_t *o, bool *fr);      /* a length at *p; fr: a share of what is left */
-int web_family(const char *s, int n); font_t *web_font(int fam, int fall, int weight, bool ital, bool *fake); void web_face_rule(const char *s, const char *e);      /* wfont.c: fonts that the page brings along */
+font_t *css_font(const char *families, int weight, bool ital, bool *fake); int web_family(const char *s, int n); font_t *web_font(int fam, int fall, int weight, bool ital, bool *fake); void web_face_rule(const char *s, const char *e);      /* wfont.c: fonts that the page brings along */
 wimg_t *css_picture(const char *url);                                                      /* page.c: the picture behind an address in a style; NULL outside of a page */
 void css_ended(dom_t *d, int kind, const char *name, float secs);                          /* page.c: a transition (0, 3 = begun) or an animation (1, 2 = one more round, 4 = begun) is over */
 

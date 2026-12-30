@@ -39,7 +39,7 @@ void page_drop(page_t *p);
 void page_post(page_t *p, pev_t e);                                       /* from any thread; e.s must be kmalloc'd */
 void page_wake(page_t *p);
 bool page_layout(page_t *p);                                              /* styles and layout now */
-void page_picture(page_t *p, dom_t *d, const char *url); void page_focus(page_t *p, dom_t *d); float page_scroll(const page_t *p);                  /* load a picture for an element */
+void page_picture(page_t *p, dom_t *d, const char *url); bool page_source(page_t *p, dom_t *d, char *out, int cap); void page_focus(page_t *p, dom_t *d); float page_scroll(const page_t *p);                  /* load a picture for an element */
 job_t *page_job(page_t *p, int kind, const char *url); void page_start(job_t *j); void job_free(job_t *j);
 int page_file(page_t *p, http_t *h);                                      /* like http_get, but looks at what we have first */
 css_t *page_css(page_t *p, dom_t *d); void page_rule(page_t *p, dom_t *d, int op, int at, const char *s); void page_adopt(page_t *p, dom_t *root, dom_t *el);      /* scripts change a style sheet: 0 take over, 1 insert, 2 delete, 3 switch off, 4 back to its text; sheets without an element in the page, el NULL: none */

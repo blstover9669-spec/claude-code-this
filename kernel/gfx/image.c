@@ -216,6 +216,7 @@ bitmap_t *img_decode(const u8 *d, u32 n) {
     if (n > 24 && d[0] == 0xFF && d[1] == 0xD8) return jpeg(d, n);
     if (n > 24 && !memcmp(d, "GIF8", 4)) return gif(d, n);
     if (n > 54 && d[0] == 'B' && d[1] == 'M') return bmpf(d, n);
+    if (n > 30 && !memcmp(d, "RIFF", 4)) return webp_decode(d, n);
     return NULL;
 }
 bitmap_t *img_scale(const bitmap_t *s, int w, int h) {                                  /* box filter down, bilinear up */
