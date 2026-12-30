@@ -2,6 +2,8 @@
 #include "k.h"
 
 #define CANARY 0xC0DEF00Du
+#define FRESH  0x57ACF4E5u                    /* what a stack holds where nothing has been yet */
+extern u8 boot_stack[], boot_stack_top[];
 static thread_t *cur, *list;
 static thread_t idle_t, main_t;
 static u8 idle_stack[8192] __attribute__((aligned(16)));
@@ -25,7 +27,7 @@ static void thread_entry(void) { cur->fn(cur->arg); thread_exit(); }
 static void idle_fn(void *a) { (void)a; for (;;) __asm__ volatile("sti; hlt"); }
 
 void sched_init(void) {
-    main_t.name = "ui"; main_t.prio = PRIO_UI; main_t.state = T_READY; cur = list = &main_t;
+    main_t.name = "ui"; main_t.prio = PRIO_UI; main_t.state = T_READY; cur = list = &main_t; main_t.stack = boot_stack; main_t.stack_size = (u32)(boot_stack_top - boot_stack); { u32 here; memset32((u32 *)boot_stack, FRESH, ((u32)&here - 512 - (u32)boot_stack) / 4); } *(u32 *)boot_stack = CANARY;
     idle_t.name = "idle"; idle_t.prio = PRIO_IDLE; idle_t.stack = idle_stack; idle_t.stack_size = sizeof idle_stack; idle_t.fn = idle_fn;
     make_frame(&idle_t, thread_entry); idle_t.next = NULL; main_t.next = &idle_t;
     started = true;
@@ -43,7 +45,7 @@ thread_t *thread_new(const char *name, void (*fn)(void *), void *arg, int prio, 
     reap();
     thread_t *t = kzalloc(sizeof *t); u8 *s = kmalloc(stack);
     if (!t || !s) { kfree(t); kfree(s); return NULL; }
-    t->name = name; t->fn = fn; t->arg = arg; t->prio = prio; t->stack = s; t->stack_size = stack;
+    t->name = name; t->fn = fn; t->arg = arg; t->prio = prio; t->stack = s; t->stack_size = stack; memset32((u32 *)s, FRESH, stack / 4);
     make_frame(t, thread_entry);
     u32 f = irq_save(); t->next = list->next; list->next = t; irq_restore(f);
     return t;
@@ -56,6 +58,9 @@ void thread_exit(void) {
     yield();
     for (;;) {}
 }
+/* How much of its stack a thread has ever used; the log shows how much room is left. */
+u32 stack_used(const thread_t *t) { const u32 *p = (const u32 *)t->stack, *e = p + t->stack_size / 4; if (!p) return 0; for (p++; p < e && *p == FRESH; p++) { } return (u32)(e - p) * 4; }
+void stacks_print(void) { u32 f = irq_save(); thread_t *t = list; char b[400]; int n = 0; for (; t && n < 340; t = t->next) if (t->stack_size > 8192) n += snprintf(b + n, sizeof b - n, " %s %u/%u", t->name, stack_used(t) >> 10, t->stack_size >> 10); irq_restore(f); kprintf("stacks (KB):%s\n", n ? b : ""); }
 /* Pick the next thread: best priority, round-robin among equals. */
 void *sched_switch(regs_t *r, void *frame, bool tick) {
     if (!started) return frame;

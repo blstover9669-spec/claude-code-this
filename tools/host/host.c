@@ -21,6 +21,7 @@ u32 time_unix(void) { return (u32)time(NULL); } void rtc_now(datetime_t *d) { me
 /* cooperative threads */
 typedef struct ht { thread_t t; ucontext_t c; struct ht *nx; } ht_t; static ht_t mainh, *hl, *hc;
 thread_t *thread_cur(void) { return &hc->t; }
+void stacks_print(void) { }
 void yield(void) { tick(); ht_t *o = hc, *n = o; for (;;) { for (int i = 0; i < 1000; i++) { n = n->nx ? n->nx : hl; if (n->t.state == T_SLEEP && n->t.timed && (i32)(g_ms - n->t.wake_at) >= 0) { n->t.state = T_READY; n->t.timed_out = true; } if (n->t.state == T_READY) goto go; } struct timespec w = { 0, 300000 }; nanosleep(&w, NULL); tick(); } go: if (n == o) return; hc = n; swapcontext(&o->c, &n->c); }
 static void tmain(void) { hc->t.fn(hc->t.arg); thread_exit(); } void thread_exit(void) { hc->t.state = T_DEAD; for (;;) yield(); }
 thread_t *thread_new(const char *nm, void (*fn)(void *), void *a, int prio, u32 st) { ht_t *h = kzalloc(sizeof *h); st *= 4; h->t.name = nm; h->t.fn = fn; h->t.arg = a; h->t.stack = kmalloc(st); h->t.stack_size = st; getcontext(&h->c); h->c.uc_stack.ss_sp = h->t.stack; h->c.uc_stack.ss_size = st; makecontext(&h->c, tmain, 0); h->nx = hl->nx; hl->nx = h; return &h->t; }

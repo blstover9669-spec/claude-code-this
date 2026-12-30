@@ -125,7 +125,7 @@ static glyph_t *glyph(font_t *f, u32 cp, int size4, int phase) {
     g->key = k1; g->key2 = k2; if (cp & EMO) {
         bool own; const u32 *e = (const u32 *)emoji(cp >= 0xF0000000u ? cp : cp & ~EMO, &own); bitmap_t *b = e ? img_decode(emo + e[1], e[2] & 0x7FFFFFFF) : NULL; float z = size4 / 4.0f; g->adv = z * 1.245f; if (b) { int w = MAX((int)(z * 1.19f + .5f), 1), hh = MAX(w * 60 / 64, 1); g->pic = img_scale(b, w, hh); bmp_free(b); g->x = (i16)(z * .03f); g->y = (i16)-(int)(z * .92f + .5f); g->w = (i16)w; g->h = (i16)hh; cache_bytes += w * hh * 4 + 64; } g->next = cache[h]; cache[h] = g; return g; }
     int gi; f = owner(f, cp, &gi); float k = size4 / 4.0f / f->upem; g->adv = adv(f, gi) * k;
-    path_t p; path_init(&p); outline(f, gi, k, 1, 0, 0, 1, phase / 4.0f, 0, &p, 0);
+    path_t p; path_init(&p); if (gi || cp < 0xE000 || cp >= 0xF900) outline(f, gi, k, 1, 0, 0, 1, phase / 4.0f, 0, &p, 0);      /* signs of icon fonts that are not here: nothing rather than a box */
     if (p.n) {
         float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f; for (int i = 0; i < p.n; i++) { x0 = MIN(x0, p.p[i].x); x1 = MAX(x1, p.p[i].x); y0 = MIN(y0, p.p[i].y); y1 = MAX(y1, p.p[i].y); }
         int ix = (int)floorf(x0), iy = (int)floorf(y0), w = (int)ceilf(x1) - ix, hh = (int)ceilf(y1) - iy;
@@ -150,7 +150,7 @@ float text_w(font_t *f, float size, const char *s, int len) {
 }
 void text_path(font_t *f, float size, float x, float y, const char *s, int len, path_t *o) {
     const char *e = s + (len < 0 ? (int)strlen(s) : len); float k = size / f->upem;
-    while (s < e) { u32 c = next_cp(&s, e); if (c < 32) continue; if (!(c & EMO)) { int g; font_t *w = owner(f, c, &g); outline(w, g, size / w->upem, 1, 0, 0, 1, x, y, o, 0); } x += em(f, c) * size; } (void)k;
+    while (s < e) { u32 c = next_cp(&s, e); if (c < 32) continue; if (!(c & EMO)) { int g; font_t *w = owner(f, c, &g); if (g || c < 0xE000 || c >= 0xF900) outline(w, g, size / w->upem, 1, 0, 0, 1, x, y, o, 0); } x += em(f, c) * size; } (void)k;
 }
 bool g_text_trace;                                                                      /* automated tests: list the text on screen */
 void text_at(gc_t *g, font_t *f, float size, float x, float y, const char *s, int len, u32 c) {

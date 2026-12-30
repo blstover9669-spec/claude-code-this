@@ -152,6 +152,7 @@ enum { T_READY, T_SLEEP, T_DEAD };
 enum { PRIO_IDLE = 0, PRIO_APP = 2, PRIO_WORK = 3, PRIO_UI = 5, PRIO_NET = 6 };
 
 void      sched_init(void);
+u32 stack_used(const thread_t *t); void stacks_print(void);
 thread_t *thread_new(const char *name, void (*fn)(void *), void *arg, int prio, u32 stack);
 thread_t *thread_cur(void);
 void      thread_exit(void) __attribute__((noreturn));

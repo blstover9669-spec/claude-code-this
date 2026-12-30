@@ -10,6 +10,7 @@ align 4
 
 section .bss
 align 16
+global boot_stack, boot_stack_top
 boot_stack: resb 262144
 boot_stack_top:
 
