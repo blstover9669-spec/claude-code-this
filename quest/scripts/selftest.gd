@@ -2690,6 +2690,12 @@ func _mp_join(priv: bool) -> Dictionary:
 	P.pname = "JOINY"
 	_reset(Vector3(3.0, 1.5, 12.0))
 	_place(Vector3(3.0, 1.6, 12.0), 0.0)
+	if _mp_arg("--tied=") != "":
+		# (build 111) our new stamp is tied to an older ID the host may not know
+		m.identity.finish()
+		Identity.test_tied = {m.identity.raw: _mp_arg("--tied=")}
+		m.identity._use(m.identity.key)
+		res["tied"] = m.identity.id != m.identity.raw
 	if priv:
 		mp_box[0] = ""
 		res["got_code"] = _mp_run(40.0, func() -> bool:
@@ -5841,6 +5847,7 @@ func _tied_check() -> Dictionary:
 	var there = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tools/ties.json")))
 	res["only_fingerprints"] = Identity.TIED.size() >= 1 and Identity.TIED.keys().all(func(k: String) -> bool: return k.length() == 64 and k.is_valid_hex_number()) \
 		and Identity.TIED.values().all(func(v: String) -> bool: return v in ["owner", "pickles"])
+	res["one_owner_in_it"] = Identity.TIED.values().count("owner") == 1 and Identity.TIED.values().count("pickles") <= 1
 	res["same_as_the_workers"] = typeof(there) == TYPE_DICTIONARY and there["ties"] == Identity.TIED
 	# a new stamp, before it's tied: a player like everyone else
 	var own_id := "WN3K7Q9X4RT8ZB3WP6HD"
@@ -5855,6 +5862,7 @@ func _tied_check() -> Dictionary:
 	P.owned = PackedStringArray(["cap"])
 	r.load_saved()
 	m.vents.update(0.0, m.clock)
+	res["claims_its_own"] = idn.claim() == raw
 	res["not_tied_nobody"] = idn.id == raw and idn.raw == raw and not r.is_owner and P.owned == PackedStringArray(["cap"]) \
 		and not m.vents.may_enter() and not m.vents.door.visible
 	# tied: the owner's own ID, everything the owner had
@@ -5862,6 +5870,13 @@ func _tied_check() -> Dictionary:
 	idn._use(idn.key)
 	r.load_saved()
 	res["the_old_id_is_back"] = idn.id == own_id and idn.raw == raw and Identity.id_of(pem) == own_id
+	# (build 111) a tie that older rooms don't know: they hear the ID they know
+	res["older_rooms_hear_the_id_they_know"] = idn.claim() == raw
+	# SEE GUS, given before the tie: the switch still knows
+	r.set_sees_gus(raw, true)
+	var gus_still := r.sees_gus(own_id) and r.sees_gus(raw)
+	r.set_sees_gus(own_id, false)
+	res["gus_switch_after_the_tie"] = gus_still and not r.sees_gus(own_id) and not r.sees_gus(raw)
 	res["the_owner_again"] = r.is_owner and r.is_developer and r.main_owner() and r.owner_things()
 	res["three_things_back"] = ["cap", "owner_badge", "og_badge", "candycane", "xmas_badge"].all(func(it: String) -> bool: return P.owned.has(it)) and P.owned.count("og_badge") == 1
 	r.load_saved()

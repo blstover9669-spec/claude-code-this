@@ -93,5 +93,7 @@ is("the front page says there's a key, not which", h2.chatbot_key === true && !J
 const list = JSON.parse(readFileSync(here + "ties.json", "utf8")).ties;
 is("the same list as GitHub's", JSON.stringify(Object.keys(mod.TIES)) === JSON.stringify(Object.keys(list).filter((k) => k in mod.TIES)));
 console.log(`WORKER ${all} checks; false: ${no.length} ${no.join(", ")}`);
+// (that one with the real list, as it'll be on GitHub)
+online = list; Date.now = () => later + 11 * 60 * 1000;
 if (process.argv[2]) console.log("that stamp is:", { [OWNER]: "the owner's", [PICKLES]: "PICKLES'" }[await mod.tied(process.argv[2])] || "nobody special");
 Date.now = now;

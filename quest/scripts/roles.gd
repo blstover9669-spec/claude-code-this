@@ -727,7 +727,8 @@ func _receive_gus(msg: Dictionary) -> String:
 
 ## Who the developer let see GUS (this headset's list, for the switch).
 func sees_gus(pid: String) -> bool:
-	return pid != "" and pid in _gus_list()
+	# (an ID that was tied to an older one since counts, too)
+	return pid != "" and _gus_list().any(func(id: String) -> bool: return id == pid or Identity.tied(id) == pid)
 
 
 func _gus_list() -> Array:
@@ -736,8 +737,7 @@ func _gus_list() -> Array:
 
 
 func set_sees_gus(pid: String, on: bool) -> void:
-	var l := _gus_list()
-	l.erase(pid)
+	var l := _gus_list().filter(func(id: String) -> bool: return id != pid and Identity.tied(id) != pid)
 	if on:
 		l.append(pid)
 	main.profile.set_value("roles", "gus_given", JSON.stringify(l))

@@ -174,9 +174,21 @@ func account() -> String:
 	return raw if raw != "" else id
 
 
+## (build 111) What you say your ID is when you come into a room. Games up to
+## build 110 only let you in when that's the ID they work out themselves, and
+## the only tied one they know is the owner's. (Newer rooms don't ask: the stamp
+## says who you are, and whoever they don't know yet is a player like others.)
+func claim() -> String:
+	return id if raw == "" or str(TIED.get(raw.sha256_text(), "")) == "owner" else raw
+
+
 ## The ID that goes with a stamp's public half.
 static func id_of(pem: String) -> String:
-	var r := raw_id(pem)
+	return tied(raw_id(pem))
+
+
+## The ID a stamp makes by itself -> the player's: the same, or an owner's.
+static func tied(r: String) -> String:
 	match str(TIED.get(r.sha256_text(), test_tied.get(r, ""))):
 		"owner":
 			return Roles.owner_id()

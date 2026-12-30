@@ -1102,7 +1102,7 @@ func _on_peer_connected_client(peer: int) -> void:
 	var hello := _profile_fields()
 	hello["t"] = "hello"
 	hello["id"] = my_id
-	hello["pid"] = main.identity.id
+	hello["pid"] = main.identity.claim()
 	hello["pub"] = main.identity.pub_pem
 	hello["sig"] = main.identity.sign("join:" + host_nh + ":" + my_id) if not test_bad_stamp else "00ff"
 	# (no rank: nothing to read, and no red line in the console about it)
@@ -1263,12 +1263,14 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 		match str(ev.get("t", "")):
 			"hello":
 				var id := str(ev.get("id", ""))
-				# their secret stamp must mark the number we gave them, and their
-				# ID must be the one that stamp makes: otherwise they're out
+				# their secret stamp must mark the number we gave them: otherwise
+				# they're out. Their ID is the one that stamp makes, whatever they
+				# say (build 111: who has a newer list of tied IDs than we do says
+				# another one, and was kicked for it)
 				var nh := str(punching.get(id, {}).get("nh", ""))
 				var pub := str(ev.get("pub", ""))
 				var pid := Identity.id_of(pub) if pub != "" else ""
-				if nh == "" or pid != str(ev.get("pid", "")) or not Identity.verify(pub, "join:" + nh + ":" + id, str(ev.get("sig", ""))):
+				if nh == "" or pid == "" or not Identity.verify(pub, "join:" + nh + ":" + id, str(ev.get("sig", ""))):
 					print("Player kicked: couldn't check their ID")
 					kicks += 1
 					_send_event(peer, {"t": "kick", "why": "Couldn't check your ID"})
