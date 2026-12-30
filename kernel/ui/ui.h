@@ -57,6 +57,7 @@ void edit_set(edit_t *e, const char *s);
 void edit_free(edit_t *e);
 void edit_insert(edit_t *e, const char *s, int n);
 enum { TF_PASSWORD = 1, TF_MONO = 2, TF_MULTI = 4, TF_PLAIN = 8 };
+typedef struct { font_t *f; float fs; int lh; rect_t in; u32 text, hint, sel; u8 align; } look_t; extern const look_t *ui_look;      /* how the next field looks when it is part of a web page: just its text, in this font and place; align: 1 middle, 2 right */
 bool ui_field(u32 id, rect_t r, edit_t *e, const char *hint, int flags);    /* true on Enter (single line) */
 
 /* ---- icons ---- */

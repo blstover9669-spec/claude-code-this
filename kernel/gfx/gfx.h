@@ -76,10 +76,15 @@ static inline u32 with_a(u32 c, int a) { return (c & 0xFFFFFF) | (u32)a << 24; }
 typedef struct font font_t;
 font_t *font_load(const u8 *ttf, u32 len);                                              /* data must stay alive */
 extern font_t *F_REG, *F_BOLD, *F_MONO;                                                 /* interface fonts */
+enum { FAM_SANS, FAM_SERIF, FAM_MONO };
+font_t *font_face(int fam, int weight, bool italic);                                    /* Roboto and friends, for web pages and apps; read when first needed */
+bool  font_italic(const font_t *f);                                                     /* false: slant it yourself */
 void  fonts_unload(void);
 bool  fonts_load(void);                                                                 /* from /system/fonts on the OSDrive */
 float text_w(font_t *f, float size, const char *s, int len);                            /* len -1 = whole string */
 void  text_at(gc_t *g, font_t *f, float size, float x, float baseline, const char *s, int len, u32 c);
+void font_sizes(const font_t *f, float *avg, float *widest, float *xheight);      /* as parts of the font size: a usual letter, the widest one, height of an x */
+void text_dots(gc_t *g, font_t *f, float size, float x, float baseline, int n, u32 col);      /* a password: one dot for each letter, as wide as '*' */
 void  text_path(font_t *f, float size, float x, float y, const char *s, int len, path_t *out);
 void  font_metrics(font_t *f, float size, float *ascent, float *descent, float *gap);
 int   text_fit(font_t *f, float size, const char *s, int len, float maxw);              /* bytes that fit */

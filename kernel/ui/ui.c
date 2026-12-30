@@ -159,14 +159,15 @@ void edit_insert(edit_t *e, const char *s, int n) {
 static int next_ch(edit_t *e, int p) { if (p >= e->len) return e->len; const char *q = e->s + p; utf8_next(&q, e->s + e->len); return (int)(q - e->s); }
 static str_t clipb;
 static int line_of(const tline_t *l, int n, int cur) { int i = 0; while (i + 1 < n && l[i + 1].start <= cur) i++; return i; }
+const look_t *ui_look;
 bool ui_field(u32 id, rect_t r, edit_t *e, const char *hint, int fl) {
-    if (!e->s) edit_set(e, "");
-    bool multi = fl & TF_MULTI, enter = false; font_t *f = fl & TF_MONO ? F_MONO : F_REG; float fs = fl & TF_MONO ? 15 : 17, as, ds; font_metrics(f, fs, &as, &ds, NULL);
-    int lh = (int)(fs * 1.42f), pad = fl & TF_PLAIN ? 4 : 14; rect_t in = R(r.x + pad, r.y + (multi ? pad / 2 : 0), r.w - 2 * pad, r.h - (multi ? pad : 0)); bool foc = U.focus == id;
+    if (!e->s) edit_set(e, ""); const look_t *lk = ui_look; ui_look = NULL;
+    bool multi = fl & TF_MULTI, enter = false; font_t *f = fl & TF_MONO ? F_MONO : F_REG; float fs = fl & TF_MONO ? 15 : 17, as, ds; if (lk) { f = lk->f; fs = lk->fs; } font_metrics(f, fs, &as, &ds, NULL);
+    int lh = (int)(fs * 1.42f), pad = fl & TF_PLAIN ? 4 : 14; rect_t in = R(r.x + pad, r.y + (multi ? pad / 2 : 0), r.w - 2 * pad, r.h - (multi ? pad : 0)); bool foc = U.focus == id; if (lk) { lh = lk->lh; in = lk->in; pad = 0; }
     ui_hit(id, r);
-    if (!(fl & TF_PLAIN)) { gfx_rrect(&U.g, r, multi ? 16 : MIN(r.h / 2.0f, 18), T.field); if (foc) gfx_rrect_line(&U.g, r, multi ? 16 : MIN(r.h / 2.0f, 18), 2, T.accent); }
+    if (!(fl & TF_PLAIN) && !lk) { gfx_rrect(&U.g, r, multi ? 16 : MIN(r.h / 2.0f, 18), T.field); if (foc) gfx_rrect_line(&U.g, r, multi ? 16 : MIN(r.h / 2.0f, 18), 2, T.accent); }
     enum { ML = 2000 }; static tline_t ln[ML]; int nl = 1; ln[0] = (tline_t){ 0, e->len };
-    if (multi) { nl = MIN(text_wrap(f, fs, e->s, in.w - 4, ln, ML), ML); }
+    int ww = lk ? in.w : in.w - 4; if (multi) { nl = MIN(text_wrap(f, fs, e->s, ww, ln, ML), ML); }
     /* keys */
     if (foc && U.enabled) for (int i = 0; i < U.nkeys; i++) {
         event_t *k = &U.keys[i]; bool sh = k->mods & MOD_SHIFT, ct = k->mods & MOD_CTRL; int c0 = e->cur; if (!k->key && !k->ch) continue;
@@ -185,17 +186,17 @@ bool ui_field(u32 id, rect_t r, edit_t *e, const char *hint, int fl) {
         else continue;
         if (c0 >= 0 && !sh) e->sel = e->cur;
         k->key = 0; k->ch = 0; U.dirty = true;
-        if (multi && c0 == -1) nl = MIN(text_wrap(f, fs, e->s, in.w - 4, ln, ML), ML);
+        if (multi && c0 == -1) nl = MIN(text_wrap(f, fs, e->s, ww, ln, ML), ML);
     }
     ln[0].len = multi ? ln[0].len : e->len;
     char *shown = e->s, *mask = NULL; if (fl & TF_PASSWORD) { mask = kmalloc(e->len + 1); if (mask) { memset(mask, '*', e->len); mask[e->len] = 0; shown = mask; } }
     clipsave_t c;
-    if (multi) c = ui_scroll_begin(id + 7, &e->sc, r); else c = ui_clip(R(r.x + pad / 2, r.y, r.w - pad, r.h));
+    if (multi) c = ui_scroll_begin(id + 7, &e->sc, r); else c = ui_clip(lk ? R(in.x - 1, r.y, in.w + 3, r.h) : R(r.x + pad / 2, r.y, r.w - pad, r.h));
     int cl = multi ? line_of(ln, nl, e->cur) : 0; float cx = text_w(f, fs, shown + ln[cl].start, MAX(0, MIN(e->cur - ln[cl].start, multi ? 1 << 30 : e->len)));
     static int seen_cur; static u32 seen_id; bool moved = foc && (seen_cur != e->cur || seen_id != id); if (foc) { seen_cur = e->cur; seen_id = id; }
     if (!multi) { if (cx - e->sx > in.w - 4) e->sx = cx - in.w + 4; if (cx - e->sx < 0) e->sx = cx; if (!foc) e->sx = 0; }
     else if (moved) { float y = (float)cl * lh; if (y - e->sc.y > in.h - lh) e->sc.y = y - in.h + lh; if (y < e->sc.y) e->sc.y = y; }
-    float bx = in.x - e->sx; int by = multi ? in.y - (int)e->sc.y : in.y + (in.h - lh) / 2;
+    float bx = in.x - e->sx; int by = multi ? in.y - (int)e->sc.y : in.y + (in.h - lh) / 2; if (lk && lk->align && !multi) { float w = text_w(f, fs, shown, -1); if (w < in.w) bx += lk->align == 1 ? (in.w - w) / 2 : in.w - w; }
     /* pointer: place the caret, drag to select */
     bool scr = multi && e->sc.drag;
     if (U.enabled && U.active == id && (U.pressed || U.down || U.released) && !scr) {
@@ -204,15 +205,15 @@ bool ui_field(u32 id, rect_t r, edit_t *e, const char *hint, int fl) {
         if (U.released && !U.moved) { U.focus = id; U.touch_kb = true; seen_cur = e->cur; seen_id = id; if (U.clicks == 2) { int a = p, b = p; while (a > 0 && e->s[a - 1] > ' ') a--; while (b < e->len && e->s[b] > ' ') b++; e->sel = a; e->cur = b; } }
         U.dirty = true;
     }
-    if (!e->len && hint) text_at(&U.g, f, fs, bx, by + (lh + as - ds) / 2, hint, -1, T.sub);
+    u32 ink = lk ? lk->text : T.text, mark = lk ? lk->sel : T.accent; if (!e->len && hint) { float hx = bx; if (lk && lk->align && !multi) { float w = text_w(f, fs, hint, -1); hx = in.x + (w < in.w ? lk->align == 1 ? (in.w - w) / 2 : in.w - w : 0); } text_at(&U.g, f, fs, hx, by + (lh + as - ds) / 2, hint, -1, lk ? lk->hint : T.sub); }
     int sa = MIN(e->cur, e->sel), sb = MAX(e->cur, e->sel);
     for (int i = 0; i < nl; i++) {
         int y = by + i * lh; if (y > r.y + r.h) break;
         if (y + lh < r.y) continue;
-        if (foc && sa != sb) { int a = MAX(sa, ln[i].start), b = MIN(sb, ln[i].start + ln[i].len); if (a < b) { float x0 = text_w(f, fs, shown + ln[i].start, a - ln[i].start), x1 = text_w(f, fs, shown + ln[i].start, b - ln[i].start); gfx_rect(&U.g, R(bx + x0, y, x1 - x0 + 1, lh), with_a(T.accent, 80)); } }
-        text_at(&U.g, f, fs, bx, y + (lh + as - ds) / 2, shown + ln[i].start, ln[i].len, T.text);
+        if (foc && sa != sb) { int a = MAX(sa, ln[i].start), b = MIN(sb, ln[i].start + ln[i].len); if (a < b) { float x0 = text_w(f, fs, shown + ln[i].start, a - ln[i].start), x1 = text_w(f, fs, shown + ln[i].start, b - ln[i].start); gfx_rect(&U.g, R(bx + x0, y, x1 - x0 + 1, lh), with_a(mark, 80)); } }
+        if (mask) text_dots(&U.g, f, fs, bx, y + (lh + as - ds) / 2, ln[i].len, ink); else text_at(&U.g, f, fs, bx, y + (lh + as - ds) / 2, shown + ln[i].start, ln[i].len, ink);
     }
-    if (foc) { static u32 blink; if (moved) blink = U.now; if (((U.now - blink) / 530) % 2 == 0) gfx_rect(&U.g, R(bx + cx, by + cl * lh + 2, 2, lh - 4), T.accent); }
+    if (foc) { static u32 blink; if (moved) blink = U.now; if (((U.now - blink) / 530) % 2 == 0) gfx_rect(&U.g, lk ? R(bx + cx, by + cl * lh + (lh - as - ds) / 2, 2, as + ds) : R(bx + cx, by + cl * lh + 2, 2, lh - 4), lk ? ink : T.accent); }
     if (multi) ui_scroll_end(&e->sc, r, c, nl * lh + pad + 8); else ui_unclip(c);
     kfree(mask);
     return enter;
