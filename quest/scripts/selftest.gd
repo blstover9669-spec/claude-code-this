@@ -5865,6 +5865,25 @@ func _tied_check() -> Dictionary:
 	res["claims_its_own"] = idn.claim() == raw
 	res["not_tied_nobody"] = idn.id == raw and idn.raw == raw and not r.is_owner and P.owned == PackedStringArray(["cap"]) \
 		and not m.vents.may_enter() and not m.vents.door.visible
+	# (build 111) the two friends get back what they had: these four, once each,
+	# to wear; no role, no vents; and nobody else gets them
+	var had_badge: bool = P.badge
+	P.badge = false
+	r.load_saved()
+	var nobody: bool = not P.badge and P.owned == PackedStringArray(["cap"])
+	Roles.test_friend_id = raw
+	r.load_saved()
+	r.load_saved()
+	m.wardrobe._refresh_cosmetics()
+	res["friends_have_their_things_back"] = nobody and P.badge and P.owned == PackedStringArray(["cap", "og_badge", "candycane", "xmas_badge"]) \
+		and ["og_badge", "candycane", "xmas_badge", "badge"].all(func(it: String) -> bool: return m.wardrobe._available(it) and m.wardrobe._owns(it))
+	res["friends_nothing_else"] = not r.is_owner and r.role_name() == "" and not m.vents.may_enter()
+	m.save_shop()
+	res["friends_things_are_saved"] = bool(m.profile.get_value("shop", "badge", false)) and PackedStringArray(m.profile.get_value("shop", "owned", PackedStringArray())).has("og_badge")
+	res["two_friends"] = Roles.FRIENDS.size() == 2 and Roles.FRIENDS[0] != Roles.FRIENDS[1] and Roles.FRIENDS.all(func(k: String) -> bool: return k.length() == 64 and k.is_valid_hex_number())
+	Roles.test_friend_id = ""
+	P.badge = had_badge
+	P.owned = PackedStringArray(["cap"])
 	# tied: the owner's own ID, everything the owner had
 	Identity.test_tied = {raw: "owner"}
 	idn._use(idn.key)

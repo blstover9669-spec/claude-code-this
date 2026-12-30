@@ -113,6 +113,12 @@ const FIN_ITEMS := ["sharkfin", "gift_box", "role_hat", "nametag"]
 ## (build 106) what the owner had before Patch 2 started everyone over, and
 ## nobody can get any more: the owner's headset has them back
 const OWNER_HAD := ["og_badge", "candycane", "xmas_badge"]
+## (build 111) two friends get back what they had before Patch 2, too: PICKLES
+## and spiritB, by the fingerprints of their new headsets' IDs (the IDs aren't in
+## here). "badge" is the secret one ("???" until you have it).
+const FRIENDS := ["dd51b0021b6f642b86f2620a326e7e65def9d40aa598e1a747a108412f7ee461",
+	"8f1f0a60a8c79fbcfd0f9974405b2d510ed704fe275060df77cdfe0734f9dd96"]
+const FRIENDS_HAD := ["og_badge", "candycane", "xmas_badge", "badge"]
 
 const ROLE_INFO := {
 	"OWNER": {"color": Color("#ffd43b"), "perms": {"test": true, "badge": true, "tag": true, "ban": true}},
@@ -197,6 +203,8 @@ static var _pickles_cache := ""
 static var test_pickles_id := ""
 ## (self-test, build 82) someone else plays FIN
 static var test_fin_id := ""
+## (self-test, build 111) someone else plays one of the two friends
+static var test_friend_id := ""
 ## (self-test) more hashed IDs this update bans
 static var test_update_bans: Array = []
 
@@ -287,6 +295,12 @@ static func is_fin_id(id: String) -> bool:
 	if test_fin_id != "":
 		return id == test_fin_id
 	return id.sha256_text() == FIN_ID_SHA
+
+
+## (build 111) Is this one of the two friends' new headsets? (the ID its stamp
+## makes by itself: it stays the same if it's tied to an older one later)
+static func is_friend(id: String) -> bool:
+	return id != "" and (id == test_friend_id or id.sha256_text() in FRIENDS)
 
 
 ## (V2.8.0, build 73) Is this one of the owner's own headsets (not PICKLES)?
@@ -391,6 +405,14 @@ func load_saved() -> void:
 		if player.face_badge == "owner_badge":
 			player.set_face_badge("")
 		changed = true
+	if is_friend(identity.account()):
+		for it in FRIENDS_HAD:
+			if it == "badge":
+				changed = changed or not player.badge
+				player.badge = true
+			elif not player.owned.has(it):
+				player.owned.append(it)
+				changed = true
 	refresh()
 	# what your role lets you wear (kept in step with the role each start)
 	var p := perms()

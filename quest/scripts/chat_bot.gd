@@ -351,6 +351,9 @@ func _ask(path: String, sending: PackedByteArray, seconds: float) -> Dictionary:
 		var show: Dictionary = w["show"]
 		var r: Dictionary = await _http(http_look, w, str(w["url"]), PackedByteArray() if show.is_empty() else JSON.stringify(show).to_utf8_buffer(), seconds)
 		if not bool(r["ok"]):
+			# (we have the owner's stamp, so it's Cloudflare that doesn't know it yet)
+			if str(r["why"]) == "ONLY FOR THE OWNER" and not show.is_empty():
+				r["why"] = "THE OWNER'S CLOUDFLARE HAS THE OLD CODE"
 			return r
 		if state == OFF:
 			return {"ok": false, "why": "YOU LEFT"}
