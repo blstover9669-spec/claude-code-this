@@ -1576,10 +1576,11 @@ func may_enter() -> bool:
 	return mod_ok() or pickles_ok() or spirit_ok() or fin_ok() or gus_ok()
 
 
-## (build 108) The PC GUS runs on (the owner's): in to the Testing place, to
-## talk to him, rank or not. Nothing else in here is for it.
+## (build 108) The PC GUS runs on (the owner's), and (build 110) whoever the
+## owner lets see him: in to the Testing place, to talk to him, rank or not.
+## Nothing else in here is for them.
 func gus_ok() -> bool:
-	return main != null and main.chatbot != null and main.chatbot.near()
+	return main != null and ((main.chatbot != null and main.chatbot.near()) or roles.gus)
 
 
 ## The NonSaver copy: the mod vents and everything on their boards (the JAR

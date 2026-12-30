@@ -141,8 +141,12 @@ const ROLE_INFO := {
 	# is ever told. It comes on top of whatever role someone has, and opens the
 	# test menus (Ingame console, Budget, Testing).
 	"BETA TESTER": {"color": Color("#63e6be"), "perms": {"test": true, "badge": false, "tag": false, "ban": false}},
+	# (build 110) GUS isn't a role: it lets someone see GUS, the owner's chatbot,
+	# and talk to him (SEE GUS in the role giver, the developer only). On top of
+	# whatever role they have, counts at once, and nobody else is told.
+	"GUS": {"color": Color("#ffe8cc"), "perms": {"test": false, "badge": false, "tag": false, "ban": false}},
 }
-const SECRET_ROLES := ["BETA TESTER"]
+const SECRET_ROLES := ["BETA TESTER", "GUS"]
 ## (V2.9.0) the roles only the developer gives (the Developer menu's roles)
 const DEV_ROLES := ["DEVELOPER", "CO-DEVELOPER", "JUNIOR-DEVELOPER"]
 ## what the developer (the owner's own headset) may do: all the owner's, and
@@ -203,6 +207,8 @@ var player: VRPlayer
 var role := {}
 ## (build 91) you're a BETA TESTER too (nobody else can see it)
 var beta := false
+## (build 110) you may see GUS (the owner let you; the owner does anyway)
+var gus := false
 var is_owner := false
 ## (V2.8.0) the developer: the owner, on the owner's own headset now
 var is_developer := false
@@ -354,7 +360,8 @@ func load_saved() -> void:
 	if is_secret(str(role.get("role", ""))):
 		role = {} # (that one has its own place)
 	var sk = _json(str(prof.get_value("roles", "beta", "")))
-	beta = typeof(sk) == TYPE_DICTIONARY and is_secret(str(check_pass(sk, identity.id).get("role", "")))
+	beta = typeof(sk) == TYPE_DICTIONARY and str(check_pass(sk, identity.id).get("role", "")) == "BETA TESTER"
+	gus = not gus_body(gus_pass()).is_empty()
 	var bk = _json(str(prof.get_value("roles", "ban", "")))
 	ban = bk if typeof(bk) == TYPE_DICTIONARY else {}
 	var cs = _json(str(prof.get_value("roles", "customs", "")))
@@ -674,8 +681,73 @@ func make_revoke(target_id: String) -> Dictionary:
 	return {"r": body, "s": identity.sign(Identity.canon(body))}
 
 
+# --- (build 110) seeing GUS
+
+## The developer lets someone see GUS (or not any more). It looks like a pass,
+## but older games don't know it, so they never lose their role over it.
+func make_gus(target_id: String, on: bool) -> Dictionary:
+	var body := {"v": 1, "id": target_id, "role": "GUS", "at": int(identity.now_unix()), "by": identity.pub_pem}
+	if not on:
+		body["off"] = true
+	return {"p": body, "s": identity.sign(Identity.canon(body))}
+
+
+## A GUS pass, checked: it's yours (also when your ID is tied to an older one
+## since), and the developer stamped it. Its body, or {}.
+func gus_body(pk: Dictionary) -> Dictionary:
+	for id in [identity.id, identity.account()]:
+		var body := check_pass(pk, id)
+		if str(body.get("role", "")) == "GUS":
+			return body
+	return {}
+
+
+## Your saved GUS pass (our Worker wants to see it), or {}.
+func gus_pass() -> Dictionary:
+	var pk = _json(str(main.profile.get_value("roles", "gus", "")))
+	return pk if typeof(pk) == TYPE_DICTIONARY else {}
+
+
+## You may see GUS now, or not any more: at once, and your role stays.
+func _receive_gus(msg: Dictionary) -> String:
+	var body := gus_body(msg)
+	# (an older one again: no)
+	if body.is_empty() or float(body.get("at", 0)) < float(main.profile.get_value("roles", "gus_at", 0)):
+		return ""
+	gus = not bool(body.get("off", false))
+	main.profile.set_value("roles", "gus", JSON.stringify(msg) if gus else "")
+	main.profile.set_value("roles", "gus_at", int(body.get("at", 0)))
+	main.profile.save(main.profile_path)
+	print("GUS: you can see him" if gus else "GUS: not any more")
+	main.ui.toast("You can see GUS now! Go into the VENTS, to the Testing place" if gus else "GUS is gone for you", ROLE_INFO["GUS"]["color"], true, 7.0)
+	if main.get("chatbot") != null:
+		main.chatbot.allowed_changed()
+	return "GUS" if gus else "NO GUS"
+
+
+## Who the developer let see GUS (this headset's list, for the switch).
+func sees_gus(pid: String) -> bool:
+	return pid != "" and pid in _gus_list()
+
+
+func _gus_list() -> Array:
+	var l = _json(str(main.profile.get_value("roles", "gus_given", "")))
+	return l if typeof(l) == TYPE_ARRAY else []
+
+
+func set_sees_gus(pid: String, on: bool) -> void:
+	var l := _gus_list()
+	l.erase(pid)
+	if on:
+		l.append(pid)
+	main.profile.set_value("roles", "gus_given", JSON.stringify(l))
+	main.profile.save(main.profile_path)
+
+
 ## Someone gave you a role (or took yours away): saved, counts next start.
 func receive_role(msg: Dictionary) -> String:
+	if typeof(msg.get("p")) == TYPE_DICTIONARY and str(msg["p"].get("role", "")) == "GUS":
+		return _receive_gus(msg)
 	if msg.has("p"):
 		var body := check_pass(msg, identity.id)
 		if body.is_empty():

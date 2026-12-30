@@ -2,7 +2,9 @@ class_name ChatBot
 extends Node3D
 ## (build 108) GUS, the owner's own chatbot: a mushroom standing in the Testing
 ## place. Only the owner sees him (on the owner's headset, and on the PC he runs
-## on); he isn't sent to anyone else's game.
+## on), and (build 110) whoever the owner lets (SEE GUS in the role giver); he
+## isn't sent to anyone else's game. Everybody has their own talk with him, and
+## he knows your name in the game.
 ##
 ## His brain, ears and voice are on the owner's PC (GUS.cmd). What your
 ## microphone hears while you talk goes there; his PC writes down what you said
@@ -111,9 +113,15 @@ static func here() -> Dictionary:
 	return d if typeof(d) == TYPE_DICTIONARY and str(d.get("token", "")).length() >= 16 else {}
 
 
-## Yours? The owner's own headsets, and the PC he runs on.
+## Yours? The owner's own headsets, the PC he runs on, and whoever the owner
+## lets see him.
 func mine() -> bool:
-	return main.roles.main_owner() or not here().is_empty()
+	return main.roles.main_owner() or main.roles.gus or not here().is_empty()
+
+
+## Your name in the game (he hears it with everything you say).
+func your_name() -> String:
+	return Net.clean_name(player.pname)
 
 
 ## Is this the PC he runs on? (looked up now and then: it's asked every frame)
@@ -134,13 +142,15 @@ func way() -> Dictionary:
 	if not h.is_empty():
 		if not bool(h.get("on", false)):
 			return {"why": str(h.get("why", "")) if str(h.get("why", "")) != "" else "THE PC IS OFF"}
-		return {"url": "http://127.0.0.1:%d" % int(h.get("port", 0)), "headers": ["Authorization: Bearer " + str(h["token"])], "near": true}
+		return {"url": "http://127.0.0.1:%d" % int(h.get("port", 0)), "headers": ["Authorization: Bearer " + str(h["token"]), "X-Name: " + your_name()], "near": true}
 	var pf: PlayFab = main.playfab
 	if pf == null or pf.state != "in":
 		return {"why": "NOT SIGNED IN TO PLAYFAB"}
 	if pf.worker == "":
 		return {"why": "NO WORKER"}
-	return {"url": pf.worker.trim_suffix("/") + "/bot/way", "headers": ["X-Ticket: " + pf.ticket], "near": false}
+	# (not the owner: the Worker wants to see the owner's stamp for it)
+	return {"url": pf.worker.trim_suffix("/") + "/bot/way", "headers": ["X-Ticket: " + pf.ticket], "near": false,
+		"show": {} if main.roles.main_owner() else {"pass": main.roles.gus_pass()}}
 
 
 # ============================================================== in and out
@@ -152,6 +162,14 @@ func enter(room: Node3D) -> void:
 	_build(room)
 	_go(CHECKING)
 	_look_for_him()
+
+
+## (build 110) The owner lets you see him, or not any more, while you're there.
+func allowed_changed() -> void:
+	if state != OFF and not mine():
+		leave()
+	elif state == OFF and mine() and main.test_place != null and main.test_place.inside and main.test_place.room != null:
+		enter(main.test_place.room)
 
 
 ## You left it (the room, and what stood in it, goes away).
@@ -303,7 +321,8 @@ func _there(on: bool, p_why := "") -> void:
 		if state == CHECKING or state == ERROR:
 			_go(READY)
 			if talks == 0:
-				you_label.text = "Talk to GUS!"
+				# (he hears you on the owner's PC: whoever isn't the owner should know)
+				you_label.text = "Talk to GUS!" if main.roles.main_owner() or near() else "Talk to GUS! (What you say goes to his owner's PC)"
 				text_until = clock + 12.0
 	else:
 		_go(ERROR)
@@ -329,7 +348,8 @@ func _ask(path: String, sending: PackedByteArray, seconds: float) -> Dictionary:
 	# --- from afar: first the key for it (and once more when he's silent: maybe
 	# there's a new one)
 	if far.key.is_empty() or (far_silent and Time.get_ticks_msec() - far_at > 20000):
-		var r: Dictionary = await _http(http_look, w, str(w["url"]), PackedByteArray(), seconds)
+		var show: Dictionary = w["show"]
+		var r: Dictionary = await _http(http_look, w, str(w["url"]), PackedByteArray() if show.is_empty() else JSON.stringify(show).to_utf8_buffer(), seconds)
 		if not bool(r["ok"]):
 			return r
 		if state == OFF:
@@ -339,9 +359,9 @@ func _ask(path: String, sending: PackedByteArray, seconds: float) -> Dictionary:
 		if k.size() != 32:
 			return {"ok": false, "why": "CLOUDFLARE HAS THE OLD CODE"}
 		if k != far.key:
-			far.open(main.net.brokers, k)
+			far.open(main.net.brokers, k, str(r["json"].get("to", "")), str(r["json"].get("mark", "")).hex_decode())
 	far.clock = Time.get_ticks_msec() / 1000.0
-	var d := {"t": "hello"} if path == "/hello" else {"t": "talk", "pred": said_from[0], "step": said_from[1]}
+	var d := {"t": "hello", "n": your_name()} if path == "/hello" else {"t": "talk", "pred": said_from[0], "step": said_from[1], "n": your_name()}
 	var a: Dictionary = await far.ask(d, sending, seconds)
 	far_silent = bool(a.get("silent", false))
 	return a
@@ -437,7 +457,7 @@ func _tell_him(what: PackedByteArray) -> void:
 		you_label.text = ""
 		_go(READY)
 		return
-	you_label.text = "You: " + str(d["heard"]).left(200)
+	you_label.text = your_name() + ": " + str(d["heard"]).left(200)
 	say_label.text = str(d["say"]).left(300)
 	sound_rate = clampf(float(d.get("rate", 22050)), 8000.0, 48000.0)
 	louds = Marshalls.base64_to_raw(str(d.get("loud", "")))

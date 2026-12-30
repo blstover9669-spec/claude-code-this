@@ -5,10 +5,11 @@
 # code (MF=folder with miniflare: in Cloudflare's own engine), and the game, which
 # hears someone say "Hey Gus, how are you?".
 #   whole.sh FOLDER_WITH_GUS_PY PYTHON [the game: godot]
-# At the same time with someone else's sign-in, and then with GUS.cmd closed.
+# At the same time a friend the owner lets see him, and someone else; and then
+# with GUS.cmd closed.
 files=$1; py=$2; G="${3:-/opt/qtools/godot}"; t="$(cd "$(dirname "$0")" && pwd)"; d=$(mktemp -d /tmp/guswhole.XXXX); W=9911; P=9912; M=9913
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$d"' EXIT
-OWNER="WN3K7Q9X4RT8ZB3WP6HD"; S="ws://127.0.0.1:$M/mqtt"
+S="ws://127.0.0.1:$M/mqtt"
 printf "listener $M 127.0.0.1\nprotocol websockets\nallow_anonymous true\n" > "$d/m.conf"; mosquitto -c "$d/m.conf" > "$d/m.log" 2>&1 &
 "$py" - "$files" "$d/say.f32" <<'PY' 2>/dev/null &
 import sys, os, numpy as np, sherpa_onnx
@@ -22,11 +23,12 @@ for i in $(seq 1 120); do grep -q "Awake!" "$d/gus.txt" && break; sleep 0.25; do
 echo "/online" >&7; echo "/key" >&7
 for i in $(seq 1 40); do grep -q '"key"' "$d/keep/settings.json" 2>/dev/null && break; sleep 0.1; done
 key=$("$py" -c "import json,sys; print(json.load(open(sys.argv[1]))['key'])" "$d/keep/settings.json")
-node "$t/whole.mjs" $W "$key" "$OWNER" > "$d/worker.txt" 2>&1 &
-game() { XDG_DATA_HOME="$d/h$1" XDG_CONFIG_HOME="$d/h$1" XR_RUNTIME_JSON=/nonexistent timeout 60 "$G" --headless --path "$t/../../quest" -- --selftest --only=guslive --brokers=$S --worker=http://127.0.0.1:$W --ticket=$2 --say="$3" 2>&1 | grep -a "SELFTEST_GUS\|SCRIPT ERROR"; }
+node "$t/whole.mjs" $W "$key" "$d" > "$d/worker.txt" 2>&1 &
+game() { XDG_DATA_HOME="$d/h$1" XDG_CONFIG_HOME="$d/h$1" XR_RUNTIME_JSON=/nonexistent timeout 60 "$G" --headless --path "$t/../../quest" -- --selftest --only=guslive --brokers=$S --worker=http://127.0.0.1:$W --ticket=$2 --say="$3" --name="$4" --guspass="$5" 2>&1 | grep -a "SELFTEST_GUS\|SCRIPT ERROR"; }
 for i in $(seq 1 100); do grep -q "ONLINE!" "$d/gus.txt" && break; sleep 0.25; done
-game 1 OWNERS-TICKET "$d/say.f32" > "$d/g1.txt" & a=$!; game 2 KIDS-TICKET "" > "$d/g2.txt" & b=$!; wait $a $b
+game 1 OWNERS-TICKET "$d/say.f32" SHRMONK > "$d/g1.txt" & a=$!; game 2 KIDS-TICKET "" KIDDY > "$d/g2.txt" & b=$!; game 4 FRIENDS-TICKET "$d/say.f32" PICKLES "$d/pass.json" > "$d/g4.txt" & c=$!; wait $a $b $c
 echo "the owner:      $(cat "$d/g1.txt")"
+echo "a friend who may: $(cat "$d/g4.txt")"
 echo "someone else:   $(cat "$d/g2.txt")"
 echo "/quit" >&7; sleep 1.5
 echo "GUS.cmd closed: $(game 3 OWNERS-TICKET "")"

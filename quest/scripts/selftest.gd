@@ -2892,6 +2892,40 @@ func _roles_check() -> Dictionary:
 	rr0.receive_role(r_own.make_revoke(me_id))
 	rr0.load_saved()
 	res["beta_taken_away"] = not rr0.beta and not rr0.can_test()
+	# (build 110) seeing GUS: on top of the role someone has, which stays; at
+	# once; only from the developer; nobody else is told; and off again
+	rr0.receive_role(r_own.make_pass(me_id, "CONTENT CREATOR"))
+	rr0.receive_role(r_own.make_pass(me_id, "BETA TESTER"))
+	rr0.load_saved()
+	var gp := r_own.make_gus(me_id, true)
+	var got_gus := rr0.receive_role(gp)
+	res["gus_at_once_role_stays"] = got_gus == "GUS" and rr0.gus and rr0.beta and rr0.role_name() == "Content Creator" and rr0.my_pass()["p"]["role"] == "CONTENT CREATOR" \
+		and m.vents.may_enter() and not m.vents.mod_ok() and not rr0.can_vent() and m.chatbot.mine()
+	rr0.gus = false
+	rr0.load_saved()
+	res["gus_next_start_too"] = rr0.gus and rr0.beta and rr0.role_name() == "Content Creator" and rr0.gus_pass() == JSON.parse_string(JSON.stringify(gp))
+	res["gus_nobody_told"] = not JSON.stringify(m.net._me_entry()).to_upper().contains("GUS") and m.playfab.role_key() != "GUS" and Roles.is_real_name("gus")
+	# (another role, or none: GUS stays)
+	rr0.receive_role(r_own.make_pass(me_id, "MODERATOR"))
+	rr0.receive_role(r_own.make_revoke(me_id))
+	rr0.load_saved()
+	res["gus_stays_without_a_role"] = rr0.gus and rr0.role_name() == "" and not rr0.beta and m.vents.may_enter()
+	# (an OWNER the owner made can't, nor a pass for someone else, nor a changed one)
+	var gb := {"v": 1, "id": me_id, "role": "GUS", "at": int(co.now_unix()), "by": co.pub_pem, "proof": co_owner_pass}
+	var g_changed: Dictionary = r_own.make_gus(mod.id, true)
+	g_changed["p"]["id"] = me_id
+	var off := r_own.make_gus(me_id, false)
+	off["p"]["at"] += 1
+	off["s"] = own.sign(Identity.canon(off["p"]))
+	var older := rr0.receive_role({"p": gb, "s": co.sign(Identity.canon(gb))}) + rr0.receive_role(r_own.make_gus(mod.id, true)) + rr0.receive_role(g_changed)
+	res["gus_only_from_the_developer"] = older == "" and rr0.gus
+	res["gus_off_again"] = rr0.receive_role(off) == "NO GUS" and not rr0.gus and rr0.gus_pass().is_empty() and not m.vents.may_enter() and not m.chatbot.mine()
+	# (the old pass once more: no)
+	res["gus_old_pass_no"] = rr0.receive_role(gp) == "" and not rr0.gus
+	rr0.load_saved()
+	res["gus_still_off"] = not rr0.gus
+	m.profile.set_value("roles", "gus", "")
+	m.profile.set_value("roles", "gus_at", 0)
 	m.profile.set_value("roles", "pass", kept_p[0])
 	m.profile.set_value("roles", "beta", kept_p[1])
 	P.owned = was_owned
@@ -3152,6 +3186,33 @@ func _roles_check() -> Dictionary:
 	combo.call(2)
 	res["giver_closes_on_two"] = not rg.open
 	rg.fake = {}
+	# (build 110) SEE GUS: only the developer has the switch; it says ON or OFF
+	var kept_players: Dictionary = m.net.players
+	var kept_dev: bool = m.roles.is_developer
+	m.net.players = {0: {"name": "ME", "pid": m.identity.id}, 3: {"name": "SEEY", "pid": "Q5HW2N8YD3RJ6KP4TZ9C", "color": 2, "role": "MODERATOR"}}
+	var sent_role := []
+	m.net.board_sent.clear()
+	var labels := func() -> Array: return rg.buttons.map(func(x: Dictionary) -> String: return (x["label"] as Label3D).text)
+	m.roles.is_developer = false
+	rg.open_giver()
+	rg.press("M:3")
+	res["gus_switch_not_for_other_owners"] = rg.screen == "more" and labels.call() == ["PLAYER COSMETICS", "GIVE ROLE", "BACK"]
+	m.roles.is_developer = true
+	rg._show("more")
+	var l_off: Array = labels.call()
+	rg.press("GUS")
+	var l_on: Array = labels.call()
+	res["gus_switch_on"] = l_off.has("SEE GUS: OFF") and l_on == ["PLAYER COSMETICS", "GIVE ROLE", "SEE GUS: ON", "BACK"] and m.roles.sees_gus("Q5HW2N8YD3RJ6KP4TZ9C") and rg.screen == "more"
+	# (the buttons don't touch each other)
+	var ys: Array = rg.buttons.map(func(x: Dictionary) -> Vector2: return Vector2(x["y"] + x["h"] / 2.0, x["y"] - x["h"] / 2.0))
+	ys.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x > b.x)
+	res["gus_switch_fits"] = range(1, ys.size()).all(func(i: int) -> bool: return ys[i].x < ys[i - 1].y - 0.01) and ys[-1].y > -RoleGiver.H / 2.0
+	rg.press("GUS")
+	res["gus_switch_off"] = labels.call().has("SEE GUS: OFF") and not m.roles.sees_gus("Q5HW2N8YD3RJ6KP4TZ9C")
+	m.net.players = kept_players
+	m.roles.is_developer = kept_dev
+	m.profile.set_value("roles", "gus_given", "")
+	rg.set_open(false)
 	# on a computer: the same role giver as a flat window
 	var fg: FlatRoleGiver = m.flat_giver
 	rg.flat = true
@@ -5963,7 +6024,7 @@ func _gus_check() -> Dictionary:
 	# (the bit from before you started, what you said, and the quiet after it)
 	# (squeezed: half a byte a sample)
 	res["sends_what_you_said"] = got[0] == "/talk" and absf(got[1] / 8000.0 - (0.48 + 1.0 + 0.52)) < 0.06
-	res["you_read_what_you_said"] = g.you_label.text == "You: Hi, how are you?"
+	res["you_read_what_you_said"] = g.you_label.text == g.your_name() + ": Hi, how are you?" and g.your_name() == Net.clean_name(P.pname)
 	res["and_what_he_says"] = g.state == ChatBot.TALKING and g.say_label.text == "I'm spore-tacular, boss!"
 	res["with_his_voice"] = g.voice.stream is AudioStreamWAV and (g.voice.stream as AudioStreamWAV).mix_rate == 22000 and absf(g.sound_len - 0.5) < 0.01 and g.voice.bus == "Voice"
 	# (his mouth moves with it, and he doesn't hear himself)
@@ -6060,6 +6121,29 @@ func _gus_check() -> Dictionary:
 	res["off_while_you_talk"] = g.state == ChatBot.ERROR and g.sign_why.text == "ERROR: GUS SLEEPS UNTIL SATURDAY"
 	tp.leave()
 	res["gone_with_the_room"] = g.state == ChatBot.OFF and g.body == null and not m.voice.tap.is_valid()
+	# --- (build 110) someone the owner lets see him: in through the vents, no
+	# mod things; the Worker gets the owner's stamp to see; it says who hears you
+	Roles.test_owner_id = "Q5HW2N8YD3RJ6KP4TZ9C"
+	r.refresh()
+	r.role = {}
+	r.gus = true
+	pc["on"] = true
+	(pc["got"] as Array).clear()
+	g.talks = 0
+	m.vents.update(0.0, m.clock)
+	res["a_friend_gets_in"] = m.vents.may_enter() and m.vents.door.visible and not m.vents.mod_ok()
+	tp.enter()
+	var w3: Dictionary = pc["got"][0][2] if not (pc["got"] as Array).is_empty() else {}
+	res["a_friend_sees_him"] = g.state == ChatBot.READY and g.body.visible and (w3.get("show", {}) as Dictionary).has("pass") and g.you_label.text.contains("goes to his owner's PC")
+	# (not any more, while they're in there: gone at once)
+	r.gus = false
+	g.allowed_changed()
+	res["a_friend_not_any_more"] = g.state == ChatBot.OFF and g.body == null
+	r.gus = true
+	g.allowed_changed()
+	res["and_there_again"] = g.state == ChatBot.READY
+	tp.leave()
+	r.gus = false
 	# --- on the PC he runs on: straight to him, whoever you are in the game
 	Roles.test_owner_id = "Q5HW2N8YD3RJ6KP4TZ9C"
 	r.refresh()
@@ -6080,7 +6164,7 @@ func _gus_check() -> Dictionary:
 	(pc["got"] as Array).clear()
 	tp.enter()
 	var w2: Dictionary = pc["got"][0][2] if not (pc["got"] as Array).is_empty() else {}
-	res["same_pc_straight_to_him"] = g.state == ChatBot.READY and str(w2.get("url", "")) == "http://127.0.0.1:8767" and (w2.get("headers", []) as Array) == ["Authorization: Bearer 0123456789abcdef0123"]
+	res["same_pc_straight_to_him"] = g.state == ChatBot.READY and str(w2.get("url", "")) == "http://127.0.0.1:8767" and (w2.get("headers", []) as Array) == ["Authorization: Bearer 0123456789abcdef0123", "X-Name: " + g.your_name()]
 	tp.leave()
 	note.call(false, "GUS SLEEPS UNTIL SATURDAY")
 	tp.enter()
@@ -6229,6 +6313,23 @@ func _gusway_check() -> Dictionary:
 	for i in range(100):
 		w.poll(121.1 + i * 0.1)
 	res["no_servers"] = got.size() == 6 and got[5]["why"] == "THE ROOM SERVERS DON'T ANSWER"
+	# --- (build 110) someone else's way: a key of their own, their mark in front,
+	# to where the owner's go (the numbers are test_pc.py's, too)
+	b[1].connected = true
+	b[1].sent.clear()
+	var mark := "a1b2c3d4e5f60718".hex_decode()
+	var f := ChatWay.new()
+	f.clock = 200.0
+	f.open(b, Marshalls.base64_to_raw("jUc9bZoAORgU7S4Gok7y/6WwV6dewiY6zBWH803rjfU="), "dacadfa9801317caec37250285aa4a24", mark)
+	f.ask({"t": "hello", "n": "SEEY"}, PackedByteArray(), 8.0)
+	var fp: PackedByteArray = b[1].sent[0][1]
+	res["their_own_key"] = b[1].sent[0][0] == "shroomscramble/gus/dacadfa9801317caec37250285aa4a24/q" and fp.slice(0, 8) == mark and fp.size() % 16 == 8 \
+		and pc.open_letter("q", fp.slice(8)).is_empty() and pc.open_letter("q", fp).is_empty() and not f.open_letter("q", fp.slice(8)).is_empty() \
+		and f.topic != pc.topic and b[1].subs.has(f.topic + "/a")
+	f.close()
+	w.close()
+	b[1].connected = false
+	w.open(b, key)
 	ask.call({"t": "hello"}, PackedByteArray(), 8.0)
 	w.close()
 	res["you_go"] = got.size() == 7 and not got[6]["ok"] and b.all(func(x) -> bool: return x.subs.is_empty() and x.message.get_connections().is_empty())
@@ -6245,7 +6346,14 @@ func _guslive_check() -> Dictionary:
 	m.identity.finish()
 	m.ui.my_id = m.identity.id
 	Roles.test_owner_id = m.identity.id
+	if _mp_arg("--name=") != "":
+		P.pname = _mp_arg("--name=")
+	if _mp_arg("--guspass=") != "":
+		# (a friend the owner lets see him: whole.mjs stamped it, the Worker checks it)
+		Roles.test_owner_id = "Q5HW2N8YD3RJ6KP4TZ9C"
+		m.profile.set_value("roles", "gus", FileAccess.get_file_as_string(_mp_arg("--guspass=")))
 	m.roles.refresh()
+	m.roles.gus = _mp_arg("--guspass=") != ""
 	pf.state = "in"
 	pf.worker = _mp_arg("--worker=")
 	pf.ticket = _mp_arg("--ticket=")
@@ -7337,6 +7445,11 @@ func _mp3_host() -> Dictionary:
 	m.rolegiver.target = s
 	m.rolegiver._give("MODERATOR", "", {})
 	_mp2_run(4.0)
+	# (build 110) and let them see GUS, on top of it
+	m.rolegiver.target = s
+	m.rolegiver.press("GUS")
+	res["they_see_gus"] = m.roles.is_developer and m.roles.sees_gus(str(net.players[s].get("pid", "")))
+	_mp2_run(3.0)
 	m.rolegiver.target = s
 	m.rolegiver.typed = "1m"
 	# (build 81) a reason has to be picked
@@ -7395,6 +7508,10 @@ func _mp3_join() -> Dictionary:
 	res["role_counts_next_start"] = m.roles.role.is_empty()
 	m.roles.load_saved()
 	res["next_start_moderator"] = m.roles.role_name() == "MODERATOR" and m.roles.can_test() and not m.roles.can("ban")
+	# (build 110) and lets us see GUS: at once, and we're still a MODERATOR
+	res["got_gus"] = _mp2_run(20.0, func() -> bool: return m.roles.gus)
+	m.roles.load_saved()
+	res["gus_and_still_moderator"] = m.roles.gus and m.roles.role_name() == "MODERATOR" and m.chatbot.mine()
 	# then bans us for a minute: saved, the game "closes", the board turns red
 	res["got_banned"] = _mp2_run(20.0, func() -> bool: return m.roles.ban_left() > 0.0)
 	res["ban_left_s"] = snappedf(m.roles.ban_left(), 1.0)

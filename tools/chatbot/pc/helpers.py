@@ -1,5 +1,5 @@
-"""Things a small AI is bad at, so GUS looks them up: sums, the clock, and which
-days he's awake."""
+"""Things a small AI is bad at, so GUS looks them up: sums, the clock, which days
+he's awake, and who he's talking to."""
 import datetime
 import random
 import re
@@ -56,3 +56,24 @@ def clock(text, now=None):
     if t in ("what day is it", "what day it is", "what day is", "which day is it", "what is today", "what's today", "what's the date", "what is the date", "what date is it", "whats the date"):
         return "It's %s, %s %d! %s" % (now.strftime("%A"), now.strftime("%B"), now.day, "One of my days!" if now.weekday() >= 5 else "You got me up early, boss!")
     return ""
+
+
+def people(text, name, owner, boss):
+    """Who he's talking to, and (for everyone but the owner) whose he is."""
+    t = re.sub(r"[^a-z' ]", "", text.lower().replace("\u2019", "'")).strip()
+    if name and re.search(r"\b(?:what's|what is|whats|say|tell me|guess|remember|you know|you still know) my name\b|\bwhat my name is\b|\bwho am i\b|\byou know (?:who i am|me)$|\bmy name is what\b", t):
+        return random.choice(["You're %s!", "%s! It's right over your head.", "Easy, you're %s! I never forget a cap. Or a name."]) % name
+    if not boss and re.search(r"\bwho (?:made|created|built|programmed|trained|coded|invented|owns) you\b|\bwho(?:'s| is) your (?:owner|boss|creator|maker|developer|dad|mom)\b|\bwho do you belong to\b", t):
+        return random.choice(["%s made me, with some help from an AI named Claude!", "That's %s! With some help from an AI named Claude.", "%s! Best boss a mushroom can have."]) % owner \
+            if owner else "My owner made me, with some help from an AI named Claude!"
+    return ""
+
+
+def call_them(t, name, owner, boss):
+    """GUS says "boss" a lot. That's the owner, now and then by name; everybody
+    else he calls by their name, and his brain isn't on THEIR PC."""
+    it = re.compile(r"(?<!the )(?<!my )(?<!a )(?<!your )(?<!best )\b[Bb]oss\b(?!'s| of | fight| level)")
+    if boss:
+        return it.sub(name, t, count=1) if name and random.random() < 0.5 else t
+    t = it.sub(name or "friend", t)
+    return re.sub(r"\byour (PC|computer)\b", lambda m: "%s %s" % (owner + "'s" if owner else "my owner's", m.group(1)), t)

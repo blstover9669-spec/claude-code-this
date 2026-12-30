@@ -26,7 +26,7 @@ const post = async (path, body) => { const r = await W.fetch(new Request("https:
 const stamp = async () => {
   const k = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const pem = "-----BEGIN PUBLIC KEY-----\n" + Buffer.from(await webcrypto.subtle.exportKey("spki", k.publicKey)).toString("base64").match(/.{1,64}/g).join("\n") + "\n-----END PUBLIC KEY-----\n";
-  return { pem, id: await mod.idOf(pem), pass: async (id, role) => { const p = { v: 1, id, role, at: Math.floor(Date.now() / 1000), by: pem }; return { p, s: Buffer.from(await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", k.privateKey, new TextEncoder().encode(mod.canon(p)))).toString("hex") }; } };
+  return { pem, id: await mod.idOf(pem), sign: async (p) => ({ p, s: Buffer.from(await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", k.privateKey, new TextEncoder().encode(mod.canon(p)))).toString("hex") }), pass: async (id, role) => { const p = { v: 1, id, role, at: Math.floor(Date.now() / 1000), by: pem }; return { p, s: Buffer.from(await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", k.privateKey, new TextEncoder().encode(mod.canon(p)))).toString("hex") }; } };
 };
 const no = [], is = (n, v) => { if (!v) no.push(n); all++; }; let all = 0;
 const me = await stamp(), pic = await stamp(), kid = await stamp(), OWNER = mod.solve(mod.PIECES_NEW), PICKLES = mod.solve(mod.PIECES_PICKLES);
@@ -53,7 +53,7 @@ player = { PlayFabId: "BBBB2222", CustomIdInfo: { CustomId: kid.id }, TitleInfo:
 is("someone else's stamp: no", (await post("/role", { ticket: "t", pass: await kid.pass(kid.id, "OWNER") })).code === 403 && (await post("/players", { ticket: "t" })).code === 403);
 is("asks GitHub only now and then", github === 2);
 const h = await (await W.fetch(new Request("https://w.dev/"), env)).json();
-is("the front page", h.version === "4.3.0" && h.chatbot_key === false && h.key_works === true && !("catalog" in h) && !calls.some((c) => c.includes("Catalog")));
+is("the front page", h.version === "4.4.0" && h.chatbot_key === false && h.key_works === true && !("catalog" in h) && !calls.some((c) => c.includes("Catalog")));
 // --- GUS, the owner's own chatbot
 const bot = async (path, body, headers = {}) => { const r = await W.fetch(new Request("https://w.dev/bot/" + path, { method: "POST", body, headers }), env); return { code: r.status, ...(await r.json()) }; };
 const right = { Authorization: "Bearer gus-right" };
@@ -72,6 +72,20 @@ player = { PlayFabId: "DDDD4444", CustomIdInfo: { CustomId: pic.id }, TitleInfo:
 is("bot: not PICKLES either", (await bot("way", "", { "X-Ticket": "t3" })).error === "ONLY FOR THE OWNER");
 player = { PlayFabId: "CCCC3333", CustomIdInfo: { CustomId: OWNER }, TitleInfo: {} };
 is("bot: not who only knows the ID", (await bot("way", "", { "X-Ticket": "t4" })).code === 403);
+// (4.4.0) whoever the owner lets see him: a key of their own
+const give = async (st, id, more = {}) => st.sign({ v: 1, id, role: "GUS", at: Math.floor(Date.now() / 1000), by: st.pem, ...more });
+const friend = { PlayFabId: "BBBB2222", CustomIdInfo: { CustomId: kid.id }, TitleInfo: {} };
+const wayFor = (pass) => bot("way", JSON.stringify({ pass }), { "X-Ticket": "t5" });
+player = friend;
+const f1 = await wayFor(await give(me, kid.id));
+is("bot: a friend with the owner's stamp gets a key of their own", f1.code === 200 && f1.way && f1.way !== WAY && /^[0-9a-f]{16}$/.test(f1.mark) && f1.to === "7875c0c3cd5681c45521f1d9cb38f18d" && !JSON.stringify(f1).includes(WAY));
+is("bot: the same one again", (await wayFor(await give(me, kid.id))).way === f1.way);
+const no5 = [await give(kid, kid.id), await give(pic, kid.id), await give(me, pic.id), await give(me, kid.id, { off: true }), await give(me, kid.id, { at: 5 }), await me.pass(kid.id, "MODERATOR"), await me.pass(kid.id, "OWNER"), null, {}, { p: [] }, "x"];
+const changed = await give(me, pic.id); changed.p.id = kid.id; no5.push(changed);
+is("bot: no other stamp or pass will do", (await Promise.all(no5.map(wayFor))).every((r) => r.code === 403 && !r.way));
+player = { ...friend, CustomIdInfo: { CustomId: pic.id } };
+const f2 = await wayFor(await give(me, pic.id)), f3 = await wayFor(await give(me, PICKLES));
+is("bot: PICKLES with it, by his old or his new ID", f2.code === 200 && f2.way === f3.way && f2.way !== f1.way && f2.mark !== f1.mark && f2.to === f1.to);
 is("bot: the old game and the old GUS hear that they're old", (await bot("hello", "", { "X-Ticket": "t1" })).error === "THIS NEEDS BUILD 109 AND THE NEW GUS" && (await bot("online", "{}", right)).code === 410 && Object.keys(kept).every((k) => k !== "chatbot"));
 is("no tunnel anywhere in it", !src.includes("trycloudflare"));
 const h2 = await (await W.fetch(new Request("https://w.dev/"), env)).json();

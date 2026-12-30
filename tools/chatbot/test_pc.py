@@ -47,23 +47,40 @@ class Lock:
 VOICE = (np.sin(np.arange(50000) * 0.1) * np.linspace(500, 20000, 50000)).astype("<i2").tobytes()
 
 
+class FakeBrain:
+    parameters = 7
+
+    def __init__(self):
+        self.talk, self.did = [], []
+
+    def forget(self):
+        self.talk = []
+        self.did.append("forget")
+
+    def recall(self, talk):
+        self.talk = list(talk)
+        self.did.append("recall")
+
+
 class FakeHead:
     """Ears, brain and voice that need no files."""
     days = ""
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.brain = type("B", (), {"parameters": 7, "forget": lambda s: None})()
+        self.brain = FakeBrain()
 
     def listen(self, pcm):
         return "Hi, how are you?" if len(pcm) > 100 else ""
 
     thought = 0
 
-    def answer(self, t):
+    def answer(self, t, name="", owner="", boss=True):
         self.thought += 1
         if t == "crash":
             raise ValueError("boom")
+        self.with_them = (name, owner, boss)
+        self.brain.talk += [t, "You said " + t]
         return "You said " + t
 
     def speak(self, t):
@@ -201,8 +218,10 @@ def until(what, seconds=15):
 class Game:
     """The game's end of the way (chat_way.gd), as much as it takes."""
 
-    def __init__(self, key, url):
-        self.box, self.got_them, self.parts = way.Box(way.way_of(key)), [], {}
+    def __init__(self, key, url, mark=b""):
+        w = way.way_of(key)
+        self.to, self.mark = way.Box(w).topic, mark
+        self.box, self.got_them, self.parts = way.Box(way.person_of(w, mark) if mark else w), [], {}
         self.line = way.Line(url, self, "a")
         self.line.start()
 
@@ -222,7 +241,7 @@ class Game:
 
     def ask(self, name, d, sound=b""):
         for p in self.box.close(b"q", name, d, sound):
-            self.line.put(self.box.topic + "/q", p)
+            self.line.put(self.to + "/q", self.mark + p)
 
     def hears(self, name, t, seconds=8, n=1):
         """The n-th letter t about this question: (d, sound), or None."""
@@ -276,11 +295,47 @@ res["the_same_question_twice"] = t2 is not None and t2[0] == t[0] and g.head.tho
 a.ask(b"talk0002", {"t": "talk", "s": "an old one"}, q)
 res["from_before_he_restarted"] = (a.hears(b"talk0002", "old") or [{}])[0].get("s") == s and g.head.thought == 1
 x = Game("gus-somebody-else", way.SERVERS[0])
-x.box.topic = a.box.topic
+x.to = a.to
 x.ask(b"talk0003", {"t": "talk", "s": s}, q)
 a.line.put(a.box.topic + "/q", b"hello?")
 a.ask(b"hello002", {"t": "hello"})
 res["nobody_elses_letters"] = a.hears(b"hello002", "hello") is not None and g.head.thought == 1 and not a.hears(b"talk0003", "said", 0.3)
+# --- two people at once: a key, a name and a talk of their own each
+said.clear()
+m1, m2 = bytes.fromhex("a1b2c3d4e5f60718"), b"\0" * 8
+f1, f2 = Game(k, way.SERVERS[0], m1), Game(k, way.SERVERS[1], m2)
+f1.ask(b"hello011", {"t": "hello", "n": "PICKLES"})
+res["a_friend_finds_him"] = f1.hears(b"hello011", "hello") is not None and until("PICKLES found him!")
+a.ask(b"talk0011", {"t": "talk", "s": s, "n": "SHRMONK"}, q)
+f1.ask(b"talk0011", {"t": "talk", "s": s, "n": "PICKLES"}, q)  # (the same name of the letter: no mix-up)
+r1, r2 = a.hears(b"talk0011", "said"), f1.hears(b"talk0011", "said")
+res["both_get_an_answer"] = r1 is not None and r2 is not None
+res["names_in_the_window"] = until("  SHRMONK: Hi, how are you?") and until("  PICKLES: Hi, how are you?") and not any("  you: " in s for s in said)
+f1.ask(b"talk0012", {"t": "talk", "s": s, "n": "PICKLES"}, q)
+f1.hears(b"talk0012", "said")
+res["knows_who_it_is"] = g.head.with_them == ("Pickles", "Shrmonk", False) and g.keep.get("owner") == "SHRMONK"
+g.head.brain.did.clear()
+a.ask(b"talk0013", {"t": "talk", "s": s, "n": "SHRMONK"}, q)
+a.hears(b"talk0013", "said")
+res["everybody_has_their_own_talk"] = g.head.with_them == ("Shrmonk", "Shrmonk", True) and g.head.brain.did == ["recall"] and len(g.talks) == 2 and len(g.talks[m1][1]) == 4
+f2.ask(b"talk0014", {"t": "talk", "s": s, "n": "_FUN<b>_"}, q)
+f2.hears(b"talk0014", "said")
+res["only_letters_in_a_name"] = g.head.with_them[0] == "Funb" and g.with_who == m2
+# (nobody reads what somebody else says to him, or speaks for them)
+p1 = f1.box.close(b"q", b"talk0015", {"t": "talk", "s": s}, q)[0]
+res["nobody_reads_the_others"] = f2.box.open(b"q", p1) is None and a.box.open(b"q", p1) is None and f1.box.topic != f2.box.topic != a.box.topic and base64.b64encode(way.person_of(bytes([7]) * 32, m1)) == b"jUc9bZoAORgU7S4Gok7y/6WwV6dewiY6zBWH803rjfU="
+n_thought = g.head.thought
+f2.line.put(f2.to + "/q", m2 + p1)
+f2.ask(b"hello012", {"t": "hello"})
+f2.hears(b"hello012", "hello")
+res["nobody_speaks_for_the_others"] = g.head.thought == n_thought
+# --- who's who, in what he says
+from helpers import call_them, people
+res["calls_you_by_your_name"] = call_them("Hey, boss! You're the boss of your PC.", "Pickles", "Shrmonk", False) == "Hey, Pickles! You're the boss of Shrmonk's PC." and call_them("Hi, boss!", "", "", False) == "Hi, friend!" \
+    and {call_them("Hi, boss! OK, boss?", "Shrmonk", "Shrmonk", True) for _ in range(60)} == {"Hi, boss! OK, boss?", "Hi, Shrmonk! OK, boss?"} and call_them("Hi, boss!", "", "", True) == "Hi, boss!"
+res["knows_your_name"] = all("Pickles" in people(t, "Pickles", "Shrmonk", False) for t in ("What's my name?", "Hey Gus, do you know my name?", "Who am I?", "Do you know who I am?", "Do you know me?")) \
+    and all("Shrmonk" in people(t, "Pickles", "Shrmonk", False) for t in ("Who made you?", "Who's your owner?")) and people("Who made you?", "Shrmonk", "Shrmonk", True) == "" \
+    and all(people(t, "Pickles", "Shrmonk", False) == "" for t in ("My name is Fin.", "What's your name?", "Who are you?", "Do you know a joke?", "I know my name is cool."))
 # --- good night: the servers stay, so the sign can say until when he sleeps
 g.command("/offline")
 a.ask(b"hello003", {"t": "hello"})

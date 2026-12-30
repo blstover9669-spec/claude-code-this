@@ -37,13 +37,16 @@
 //                shows it with UNBAN, and back comes when the owner or a
 //                DEVELOPER last pressed UNBAN for them ("unbanned"): a ban
 //                made before that is gone in their game too.
-//   GUS, the owner's own chatbot (4.3.0; the Worker's secret CHATBOT_KEY, which
+//   GUS, the owner's own chatbot (4.4.0; the Worker's secret CHATBOT_KEY, which
 //   GUS.cmd on the owner's PC makes with /key). His PC and the owner's game
 //   write to each other over the servers of the online rooms, locked with a key
 //   made from that one. Nothing that's said comes through here, and there's no
 //   tunnel any more:
 //   POST /bot/way: from the game in the Testing place, with the sign-in ticket
-//                in X-Ticket: for the owner only, the key of the locked letters.
+//                in X-Ticket: for the owner, the key of the locked letters. For
+//                whoever the owner lets see him (4.4.0: {pass}, stamped by the
+//                owner: SEE GUS in the role giver), a key of their own, their
+//                mark, and where their letters go.
 //   POST /bot/check: from GUS.cmd: is it the same key here?
 //
 // 3.0.0 (the game's build 77): every role stamped before ROLES_RESET_AT
@@ -240,7 +243,7 @@ async function health(request, env) {
     const r = await pf(env, "Server/SetTitleData", { Key: "worker_url", Value: new URL(request.url).origin });
     works = r.ok;
   }
-  return json({ worker: "shroom-scramble", version: "4.3.0", key_works: works, game_knows_this_worker: works, chatbot_key: String(env.CHATBOT_KEY || "").trim() !== "" });
+  return json({ worker: "shroom-scramble", version: "4.4.0", key_works: works, game_knows_this_worker: works, chatbot_key: String(env.CHATBOT_KEY || "").trim() !== "" });
 }
 
 // Who's asking (their PlayFab sign-in), or null.
@@ -257,6 +260,7 @@ async function signedIn(env, ticket) {
   return {
     pfid: user.PlayFabId,
     gameId,
+    account: custom,
     name: ti.DisplayName || "",
     first: ti.FirstLogin || ti.Created || user.Created || "",
   };
@@ -468,7 +472,7 @@ const botNo = (error, status) => json({ ok: false, error }, status);
 const botKey = (env) => String(env.CHATBOT_KEY || "").trim();
 
 async function hmac(key, text) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k = await crypto.subtle.importKey("raw", typeof key === "string" ? new TextEncoder().encode(key) : key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(text)));
 }
 
@@ -481,15 +485,32 @@ async function botCheck(request, env) {
   return a.every((x, i) => x === b[i]) ? json({ ok: true }) : botNo("WRONG KEY", 401);
 }
 
+const toB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const toHex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+// (4.4.0) May they see GUS? The pass for it, for one of their IDs, with the
+// developer's own stamp on it.
+async function seesGus(env, pk, ids) {
+  if (!pk || typeof pk.p !== "object" || pk.p === null || Array.isArray(pk.p)) return false;
+  const body = pk.p, by = String(body.by || ""), id = String(body.id || "");
+  if (body.role !== "GUS" || body.off || !id || !ids.includes(id) || !(Number(body.at) >= ROLES_RESET_AT)) return false;
+  return isDeveloper(env, await idOf(by)) && (await verify(by, canon(body), String(pk.s || "")));
+}
+
 async function botWay(request, env) {
   const key = botKey(env);
   if (!key) return botNo("NO KEY IN CLOUDFLARE", 503);
   const ticket = request.headers.get("X-Ticket") || "";
   const who = ticket ? await signedIn(env, ticket) : null;
   if (!who) return botNo("NOT SIGNED IN", 403);
-  if (!isMainOwner(env, who.gameId)) return botNo("ONLY FOR THE OWNER", 403);
   // (not the key itself: only what the letters are locked with)
-  return json({ ok: true, way: btoa(String.fromCharCode(...(await hmac(key, "shroom-scramble gus way 1")))) });
+  const way = await hmac(key, "shroom-scramble gus way 1");
+  if (isMainOwner(env, who.gameId)) return json({ ok: true, way: toB64(way) });
+  const sent = await request.json().catch(() => null);
+  if (!who.account || !(await seesGus(env, sent && sent.pass, [who.gameId, who.account]))) return botNo("ONLY FOR THE OWNER", 403);
+  // (a key of their own: they can't read what anybody else says to him)
+  const mark = toHex((await hmac(way, "who " + who.account)).slice(0, 8));
+  return json({ ok: true, way: toB64(await hmac(way, "person " + mark)), mark, to: toHex(await hmac(way, "topic")).slice(0, 32) });
 }
 
 export default {

@@ -96,16 +96,19 @@ class Brain:
         self.talk = []
         self.read(self.ids("<|im_start|>system\n%s<|im_end|>\n" % SYSTEM))
 
+    def recall(self, talk):
+        """Back into a talk from before: [said, answer, said, answer...]."""
+        self.forget()
+        for i in range(0, len(talk) - 1, 2):
+            self.read(self.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s<|im_end|>\n" % (talk[i], talk[i + 1])))
+            self.talk += talk[i:i + 2]
+
     def answer(self, said, heat=0.55, top=0.85, most=56, fine=None):
         """What GUS says to that. fine(text): may he say it? (a few tries)"""
         ask = self.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n" % said)
         if self.n + len(ask) + most + 8 > MOST - 8 or len(self.talk) > 12:
             # (too much to keep in mind: only the last two things said)
-            keep = self.talk[-4:]
-            self.forget()
-            for i in range(0, len(keep) - 1, 2):
-                self.read(self.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s<|im_end|>\n" % (keep[i], keep[i + 1])))
-                self.talk += keep[i:i + 2]
+            self.recall(self.talk[-4:])
         start = self.n
         first = self.read(ask)
         after = self.n

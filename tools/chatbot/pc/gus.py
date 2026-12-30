@@ -39,10 +39,10 @@ if os.name == "nt":
         os.environ["OPENBLAS_CORETYPE"] = "Haswell"
 import numpy as np  # noqa: E402
 from careful import Words, serious  # noqa: E402
-from helpers import clock, my_days, sums  # noqa: E402
+from helpers import call_them, clock, my_days, people, sums  # noqa: E402
 from way import Way, squeeze, tls, unsqueeze  # noqa: E402
 
-VERSION = "1.3"
+VERSION = "1.4"
 NAME = "GUS"
 WORKER = os.environ.get("GUS_WORKER", "https://shroombans.blstover9669.workers.dev")
 WINDOWS = os.name == "nt"
@@ -221,9 +221,13 @@ class Head:
         x = x / max(0.05, float(np.abs(x).max())) * 0.85
         return int(a.sample_rate * PITCH), (x * 32767).astype("<i2").tobytes()
 
-    def answer(self, text):
+    def answer(self, text, name="", owner="", boss=True):
+        """name: who he's talking to; owner: whose he is; boss: is that the owner?"""
+        return call_them(self.think(text, name, owner, boss), name, owner, boss)
+
+    def think(self, text, name, owner, boss):
         # (serious things aren't left to a small AI, and sums aren't its thing)
-        t = serious(text) or sums(text) or clock(text) or my_days(text, self.days)
+        t = serious(text) or sums(text) or clock(text) or my_days(text, self.days) or people(text, name, owner, boss)
         if t:
             self.brain.talk += [text, t]
             self.brain.read(self.brain.ids("<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s<|im_end|>\n" % (text, t)))
@@ -241,8 +245,9 @@ class Gus:
         self.forced = None  # a day he was woken up (or sent to sleep) by hand
         self.link = "starting"
         self.way = None
-        self.asked = 0.0  # when the game asked for him last, from afar
-        self.last = 0.0
+        self.asked = {}  # who asked for him from afar, and when last
+        self.with_who = b""  # who he's talking to now (their mark; b"" is the owner)
+        self.talks = {}  # and what he said with whom, and when
         self.quit = threading.Event()
         self.kick = threading.Event()
 
@@ -268,40 +273,61 @@ class Gus:
 
     # --- what the game asks for
 
-    def talk(self, pcm=None, text=None):
+    def turn_to(self, who):
+        """His mind is on one person at a time, and he remembers the others. After
+        three minutes it's a new talk."""
+        now, b = time.time(), self.head.brain
+        when, talk = self.talks.get(who, (0.0, []))
+        if now - when > 180:
+            b.forget()
+        elif who != self.with_who:
+            b.recall(talk)
+        self.with_who = who
+
+    def called(self, name):
+        """A name out of the game: only letters and numbers, and no bad words."""
+        name = re.sub(r"[^\w '-]", "", str(name or "")).replace("_", " ").strip()[:20]
+        w = getattr(self.head, "words", None)
+        return name if name and (w is None or w.fine(name)) else ""
+
+    def talk(self, pcm=None, text=None, name="", who=b""):
+        """who: their mark (b"" is the owner)"""
         with self.head.lock:
             now = time.time()
-            if now - self.last > 180:
-                self.head.brain.forget()  # (a new talk)
-            self.last = now
             heard = text if text is not None else self.head.listen(pcm)
             if not heard:
                 return {"heard": "", "say": ""}
-            t = self.head.answer(heard)
+            name = self.called(name)
+            if who == b"" and name and name != self.keep.get("owner"):
+                self.keep.set("owner", name)  # (so the others can ask him whose he is)
+            self.turn_to(who)
+            t = self.head.answer(heard, name.title(), self.keep.get("owner", "").title(), who == b"")
             rate, sound = self.head.speak(t)
-            self.last = time.time()
-        say("  you: " + heard, GRAY)
+            self.talks[who] = (time.time(), list(self.head.brain.talk[-6:]))
+            if len(self.talks) > 40:
+                del self.talks[min(self.talks, key=lambda k: self.talks[k][0])]
+        say("  %s: %s" % (name or "you", heard), GRAY)
         say("  %s: %s" % (NAME, t), PINK)
         return {"heard": heard, "say": t, "rate": rate, "sound": sound, "took": round(time.time() - now, 2)}
 
-    def from_afar(self, d, sound):
-        """What the game asked over the servers -> his answer, the sound squeezed."""
+    def from_afar(self, d, sound, who):
+        """What a game asked over the servers -> his answer, the sound squeezed."""
         up, why = self.awake()
         if not up:
             return {"t": "no", "why": why}, b""
-        a = self.talk(pcm=unsqueeze(sound[:MOST_SOUND // 4], d.get("pred", 0), d.get("step", 0)))
+        a = self.talk(pcm=unsqueeze(sound[:MOST_SOUND // 4], d.get("pred", 0), d.get("step", 0)), name=d.get("n", ""), who=who)
         s = a.pop("sound", b"")
         # (how loud he is, every 40 ms: for his mouth)
         x, n = np.frombuffer(s, "<i2").astype(np.float32) / 32768, int(a.get("rate", 22050) * 0.04)
         loud = [min(255, int(float(np.sqrt(np.mean(x[i:i + n] ** 2))) * 4 * 255)) for i in range(0, len(x), n)]
         return {"t": "said", **a, "loud": base64.b64encode(bytes(loud)).decode()}, squeeze(s)
 
-    def found(self):
-        """The game asked for him."""
+    def found(self, d, who):
+        """A game asked for him."""
         now = time.time()
-        if now - self.asked > 600:
-            say("  Your game found him!", GREEN)
-        self.asked = now
+        if now - self.asked.get(who, 0.0) > 600:
+            say("  %s found him!" % ("Your game" if who == b"" else self.called(d.get("n", "")) or "Somebody"), GREEN)
+        self.asked[who] = now
 
     def allowed(self, header):
         w = (header or "").removeprefix("Bearer ").strip().encode()
@@ -439,7 +465,8 @@ class Gus:
                     if self.path == "/hello":
                         return self.back(200, {"name": NAME, "awake": True, "parameters": g.head.brain.parameters})
                     if self.path == "/talk":
-                        a = g.talk(text=str(json.loads(b or b"{}").get("text", ""))[:300].strip()) if "json" in (self.headers.get("Content-Type") or "") else g.talk(pcm=b)
+                        name = self.headers.get("X-Name") or ""
+                        a = g.talk(text=str(json.loads(b or b"{}").get("text", ""))[:300].strip(), name=name) if "json" in (self.headers.get("Content-Type") or "") else g.talk(pcm=b, name=name)
                         if "sound" in a:
                             a["sound"] = base64.b64encode(a["sound"]).decode()
                         return self.back(200, a)
@@ -531,7 +558,10 @@ class Gus:
             say("  /key  your API key     /online  wake him up     /offline  sleep     /days  his two days     /quit  close")
         else:
             with self.head.lock:
-                t = self.head.answer(w)
+                self.turn_to(b"")
+                me = self.keep.get("owner", "").title()
+                t = self.head.answer(w, me, me)
+                self.talks[b""] = (time.time(), list(self.head.brain.talk[-6:]))
             say("  %s: %s" % (NAME, t), PINK)
         return True
 

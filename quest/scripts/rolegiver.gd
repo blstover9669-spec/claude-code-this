@@ -3,7 +3,9 @@ extends Node3D
 ## The owner's role giver: press X and B together 5 times to open it (twice
 ## more to close it). It floats in front of you:
 ##   - everyone in your room: [color] [MORE] ID NAME
-##   - MORE: PLAYER COSMETICS (what they own) or GIVE ROLE
+##   - MORE: PLAYER COSMETICS (what they own) or GIVE ROLE, and (build 110, the
+##     developer only) SEE GUS: ON or OFF: may they see the owner's chatbot? On
+##     top of their role, which stays as it is
 ##   - GIVE ROLE, "Roles": OWNER, CO-OWNER, MODERATOR, (V2.9.0, the developer
 ##     only) DEVELOPER, CO-DEVELOPER and (build 91) BETA TESTER (nobody sees
 ##     who has that one), Content Creator, CUSTOM ROLE (name
@@ -259,8 +261,12 @@ func _show(s: String) -> void:
 			_btn("CLOSE", "CLOSE", 0, -H / 2.0 + 0.045, 0.2, 0.055, Color("#ff6b6b"))
 		"more":
 			title.text = _target_name()
-			_btn("COS", "PLAYER COSMETICS", 0, 0.08, 0.36, 0.07, Color("#ffd166"))
-			_btn("GIVE", "GIVE ROLE", 0, -0.02, 0.36, 0.07, Color("#7bed9f"))
+			var dev := roles.is_developer
+			_btn("COS", "PLAYER COSMETICS", 0, 0.11 if dev else 0.08, 0.36, 0.07, Color("#ffd166"))
+			_btn("GIVE", "GIVE ROLE", 0, 0.015 if dev else -0.02, 0.36, 0.07, Color("#7bed9f"))
+			if dev:
+				var on := roles.sees_gus(str(net.players.get(target, {}).get("pid", "")))
+				_btn("GUS", "SEE GUS: " + ("ON" if on else "OFF"), 0, -0.08, 0.36, 0.07, Roles.ROLE_INFO["GUS"]["color"] if on else Color("#6c6680"))
 			_btn("BACK", "BACK", 0, -H / 2.0 + 0.045, 0.2, 0.055, Color("#b197fc"))
 		"cos":
 			title.text = _target_name() + "'S COSMETICS"
@@ -384,6 +390,8 @@ func press(id: String) -> void:
 			_show("cos")
 		"GIVE":
 			_show("roles")
+		"GUS":
+			_switch_gus()
 		"CUSTOM":
 			typed = ""
 			perms = {"test": true, "badge": true, "tag": true}
@@ -443,6 +451,26 @@ func _give(r: String, custom_name: String, custom_perms: Dictionary) -> void:
 	print("Role given: " + what)
 	main.ui.toast("Gave %s to %s" % [what, str(p.get("name", "?"))], Color("#7bed9f"), true)
 	_show("list")
+
+
+## (build 110) SEE GUS on or off for them. Their role isn't touched.
+func _switch_gus() -> void:
+	if not roles.is_developer or not net.players.has(target):
+		return
+	var p: Dictionary = net.players[target]
+	var pid := str(p.get("pid", ""))
+	if pid == "":
+		main.ui.toast("Their ID isn't here yet: try again in a moment", Color("#ffa94d"))
+		return
+	if Roles.is_main_owner_id(pid):
+		main.ui.toast("That's you: you see GUS anyway", Color("#ffd166"))
+		return
+	var on := not roles.sees_gus(pid)
+	net.send_direct(target, {"t": "role", "k": roles.make_gus(pid, on)})
+	roles.set_sees_gus(pid, on)
+	print("GUS: %s for %s" % ["on" if on else "off", str(p.get("name", "?"))])
+	main.ui.toast("%s can see GUS now" % str(p.get("name", "?")) if on else "%s can't see GUS any more" % str(p.get("name", "?")), Color("#7bed9f"), true)
+	_show("more")
 
 
 func _ban() -> void:

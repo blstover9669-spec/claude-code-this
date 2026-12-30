@@ -7,6 +7,10 @@ letter is locked (AES-256) and signed (HMAC-SHA256) with keys made from the
 owner's key. Only this PC, the owner's Cloudflare and the owner's own game (which
 gets them from there, signed in) have those.
 
+(1.4) Whoever the owner lets see GUS (SEE GUS in the role giver) gets a key of
+their own from Cloudflare: nobody can read what someone else says to him. In
+front of their letters is their mark, 8 bytes, that says whose key it is.
+
 The game's half of this is quest/scripts/chat_way.gd."""
 import base64
 import collections
@@ -81,6 +85,11 @@ def unsqueeze(b, at=0, i=0):
 def way_of(key):
     """What the game gets of the key (Cloudflare makes the same out of it)."""
     return hmac.new(key.encode(), b"shroom-scramble gus way 1", hashlib.sha256).digest()
+
+
+def person_of(way, mark):
+    """The key of whoever has this mark (Cloudflare makes the same one)."""
+    return hmac.new(way, b"person " + mark.hex().encode(), hashlib.sha256).digest()
 
 
 class Box:
@@ -359,12 +368,14 @@ class Line(threading.Thread):
 
 class Way:
     """All the servers at once, and what's said over them.
-    answer(d, sound) -> (d, sound) thinks of an answer (it may take a while);
-    awake() -> (is he, why not); found(): the game asked for him."""
+    answer(d, sound, mark) -> (d, sound) thinks of an answer (it may take a while);
+    awake() -> (is he, why not); found(d, mark): a game asked for him. mark: who
+    it is (b"" is the owner)."""
 
     def __init__(self, key, answer, awake, found, servers=None):
         self.key, self.answer, self.awake, self.found = key, answer, awake, found
         self.box = Box(way_of(key))
+        self.boxes = collections.OrderedDict()  # everybody else's, by their mark
         self.session = secrets.token_hex(6)
         self.opened = time.time()
         self.lock = threading.Lock()
@@ -381,25 +392,39 @@ class Way:
         for l in self.lines:
             l.stop()
 
-    def note(self, line, name, d):
-        for p in self.box.close(b"a", name, d, kind=NOTE):
-            line.put(self.box.topic + "/a", p)
+    def box_of(self, mark):
+        if not mark:
+            return self.box
+        if mark not in self.boxes:
+            self.boxes[mark] = Box(person_of(way_of(self.key), mark))
+            while len(self.boxes) > 40:
+                self.boxes.popitem(last=False)
+        return self.boxes[mark]
+
+    def note(self, line, who, d):
+        box = self.box_of(who[0])
+        for p in box.close(b"a", who[1], d, kind=NOTE):
+            line.put(box.topic + "/a", p)
 
     def got(self, line, packet):
-        """A part of a letter from the game (or his own, to try the line out)."""
+        """A part of a letter from a game (or his own, to try the line out)."""
+        mark = b""
         o = self.box.open(b"q", packet)
+        if o is None and len(packet) % 16 == 8:
+            mark = packet[:8]
+            o = Box(person_of(way_of(self.key), mark)).open(b"q", packet[8:]) if mark not in self.boxes else self.boxes[mark].open(b"q", packet[8:])
         if o is None or not 0 < o[3] <= MOST_PARTS or o[2] >= o[3]:
             return
         name, _, i, n, b = o
-        now = time.time()
+        who, now = (mark, name), time.time()
         with self.lock:
             for k in [k for k, v in self.coming.items() if now - v[0] > 40]:
                 del self.coming[k]
-            parts = self.coming.setdefault(name, (now, {}))[1]
+            parts = self.coming.setdefault(who, (now, {}))[1]
             parts[i] = b
             if any(k not in parts for k in range(n)):
                 return
-            del self.coming[name]
+            del self.coming[who]
             whole = b"".join(parts[k] for k in range(n))
         try:
             d, sound = unpack(whole)
@@ -412,36 +437,36 @@ class Way:
                 line.why = ""
         elif t == "hello":
             up, why = self.awake()
-            self.note(line, name, {"t": "hello", "on": up, "why": why, "s": self.session})
-            self.found()
+            self.note(line, who, {"t": "hello", "on": up, "why": why, "s": self.session})
+            self.found(d, mark)
         elif t == "talk":
             if d.get("s") != self.session:
                 # (he was started again since: the game asks with the new one)
-                return self.note(line, name, {"t": "old", "s": self.session})
+                return self.note(line, who, {"t": "old", "s": self.session})
             with self.lock:
-                had, new = self.done.get(name), name not in self.done and name not in self.busy
+                had, new = self.done.get(who), who not in self.done and who not in self.busy
                 if not had:
-                    self.busy[name] = line  # (the answer goes where it was asked last)
-            self.note(line, name, {"t": "got"})
+                    self.busy[who] = line  # (the answer goes where it was asked last)
+            self.note(line, who, {"t": "got"})
             if had:
-                self.tell(line, had)
+                self.tell(line, mark, had)
             elif new:
-                threading.Thread(target=self.think, args=(name, d, sound), daemon=True).start()
+                threading.Thread(target=self.think, args=(who, d, sound), daemon=True).start()
 
-    def think(self, name, d, sound):
+    def think(self, who, d, sound):
         try:
-            a, s = self.answer(d, sound)
+            a, s = self.answer(d, sound, who[0])
         except Exception as e:  # (he stays up, whatever it was)
             a, s = {"t": "no", "why": "GUS GOT CONFUSED", "oops": str(e)[:100]}, b""
-        parts = self.box.close(b"a", name, a, s)
+        parts = self.box_of(who[0]).close(b"a", who[1], a, s)
         with self.lock:
-            line = self.busy.pop(name)
-            self.done[name] = parts
-            while len(self.done) > 6:
+            line = self.busy.pop(who)
+            self.done[who] = parts
+            while len(self.done) > 12:
                 self.done.popitem(last=False)
         good = self.good()
-        self.tell(line if line in good or not good else good[0], parts)
+        self.tell(line if line in good or not good else good[0], who[0], parts)
 
-    def tell(self, line, parts):
+    def tell(self, line, mark, parts):
         for p in parts:
-            line.put(self.box.topic + "/a", p)
+            line.put(self.box_of(mark).topic + "/a", p)

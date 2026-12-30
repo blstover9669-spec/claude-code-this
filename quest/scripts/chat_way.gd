@@ -6,7 +6,10 @@ extends RefCounted
 ##
 ## Anybody can use those servers, so every letter is locked (AES-256) and signed
 ## (HMAC-SHA256) with keys made from the owner's key. Our Worker tells it only to
-## the owner's own game. The PC's half of this is tools/chatbot/pc/way.py.
+## the owner's own game. (Build 110) Whoever the owner lets see GUS gets a key of
+## their own there: nobody can read what someone else says to him. Their mark
+## goes in front of their letters, so his PC knows whose key it is.
+## The PC's half of this is tools/chatbot/pc/way.py.
 ##
 ## A question goes to the server he answered on first; when nobody says "got it",
 ## to the next one. The same question twice is no problem: he knows its name.
@@ -34,6 +37,9 @@ const LINE_FULL := 24000
 var brokers: Array = []
 var key := PackedByteArray()
 var topic := ""
+## where the questions go (the owner's: the same place), and whose they are
+var to := ""
+var mark := PackedByteArray()
 var lock_key := PackedByteArray()
 var sign_key := PackedByteArray()
 ## which start of his program this is (he tells): letters from before don't count
@@ -104,9 +110,11 @@ func open_letter(side: String, b: PackedByteArray) -> Array:
 
 # ================================================================ on the servers
 
-func open(p_brokers: Array, way: PackedByteArray) -> void:
+func open(p_brokers: Array, way: PackedByteArray, p_to := "", p_mark := PackedByteArray()) -> void:
 	close()
 	set_key(way)
+	to = topic if p_to == "" else PREFIX + p_to
+	mark = p_mark
 	brokers = p_brokers
 	best = -1
 	session = ""
@@ -193,7 +201,7 @@ func _pump() -> void:
 		elif c.ws != null and c.ws.get_current_outbound_buffered_amount() > LINE_FULL:
 			k += 1
 		else:
-			c.publish(topic + "/q", out[k][1])
+			c.publish(to + "/q", mark + out[k][1])
 			out.remove_at(k)
 
 
