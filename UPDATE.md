@@ -1,11 +1,15 @@
-# Shroom Scramble: get PATCH 2
+# Shroom Scramble: update your game
 
-**Forget what the red screen says about not uninstalling. This one time, you have to.**
+1. **[Tap here to download the newest version](https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk)**
+2. **Open the file you downloaded and install it.**
 
-1. **[Tap here to download PATCH 2](https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk)**
-2. **Uninstall your old Shroom Scramble.**
-3. **Open the file you downloaded and install it.**
+**Is there LANGUAGE in your SETTINGS? Then don't uninstall your game**: your ID is in it, and it can't come back.
 
-Is there already LANGUAGE in your SETTINGS? Then you have Patch 2: skip step 2.
+## It doesn't install?
+
+Then your game is from before Patch 2 (there's no LANGUAGE in SETTINGS). Only this one time:
+
+1. Uninstall the old Shroom Scramble.
+2. Open the file you downloaded again and install it.
 
 Everyone starts over in Patch 2, so your old Shrooms and hats are gone either way.

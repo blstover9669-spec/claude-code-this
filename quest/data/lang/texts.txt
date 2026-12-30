@@ -3396,6 +3396,11 @@ Se acabaron los nombres sin sentido
 Больше никакой абракадабры в именах
 でたらめな なまえは もう つかえない
 
+No more bad words in names
+Se acabaron las palabrotas en los nombres
+Больше никаких плохих слов в именах
+なまえに わるい ことばは もう つかえない
+
 New game icon and start picture
 Nuevo icono y nueva imagen de inicio
 Новая иконка и новая заставка

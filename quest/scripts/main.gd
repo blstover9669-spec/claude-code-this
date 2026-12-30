@@ -2542,7 +2542,7 @@ func _setup_shot() -> void:
 				if shot_view == "flat_roles":
 					rolegiver.target = 1
 					rolegiver._show("roles")
-		"rolegiver", "roles_screen", "ban_screen":
+		"rolegiver", "roles_screen", "ban_screen", "giver_more":
 			# the owner's role giver with two players in the room
 			net.brokers.clear()
 			_fake_room()
@@ -2572,6 +2572,12 @@ func _setup_shot() -> void:
 						if shot_view == "roles_screen":
 							rolegiver.target = 1
 							rolegiver._show("roles")
+						elif shot_view == "giver_more":
+							# (build 110: the developer's, with SEE GUS)
+							roles.is_developer = true
+							rolegiver.target = 1
+							roles.set_sees_gus(str(net.players[1].get("pid", "")), true)
+							rolegiver._show("more")
 		"banbuttons":
 			# the scoreboard: MUTE and the red BAN button on other players' rows
 			# (owner's view)
@@ -2818,6 +2824,7 @@ func _setup_shot() -> void:
 				return {"code": 200, "json": {"heard": "Hi, how are you?", "say": "I'm spore-tacular, boss! How are you?"} if path == "/talk" else {}}
 			test_place._build()
 			test_place.inside = true
+			player.pname = "SHRMONK"
 			var gc := TestPlace.AT + Vector3(-1.5, 1.35, 2.5)
 			player.head = gc
 			_look(gc, TestPlace.AT + ChatBot.SPOT + Vector3(0, 1.12, 0))

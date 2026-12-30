@@ -266,7 +266,7 @@ func _show(s: String) -> void:
 			_btn("GIVE", "GIVE ROLE", 0, 0.015 if dev else -0.02, 0.36, 0.07, Color("#7bed9f"))
 			if dev:
 				var on := roles.sees_gus(str(net.players.get(target, {}).get("pid", "")))
-				_btn("GUS", "SEE GUS: " + ("ON" if on else "OFF"), 0, -0.08, 0.36, 0.07, Roles.ROLE_INFO["GUS"]["color"] if on else Color("#6c6680"))
+				_btn("GUS", "SEE GUS: " + ("ON" if on else "OFF"), 0, -0.08, 0.36, 0.07, Color("#74c0fc") if on else Color("#6c6680"))
 			_btn("BACK", "BACK", 0, -H / 2.0 + 0.045, 0.2, 0.055, Color("#b197fc"))
 		"cos":
 			title.text = _target_name() + "'S COSMETICS"
