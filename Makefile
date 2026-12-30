@@ -5,7 +5,7 @@ ISO     := dist/SansasOS.iso
 CFLAGS  := -m32 -march=pentium4 -msse2 -mfpmath=sse -mno-sse3 -O2 -g -std=gnu11 -ffreestanding -fno-builtin-printf \
            -fno-stack-protector -fno-pic -fno-pie -fno-strict-aliasing -fno-asynchronous-unwind-tables -fwrapv \
            -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
-           -Wno-misleading-indentation -Wno-sign-compare -Wno-unused-function -nostdlib
+           -Werror=incompatible-pointer-types -Werror=int-conversion -Werror=implicit-function-declaration -Werror=stringop-overflow -Wno-misleading-indentation -Wno-sign-compare -Wno-unused-function -nostdlib
 SRC     := $(sort $(wildcard kernel/*/*.c))
 TP      := $(sort $(wildcard third_party/bearssl/src/*.c third_party/bearssl/src/*/*.c)) third_party/sqlite/sqlite3.c third_party/audio/dr_mp3.c third_party/audio/stb_vorbis.c \
            $(addprefix third_party/quickjs/,quickjs.c cutils.c dtoa.c libregexp.c libunicode.c)

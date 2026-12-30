@@ -1,7 +1,12 @@
 /* HTML reader: builds the same tree as other browsers, also from broken pages. */
 #include "web.h"
 #include "entities.h"
-void *aalloc(arena_t *a, u32 n) { n = ALIGN_UP(n, 8u); if (!a->b || a->b->used + n > a->b->cap) { u32 c = MAX(n, 65536u); struct ablk *b = kmalloc(sizeof *b + c); if (!b) return NULL; b->next = a->b; b->used = 0; b->cap = c; a->b = b; a->total += c; } void *p = (u8 *)(a->b + 1) + a->b->used; a->b->used += n; memset(p, 0, n); return p; }
+#ifdef __SANITIZE_ADDRESS__
+#define ABLK 1u                                                                            /* every piece on its own: mistakes show */
+#else
+#define ABLK 65536u
+#endif
+void *aalloc(arena_t *a, u32 n) { if (ABLK > 1) n = ALIGN_UP(n, 8u); if (!a->b || a->b->used + n > a->b->cap) { u32 c = MAX(n, ABLK); struct ablk *b = kmalloc(sizeof *b + c); if (!b) return NULL; b->next = a->b; b->used = 0; b->cap = c; a->b = b; a->total += c; } void *p = (u8 *)(a->b + 1) + a->b->used; a->b->used += n; memset(p, 0, n); return p; }
 char *astrn(arena_t *a, const char *s, int n) { char *p = aalloc(a, (u32)n + 1); if (p) { memcpy(p, s, n); p[n] = 0; } return p; }
 void afree(arena_t *a) { for (struct afld *f = a->f; f; f = f->next) if (f->e) { edit_free(f->e); kfree(f->e); } a->f = NULL; while (a->b) { struct ablk *n = a->b->next; kfree(a->b); a->b = n; } a->total = 0; }
 static const char *const NM[TG_COUNT] = { "#text", "",
