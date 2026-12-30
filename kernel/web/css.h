@@ -20,7 +20,7 @@ PROPS
 #undef X
 PR_VAR };
 typedef struct decl { struct decl *next; const char *v, *var; u32 h; u8 id; bool imp, has; } decl_t;                                                      /* has: contains var() */
-typedef struct cmp { const char *tag, *id, *cls[8]; struct { const char *n, *v; char op; bool fold; } at[4]; const sel_t *no[3], *any[3], *has[2]; u32 ps; int spec; u8 ncls, nat, nno, nany, nhas, pe; char comb; short na, nb, ma, mb; const char *lang; } cmp_t;      /* comb: how it hangs on the part to its left; pe: 1 ::before, 2 ::after, 3 other, 4 ::placeholder, 5 6 parts of controls */
+typedef struct cmp { const char *tag, *id, *cls[8]; struct { const char *n, *v; char op; bool fold; } at[4]; const sel_t *no[3], *any[3], *has[2]; u32 ps; int spec; u8 ncls, nat, nno, nany, nhas, pe; bool fold; char comb; short na, nb, ma, mb; const char *lang; } cmp_t;      /* comb: how it hangs on the part to its left; pe: 1 ::before, 2 ::after, 3 other, 4 ::placeholder, 5 6 parts of controls */
 struct sel { sel_t *next; cmp_t *c; int nc, spec; };
 struct rule { rule_t *next; cmp_t *c; int nc, spec, order; u8 layer; decl_t *d; const char *key; const dom_t *scope; };      /* scope: the shadow tree it belongs to */
 struct keyframes { keyframes_t *next; const char *name; int n; struct { float at; decl_t *d; } f[24]; };
