@@ -203,8 +203,8 @@ static var _pickles_cache := ""
 static var test_pickles_id := ""
 ## (self-test, build 82) someone else plays FIN
 static var test_fin_id := ""
-## (self-test, build 111) someone else plays one of the two friends
-static var test_friend_id := ""
+## (self-test, build 111) others play the two friends: [PICKLES, spiritB]
+static var test_friends := ["", ""]
 ## (self-test) more hashed IDs this update bans
 static var test_update_bans: Array = []
 
@@ -300,7 +300,21 @@ static func is_fin_id(id: String) -> bool:
 ## (build 111) Is this one of the two friends' new headsets? (the ID its stamp
 ## makes by itself: it stays the same if it's tied to an older one later)
 static func is_friend(id: String) -> bool:
-	return id != "" and (id == test_friend_id or id.sha256_text() in FRIENDS)
+	return friend(id) >= 0
+
+
+## Which one: 0 is PICKLES, 1 is spiritB (-1: nobody of them).
+static func friend(id: String) -> int:
+	if id == "":
+		return -1
+	var k := test_friends.find(id)
+	return k if k >= 0 else FRIENDS.find(id.sha256_text())
+
+
+## (build 111) PICKLES' in-game ID, his old headset's or his new one's: for his
+## own things (the jar, the 64 CONTROLLER). An owner is only who has the old one.
+static func is_pickles_id(id: String) -> bool:
+	return id != "" and (id == pickles_id() or friend(id) == 0)
 
 
 ## (V2.8.0, build 73) Is this one of the owner's own headsets (not PICKLES)?

@@ -1491,7 +1491,7 @@ func _press_signed_in(id: String) -> void:
 ## Pickles' own game: its in-game ID is his (V2.8.0, build 73), or its
 ## PlayFab ID (known once it's signed in) is.
 func is_pickles() -> bool:
-	if main.identity != null and main.identity.id != "" and main.identity.id == Roles.pickles_id():
+	if main.identity != null and (Roles.is_pickles_id(main.identity.id) or Roles.is_pickles_id(main.identity.account())):
 		return true
 	var pf: String = main.playfab.playfab_id if main.playfab else ""
 	return pf != "" and pf.sha256_text() == pickles_pf
@@ -1509,7 +1509,8 @@ func is_spirit() -> bool:
 ## Is that someone's checked in-game ID spiritB's? (The host checks everyone's
 ## ID when they join, so nobody else can say it's them.)
 func is_spirit_pid(pid: String) -> bool:
-	return pid != "" and pid.sha256_text() == spirit_id
+	# (build 111: or their new headset's, since Patch 2)
+	return pid != "" and (pid.sha256_text() == spirit_id or Roles.friend(pid) == 1)
 
 
 ## spiritB's bananas (the SPECIAL BOARD): the owner (your own headsets, not

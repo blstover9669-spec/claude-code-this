@@ -814,14 +814,14 @@ func _apply_profile(p: Dictionary, ev: Dictionary) -> void:
 	var it := str(ev.get("item", p.get("item", "")))
 	# (Pickles' jar: the owner, and Pickles' game, which says it's theirs;
 	# spiritB's bananas the same: the owner, and spiritB's game)
-	p["pickles"] = bool(ev.get("pk", p.get("pickles", false))) or (pid != "" and pid == Roles.pickles_id())
+	p["pickles"] = bool(ev.get("pk", p.get("pickles", false))) or Roles.is_pickles_id(pid)
 	p["spirit"] = bool(ev.get("sb", p.get("spirit", false))) or (main.vents != null and main.vents.is_spirit_pid(pid))
 	# (the owner's own headsets get both; DEVELOPERs neither)
 	var jar: bool = it == Vents.PICKLES and (mine or bool(p["pickles"]))
 	var banana: bool = Vents.BANANAS.has(it) and (mine or bool(p["spirit"]))
 	# (build 84) the 64 CONTROLLER: only Pickles' own ID and the owner's (their
 	# IDs were checked when they came in: nobody else can say it's theirs)
-	var pad: bool = it == Pad64.ITEM and pid != "" and (pid == Roles.pickles_id() or Roles.is_main_owner_id(pid))
+	var pad: bool = it == Pad64.ITEM and pid != "" and (Roles.is_pickles_id(pid) or Roles.is_main_owner_id(pid))
 	p["item"] = it if (may and Vents.ITEMS.has(it)) or jar or banana or pad else ""
 	# (the OWNER rank's KICKABLE switch: kicks and flings get them too)
 	p["kickable"] = bool(ev.get("kickable", p.get("kickable", false)))

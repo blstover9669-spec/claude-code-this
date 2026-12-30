@@ -2364,6 +2364,13 @@ func _setup_shot() -> void:
 					player.set_tags("MODERATOR", Roles.ROLE_INFO["MODERATOR"]["color"], identity.id)
 					ui.my_id = identity.id # (so the start-up check doesn't reset the shot)
 					wardrobe.tab = "BADGES" if shot_view == "badges_tab" else "NAMETAGS"
+					if "--friend" in args:
+						# (build 111) what the two friends get back: three badges here
+						player.pname = "PICKLE"
+						player.owned = PackedStringArray(Roles.FRIENDS_HAD)
+						player.badge = true
+						player.set_hat("candycane")
+						player.set_face_badge("og_badge")
 				if "--fin" in args:
 					# (build 82) FIN's wardrobe: only his own things
 					_shot_fin()
