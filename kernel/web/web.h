@@ -65,8 +65,8 @@ bool css_size(const char **p, const style_t *s, float vw, float vh, float root, 
 wimg_t *css_picture(const char *url);                                                      /* page.c: the picture behind an address in a style; NULL outside of a page */
 void css_ended(dom_t *d, int kind, const char *name, float secs);                          /* page.c: a transition (0, 3 = begun) or an animation (1, 2 = one more round, 4 = begun) is over */
 
-dom_t *html_parse(arena_t *a, const char *s, int len);
-dom_t *html_fragment(arena_t *a, const char *s, int len);                                 /* a piece of HTML: its nodes are the children of the result */
+dom_t *html_parse(arena_t *a, const char *s, int len, bool noscript);                     /* the <html> element; its parent is the document: text its doctype, state 1 when that is missing or very old ("quirks"); noscript: scripts are off */
+dom_t *html_fragment(arena_t *a, const char *s, int len, const dom_t *ctx);               /* a piece of HTML that is going into ctx: its nodes are the children of the result */
 void html_out(const dom_t *d, bool outer, str_t *o);                                      /* the other way round */
 dom_t *dom_new(arena_t *a, const char *name); dom_t *dom_leaf(arena_t *a, int tag, const char *s, int n);      /* an element; a text or comment */
 void dom_insert(dom_t *p, dom_t *n, dom_t *before); void dom_remove(dom_t *n); void dom_unstyle(dom_t *d);            /* a fragment is inserted as its children */
