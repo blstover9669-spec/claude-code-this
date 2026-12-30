@@ -2371,6 +2371,8 @@ func _setup_shot() -> void:
 						player.badge = true
 						player.set_hat("candycane")
 						player.set_face_badge("og_badge")
+						player.nametag_on = false
+						player.set_tags("", Color.WHITE, identity.id)
 				if "--fin" in args:
 					# (build 82) FIN's wardrobe: only his own things
 					_shot_fin()
