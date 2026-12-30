@@ -3,6 +3,8 @@
 servers.py DIR : makes a certificate authority in DIR and serves DIR/www until killed.
 A folder in DIR/www with a dot in its name plays the site of that name (tests/web/sites has some made-up ones)."""
 import gzip, html, http.server, os, socket, ssl, subprocess, sys, threading, time
+try: import brotli
+except ImportError: brotli = None
 from urllib.parse import parse_qs, urlparse
 D = sys.argv[1]; os.makedirs(D + "/www", exist_ok=True); os.chdir(D)
 def sh(c): subprocess.run(c, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -23,6 +25,7 @@ def starts(n):
     i = 0
     while i < len(n): yield i; i += n[i] + 1
 class H(http.server.BaseHTTPRequestHandler):
+    def setup(s): super().setup(); print("new connection", s.server.server_address[1], flush=True)
     protocol_version = "HTTP/1.1"
     def send(s, code, body=b"", **h):
         s.send_response(code)
@@ -30,7 +33,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if "Transfer_Encoding" not in h: s.send_header("Content-Length", str(len(body)))
         s.end_headers()
         if "Transfer_Encoding" in h: body = b"".join(b"%x\r\n%s\r\n" % (len(body[i:i + 7001]), body[i:i + 7001]) for i in range(0, len(body), 7001)) + b"0\r\n\r\n"
-        s.wfile.write(body); s.close_connection = True
+        s.wfile.write(body); s.done = getattr(s, "done", 0) + 1; s.close_connection = s.done >= 7                      # goes away without a word after a while, as real servers do
     def do_GET(s):
         p = s.path.split("?")[0]; T = "text/html; charset=utf-8"
         host = (s.headers.get("Host") or "").split(":")[0]; q = parse_qs(urlparse(s.path).query).get("q", [""])[0]
@@ -38,6 +41,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/redir": return s.send(302, Location="/hello?from=redirect", Set_Cookie="taste=good; Path=/")
         if p == "/hello": return s.send(200, ("<title>Hello</title><h1>Hello phone</h1><p>path %s</p><p>cookie %s</p><p>agent %s</p>" % (s.path, s.headers.get("Cookie"), s.headers.get("User-Agent"))).encode(), Content_Type=T)
         if p == "/gzip": return s.send(200, gzip.compress(b"<h1>Packed</h1>" + b"<p>line</p>" * 3000), Content_Type=T, Content_Encoding="gzip", Transfer_Encoding="chunked")
+        if p == "/br": return s.send(200, brotli.compress(b"<h1>Packed with br</h1>" + b"<p>line</p>" * 3000), Content_Type=T, Content_Encoding="br")
         if p == "/slow": time.sleep(20); return s.send(200, b"late")
         f = "www/" + host + p if host in PLAY and host != "www.google.com" else "www" + p
         if os.path.isdir(f): f = f.rstrip("/") + "/index.html"
