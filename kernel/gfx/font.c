@@ -1,52 +1,48 @@
 /* TrueType: cmap, metrics, outlines and a cache of rendered glyphs. */
-#include "gfx.h"
+#include "font.h"
 
-struct font { const u8 *d; u32 len, glyf, loca, hmtx, cmap; int upem, nhm, nglyph, asc, desc, gap; bool longloca, fmt12, ital; int id; float avg, wide, xh; };
 font_t *F_REG, *F_BOLD, *F_MONO;
 static mutex_t lock;
 
-static u32 u16be(const u8 *p) { return p[0] << 8 | p[1]; }
-static int s16be(const u8 *p) { return (i16)(p[0] << 8 | p[1]); }
-static u32 u32be(const u8 *p) { return (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
 font_t *font_load(const u8 *d, u32 len) {
-    static int ids; u32 tab[8] = {0}; static const char *const tags[] = { "head", "hhea", "maxp", "hmtx", "loca", "glyf", "cmap" };
+    static int ids; u32 tab[8] = {0}, sz[8] = {0}; static const char *const tags[] = { "head", "hhea", "maxp", "hmtx", "cmap", "loca", "glyf", "CFF " };
     if (len < 12) return NULL;
     u32 base = 0; if (!memcmp(d, "ttcf", 4)) base = u32be(d + 12);
-    if (base + 12 > len) return NULL;
+    if (base > len || base + 12 > len) return NULL;
     int n = (int)u16be(d + base + 4); u32 os2 = 0;
-    for (int i = 0; i < n; i++) { const u8 *r = d + base + 12 + 16 * i; if (r + 16 > d + len) return NULL; for (int k = 0; k < 7; k++) if (!memcmp(r, tags[k], 4) && u32be(r + 8) + u32be(r + 12) <= len) tab[k] = u32be(r + 8); if (!memcmp(r, "OS/2", 4) && u32be(r + 12) >= 78 && u32be(r + 8) + u32be(r + 12) <= len) os2 = u32be(r + 8) | (u32)(u32be(r + 12) >= 88) << 31; }
-    for (int k = 0; k < 7; k++) if (!tab[k]) return NULL;
+    for (int i = 0; i < n; i++) { u32 at = base + 12 + 16 * (u32)i; if (at + 16 > len) return NULL; const u8 *r = d + at; u32 o = u32be(r + 8), l = u32be(r + 12); if (o > len || l > len - o) continue; for (int k = 0; k < 8; k++) if (!memcmp(r, tags[k], 4)) { tab[k] = o; sz[k] = l; } if (!memcmp(r, "OS/2", 4) && l >= 78) os2 = o | (l >= 88 ? 0x80000000u : 0); }
+    if (sz[0] < 54 || sz[1] < 36 || sz[2] < 6 || !sz[3] || sz[4] < 4) return NULL; bool tt = tab[5] && tab[6]; if (!tt && !tab[7]) return NULL;
     font_t *f = kzalloc(sizeof *f); if (!f) return NULL;
     f->d = d; f->len = len; f->id = ++ids; f->upem = (int)u16be(d + tab[0] + 18); f->longloca = u16be(d + tab[0] + 50);
-    f->asc = s16be(d + tab[1] + 4); f->desc = s16be(d + tab[1] + 6); f->gap = s16be(d + tab[1] + 8); f->nhm = (int)u16be(d + tab[1] + 34); f->nglyph = (int)u16be(d + tab[2] + 4);
-    float up = f->upem ? (float)f->upem : 1; f->avg = .5f; f->xh = .5f; f->wide = (s16be(d + tab[0] + 40) - s16be(d + tab[0] + 36)) / up; if (os2) { u32 o = os2 & 0x7FFFFFFF; f->avg = s16be(d + o + 2) / up; if (os2 >> 31 && u16be(d + o) >= 2 && s16be(d + o + 86) > 0) f->xh = s16be(d + o + 86) / up; }
-    f->hmtx = tab[3]; f->loca = tab[4]; f->glyf = tab[5];
-    int ns = (int)u16be(d + tab[6] + 2);
+    f->asc = s16be(d + tab[1] + 4); f->desc = s16be(d + tab[1] + 6); f->gap = s16be(d + tab[1] + 8); f->nhm = (int)MIN(u16be(d + tab[1] + 34), sz[3] / 4); f->nglyph = (int)u16be(d + tab[2] + 4);
+    float up = f->upem ? (float)f->upem : 1; f->avg = .5f; f->xh = .5f; f->wide = (s16be(d + tab[0] + 40) - s16be(d + tab[0] + 36)) / up; if (os2) { u32 o = os2 & 0x7FFFFFFF; f->avg = s16be(d + o + 2) / up; if (os2 >> 31 && u16be(d + o) >= 2 && s16be(d + o + 86) > 0) f->xh = s16be(d + o + 86) / up; bool typo = u16be(d + o + 62) & 128, none = !f->asc && !f->desc; if (typo || none) { f->asc = s16be(d + o + 68); f->desc = s16be(d + o + 70); f->gap = s16be(d + o + 72); if (none && !f->asc && !f->desc) { f->asc = (int)u16be(d + o + 74); f->desc = -(int)u16be(d + o + 76); } } }
+    f->hmtx = tab[3]; f->loca = tab[5]; f->glyf = tab[6]; if (tt) f->nglyph = MIN(f->nglyph, (int)(sz[5] / (f->longloca ? 4 : 2)) - 1);
+    u32 ct = tab[4], cl = sz[4]; int ns = (int)u16be(d + ct + 2); if (4 + 8 * (u32)ns > cl) ns = 0;
     for (int i = 0; i < ns; i++) {
-        u32 o = tab[6] + u32be(d + tab[6] + 8 + 8 * i); if (o + 8 > len) continue;
-        u32 fm = u16be(d + o); if (fm == 12) { f->cmap = o; f->fmt12 = true; break; } if (fm == 4) f->cmap = o;
+        const u8 *r = d + ct + 4 + 8 * i; u32 o = u32be(r + 4); if (o > cl || cl - o < 16) continue; o += ct; u32 fm = u16be(d + o); bool sy = u16be(r) == 3 && !u16be(r + 2);
+        if (fm == 12 && u32be(d + o + 12) <= (ct + cl - o - 16) / 12) { f->cmap = o; f->fmt12 = true; f->sym = false; break; } if (fm == 4 && 16 + 4 * (u32)u16be(d + o + 6) <= ct + cl - o) { f->cmap = o; f->sym = sy; }
     }
-    if (!f->cmap || !f->upem) { kfree(f); return NULL; }
+    if (!f->cmap || !f->upem || f->nhm < 1 || f->nglyph < 1 || (!tt && !cff_open(f, d + tab[7], sz[7]))) { kfree(f->ls); kfree(f); return NULL; }
     return f;
 }
-static int gid(font_t *f, u32 c) {
-    const u8 *t = f->d + f->cmap;
+int font_gid(const font_t *f, u32 c) {
+    if (c & LIG) return (int)(c & 0xFFFF); const u8 *t = f->d + f->cmap;
     if (f->fmt12) {
         int lo = 0, hi = (int)u32be(t + 12) - 1;
         while (lo <= hi) { int m = (lo + hi) / 2; const u8 *g = t + 16 + 12 * m; if (c < u32be(g)) hi = m - 1; else if (c > u32be(g + 4)) lo = m + 1; else return (int)(u32be(g + 8) + c - u32be(g)); }
         return 0;
     }
     if (c > 0xFFFF) return 0;
-    int sc = (int)u16be(t + 6) / 2; const u8 *end = t + 14, *st = end + 2 * sc + 2, *dl = st + 2 * sc, *ro = dl + 2 * sc;
-    for (int i = 0; i < sc; i++) if (c <= u16be(end + 2 * i)) {
-        u32 s = u16be(st + 2 * i); if (c < s) return 0;
-        u32 r = u16be(ro + 2 * i); if (!r) return (int)((c + u16be(dl + 2 * i)) & 0xFFFF);
-        const u8 *g = ro + 2 * i + r + 2 * (c - s); if (g + 2 > f->d + f->len) return 0;
-        u32 v = u16be(g); return v ? (int)((v + u16be(dl + 2 * i)) & 0xFFFF) : 0;
+    int sc = (int)u16be(t + 6) / 2; const u8 *end = t + 14, *st = end + 2 * sc + 2, *dl = st + 2 * sc, *ro = dl + 2 * sc; int lo = 0, hi = sc - 1; while (lo < hi) { int m = (lo + hi) / 2; if (c <= u16be(end + 2 * m)) hi = m; else lo = m + 1; }
+    if (lo < sc && c <= u16be(end + 2 * lo) && c >= u16be(st + 2 * lo)) {
+        u32 s = u16be(st + 2 * lo), r = u16be(ro + 2 * lo); if (!r) return (int)((c + u16be(dl + 2 * lo)) & 0xFFFF);
+        const u8 *g = ro + 2 * lo + r + 2 * (c - s); if (g + 2 > f->d + f->len) return 0;
+        u32 v = u16be(g); if (v) return (int)((v + u16be(dl + 2 * lo)) & 0xFFFF);
     }
-    return 0;
+    return f->sym && c < 256 ? font_gid(f, 0xF000 + c) : 0;                             /* fonts of signs keep them there */
 }
+#define gid font_gid
 static int adv(font_t *f, int g) { return (int)u16be(f->d + f->hmtx + 4 * MIN(g, f->nhm - 1)); }
 
 /* ---- characters the font does not have come from others, read when first needed ---- */
@@ -70,17 +66,26 @@ static u32 next_cp(const char **s, const char *e) {                             
     if (c >= 0x1F1E6 && c <= 0x1F1FF && n >= 0x1F1E6 && n <= 0x1F1FF) { u32 k = 0xF1000000u + (c - 0x1F1E6) * 26 + n - 0x1F1E6; if (emoji(k, &own)) { *s = q; return k; } } if (!emoji(c, &own) || (!own && n != 0xFE0F)) return c;
     while (n == 0xFE0F || (n >= 0x1F3FB && n <= 0x1F3FF) || n == 0x200D || (n >= 0xE0020 && n <= 0xE007F)) { *s = q; if (n == 0x200D && q < e) { const char *r = q; u32 z = (u32)utf8_next(&r, e); if (maybe(z) || z == 0x2640 || z == 0x2642 || z == 0x2764) *s = q = r; } n = q < e ? (u32)utf8_next(&q, e) : 0; } return c | EMO;
 }
-static font_t *owner(font_t *f, u32 cp, int *g) { *g = gid(f, cp); if (*g || cp < 0xA0) return f; int b = 0; font_t *o = backup(cp, &b); if (o) { *g = b; return o; } return f; }
+static bool covers(const part_t *p, u32 c) { if (!p->nr) return true; for (int i = 0; i < p->nr; i++) if (c >= p->range[2 * i] && c <= p->range[2 * i + 1]) return true; return false; }
+static font_t *owner(font_t *f, u32 cp, int *g) {                                       /* the font a character is taken from, and its sign there */
+    if (f->np) { if ((cp & (LIG | EMO)) == LIG) { int i = (int)(cp >> 16 & 0x3FFF); font_t *o = i < f->np ? f->part[i].f : NULL; *g = o ? (int)(cp & 0xFFFF) : 0; return o ? o : f->fall; } for (int i = f->np - 1; i >= 0; i--) { part_t *p = &f->part[i]; if (!covers(p, cp)) continue; if (!p->f) { p->want = true; continue; } int k = gid(p->f, cp); if (k) { *g = k; return p->f; } } return owner(f->fall, cp, g); } *g = gid(f, cp); if (*g || cp < 0xA0) return f; int b = 0; font_t *o = backup(cp, &b); if (o) { *g = b; return o; } return f; }
+
+/* the next letter of a family from the web: letters may melt into one sign, or move closer to the one before (k, in letter sizes) */
+typedef struct { font_t *f; int g; } last_t;
+static float closer(const font_t *f, int a, int b, u32 c) { static struct { u32 ab; int id; float k; } memo[1024]; int sc = c >= 0x400 && c < 0x530 ? 2 : (c >= 0x370 && c < 0x400) || (c >= 0x1F00 && c < 0x2000) ? 4 : 1; u32 ab = (u32)a << 16 | (u32)b, h = (ab * 2654435761u ^ (u32)(f->id * 8 + sc) * 40503u) >> 22; if (memo[h].ab == ab && memo[h].id == f->id * 8 + sc) return memo[h].k; float k = (float)font_kern(f, a, b, sc) / f->upem; u32 fl = irq_save(); memo[h].ab = ab; memo[h].id = f->id * 8 + sc; memo[h].k = k; irq_restore(fl); return k; }
+static u32 next_ch(font_t *f, const char **s, const char *e, last_t *l, float *k) {
+    u32 c = next_cp(s, e); *k = 0; if (!f->np || c < 32 || c & EMO) { l->f = NULL; return c; } int g; font_t *o = owner(f, c, &g); u32 c0 = c; if (o->nsub && g) { int m = font_ligature(o, g, s, e); if (m) for (int i = 0; i < f->np; i++) if (f->part[i].f == o) { c = LIG | (u32)i << 16 | (u32)m; g = m; break; } } if (l->f == o && g && (o->npos || o->kern)) *k = closer(o, l->g, g, c0); l->f = o; l->g = g; return c;
+}
 
 /* outline in pixels, y down, appended with offset */
 static void outline(font_t *f, int g, float k, float a, float b, float c, float d, float ox, float oy, path_t *o, int depth) {
-    if (g < 0 || g >= f->nglyph || depth > 5) return;
+    if (g < 0 || g >= f->nglyph || depth > 5) return; if (f->cff) { cff_outline(f, g, k, ox, oy, o); return; }
     const u8 *l = f->d + f->loca; u32 s = f->longloca ? u32be(l + 4 * g) : u16be(l + 2 * g) * 2, e = f->longloca ? u32be(l + 4 * g + 4) : u16be(l + 2 * g + 2) * 2;
-    if (e <= s || f->glyf + e > f->len) return;
+    if (e <= s || e - s < 12 || e > f->len || f->glyf + e > f->len) return;
     const u8 *p = f->d + f->glyf + s, *pe = f->d + f->glyf + e; int nc = s16be(p); p += 10;
     if (nc < 0) {
         u32 fl; do {
-            fl = u16be(p); int gi = (int)u16be(p + 2); p += 4; float dx, dy, m0 = 1, m1 = 0, m2 = 0, m3 = 1;
+            if (pe - p < 6) return; fl = u16be(p); if (pe - p < 4 + (fl & 1 ? 4 : 2) + (fl & 8 ? 2 : fl & 0x40 ? 4 : fl & 0x80 ? 8 : 0)) return; int gi = (int)u16be(p + 2); p += 4; float dx, dy, m0 = 1, m1 = 0, m2 = 0, m3 = 1;
             if (fl & 1) { dx = (float)s16be(p); dy = (float)s16be(p + 2); p += 4; } else { dx = (float)(i8)p[0]; dy = (float)(i8)p[1]; p += 2; }
             if (!(fl & 2)) dx = dy = 0;
             if (fl & 8) { m0 = m3 = s16be(p) / 16384.0f; p += 2; } else if (fl & 0x40) { m0 = s16be(p) / 16384.0f; m3 = s16be(p + 2) / 16384.0f; p += 4; }
@@ -89,11 +94,11 @@ static void outline(font_t *f, int g, float k, float a, float b, float c, float 
         } while ((fl & 0x20) && p + 4 <= pe);
         return;
     }
-    const u8 *ends = p; int np = nc ? (int)u16be(p + 2 * nc - 2) + 1 : 0; p += 2 * nc; p += 2 + u16be(p);
-    if (np <= 0 || np > 4000) return;
+    if (pe - p < 2 * nc + 2) return; const u8 *ends = p; int np = nc ? (int)u16be(p + 2 * nc - 2) + 1 : 0; p += 2 * nc; if ((u32)(pe - p) < 2 + u16be(p)) return; p += 2 + u16be(p);
+    if (np <= 0 || np > 20000) return;
     u8 *fg = kmalloc(np); i16 *xy = kmalloc(np * 4); if (!fg || !xy) goto out;
-    for (int i = 0; i < np;) { if (p >= pe) goto out; u8 v = *p++; fg[i++] = v; if (v & 8) for (int r = *p++; r && i < np; r--) fg[i++] = v; }
-    for (int ax = 0; ax < 2; ax++) { int v = 0; for (int i = 0; i < np; i++) { int sh = ax ? 4 : 2, sm = ax ? 0x20 : 0x10; if (fg[i] & sh) { int q = *p++; v += fg[i] & sm ? q : -q; } else if (!(fg[i] & sm)) { v += s16be(p); p += 2; } xy[2 * i + ax] = (i16)v; } if (p > pe + 1) goto out; }
+    for (int i = 0; i < np;) { if (p >= pe) goto out; u8 v = *p++; fg[i++] = v; if (v & 8 && p < pe) for (int r = *p++; r && i < np; r--) fg[i++] = v; }
+    for (int ax = 0; ax < 2; ax++) { int v = 0; for (int i = 0; i < np; i++) { int sh = ax ? 4 : 2, sm = ax ? 0x20 : 0x10; if (p + (fg[i] & sh ? 1 : fg[i] & sm ? 0 : 2) > pe) goto out; if (fg[i] & sh) { int q = *p++; v += fg[i] & sm ? q : -q; } else if (!(fg[i] & sm)) { v += s16be(p); p += 2; } xy[2 * i + ax] = (i16)v; } if (p > pe + 1) goto out; }
 #define PX(i) (ox + k * (a * xy[2 * (i)] + c * xy[2 * (i) + 1]))
 #define PY(i) (oy - k * (b * xy[2 * (i)] + d * xy[2 * (i) + 1]))
     for (int ci = 0, st = 0; ci < nc; ci++) {
@@ -146,23 +151,23 @@ static float em(font_t *f, u32 cp) {                                            
 static float advance(font_t *f, u32 cp, float size) { return em(f, cp) * size; }
 float text_w(font_t *f, float size, const char *s, int len) {
     if (!s) return 0;
-    const char *e = s + (len < 0 ? (int)strlen(s) : len); float w = 0; while (s < e) { u32 c = (u8)*s; if (c < 0x80) s++; else c = next_cp(&s, e); if (c >= 32) w += em(f, c); else if (c == '\t') w += em(f, ' '); } return w * size;
+    const char *e = s + (len < 0 ? (int)strlen(s) : len); float w = 0; if (f->np) { last_t l = {0}; float k; while (s < e) { u32 c = next_ch(f, &s, e, &l, &k); w += k; if (c >= 32) w += em(f, c); else if (c == '\t') w += em(f, ' '); } return w * size; } while (s < e) { u32 c = (u8)*s; if (c < 0x80) s++; else c = next_cp(&s, e); if (c >= 32) w += em(f, c); else if (c == '\t') w += em(f, ' '); } return w * size;
 }
 void text_path(font_t *f, float size, float x, float y, const char *s, int len, path_t *o) {
-    const char *e = s + (len < 0 ? (int)strlen(s) : len); float k = size / f->upem;
-    while (s < e) { u32 c = next_cp(&s, e); if (c < 32) continue; if (!(c & EMO)) { int g; font_t *w = owner(f, c, &g); if (g || c < 0xE000 || c >= 0xF900) outline(w, g, size / w->upem, 1, 0, 0, 1, x, y, o, 0); } x += em(f, c) * size; } (void)k;
+    const char *e = s + (len < 0 ? (int)strlen(s) : len); last_t l = {0}; float k;
+    while (s < e) { u32 c = next_ch(f, &s, e, &l, &k); if (c < 32) continue; x += k * size; if (!(c & EMO)) { int g; font_t *w = owner(f, c, &g); if (g || c < 0xE000 || c >= 0xF900) outline(w, g, size / w->upem, 1, 0, 0, 1, x, y, o, 0); } x += em(f, c) * size; }
 }
 bool g_text_trace;                                                                      /* automated tests: list the text on screen */
 void text_at(gc_t *g, font_t *f, float size, float x, float y, const char *s, int len, u32 c) {
-    if (!s || !f) return;
+    if (!s || !f || f->hide) return;
     if (g_text_trace && *s) { int tx = (int)x + g->ox, ty = (int)y + g->oy, n = len < 0 ? (int)strlen(s) : len; if (ty > g->cy0 && ty - size * 0.7f < g->cy1 && tx < g->cx1) kprintf("[t] %d %d %d %.*s\n", tx, (int)(ty - size * 0.35f), (int)text_w(f, size, s, len), MIN(n, 200), s); }
     if (size > 72) { path_t p; path_init(&p); text_path(f, size, x, y, s, len, &p); paint_t pt = solid(c); gfx_fill(g, &p, &pt, false); path_free(&p); return; }
     const char *e = s + (len < 0 ? (int)strlen(s) : len); int s4 = (int)(size * 4 + 0.5f), by = (int)floorf(y + 0.5f) + g->oy; x += g->ox;
     if (by + size < g->cy0 || by - size * 1.5f > g->cy1) return;
     u32 al = (c >> 24) * g->alpha >> 8, cr = c >> 16 & 255, cg = c >> 8 & 255, cb = c & 255; if (!al) return;
-    mutex_lock(&lock);
+    last_t last = {0}; float kn; mutex_lock(&lock);
     while (s < e) {
-        u32 cp = next_cp(&s, e); if (cp < 32 && cp != '\t') continue;
+        u32 cp = next_ch(f, &s, e, &last, &kn); if (cp < 32 && cp != '\t') continue; x += kn * size;
         int ix = (int)floorf(x), ph = (int)((x - ix) * 4) & 3; glyph_t *q = glyph(f, cp == '\t' ? ' ' : cp, s4, ph); if (!q) break;
         if (q->pic) { bitmap_t *sb = g->bm; (void)sb; gc_t k = *g; k.ox = k.oy = 0; k.alpha = 256; gfx_blit(&k, q->pic, ix + q->x, by + q->y, (int)(al == 255 ? 256 : al)); }
         if (q->a) {
@@ -181,10 +186,11 @@ void text_at(gc_t *g, font_t *f, float size, float x, float y, const char *s, in
     }
     mutex_unlock(&lock);
 }
-void font_metrics(font_t *f, float size, float *a, float *d, float *g) { float k = size / f->upem; if (a) *a = f->asc * k; if (d) *d = -f->desc * k; if (g) *g = f->gap * k; }
+static const font_t *prime(const font_t *f) { for (int i = f->np - 1; i >= 0; i--) if (covers(&f->part[i], ' ')) { if (f->part[i].f) return f->part[i].f; f->part[i].want = true; break; } return f->np ? f->fall : f; }      /* the one that says how high lines are */
+void font_metrics(font_t *f_, float size, float *a, float *d, float *g) { const font_t *f = prime(f_); float k = size / f->upem; if (a) *a = f->asc * k; if (d) *d = -f->desc * k; if (g) *g = f->gap * k; }
 int text_fit(font_t *f, float size, const char *s, int len, float maxw) {
-    const char *b = s, *e = s + (len < 0 ? (int)strlen(s) : len); float w = 0;
-    while (s < e) { const char *q = s; u32 c = next_cp(&s, e); w += advance(f, c, size); if (w > maxw) return (int)(q - b); }
+    const char *b = s, *e = s + (len < 0 ? (int)strlen(s) : len); float w = 0, k; last_t l = {0};
+    while (s < e) { const char *q = s; u32 c = next_ch(f, &s, e, &l, &k); w += advance(f, c, size) + k * size; if (w > maxw) return (int)(q - b); }
     return (int)(e - b);
 }
 void text_box(gc_t *g, font_t *f, float size, rect_t r, const char *s, int al, u32 c) {
@@ -235,4 +241,4 @@ bool fonts_load(void) {
     return true;
 }
 void text_dots(gc_t *g, font_t *f, float sz, float x, float y, int n, u32 col) { float w = text_w(f, sz, "*", 1); for (int i = 0; i < n; i++) gfx_circle(g, x + w * (i + .5f), y - sz * .28f, sz * .17f, col); }
-void font_sizes(const font_t *f, float *avg, float *widest, float *xh) { *avg = f->avg; *widest = f->wide; *xh = f->xh; }
+void font_sizes(const font_t *f, float *avg, float *widest, float *xh) { f = prime(f); *avg = f->avg; *widest = f->wide; *xh = f->xh; }

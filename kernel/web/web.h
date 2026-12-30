@@ -29,7 +29,7 @@ const char *dom_attr(const dom_t *d, const char *name);                         
 void dom_text(const dom_t *d, str_t *o);                                                  /* all text below d */
 
 /* ---- styles ---- */
-enum { FAM_ICON = 3 };                                                                     /* besides FAM_SANS, _SERIF, _MONO: a font of little pictures, which we do not have */
+enum { FAM_ICON = 3, FAM_WEB = 8 };                                                        /* besides FAM_SANS, _SERIF, _MONO: a font of little pictures, which we do not have; from WEB on: fonts of the page */
 enum { D_NONE, D_BLOCK, D_INLINE, D_IBLOCK, D_FLEX, D_IFLEX, D_GRID, D_IGRID, D_TABLE, D_ITABLE, D_ROW, D_ROWS, D_CELL, D_CAPTION, D_COL, D_ITEM, D_CONTENTS, D_FLOWROOT };
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY }; enum { WS_NORMAL, WS_NOWRAP, WS_PRE, WS_PREWRAP, WS_PRELINE };
 enum { P_STATIC, P_ABS, P_FIXED, P_REL, P_STICKY }; enum { OV_VISIBLE, OV_HIDDEN, OV_SCROLL, OV_CLIP };
@@ -47,7 +47,7 @@ typedef struct filt { float m[12], blur, op; bool tint; shadow_t *drop; } filt_t
 typedef struct style {
     /* handed down to children, up to inh_end */
     float fs, lh, ls, wsp, indent; u32 color, fill, stroke, tdcol, accent; float swidth; u16 weight; u8 fam, align, ws, list, tcase, wbreak, tdeco, tdst, lcap, ljoin; bool ital, hidden, collapse, inside, no_events, centers, evenodd, rtl, alset, mono1, absz;      /* alset: text-align was given; mono1: just "monospace"; absz: the size of letters goes back to one in pixels */
-    float spx, spy; cvar_t *vars; shadow_t *tsh; const char *quotes, *sdash; float sdoff, fop, sop, smiter; const struct dom *fillr, *stroker, *mk[3]; u8 anchor, dbase; bool clipeo;      /* of drawings: opacity of fill and stroke; gradients or patterns to fill and stroke with; markers at the start, in the middle, at the end; text-anchor; dominant-baseline */
+    float spx, spy; cvar_t *vars; shadow_t *tsh; const char *quotes, *sdash; float sdoff, fop, sop, smiter; const struct dom *fillr, *stroker, *mk[3]; u8 anchor, dbase; bool clipeo, fake; u8 fam2; font_t *wf; const char *fams;      /* fam2: what stands in for a font of the page (wf); fake: bold by drawing twice; fams: as written; the others of drawings: opacity of fill and stroke; gradients or patterns to fill and stroke with; markers at the start, in the middle, at the end; text-anchor; dominant-baseline */
     u8 inh_end;
     u8 display, pos, fl, clear, ox, oy, just, items, self, acont, jitems, jself, valign, deco, fit, wrap, flow, clamp, bs[4], os, tact, qm, nat; bool column, reverse, border_box, ell, zset, tdown, iso, noapp, boxy, nope, insvg, moves, soft, tfix; u8 blend;
     short z, order; float op, grow, shrink, ratio, gapx, gapy, bw[4], ow, oo; u32 bg, bc[4], ocol; len_t w, h, minw, minh, maxw, maxh, m[4], p[4], off[4], basis, rad[4], torg[2], va, opos[2];
@@ -63,6 +63,7 @@ const sel_t *css_compile(arena_t *a, const char *s);                            
 bool css_fits(const dom_t *d, const sel_t *q, const dom_t *scope); bool css_media(const char *s, float vw, float vh); bool css_known(const char *prop, const char *val, bool quirks); bool css_supports(const char *cond);
 u32 css_mix(u32 a, u32 b, float t, int space); bool css_color(const char *v, u32 cur, u32 *o); bool css_old_color(const char *v, u32 *o); void css_color_text(u32 c, str_t *o);
 bool css_size(const char **p, const style_t *s, float vw, float vh, float root, len_t *o, bool *fr);      /* a length at *p; fr: a share of what is left */
+int web_family(const char *s, int n); font_t *web_font(int fam, int fall, int weight, bool ital, bool *fake); void web_face_rule(const char *s, const char *e);      /* wfont.c: fonts that the page brings along */
 wimg_t *css_picture(const char *url);                                                      /* page.c: the picture behind an address in a style; NULL outside of a page */
 void css_ended(dom_t *d, int kind, const char *name, float secs);                          /* page.c: a transition (0, 3 = begun) or an animation (1, 2 = one more round, 4 = begun) is over */
 

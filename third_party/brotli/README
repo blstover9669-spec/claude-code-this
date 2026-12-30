@@ -1,0 +1,2 @@
+Decoder of Brotli 1.1.0 (https://github.com/google/brotli, MIT licence, see LICENSE).
+Only c/common and c/dec, put into one folder; the includes were changed for that, nothing else.

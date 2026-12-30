@@ -8,8 +8,8 @@ enum { PE_DOWN = 1, PE_MOVE, PE_UP, PE_HOVER, PE_KEY, PE_INPUT, PE_ENTER, PE_FOC
 typedef struct pev { struct pev *next; u8 kind; dom_t *d; float x, y; int a, b, c; char *s; } pev_t;
 
 /* one request that runs on its own thread */
-enum { JOB_NET, JOB_SCRIPT, JOB_CSS, JOB_SOUND, JOB_CACHE };               /* CACHE: only to have it at hand */
-typedef struct job { struct job *next; struct page *p; int kind, id; dom_t *d; http_t h; char *headers, *method, *key; u8 *body; bool module, given, held; volatile bool done, started; int rc; } job_t;      /* held: its script takes it when its turn comes */
+enum { JOB_NET, JOB_SCRIPT, JOB_CSS, JOB_SOUND, JOB_CACHE, JOB_FONT };               /* CACHE: only to have it at hand */
+typedef struct job { struct job *next; struct page *p; int kind, id; dom_t *d; http_t h; char *headers, *method, *key; u8 *body; bool module, given, held; volatile bool done, started; int rc; font_t *font; } job_t;      /* held: its script takes it when its turn comes */
 typedef struct scr { struct scr *next; dom_t *d; job_t *job; u8 kind; bool module; } scr_t;                                    /* a script waiting for its turn: 0 in order, 1 deferred, 2 whenever it is there, 3 in order, added later */
 
 /* a style sheet: a <style> element, or the file behind a <link> */
@@ -22,6 +22,7 @@ typedef struct page {
     str_t src; dom_t *doc, *root; sheet_t *sh; dlist_t dl[2]; int cur; volatile int ready;      /* ready: 0 loading, 1 page, 2 file saved, -1 failed */
     wimg_t **im; int nim, capim; struct { dom_t *d; wimg_t *m; } *iw; int niw, capiw; volatile int next, busy; volatile bool cancel, relay; http_t *h[4]; volatile u32 got;
     int refs, id; mutex_t lock; scroll_t sc; float want_y; char frag[80]; char *post, *hop; u32 hop_at, born, pix; bool search, quiet, based; u32 ver; int vw, vh; css_t *css; dom_t *lasts; struct { dom_t *root, *el; } *adopt; int nadopt, capadopt;
+    struct wface *faces; struct wset *sets; char *fams[200]; int nfam;      /* wfont.c */
     /* scripts */
     js_t *js; pev_t *q; char ev; bool dirty, stale, sheet_dirty, painted, was_seen; /* dirty: needs a new layout; stale: some styles may have changed */ u32 laid_at, lay_ms, nlay, dcl, ticked; volatile bool grab, live; volatile u32 seen; job_t *jobs; volatile int running; int nmods, nscripts, phase; scr_t *scr, **wat; canvas_t *cvs; dom_t *hot, *foc; bool moving; struct { dom_t *d; u8 kind; char name[40]; float secs; } ends[64]; int nends;      /* moving: something is animated; ends: transitions that are over */
     /* requests to the app, which does them in its next frame */
@@ -46,6 +47,9 @@ void page_scripts(page_t *p, dom_t *d); void page_ordered(page_t *p, dom_t *d, c
 dom_t *page_at(page_t *p, float x, float y);                              /* the element at a place of the view */
 void page_go(page_t *p, int nav, const char *to, int n);
 void page_forget(void);                                                   /* empties the cache */
+
+/* wfont.c */
+int web_fonts_work(page_t *p); bool web_fonts_busy(const page_t *p); void web_font_here(page_t *p, job_t *j); void web_fonts_free(page_t *p);
 
 /* js.c */
 bool js_open(page_t *p); void js_close(page_t *p);

@@ -33,7 +33,7 @@ static void box_of(const path_t *p, float b[4]) { b[0] = b[1] = 1e9f; b[2] = b[3
 
 /* ---- text: pieces with a place of their own ---- */
 typedef struct { const dom_t *d; const style_t *s; char *t; int n; float x, y, w; } run_t; typedef struct { run_t r[80]; int n, first; float x, y; bool sp; } words_t;
-static font_t *face_(const style_t *s) { return font_face(s->fam == FAM_ICON ? 0 : s->fam, s->weight, s->ital); }
+static font_t *face_(const style_t *s) { return s->wf ? s->wf : font_face(s->fam == FAM_ICON ? 0 : s->fam, s->weight, s->ital); }
 static void anchor(words_t *w) { if (w->first >= w->n) return; run_t *a = &w->r[w->first], *z = &w->r[w->n - 1]; float l = z->x + z->w - a->x, k = a->s->anchor == 1 ? l / 2 : a->s->anchor == 2 ? l : 0; for (run_t *q = a; q <= z; q++) q->x -= k; w->first = w->n; }
 static void add_run(words_t *w, const dom_t *d, const style_t *s, const char *t, int n) { if (n <= 0 || w->n >= 80) return; run_t *r = &w->r[w->n]; float fz = s->fs / web_zoom, up = 0, a, dn; *r = (run_t){ .d = d, .s = s, .t = kstrndup(t, n), .n = n }; if (!r->t) return; r->w = text_w(face_(s), fz * 4, t, n) / 4; if (s->ls) for (int i = 0; i < n; i++) if ((t[i] & 0xC0) != 0x80) r->w += s->ls / web_zoom; font_metrics(face_(s), fz, &a, &dn, NULL); switch (s->dbase) { case 1: up = fz * .264f; break; case 2: up = (a - dn) / 2; break; case 3: up = a * .8f; break; case 4: up = a; break; case 5: up = -dn; break; } r->x = w->x; r->y = w->y + up; w->x += r->w; w->n++; }
 static void walk_text(const sv_t *v, const dom_t *d, words_t *w, int lv) {
