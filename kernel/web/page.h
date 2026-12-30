@@ -13,7 +13,7 @@ typedef struct job { struct job *next; struct page *p; int kind, id; dom_t *d; h
 typedef struct scr { struct scr *next; dom_t *d; job_t *job; u8 kind; bool module; } scr_t;                                    /* a script waiting for its turn: 0 in order, 1 deferred, 2 whenever it is there, 3 in order, added later */
 
 /* a style sheet: a <style> element, or the file behind a <link> */
-typedef struct css { struct css *next; dom_t *d; char *url, *text, *more; int len; u8 state; } css_t;                          /* state 0 new, 1 loading, 2 here, 3 failed; more: rules added by scripts */
+typedef struct css { struct css *next; dom_t *d; char *url, *text; int len; u8 state; char **rule; int nrule, cap; bool own, off; } css_t;      /* state 0 new, 1 loading, 2 here, 3 failed; own: scripts have taken it over, its rules are in rule; off: disabled */
 
 typedef struct js js_t; typedef struct canvas canvas_t;
 typedef struct page {
@@ -21,7 +21,7 @@ typedef struct page {
     arena_t a, ca, sa, la[2]; u32 sa_lim;                                  /* tree and texts; style rules; computed styles; layout, last two passes */
     str_t src; dom_t *doc, *root; sheet_t *sh; dlist_t dl[2]; int cur; volatile int ready;      /* ready: 0 loading, 1 page, 2 file saved, -1 failed */
     wimg_t **im; int nim, capim; struct { dom_t *d; wimg_t *m; } *iw; int niw, capiw; volatile int next, busy; volatile bool cancel, relay; http_t *h[4]; volatile u32 got;
-    int refs, id; mutex_t lock; scroll_t sc; float want_y; char frag[80]; char *post, *hop; u32 hop_at, born, pix; bool search, quiet, based; u32 ver; int vw, vh; css_t *css;
+    int refs, id; mutex_t lock; scroll_t sc; float want_y; char frag[80]; char *post, *hop; u32 hop_at, born, pix; bool search, quiet, based; u32 ver; int vw, vh; css_t *css; dom_t *lasts; struct { dom_t *root, *el; } *adopt; int nadopt, capadopt;
     /* scripts */
     js_t *js; pev_t *q; char ev; bool dirty, stale, sheet_dirty, painted, was_seen; /* dirty: needs a new layout; stale: some styles may have changed */ u32 laid_at, lay_ms, nlay, dcl, ticked; volatile bool grab, live; volatile u32 seen; job_t *jobs; volatile int running; int nmods, nscripts, phase; scr_t *scr, **wat; canvas_t *cvs; dom_t *hot, *foc; bool moving; struct { dom_t *d; u8 kind; char name[40]; float secs; } ends[64]; int nends;      /* moving: something is animated; ends: transitions that are over */
     /* requests to the app, which does them in its next frame */
@@ -41,7 +41,7 @@ bool page_layout(page_t *p);                                              /* sty
 void page_picture(page_t *p, dom_t *d, const char *url); void page_focus(page_t *p, dom_t *d); float page_scroll(const page_t *p);                  /* load a picture for an element */
 job_t *page_job(page_t *p, int kind, const char *url); void page_start(job_t *j); void job_free(job_t *j);
 int page_file(page_t *p, http_t *h);                                      /* like http_get, but looks at what we have first */
-css_t *page_css(page_t *p, dom_t *d);
+css_t *page_css(page_t *p, dom_t *d); void page_rule(page_t *p, dom_t *d, int op, int at, const char *s); void page_adopt(page_t *p, dom_t *root, dom_t *el);      /* scripts change a style sheet: 0 take over, 1 insert, 2 delete, 3 switch off, 4 back to its text; sheets without an element in the page, el NULL: none */
 void page_scripts(page_t *p, dom_t *d); void page_ordered(page_t *p, dom_t *d, const char *url, bool module);      /* scripts that document.write made; scripts added with async = false */
 dom_t *page_at(page_t *p, float x, float y);                              /* the element at a place of the view */
 void page_go(page_t *p, int nav, const char *to, int n);

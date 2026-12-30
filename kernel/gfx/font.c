@@ -177,7 +177,7 @@ void text_at(gc_t *g, font_t *f, float size, float x, float y, const char *s, in
                 }
             }
         }
-        x += q->adv;
+        x += em(f, cp) * size;                                                              /* the pictures come in quarter sizes, the places are exact */
     }
     mutex_unlock(&lock);
 }

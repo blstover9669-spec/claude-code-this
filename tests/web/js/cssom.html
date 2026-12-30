@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Style sheets as objects</title><style id="one">
+/* a comment { } */ .a, .b>i{color:red;margin:1px 2px}
+@media (max-width: 500px) { .a { color: rgb(0, 0, 255) } .c{top:0} }
+@keyframes kk{from{left:0}50%{left:3px}to{left:9px}}
+</style></head><body><p class="a" id="p">x</p><p class="d" id="q">y</p><div id="h"></div>
+<script>
+const $ = s => document.querySelector(s), log = (n, v) => console.log(n + ': ' + JSON.stringify(v)), T = (n, f) => { try { log(n, f()); } catch (e) { console.log(n + ': threw ' + e.name); } }, col = s => getComputedStyle($(s)).color;
+const s = $('#one').sheet; T('basic', () => [document.styleSheets.length, s.cssRules.length, s.type, s.ownerNode.id, s.href, s.disabled, s.cssRules[0].type, s.cssRules[1].type, s.cssRules[2].type]);
+T('rule', () => { const r = s.cssRules[0]; return [r.selectorText, r.style.color, r.style.length > 1, r.cssText, r instanceof CSSStyleRule, r.parentStyleSheet === s, r.parentRule]; });
+T('media', () => { const r = s.cssRules[1]; return [r.conditionText, r.media.mediaText, r.cssRules.length, r.cssRules[0].selectorText, r.cssRules[0].parentRule === r]; }); T('frames', () => { const r = s.cssRules[2]; return [r.name, r.cssRules.length, r.cssRules[0].keyText, r.cssRules[1].keyText, r.cssRules[1].style.left]; });
+T('insert', () => { const r = [col('#q')]; r.push(s.insertRule('.d { color: rgb(1, 2, 3) }', s.cssRules.length), col('#q')); r.push(s.insertRule('.d { color: rgb(9, 9, 9) }', 0), s.cssRules[0].selectorText, col('#q')); s.deleteRule(s.cssRules.length - 1); r.push(col('#q')); s.deleteRule(0); r.push(col('#q'), s.cssRules.length); return r; });
+T('change', () => { const r = [col('#p')]; s.cssRules[1].cssRules[0].style.color = 'rgb(7, 7, 7)'; r.push(col('#p')); s.cssRules[0].selectorText = '.d'; r.push(s.cssRules[0].cssText, col('#q')); s.cssRules[0].style.setProperty('color', 'rgb(4, 5, 6)'); r.push(col('#q')); return r; });
+T('errors', () => { const r = []; for (const f of [() => s.insertRule('.x{}', 99), () => s.deleteRule(99), () => s.insertRule('', 0), () => s.replaceSync('')]) { try { f(); r.push('ok'); } catch (e) { r.push(e.name); } } return r; });
+T('disabled', () => { const r = []; s.disabled = true; r.push(col('#p')); s.disabled = false; r.push(col('#p')); return r; });
+T('constructed', () => { const c = new CSSStyleSheet(); c.replaceSync('.d { color: rgb(10, 20, 30) } .e { top: 0 }'); const r = [c.cssRules.length, document.adoptedStyleSheets.length]; document.adoptedStyleSheets = [c]; r.push(col('#q'), document.adoptedStyleSheets.length); c.insertRule('.d { color: rgb(11, 21, 31) }', 2); r.push(col('#q')); document.adoptedStyleSheets = []; r.push(col('#q')); document.adoptedStyleSheets.push(c); r.push(col('#q')); return r; });
+T('shadow', () => { const h = $('#h'), t = h.attachShadow({ mode: 'open' }); t.innerHTML = '<style>:host { display: block; color: rgb(50, 60, 70); padding: 3px } b { color: rgb(1, 1, 1) } ::slotted(i) { color: rgb(2, 2, 2) } :host(.on) b { color: rgb(3, 3, 3) }</style><b id="b">b</b><slot></slot>'; h.innerHTML = '<i id="sl">s</i><b id="out">o</b>'; const c = e => getComputedStyle(e).color, r = [c(h), getComputedStyle(h).paddingTop, c(t.getElementById('b')), c($('#sl')), c($('#out'))]; h.className = 'on'; r.push(c(t.getElementById('b'))); const x = new CSSStyleSheet(); x.replaceSync('b { color: rgb(8, 8, 8) !important }'); t.adoptedStyleSheets = [x]; r.push(c(t.getElementById('b')), c($('#out'))); return r; });
+T('text', () => { const e = $('#one'); e.textContent = '.a { color: rgb(5, 5, 5) }'; return [col('#p'), e.sheet.cssRules.length, e.sheet.cssRules[0].cssText]; });
+T('many', () => { const e = document.createElement('style'); document.head.append(e); const t0 = performance.now(); for (let i = 0; i < 500; i++) e.sheet.insertRule('.m' + i + '{width:' + i + 'px}', i); $('#p').className = 'm77'; return [e.sheet.cssRules.length, getComputedStyle($('#p')).width]; });
+console.log('DONE');
+</script></body></html>

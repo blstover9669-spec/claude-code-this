@@ -8,12 +8,13 @@ typedef struct arena { struct ablk { struct ablk *next; u32 used, cap; } *b; u32
 void *aalloc(arena_t *a, u32 n); char *astrn(arena_t *a, const char *s, int n); void afree(arena_t *a);
 
 typedef struct attr { struct attr *next; const char *name, *val; int cap; } attr_t;
-typedef struct { bitmap_t *bm, *sc; char *url; volatile u8 state; int w, h; } wimg_t;       /* state: 0 wanted, 1 loading, 2 here, 3 failed; sc: scaled copy */
+typedef struct { bitmap_t *bm, *sc; char *url; volatile u8 state; int w, h; char *svg; int svgn; bool shape; } wimg_t;       /* state: 0 wanted, 1 loading, 2 here, 3 failed; sc: scaled copy; svg: its source, drawn anew for each size; shape: has proportions but no size of its own */
+bitmap_t *web_svg(const char *s, int n, int *w, int *h, bool *shape, int pw, int ph);      /* page.c; pw, ph: size in screen pixels, 0 for its own */
 typedef struct dom {
     struct dom *parent, *first, *last, *next, *prev; u8 tag; const char *name, *text; int len, cap; attr_t *attrs; const char *id, *cls; struct style *st;
     const struct rule **mr; u16 nmr, cmr; u32 mver; u8 inval; bool kinval; struct anim *an;       /* rules that match, for which version of the sheet; inval: style out of date, 1 with all below, 2 itself; kinval: something below is; animations */
     float bx, by, bw, bh, cw, ch, sx, sy; short grp;                                          /* where layout put its box, in page pixels (bw < 0: nowhere); size of its content; how far that is scrolled; what moves it (dlist_t.g) */
-    wimg_t *img; edit_t *ed; bool checked, seen, modal; u8 state; int sel; u16 idx, kids;            /* idx: position among element siblings, from 1 */
+    wimg_t *img; edit_t *ed; bool checked, seen; u8 modal, state; int sel; u16 idx, kids;            /* idx: position among element siblings, from 1 */
     char *over; int ocap; struct dom *shadow, *host, *tpl; void *js, *cv;                                           /* declarations of running script animations; shadow tree and the way back; what a template holds; script object; canvas */
 } dom_t;
 enum { ST_FOCUS = 1, ST_WITHIN = 2, ST_HOVER = 4, ST_ACTIVE = 8, ST_TARGET = 16 };                /* state */
@@ -34,30 +35,32 @@ enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY }; enum { WS_NORMAL, WS_NOWRAP, 
 enum { P_STATIC, P_ABS, P_FIXED, P_REL, P_STICKY }; enum { OV_VISIBLE, OV_HIDDEN, OV_SCROLL, OV_CLIP };
 enum { A_NORMAL, A_START, A_CENTER, A_END, A_STRETCH, A_BASE, A_BETWEEN, A_AROUND, A_EVENLY };          /* how things are lined up in flex and grid boxes */
 enum { V_BASE, V_MIDDLE, V_TOP, V_BOTTOM, V_SUPER, V_SUB, V_TTOP, V_TBOTTOM, V_LEN };
-enum { L_AUTO, L_LEN, L_MIN, L_MAX, L_FIT, L_EM }; typedef struct { float px, pc; u8 k; } len_t;                                                      /* px + pc percent of the surrounding size; EM: only while a style is made */
+enum { L_AUTO, L_LEN, L_MIN, L_MAX, L_FIT, L_EM }; typedef struct { float px, pc; u8 k; const struct lx *x; } len_t; typedef struct lx { u8 op; float k; len_t a[2]; } lx_t_; float len_val(len_t l, float ref);                                                      /* px + pc percent of the surrounding size; EM: only while a style is made; x: min(), max() and the like, which can be worked out only when that size is known (px, pc are a guess then) */
 enum { LS_NONE, LS_DISC, LS_DECIMAL, LS_ALPHA, LS_CIRCLE, LS_SQUARE, LS_ROMAN, LS_UALPHA, LS_UROMAN, LS_ZERO }; enum { BS_NONE, BS_SOLID, BS_DASHED, BS_DOTTED, BS_DOUBLE };
 typedef struct cvar { struct cvar *next; const char *name, *val; u32 h; } cvar_t;
-typedef struct bg { struct bg *next; u8 kind, sizek, rx, ry, shape; bool rep, clip_text, content, gsized; wimg_t *img; const char *url; float ang; len_t pos[2], size[2], gpos[2], gsize[2]; int n; float *at; u8 *unit; u32 *col; } bg_t;      /* kind: 1 picture, 2 linear, 3 radial, 4 conic; sizek: 0 own, 1 cover, 2 contain, 3 as given; unit of at: 0 none, 1 percent, 2 pixels; gpos, gsize: centre and size of round gradients; shape: 1 circle, 2 4 6 how far; linear: to a corner */
+typedef struct bg { struct bg *next; u8 kind, sizek, rx, ry, shape; u8 space; bool rep, clip_text, content, gsized; wimg_t *img; const char *url; float ang; len_t pos[2], size[2], gpos[2], gsize[2]; int n; float *at; u8 *unit; u32 *col; } bg_t;      /* kind: 1 picture, 2 linear, 3 radial, 4 conic; sizek: 0 own, 1 cover, 2 contain, 3 as given; unit of at: 0 none, 1 percent, 2 pixels; gpos, gsize: centre and size of round gradients; shape: 1 circle, 2 4 6 how far; linear: to a corner */
 typedef struct shadow { struct shadow *next; float x, y, blur, spread; u32 col; bool in; } shadow_t;
 enum { X_MOVE, X_SCALE, X_TURN, X_SKEW, X_MATRIX }; typedef struct { int n; struct { u8 op; float v[6], pc[2]; } f[8]; } xform_t;      /* steps of a transform; pc: move by percent of the box */
 typedef struct motion { struct motion *next; const char *name, *ease; float dur, delay, count; u8 dir, fill; bool paused; } motion_t;      /* one transition (prop) or animation (name) */
 typedef struct { short line; u8 span; const char *name; } gline_t;
+typedef struct filt { float m[12], blur, op; bool tint; shadow_t *drop; } filt_t;       /* m: what happens to red, green and blue; the fourth column is added */
 typedef struct style {
     /* handed down to children, up to inh_end */
-    float fs, lh, ls, wsp, indent; u32 color, fill, stroke, tdcol; float swidth; u16 weight; u8 fam, align, ws, list, tcase, wbreak, tdeco, tdst, lcap, ljoin; bool ital, hidden, collapse, inside, no_events, centers, evenodd, rtl, mono1; float spx, spy; cvar_t *vars; shadow_t *tsh; const char *quotes, *sdash; float sdoff;
+    float fs, lh, ls, wsp, indent; u32 color, fill, stroke, tdcol, accent; float swidth; u16 weight; u8 fam, align, ws, list, tcase, wbreak, tdeco, tdst, lcap, ljoin; bool ital, hidden, collapse, inside, no_events, centers, evenodd, rtl, alset, mono1, absz;      /* alset: text-align was given; mono1: just "monospace"; absz: the size of letters goes back to one in pixels */
+    float spx, spy; cvar_t *vars; shadow_t *tsh; const char *quotes, *sdash; float sdoff;
     u8 inh_end;
-    u8 display, pos, fl, clear, ox, oy, just, items, self, acont, jitems, jself, valign, deco, fit, wrap, flow, clamp, bs[4], os, tact; bool column, reverse, border_box, ell, zset, tdown, iso, noapp, boxy, nope, insvg, moves, soft, tfix;
+    u8 display, pos, fl, clear, ox, oy, just, items, self, acont, jitems, jself, valign, deco, fit, wrap, flow, clamp, bs[4], os, tact; bool column, reverse, border_box, ell, zset, tdown, iso, noapp, boxy, nope, insvg, moves, soft, tfix; u8 blend;
     short z, order; float op, grow, shrink, ratio, gapx, gapy, bw[4], ow, oo; u32 bg, bc[4], ocol; len_t w, h, minw, minh, maxw, maxh, m[4], p[4], off[4], basis, rad[4], torg[2], va, opos[2];
-    const char *cols, *rows, *areas, *acols, *arows, *content, *creset, *cinc, *clip; gline_t gc[2], gr[2]; bg_t *bgs, *mask; shadow_t *sh; xform_t *tf; motion_t *trans, *anims; struct style *before, *after; float blur, bright; u32 phcol;
-} style_t;                                                                                 /* boxy: -webkit-box; nope: clipped away; moves: opacity or place are animated; soft: ratio only until the picture is there; bright < 0: inverted */
+    const char *cols, *rows, *areas, *acols, *arows, *content, *creset, *cinc, *clip; gline_t gc[2], gr[2]; bg_t *bgs, *mask; shadow_t *sh; xform_t *tf; motion_t *trans, *anims; struct style *before, *after; const struct filt *filter, *back; struct style *part[2]; u32 phcol;
+} style_t;                                                                                 /* boxy: -webkit-box; nope: clipped away; moves: opacity or place are animated; soft: ratio only until the picture is there; part: looks of the pieces of a slider, a progress bar */
 typedef struct rule rule_t; typedef struct sel sel_t; typedef struct keyframes keyframes_t;
-typedef struct { rule_t *b[512]; int n; bool js, sib; float vw, vh; u32 ver, dyn; const char *layer[24]; int nlayer; const struct cmp *dc[256]; int ndc; const struct cmp *hc[64]; int nhc; keyframes_t *kf; struct anim *an; u32 attrs[8]; cvar_t *props; struct run *rfree; arena_t *mem; const dom_t *scope; } sheet_t;      /* js: scripts run on this page; sib: rules look at neighbours; dyn, dc: rules about touch and focus; hc: rules with :has; attrs: attributes they ask for; props: @property; mem: where lists of rules live; scope: the shadow tree in work */
+typedef struct { rule_t *b[512], *hosts, *slots; int n; bool js, sib; float vw, vh; u32 ver, dyn; const char *layer[24]; int nlayer; const struct cmp *dc[256]; int ndc; const struct cmp *hc[64]; int nhc; keyframes_t *kf; struct anim *an; u32 attrs[8]; cvar_t *props; struct run *rfree; arena_t *mem; const dom_t *scope; } sheet_t;      /* js: scripts run on this page; sib: rules look at neighbours; dyn, dc: rules about touch and focus; hc: rules with :has; attrs: attributes they ask for; props: @property; mem: where lists of rules live; scope: the shadow tree in work */
 void css_add(arena_t *a, sheet_t *s, const char *t, int len);                              /* t must stay alive */
 int css_style(arena_t *a, arena_t *keep, sheet_t *s, dom_t *root, bool all, bool dirty, u32 now, bool *moving);      /* brings d->st up to date where it is not (all: everywhere); 0 nothing changed, 1 only transforms and opacity, 2 more; moving: call again soon, something is animated */
 void css_dirty(const sheet_t *s, dom_t *d, const char *attr); void css_dirty_kids(const sheet_t *s, dom_t *p); void css_state(const sheet_t *s, dom_t *d, u8 bits, bool on);      /* an attribute, the children, the state of d changed */
 const sel_t *css_compile(arena_t *a, const char *s);                                       /* a list of selectors; NULL: not valid */
 bool css_fits(const dom_t *d, const sel_t *q, const dom_t *scope); bool css_media(const char *s, float vw, float vh); bool css_known(const char *prop, const char *val); bool css_supports(const char *cond);
-bool css_color(const char *v, u32 cur, u32 *o); void css_color_text(u32 c, str_t *o);
+u32 css_mix(u32 a, u32 b, float t, int space); bool css_color(const char *v, u32 cur, u32 *o); void css_color_text(u32 c, str_t *o);
 bool css_size(const char **p, const style_t *s, float vw, float vh, float root, len_t *o, bool *fr);      /* a length at *p; fr: a share of what is left */
 wimg_t *css_picture(const char *url);                                                      /* page.c: the picture behind an address in a style; NULL outside of a page */
 void css_ended(dom_t *d, int kind, const char *name, float secs);                          /* page.c: a transition (0, 3 = begun) or an animation (1, 2 = one more round, 4 = begun) is over */
@@ -72,7 +75,7 @@ static inline bool is_elem(const dom_t *d) { return d->tag != TG_TEXT && d->tag 
 void web_forms(arena_t *a, dom_t *d);                                                     /* starting values of all form fields */
 
 /* ---- laid out page: a list of things to draw, in painting order ---- */
-enum { I_BOX, I_RECT, I_BORDER, I_BG, I_SHADOW, I_TEXT, I_IMG, I_FIELD, I_CHECK, I_SELECT, I_LINE, I_SVG, I_DOT, I_PUSH, I_POP, I_BAR };                  /* I_BOX: not drawn, says where an element is; I_PUSH .. I_POP: drawn together, then blended */
+enum { I_BOX, I_RECT, I_BORDER, I_BG, I_SHADOW, I_TEXT, I_IMG, I_FIELD, I_CHECK, I_SELECT, I_LINE, I_SVG, I_DOT, I_PUSH, I_POP, I_BAR, I_BACK };                  /* I_BOX: not drawn, says where an element is; I_PUSH .. I_POP: drawn together, then blended; I_BACK: what is behind it is changed */
 typedef struct { u8 kind, fl; short g; float x, y, w, h, sz, ls, jw; u32 col; const char *s; int n; font_t *f; const style_t *st; void *p; dom_t *d; float rad[4]; } item_t;      /* text: y is the baseline; fl: 1 underline 2 over 4 through 8 slanted; ls, jw: extra space after letters, at spaces */
 enum { G_PAGE, G_FIXED, G_CLIP, G_STICKY, G_FORM }; typedef struct { short up; u8 kind, pe; bool round, sx, sy; dom_t *d; float x, y, w, h, rad[4], m[6], lo, hi, top, bot, left; short sc; } grp_t;      /* CLIP: x y w h, content moved by d's scrolling; STICKY: stays between lo and hi */
 typedef struct { item_t *it; int n, cap; grp_t *g; int ng, capg; float height, width; u32 bg; int vw, vh; } dlist_t;
@@ -80,7 +83,7 @@ void web_layout(arena_t *a, dom_t *root, float vw, float vh, dlist_t *o);
 void web_item(gc_t *g, const item_t *t, float ox, float oy); void web_paint(gc_t *g, const dlist_t *o, int x, int y, float scroll, rect_t visible);      /* x, y: corner of the view on the screen */
 bool web_box(const dlist_t *o, const dom_t *d, float scroll, float b[4]);                  /* x y w h in the view; false: not shown */
 dom_t *web_hit(const dlist_t *o, float x, float y, float scroll); void web_map(const dlist_t *o, int g, float scroll, float m[6], float clip[4]); extern const dom_t *web_focus[2];      /* fields the app draws itself: the one being typed into, the one under the finger */
-dom_t *web_scroller(const dlist_t *o, dom_t *d, bool vertical); void css_value(const dom_t *d, int pe, const char *prop, str_t *o, const dlist_t *l, float vw);      /* what a finger on d moves; a computed value as text */
+int web_shape(dom_t *d, int what, float at, float o[6]); dom_t *web_scroller(const dlist_t *o, dom_t *d, bool vertical); void css_value(const dom_t *d, int pe, const char *prop, str_t *o, const dlist_t *l, float vw);      /* what a finger on d moves; a computed value as text */
 const char *web_option(const dom_t *sel, int n, str_t *o); bool web_look(const dlist_t *o, const item_t *t, float x, float y, float scroll, look_t *l, rect_t *box, rect_t *clip);      /* how the app draws a field; x, y: corner of the view */
 void xf_matrix(const style_t *s, float w, float h, float m[6]);                            /* the whole transformation of a box of this size, around its origin: x' = m0 x + m1 y + m2, y' = m3 x + m4 y + m5 */
 extern float web_zoom;                                                                    /* screen pixels per CSS pixel */
