@@ -22,7 +22,8 @@ const KEY_BITS := 2048
 ## was lost), so the owners' headsets made new stamps. They keep their IDs:
 ## whose a new stamp is, by the fingerprint of the ID it makes by itself (the
 ## IDs aren't in here). tools/ties.json says the same to the Worker.
-const TIED := {"918aefd345f6f9d34017f540c8436a890c2d13946bed09a0711356cd6411de52": "owner"}
+const TIED := {"918aefd345f6f9d34017f540c8436a890c2d13946bed09a0711356cd6411de52": "owner",
+	"dd51b0021b6f642b86f2620a326e7e65def9d40aa598e1a747a108412f7ee461": "pickles"}
 const TIME_URL := "https://www.google.com/generate_204"
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 

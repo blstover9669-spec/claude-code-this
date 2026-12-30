@@ -5847,7 +5847,7 @@ func _tied_check() -> Dictionary:
 	var there = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tools/ties.json")))
 	res["only_fingerprints"] = Identity.TIED.size() >= 1 and Identity.TIED.keys().all(func(k: String) -> bool: return k.length() == 64 and k.is_valid_hex_number()) \
 		and Identity.TIED.values().all(func(v: String) -> bool: return v in ["owner", "pickles"])
-	res["one_owner_in_it"] = Identity.TIED.values().count("owner") == 1 and Identity.TIED.values().count("pickles") <= 1
+	res["you_and_pickles_in_it"] = Identity.TIED.values().count("owner") == 1 and Identity.TIED.values().count("pickles") == 1
 	res["same_as_the_workers"] = typeof(there) == TYPE_DICTIONARY and there["ties"] == Identity.TIED
 	# a new stamp, before it's tied: a player like everyone else
 	var own_id := "WN3K7Q9X4RT8ZB3WP6HD"
