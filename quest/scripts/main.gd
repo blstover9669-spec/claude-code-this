@@ -2244,6 +2244,13 @@ func _setup_shot() -> void:
 		"map":
 			mode = "freecam"
 			_look(Vector3(-20.0, 55.0, 80.0), Vector3(-2.0, 0.0, 0.0))
+		"thumbnail":
+			# the picture for videos and pages (quest/tools isn't in the game)
+			mode = "freecam"
+			level.set_night(0.0)
+			var th: Node3D = load("res://tools/thumbnail_scene.gd").new()
+			add_child(th)
+			th.build(self)
 		"hats":
 			# (build 91) every hat on a fuzz's head: --hat=a,b,c picks some,
 			# --turn=degrees turns them, --near=meters how far away

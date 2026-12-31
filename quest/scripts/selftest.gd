@@ -9992,11 +9992,12 @@ func _craft_check() -> Dictionary:
 			bumpy += int(absi(BlockWorld.height(sw.ns, st.x + int(q[0]), st.z + int(q[1])) - st.y) > 1)
 	res["starts"] = [not_grass, bumpy]
 	res["a_good_start_in_every_world"] = not_grass == 0 and bumpy < 6
-	# in beta: nobody gets the PLEASE UPDATE board for it
+	# whoever has the newest build never gets the PLEASE UPDATE screen (the
+	# owner turns it on for older ones: updates.json's "build" may be this one)
 	if FileAccess.file_exists("res://../updates.json"):
 		var up = JSON.parse_string(FileAccess.get_file_as_string("res://../updates.json"))
 		res["update_board_asks_for"] = [int(up["build"]) if up is Dictionary else -1, UpdateLock.BUILD]
-		res["no_red_screen"] = up is Dictionary and int(up["build"]) < UpdateLock.BUILD
+		res["no_red_screen_on_the_newest"] = up is Dictionary and int(up["build"]) <= UpdateLock.BUILD
 	m.roles.role = {}
 	c.update(DT, now)
 	return res
