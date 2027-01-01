@@ -1,6 +1,7 @@
 {
-  "build": 112,
+  "build": 113,
   "apk": "https://github.com/blstover9669-spec/claude-code-this/blob/claude/wonderful-brahmagupta-z9wixs/UPDATE.md",
+  "discord": "https://discord.gg/XuNpBX4P6v",
   "updates": [
     {
       "version": "P2-V1.0",
@@ -9,6 +10,7 @@
         "The UPDATE button on the red screen was too far away to touch"
       ],
       "changed": [
+        "New Discord button on the RULES board",
         "Everyone starts over: all saves are reset",
         "Everything you have is saved online now",
         "The game speaks English, Spanish, Russian and Japanese (LANGUAGE in SETTINGS)",
@@ -24,6 +26,7 @@
       ],
       "lines": [
         "Fixed: The UPDATE button on the red screen was too far away to touch",
+        "Changed: New Discord button on the RULES board",
         "Changed: Everyone starts over: all saves are reset",
         "Changed: Everything you have is saved online now",
         "Changed: The game speaks English, Spanish, Russian and Japanese (LANGUAGE in SETTINGS)",
