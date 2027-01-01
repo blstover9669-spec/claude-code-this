@@ -368,7 +368,7 @@ func show_panel(what: String, card := "") -> void:
 	var edge: Color = {"warning": Color("#ffd43b"), "load": Color("#7bdff2")}.get(what, RED)
 	_box(Vector3(W + 0.018, H + 0.018, 0.008), Vector3(0, 0, -0.014), edge)
 	_box(Vector3(W, H, 0.012), Vector3(0, 0, -0.008), Color("#140a24"))
-	_label(d[0], 0.00078 if what == "warning" else 0.0014, Vector3(0, H * 0.5 - 0.055, 0.002), edge, main.fonts["bold"])
+	_label(d[0], {"warning": 0.00078, "load": 0.00104}.get(what, 0.0014), Vector3(0, H * 0.5 - 0.055, 0.002), edge, main.fonts["bold"])
 	var y := H * 0.5 - 0.125
 	for l: String in d[1]:
 		var big := l.begins_with("SUPPORTED") or l.begins_with("GTX") or l.begins_with("and ")
