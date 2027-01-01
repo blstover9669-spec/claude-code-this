@@ -8,9 +8,10 @@ extends Node3D
 ## APK's download (on GitHub) in the Quest's browser: install it like before,
 ## over this one (don't uninstall first: your ID is in it). There's no other
 ## way out: until it's updated, the game stays in the room.
-## Only the Quest APK checks (not the owner's .exe or other computers, the
-## web, the NonSaver or the mod build: they aren't this APK), and only on what
-## the internet said this time (never an old saved copy).
+## Only the Quest APK checks, and (build 119) the PC game that's out for
+## everyone, which has the same build numbers and its own link ("pc"): not the
+## owner's .exe, the web, the NonSaver or the mod build. And only on what the
+## internet said this time (never an old saved copy).
 
 ## this copy's build: export_presets.cfg's version/code (the self-test checks they match)
 const BUILD := 118
@@ -18,6 +19,7 @@ const BUILD := 118
 const VERSION := "P2-V1.0"
 ## where the newest APK is, if the file doesn't say (only these places are opened)
 const APK_URL := "https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-quest.apk"
+const PC_URL := "https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-PC.zip"
 const SAFE := ["https://github.com/blstover9669-spec/", "https://raw.githubusercontent.com/blstover9669-spec/"]
 const ROOM := Vector3(0, 300, -320)
 const RED := Color("#c81414")
@@ -52,13 +54,13 @@ func setup(p_main) -> void:
 	player = main.player
 
 
-## Does this copy check for updates? Only the Quest APK.
+## Does this copy check for updates? Only the Quest APK and the public PC game.
 func checks() -> bool:
 	if force != -1:
 		return force == 1
 	if "--selftest" in main.args or main.shot_path != "":
 		return false
-	return OS.has_feature("android") and not main.nonsaver and not OS.has_feature("mod")
+	return Args.is_public() or (OS.has_feature("android") and not main.nonsaver and not OS.has_feature("mod"))
 
 
 ## Is a newer build out? (only on what the internet said this time)
@@ -68,12 +70,12 @@ func outdated() -> bool:
 
 
 ## Where UPDATE goes: the file's APK, if it's on the game's GitHub; else ours.
-func url() -> String:
-	var u: String = main.update_log.apk
+func url(on_pc := Args.is_public()) -> String:
+	var u: String = main.update_log.pc if on_pc else main.update_log.apk
 	for s in SAFE:
 		if u.begins_with(s):
 			return u
-	return APK_URL
+	return PC_URL if on_pc else APK_URL
 
 
 func update(_dt: float, now: float) -> void:
@@ -144,7 +146,8 @@ func press() -> void:
 		opener.call(u)
 	else:
 		OS.shell_open(u)
-	hint.text = "The new version is downloading in your browser.\nInstall it over this one (don't uninstall it)."
+	hint.text = "The new version is downloading in your browser.\n" \
+		+ ("Close this one, and open the new one." if Args.is_public() else "Install it over this one (don't uninstall it).")
 	print("Update: opened the download")
 
 

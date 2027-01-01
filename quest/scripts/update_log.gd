@@ -39,6 +39,7 @@ var tls: TLSOptions
 ## its APK is (UpdateLock), once the internet has said it (not the saved copy)
 var newest_build := 0
 var apk := ""
+var pc := ""
 var build_known := false
 ## (build 113) the invite to the game's Discord server, if the file says one
 ## (null: it doesn't, the game uses its own; see DiscordButton)
@@ -90,12 +91,13 @@ static func parse(text: String) -> Variant:
 ## "discord": null if it doesn't}.
 static func parse_meta(text: String) -> Dictionary:
 	var data = JSON.parse_string(text)
-	var out := {"build": 0, "apk": "", "discord": null}
+	var out := {"build": 0, "apk": "", "pc": "", "discord": null}
 	if data is Dictionary:
 		var b = data.get("build", 0)
 		if (typeof(b) == TYPE_INT or typeof(b) == TYPE_FLOAT) and float(b) > 0.0 and float(b) < 1e6:
 			out["build"] = int(b)
 		out["apk"] = str(data.get("apk", "")).strip_edges()
+		out["pc"] = str(data.get("pc", "")).strip_edges()
 		if data.has("discord"):
 			out["discord"] = str(data["discord"]).strip_edges()
 	return out
@@ -157,6 +159,7 @@ func _done(result: int, code: int, _headers: PackedStringArray, body: PackedByte
 	var meta := parse_meta(text)
 	newest_build = int(meta["build"])
 	apk = str(meta["apk"])
+	pc = str(meta["pc"])
 	build_known = newest_build > 0
 	discord = meta["discord"]
 	var f := FileAccess.open(cache_path, FileAccess.WRITE)

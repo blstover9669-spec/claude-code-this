@@ -9052,6 +9052,196 @@ func _real_check() -> Dictionary:
 	return res
 
 
+## (build 119) A tiny web server for the download tests: one file, in bits.
+class MiniWeb:
+	var s := TCPServer.new()
+	var port := 0
+	var body := PackedByteArray()
+	var c: StreamPeerTCP
+	var at := -1
+	var code := 200
+	var asked := 0
+
+	func open() -> void:
+		for p in range(28400, 28460):
+			if s.listen(p, "127.0.0.1") == OK:
+				port = p
+				return
+
+	func step() -> void:
+		if s.is_connection_available():
+			c = s.take_connection()
+			at = -1
+			asked += 1
+		if c == null:
+			return
+		c.poll()
+		if c.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			c = null
+			return
+		if at < 0 and c.get_available_bytes() > 0:
+			c.get_data(c.get_available_bytes())
+			c.put_data(("HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % [code, body.size()]).to_utf8_buffer())
+			at = 0
+		if at >= 0 and at < body.size():
+			var r: Array = c.put_partial_data(body.slice(at, at + 65536))
+			at += int(r[1])
+
+
+## (build 119) REAL SCRAMBLE's files, in the PC game for everyone: they come
+## the first time it's switched on, with a bar; broken ones and no internet are
+## noticed; the numbers in the game are those of the file that's out; and that
+## PC game's settings.
+func _realpack_check() -> Dictionary:
+	var res := {}
+	var was_path: String = m.profile_path
+	var was_args: PackedStringArray = m.args
+	var was_gate = m.real_gate
+	var was_prof: ConfigFile = m.profile
+	m.profile_path = "user://selftest_pack.cfg"
+	m.profile = ConfigFile.new()
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	m.args = PackedStringArray(["--gpu=NVIDIA GeForce GTX 1080 Ti"])
+	var RP = load("res://scripts/real/real_pack.gd")
+	var G = load("res://scripts/real/real_gate.gd")
+	var gate = G.new()
+	m.add_child(gate)
+	gate.setup(m)
+	gate.dry = true
+	m.real_gate = gate
+	res["here_anyway"] = RP.inside() and RP.have() and RP.mount()
+	# a small one, made like tools/real_pack.py makes it
+	var raw := Crypto.new().generate_random_bytes(900000) + "trees ".repeat(200000).to_utf8_buffer()
+	var pieces := [raw.slice(0, 1000000), raw.slice(1000000)]
+	var pk := StreamPeerBuffer.new()
+	pk.put_data("SSRP".to_ascii_buffer())
+	pk.put_32(2)
+	var z: Array = pieces.map(func(b: PackedByteArray) -> PackedByteArray: return b.compress(FileAccess.COMPRESSION_ZSTD))
+	for i in range(2):
+		pk.put_32(pieces[i].size())
+		pk.put_32(z[i].size())
+	for i in range(2):
+		pk.put_data(z[i])
+	var web := MiniWeb.new()
+	web.open()
+	web.body = pk.data_array
+	var sha := HashingContext.new()
+	sha.start(HashingContext.HASH_SHA256)
+	sha.update(web.body)
+	RP.test = {"outside": true, "url": "http://127.0.0.1:%d/x.pack" % web.port, "size": web.body.size(), "sha": sha.finish().hex_encode(), "raw": raw.size(), "dir": "user://rptest/"}
+	for f in DirAccess.get_files_at("user://rptest/") if DirAccess.dir_exists_absolute("user://rptest/") else PackedStringArray():
+		DirAccess.remove_absolute("user://rptest/" + f)
+	res["not_here"] = not RP.have()
+	# at the start: on, but its files aren't here: the normal game, which gets them
+	gate._save("real", 1)
+	var cf := ConfigFile.new()
+	m.args = PackedStringArray()
+	var again: bool = G.at_start(m)
+	cf.load(m.profile_path)
+	res["starts_normally_without_them"] = not again and m.real_missing and int(cf.get_value("steamvr", "real", 0)) == 1
+	m.real_missing = false
+	gate._save("real", 0)
+	m.args = PackedStringArray(["--gpu=NVIDIA GeForce GTX 1080 Ti"])
+	var words := func() -> String:
+		var t := ""
+		for c in gate.panel.get_children() if gate.panel else []:
+			if c is Label3D:
+				t += (c as Label3D).text + "|"
+		return t
+	# run till it's in this state (or 6 s)
+	var until := func(want: Array) -> Array:
+		var bars := []
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 6000:
+			web.step()
+			now += 0.02
+			gate.update(0.02, now)
+			if gate.bar and not bars.has(snappedf(gate.bar.scale.x, 0.01)):
+				bars.append(snappedf(gate.bar.scale.x, 0.01))
+			if gate.pack.state in want or (gate.kind == "" and "" in want):
+				break
+			await m.get_tree().process_frame
+		gate.update(0.02, now)
+		return bars
+	# no internet
+	RP.test["url"] = "http://127.0.0.1:1/x.pack"
+	gate.press()
+	res["says_what_its_doing"] = gate.kind == "load" and words.call().contains("REAL SCRAMBLE") and words.call().contains("MB. Only this one time.") and gate.launched.is_empty() and not gate.value()
+	await until.call(["offline"])
+	res["no_internet"] = gate.pack.state == "offline" and words.call().contains("Is there internet?") and words.call().contains("TRY AGAIN") and gate.buttons.size() == 2
+	# broken on the way
+	RP.test["url"] = "http://127.0.0.1:%d/x.pack" % web.port
+	web.body[web.body.size() - 9] ^= 1
+	gate.press_button("again")
+	await until.call(["broken"])
+	res["a_broken_one_isnt_used"] = gate.pack.state == "broken" and not RP.have() and not FileAccess.file_exists("user://rptest/real-%d.part" % RP.N)
+	web.body[web.body.size() - 9] ^= 1
+	# CANCEL
+	gate.press_button("again")
+	gate.press_button("stop")
+	res["cancel"] = gate.kind == "" and gate.pack.state == "" and gate.launched.is_empty() and not gate.value()
+	# it isn't there (404)
+	web.code = 404
+	gate.press()
+	await until.call(["offline"])
+	res["not_found"] = gate.pack.state == "offline"
+	web.code = 200
+	# and now it works: an older one goes, and the game opens again in REAL
+	FileAccess.open("user://rptest/real-0.pck", FileAccess.WRITE).store_string("old")
+	gate.press_button("again")
+	var bars: Array = await until.call([""])
+	res["bar_moves"] = bars.size() >= 3
+	res["comes_in"] = RP.have() and FileAccess.get_file_as_bytes(RP.path()) == raw and DirAccess.get_files_at("user://rptest/").size() == 1
+	res["then_opens_again"] = gate.value() and gate.launched.size() == 1 and "--real" in gate.launched[0] and gate.kind == ""
+	var asked := web.asked
+	gate._save("real", 0)
+	gate.launched.clear()
+	gate.press()
+	res["only_once"] = gate.launched.size() == 1 and web.asked == asked and gate.kind == ""
+	m.args = PackedStringArray()
+	gate._save("real", 1)
+	# (tidy up)
+	for f in DirAccess.get_files_at("user://rptest/"):
+		DirAccess.remove_absolute("user://rptest/" + f)
+	DirAccess.remove_absolute("user://rptest")
+	RP.test = {}
+	gate.queue_free()
+	web.s.stop()
+	DirAccess.remove_absolute("user://selftest_pack.cfg")
+	m.profile_path = was_path
+	m.profile = was_prof
+	m.args = was_args
+	m.real_gate = was_gate
+	# the file that's out is the one the game knows (if it's here to look at)
+	var file := ProjectSettings.globalize_path("res://").path_join("../releases/RealScramble-%d.pack" % RP.N)
+	if FileAccess.file_exists(file):
+		var fo := FileAccess.open(file, FileAccess.READ)
+		res["the_one_thats_out"] = fo.get_length() == RP.SIZE and FileAccess.get_sha256(file) == RP.SHA and RP.SIZE < 100000000
+	# the PC game's own settings
+	var ps := ConfigFile.new()
+	if ps.load("res://export_presets.cfg") == OK:
+		var fine := false
+		for i in range(12):
+			if str(ps.get_value("preset.%d" % i, "name", "")) == "WindowsPC":
+				var fe := str(ps.get_value("preset.%d" % i, "custom_features")).split(",")
+				var ex := str(ps.get_value("preset.%d" % i, "exclude_filter"))
+				fine = Array(fe) == ["steamvr", "public"] and ex.contains("data/real/*") and ps.get_value("preset.%d.options" % i, "binary_format/embed_pck") == true
+		res["nothing_private_in_it"] = fine
+	# its red screen has its own link
+	var lk: UpdateLock = m.update_lock
+	var ul: UpdateLog = m.update_log
+	var was_pc := ul.pc
+	ul.pc = ""
+	var plain: String = lk.url(true)
+	ul.pc = "https://evil.example/x.zip"
+	var evil: String = lk.url(true)
+	ul.pc = "https://github.com/blstover9669-spec/other.zip"
+	res["update_goes_to_the_pc_game"] = plain == UpdateLock.PC_URL and evil == plain and lk.url(true) == ul.pc and lk.url(false) != ul.pc \
+		and UpdateLog.parse_meta('{"build": 5, "pc": "https://x"}')["pc"] == "https://x"
+	ul.pc = was_pc
+	return res
+
+
 func _steamvr_check() -> Dictionary:
 	var res := {}
 	res["openxr_on_by_default"] = bool(ProjectSettings.get_setting("xr/openxr/enabled"))
@@ -14015,7 +14205,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "pclogin": _pclogin_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "crowdrounds": _crowdrounds_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "pclogin": _pclogin_check, "realpack": _realpack_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "crowdrounds": _crowdrounds_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

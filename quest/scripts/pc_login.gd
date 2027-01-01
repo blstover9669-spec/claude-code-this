@@ -61,7 +61,7 @@ const BTN_Y := -0.235
 const BTN := Vector2(0.2, 0.056)
 ## the page in the menu: its button
 const PAGE_BTN := Vector2(0.26, 0.06)
-const PAGE_BTN_Y := -0.185
+const PAGE_BTN_Y := -0.197
 
 var main
 var player: VRPlayer
@@ -596,9 +596,9 @@ func build_page(to: Node3D) -> void:
 	page["a"] = _label(to, "", 0.00042, Vector3(0, 0.084, 0.002), TEXT, w)
 	page["b"] = _label(to, "", 0.00042, Vector3(0, 0.057, 0.002), TEXT, w)
 	page["big"] = _label(to, "", 0.00125, Vector3(0, -0.004, 0.002), Color.WHITE, w)
-	page["says"] = _label(to, "", 0.00042, Vector3(0, -0.062, 0.002), DIM, w)
-	page["w1"] = _label(to, "", 0.00046, Vector3(0, -0.1, 0.002), RED, w)
-	page["w2"] = _label(to, "", 0.00042, Vector3(0, -0.128, 0.002), RED, w)
+	page["says"] = _label(to, "", 0.00042, Vector3(0, -0.06, 0.002), DIM, w)
+	page["w1"] = _label(to, "", 0.00046, Vector3(0, -0.097, 0.002), RED, w)
+	page["w2"] = _label(to, "", 0.00042, Vector3(0, -0.125, 0.002), RED, w)
 	page["box"] = _box(to, Vector3(PAGE_BTN.x, PAGE_BTN.y, 0.012), Vector3(0, PAGE_BTN_Y, 0.0), GREEN)
 	page["btn"] = _label(to, "", 0.00054, Vector3(0, PAGE_BTN_Y, 0.008), Color.WHITE, PAGE_BTN.x - 0.02)
 	(page["big"] as Label3D).auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED

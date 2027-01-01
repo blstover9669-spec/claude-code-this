@@ -143,6 +143,8 @@ var real
 var real_gate
 ## it was on, but it couldn't get going: it's been turned off
 var real_failed := false
+## (build 119) it's on, but its files aren't here (RealPack)
+var real_missing := false
 ## (V2.6.0) the UPDATE LOG (the menu's 2nd tab), from the internet
 var update_log: UpdateLog
 ## V2.4: the SHROOM MINE island (ores for Shrooms, PickProfessor)
@@ -214,6 +216,11 @@ func _ready() -> void:
 	# (the Christmas season ended on December 25th 2026: only tests see it)
 	xmas = "--xmas" in args
 	var real_mode := steamvr and "--real" in args
+	if real_mode and not load("res://scripts/real/real_pack.gd").mount():
+		# (without it this time; the normal game gets its files)
+		args.remove_at(args.find("--real"))
+		real_mode = false
+		real_missing = true
 	for a in args:
 		if a.begins_with("--vrscale="):
 			# (tests on a computer with no graphics card)
@@ -3514,6 +3521,35 @@ func _setup_shot() -> void:
 			announcement.force = true
 			announcement._open()
 			_look(player.head, announcement.board.global_position + Vector3(0, 0.03, 0))
+		"pclogin", "pclogin_code", "pclogin_in":
+			# (build 119) the Quest's account on a PC: the PC's panel (--typed=K7MP
+			# --say=wrong), the Quest's page with a code, the PC's page logged in
+			mode = "freecam"
+			player.visible = false
+			player.head = level.spawn + Vector3(0, 0.25, 0)
+			player.head_basis = Basis.IDENTITY
+			pclogin.as_pc = 0 if shot_view == "pclogin_code" else 1
+			for a in args:
+				if a.begins_with("--say="):
+					pclogin.state = a.substr(6)
+			if shot_view == "pclogin":
+				var st := pclogin.state
+				pclogin.open_panel()
+				for a in args:
+					if a.begins_with("--typed="):
+						pclogin.typed = a.substr(8)
+				pclogin._say(st)
+				_look(player.head, pclogin.panel.global_position)
+			else:
+				if shot_view == "pclogin_code":
+					pclogin.code = "K7MP3XQH"
+					pclogin.over_at = Time.get_ticks_msec() + 1740000
+				else:
+					online.guest = true
+					player.pname = "BOBBY"
+				settings.toggle()
+				settings.select_tab(settings.built_tabs.find(pclogin.tab()))
+				_look(player.head, settings.panel.global_position)
 		"icon", "splash":
 			# (P2) the game's icon, and the headset's splash screen (quest/tools)
 			mode = "freecam"

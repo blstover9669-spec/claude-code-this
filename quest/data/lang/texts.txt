@@ -3641,3 +3641,43 @@ Logged out! The game opens again...
 ¡Has salido! El juego se abre otra vez...
 Ты вышел! Игра откроется снова...
 ログアウト したよ! ゲームが もういちど ひらくよ...
+
+First the game gets its map, pictures and
+Primero el juego baja su mapa, sus imágenes
+Сначала игра скачает карту, картинки и
+さいしょに マップと えと おとを
+
+sounds: {d} MB. Only this one time.
+y sus sonidos: {1} MB. Solo esta vez.
+звуки: {1} МБ. Только один раз.
+ダウンロードします: {1} MB。1かいだけ。
+
+Then it closes and opens again by itself.
+Luego se cierra y se abre otra vez solo.
+Потом она сама закроется и откроется.
+そのあと じぶんで とじて ひらきます。
+
+CANCEL
+CANCELAR
+ОТМЕНА
+やめる
+
+Almost there...
+Ya casi está...
+Почти готово...
+もうすこし...
+
+That didn't work. Is there internet?
+No funcionó. ¿Hay internet?
+Не получилось. Есть интернет?
+うまく いかなかった。インターネットは ある?
+
+That didn't work. Is the disk full?
+No funcionó. ¿Está lleno el disco?
+Не получилось. Диск заполнен?
+うまく いかなかった。ディスクが いっぱい?
+
+The new version is downloading in your browser.\nClose this one, and open the new one.
+La nueva versión se descarga en tu navegador.\nCierra esta y abre la nueva.
+Новая версия скачивается в браузере.\nЗакрой эту и открой новую.
+ブラウザで あたらしい バージョンを ダウンロードちゅう。\nこれを とじて あたらしいのを ひらいてね。

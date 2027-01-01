@@ -8,6 +8,8 @@ extends Node3D
 ## times it's been opened without getting going: after 2 it's turned off, so a
 ## computer that can't do it is never stuck), real_warn (the warning's still
 ## to be read).
+## (build 119) Its files come from the internet the first time (RealPack), with
+## a bar that says how far it is.
 
 const W := 0.62
 const H := 0.62
@@ -43,7 +45,17 @@ const BLOCKED := ["BLOCKED", [
 	"Once you have a better system you will be",
 	"able to play this setting."]]
 
+const LOADING := ["REAL SCRAMBLE", [
+	"First the game gets its map, pictures and",
+	"sounds: %d MB. Only this one time.",
+	"",
+	"Then it closes and opens again by itself."]]
+
 var main
+## its files, while they're coming, and the bar
+var pack: RealPack
+var bar: MeshInstance3D
+var bar_says: Label3D
 var panel: Node3D
 ## the warning still has to be shown
 var waiting := false
@@ -185,10 +197,53 @@ func press() -> void:
 	if not c["ok"]:
 		show_panel("blocked", str(c["name"]))
 		return
+	if not RealPack.have():
+		get_files()
+		return
+	_turn_on()
+
+
+func _turn_on() -> void:
 	_save("real", 1)
 	_save("real_try", 0)
 	_save("real_warn", 1)
 	_restart(true)
+
+
+## (build 119) Its files first; when they're here it goes on by itself.
+func get_files() -> void:
+	if main.settings.open:
+		main.settings.toggle()
+	if pack == null:
+		pack = RealPack.new()
+		add_child(pack)
+	show_panel("load")
+	pack.begin()
+	_show_load()
+
+
+func _show_load() -> void:
+	if kind != "load" or bar == null:
+		return
+	var k := pack.done() if pack.state in ["load", "unpack", "ok"] else 0.0
+	bar.scale.x = maxf(k, 0.002)
+	bar.position.x = -0.24 + 0.24 * k
+	var t := "%d%%" % roundi(k * 100.0)
+	match pack.state:
+		"unpack", "ok":
+			t = "Almost there..."
+		"offline":
+			t = "That didn't work. Is there internet?"
+		"broken":
+			t = "That didn't work. Is the disk full?"
+	var failed := pack.state in ["offline", "broken"]
+	if bar_says.text != t:
+		bar_says.text = t
+		bar_says.modulate = RED if failed else Color.WHITE
+		if failed != (buttons.size() == 2):
+			# (TRY AGAIN shows up)
+			show_panel("load")
+			_show_load()
 
 
 ## Opens the game again, in the engine REAL SCRAMBLE needs (or the normal
@@ -240,6 +295,10 @@ static func at_start(m) -> bool:
 		return false
 	var p := ConfigFile.new()
 	if p.load(m.profile_path) != OK or int(p.get_value("steamvr", "real", 0)) != 1:
+		return false
+	if not RealPack.have():
+		# (build 119: its files are new, or gone: they're loaded in the normal game)
+		m.real_missing = true
 		return false
 	var tries := int(p.get_value("steamvr", "real_try", 0))
 	if tries >= 2:
@@ -300,12 +359,12 @@ func _clear_now() -> bool:
 func show_panel(what: String, card := "") -> void:
 	close()
 	kind = what
-	var d: Array = WARNING if what == "warning" else BLOCKED
+	var d: Array = {"warning": WARNING, "load": LOADING}.get(what, BLOCKED)
 	panel = Node3D.new()
 	panel.name = "RealPanel"
 	panel.top_level = true
 	add_child(panel)
-	var edge := Color("#ffd43b") if what == "warning" else RED
+	var edge: Color = {"warning": Color("#ffd43b"), "load": Color("#7bdff2")}.get(what, RED)
 	_box(Vector3(W + 0.018, H + 0.018, 0.008), Vector3(0, 0, -0.014), edge)
 	_box(Vector3(W, H, 0.012), Vector3(0, 0, -0.008), Color("#140a24"))
 	_label(d[0], 0.00078 if what == "warning" else 0.0014, Vector3(0, H * 0.5 - 0.055, 0.002), edge, main.fonts["bold"])
@@ -315,7 +374,7 @@ func show_panel(what: String, card := "") -> void:
 		if l == "":
 			y -= 0.014
 			continue
-		var t := l % card if l.contains("%s") else l
+		var t := l % card if l.contains("%s") else (l % RealPack.megabytes() if l.contains("%d") else l)
 		var px := 0.00046 if big else 0.0004
 		var wide := (main.fonts["semibold"] as Font).get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
 		px = minf(px, (W - 0.05) / maxf(wide, 1.0))
@@ -325,6 +384,14 @@ func show_panel(what: String, card := "") -> void:
 	buttons = [["ok", "OK", Vector3(-0.13 if what == "warning" else 0.0, -H * 0.5 + 0.05, 0), GREEN]]
 	if what == "warning":
 		buttons.append(["off", "TURN IT OFF", Vector3(0.13, -H * 0.5 + 0.05, 0), RED])
+	elif what == "load":
+		var failed := pack != null and pack.state in ["offline", "broken"]
+		buttons = [["stop", "CANCEL", Vector3(0.13 if failed else 0.0, -H * 0.5 + 0.05, 0), RED]]
+		if failed:
+			buttons.append(["again", "TRY AGAIN", Vector3(-0.13, -H * 0.5 + 0.05, 0), GREEN])
+		_box(Vector3(0.5, 0.05, 0.004), Vector3(0, -0.06, 0), Color("#3a2a5c"))
+		bar = _box(Vector3(0.48, 0.034, 0.006), Vector3(0, -0.06, 0.002), Color("#7bdff2"))
+		bar_says = _label("", 0.0005, Vector3(0, -0.125, 0.002), Color.WHITE, main.fonts["bold"])
 	for b in buttons:
 		_box(Vector3(0.22, 0.06, 0.014), b[2], b[3])
 		_label(b[1], 0.00056, (b[2] as Vector3) + Vector3(0, 0, 0.009), Color.WHITE, main.fonts["bold"])
@@ -342,11 +409,22 @@ func close() -> void:
 		panel = null
 	kind = ""
 	buttons = []
+	bar = null
+	bar_says = null
 
 
 func press_button(id: String) -> void:
 	var was := kind
 	main.sfx.click(main.player.head)
+	if was == "load":
+		if id == "again":
+			get_files()
+		else:
+			pack.stop()
+			pack.state = ""
+			_save("real", 0)
+			close()
+		return
 	if was == "warning":
 		_save("real_warn", 0)
 	close()
@@ -358,6 +436,16 @@ func update(dt: float, _now: float) -> void:
 	if waiting and panel == null and _clear_now():
 		waiting = false
 		show_panel("warning")
+	if main.real_missing and panel == null and _clear_now():
+		main.real_missing = false
+		get_files()
+	if kind == "load":
+		if pack.state == "ok":
+			pack.state = ""
+			close()
+			_turn_on()
+			return
+		_show_load()
 	if panel == null:
 		return
 	ok_at -= dt
@@ -365,7 +453,7 @@ func update(dt: float, _now: float) -> void:
 	if panel.global_position.distance_to(main.player.head) > 3.0:
 		# (it follows if you've gone somewhere: it's there to be read)
 		var k := kind
-		if k == "warning":
+		if k in ["warning", "load"]:
 			show_panel(k)
 		else:
 			close()
@@ -386,7 +474,7 @@ func update(dt: float, _now: float) -> void:
 		on_btn[hi] = on
 
 
-func _box(size: Vector3, pos: Vector3, col: Color) -> void:
+func _box(size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -396,6 +484,7 @@ func _box(size: Vector3, pos: Vector3, col: Color) -> void:
 	mi.layers = Mirror.EYES_ONLY | Horror.VISION
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	panel.add_child(mi)
+	return mi
 
 
 func _label(text: String, px: float, pos: Vector3, col: Color, font: Font) -> Label3D:
