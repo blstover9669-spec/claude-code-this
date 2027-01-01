@@ -32,6 +32,8 @@ for w in $who; do
   k=$w; [ "$n$w" = 11pickles ] && k=pk
   openssl genrsa -traditional -out "$u/mp${n}_$k.pem" 2048 2> /dev/null
 done
+# (SAME=1: everybody's the same account, like a Quest and a PC logged in with it)
+if [ -n "${SAME:-}" ]; then for f in "$u"/mp${n}_*.pem; do cp "$u/mp${n}_host.pem" "$f.x"; mv "$f.x" "$f"; done; fi
 p=()
 for w in $who; do
   k=$w; [ "$n$w" = 11pickles ] && k=pk

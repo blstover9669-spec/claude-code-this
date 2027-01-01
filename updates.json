@@ -1,6 +1,7 @@
 {
   "build": 116,
   "apk": "https://github.com/blstover9669-spec/claude-code-this/blob/claude/wonderful-brahmagupta-z9wixs/UPDATE.md",
+  "pc": "https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-PC.zip",
   "discord": "https://discord.gg/XuNpBX4P6v",
   "updates": [
     {
@@ -10,6 +11,8 @@
         "The UPDATE button on the red screen was too far away to touch"
       ],
       "changed": [
+        "Shroom Scramble is on PC now, with REAL SCRAMBLE. The link is on our Discord",
+        "PC LOGIN in the menu: play on your PC with the same account",
         "New Discord button on the RULES board",
         "Everyone starts over: all saves are reset",
         "Everything you have is saved online now",
@@ -26,6 +29,8 @@
       ],
       "lines": [
         "Fixed: The UPDATE button on the red screen was too far away to touch",
+        "Changed: Shroom Scramble is on PC now, with REAL SCRAMBLE. The link is on our Discord",
+        "Changed: PC LOGIN in the menu: play on your PC with the same account",
         "Changed: New Discord button on the RULES board",
         "Changed: Everyone starts over: all saves are reset",
         "Changed: Everything you have is saved online now",

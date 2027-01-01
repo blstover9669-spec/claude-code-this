@@ -4231,7 +4231,7 @@ func _updatelog_check() -> Dictionary:
 		res["github_log_newest_is_this_version"] = real is Array and (real as Array).size() > 0 and real[0]["version"] == ver \
 			and (real[0]["lines"] as Array).size() > 0 and real[0].has("fixed") and str(real[0].get("date", "")) != ""
 		res["this_version"] = ver
-	# the menu: 2 tabs, SETTINGS first
+	# the menu: 3 tabs, SETTINGS first (build 119: PC LOGIN)
 	_reset(Vector3(2, 1.6, 9))
 	st.tab = 0
 	st.fake = {"menu": false}
@@ -4241,7 +4241,7 @@ func _updatelog_check() -> Dictionary:
 	st.update(DT, now)
 	now += DT
 	var xf: Transform3D = st.panel.global_transform
-	res["two_tabs"] = st.tab_buttons.size() == 2 and Settings.TABS == ["SETTINGS", "UPDATE LOG"] and (st.tab_buttons[0]["label"] as Label3D).text == "SETTINGS" \
+	res["three_tabs"] = st.tab_buttons.size() == 3 and st.built_tabs == ["SETTINGS", "UPDATE LOG", "PC LOGIN"] and (st.tab_buttons[0]["label"] as Label3D).text == "SETTINGS" \
 		and (st.tab_buttons[1]["label"] as Label3D).text == "UPDATE LOG"
 	res["settings_tab_first"] = st.open and st.tab == 0 and (st.pages[0] as Node3D).visible and not (st.pages[1] as Node3D).visible
 	# touch UPDATE LOG: its page (and it looks for the log)
@@ -14508,7 +14508,7 @@ func _devmenu_check() -> Dictionary:
 	# the developer: DEV SETTINGS, but B does nothing until it's switched on
 	r.is_owner = true
 	r.is_developer = true
-	res["developer_dev_tab"] = st.tabs() == ["SETTINGS", "UPDATE LOG", "DEV SETTINGS"]
+	res["developer_dev_tab"] = st.tabs() == ["SETTINGS", "UPDATE LOG", "PC LOGIN", "DEV SETTINGS"]
 	tap_b.call({})
 	res["switch_off_b_does_nothing"] = not dm.open
 	# the switch, poked on the DEV SETTINGS tab
@@ -14518,9 +14518,9 @@ func _devmenu_check() -> Dictionary:
 	st.update(DT, now)
 	st.fake = {"menu": false}
 	st.update(DT, now)
-	st.select_tab(2)
-	res["dev_tab_shown"] = st.open and st.built_tabs.size() == 3 and (st.pages[2] as Node3D).visible \
-		and (st.tab_buttons[2]["label"] as Label3D).text == "DEV SETTINGS"
+	st.select_tab(3)
+	res["dev_tab_shown"] = st.open and st.built_tabs.size() == 4 and (st.pages[3] as Node3D).visible \
+		and (st.tab_buttons[3]["label"] as Label3D).text == "DEV SETTINGS"
 	var sx: Transform3D = st.panel.global_transform
 	st.fake_hands = [sx * Vector3(Settings.DEV_SW_X, Settings.DEV_SW_Y, 0.01), Vector3(0, -100, 0)]
 	st.update(DT, now)

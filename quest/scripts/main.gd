@@ -612,13 +612,15 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		if identity != null and identity.time_known:
-			identity.fetch_time(self)
+			# (build 119: a moment later. Right now nothing can be added to the
+			# game, so it never really asked)
+			identity.fetch_time.call_deferred(self)
 	elif (what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED) and online != null:
 		online.hurry()
 	if (what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN) and online != null:
 		online.peek()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and pc and loaded and not closing:
-		close_game()
+		close_game.call_deferred()
 
 
 ## (build 119) The PC game's being closed: what you've got goes up first, so
@@ -3521,6 +3523,24 @@ func _setup_shot() -> void:
 			announcement.force = true
 			announcement._open()
 			_look(player.head, announcement.board.global_position + Vector3(0, 0.03, 0))
+		"realload":
+			# (build 119; --steamvr) REAL SCRAMBLE's files coming in (--n=42 percent, --say=offline)
+			mode = "freecam"
+			player.visible = false
+			player.head = level.spawn + Vector3(0, 0.25, 0)
+			player.head_basis = Basis.IDENTITY
+			var rp: Node = load("res://scripts/real/real_pack.gd").new()
+			real_gate.add_child(rp)
+			real_gate.pack = rp
+			rp.state = "load"
+			for a in args:
+				if a.begins_with("--n="):
+					rp.got = int(int(a.substr(4)) * 0.01 * rp.SIZE)
+				elif a.begins_with("--say="):
+					rp.state = a.substr(6)
+			real_gate.show_panel("load")
+			real_gate._show_load()
+			_look(player.head, real_gate.panel.global_position)
 		"pclogin", "pclogin_code", "pclogin_in":
 			# (build 119) the Quest's account on a PC: the PC's panel (--typed=K7MP
 			# --say=wrong), the Quest's page with a code, the PC's page logged in

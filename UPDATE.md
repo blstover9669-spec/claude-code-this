@@ -13,3 +13,7 @@ Then your game is from before Patch 2 (there's no LANGUAGE in SETTINGS). Only th
 2. Open the file you downloaded again and install it.
 
 Everyone starts over in Patch 2, so your old Shrooms and hats are gone either way.
+
+## On a PC
+
+**[Tap here to download the PC game](https://github.com/blstover9669-spec/claude-code-this/raw/refs/heads/claude/wonderful-brahmagupta-z9wixs/releases/ShroomScramble-PC.zip)**, open the zip, and start ShroomScramble.exe. You can use your Quest's account there: on your Quest, press the menu button, then PC LOGIN.
