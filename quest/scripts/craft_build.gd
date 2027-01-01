@@ -7,6 +7,7 @@ extends Node3D
 ##           have (a kind shows up with your first one, and at 0 its slot is
 ##           empty again); touch one with your right hand to pick it
 ##           (V1.3) Over the slots is the crafting: see CraftTable
+##  LEFT THUMBSTICK (V1.4) a click: the flashlight, see CraftLight
 ## On a computer: click breaks, right click places, Y is the inventory (click
 ## the one you want).
 ## What you're about to place shows in your right hand, and so does a pickaxe:
@@ -29,6 +30,8 @@ const PANEL_SIZE := Vector2(0.445, 0.550)
 const PANEL_MID := Vector3(0, 0.1425, 0)
 const PICKED := Color("#ffe066")
 const EDGE := Color("#565b68")
+## (not a thing you have: the picture on the flashlight's button)
+const LAMP_PIC := 99
 
 const OVER_SHADER := """
 shader_type spatial;
@@ -96,6 +99,7 @@ var held_words: Label3D
 var in_hand: MeshInstance3D
 var in_hand_kind := 0
 var hint_at := -1.0
+var hinted_at := INF
 var said_at := -99.0
 var broken_n := 0
 var placed_n := 0
@@ -157,9 +161,9 @@ func _amount(side: int, action: StringName) -> float:
 	return c.get_float(action) if c != null else 0.0
 
 
-## A computer's: click, right click, the Y key.
-static func keys(left: bool, right: bool, y: bool) -> Dictionary:
-	return {"0:by_button": y, "0:ax_button": false, "1:ax_button": false, "1:by_button": false,
+## A computer's: click, right click, the Y key, F (the flashlight).
+static func keys(left: bool, right: bool, y: bool, f := false) -> Dictionary:
+	return {"0:by_button": y, "0:primary_click": f, "0:ax_button": false, "1:ax_button": false, "1:by_button": false,
 		"0:trigger": 0.0, "0:grip": 0.0, "1:trigger": 1.0 if left else 0.0, "1:grip": 1.0 if right else 0.0}
 
 
@@ -209,6 +213,7 @@ func start() -> void:
 	y_was = true
 	y_combo = true
 	hint_at = craft.clock + 2.6
+	hinted_at = INF
 
 
 func stop() -> void:
@@ -227,25 +232,35 @@ func stop() -> void:
 
 
 func _make_over() -> void:
-	var sh := Shader.new()
-	sh.code = OVER_SHADER
-	var tex := cracks()
 	for side in range(2):
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3.ONE * BlockWorld.B
-		mi.mesh = bm
-		var m := ShaderMaterial.new()
-		m.shader = sh
-		m.set_shader_parameter("cracks", tex)
-		m.render_priority = 5
-		mi.material_override = m
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.scale = Vector3.ONE * 1.006
-		mi.visible = false
-		add_child(mi)
-		over.append(mi)
-		over_mat.append(m)
+		over.append(new_over())
+		over_mat.append(over[side].material_override)
+
+
+static var over_sh: Shader
+static var over_tex: ImageTexture
+
+
+## A line round a block, and its cracks (someone else's too: CraftShare).
+func new_over() -> MeshInstance3D:
+	if over_sh == null:
+		over_sh = Shader.new()
+		over_sh.code = OVER_SHADER
+		over_tex = cracks()
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3.ONE * BlockWorld.B
+	mi.mesh = bm
+	var m := ShaderMaterial.new()
+	m.shader = over_sh
+	m.set_shader_parameter("cracks", over_tex)
+	m.render_priority = 5
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3.ONE * 1.006
+	mi.visible = false
+	add_child(mi)
+	return mi
 
 
 ## When each pixel of a block cracks: lines that wander out from its middle.
@@ -283,7 +298,8 @@ func update(dt: float, now: float) -> void:
 	_show_in_hand(dt)
 	if hint_at >= 0.0 and now >= hint_at:
 		hint_at = -1.0
-		main.ui.toast("Click: break    Right click: place    Y: inventory, crafting" if _desktop() else "Trigger: break    Grip: place    Y: inventory, crafting", Color("#dfe3ea"), false, 5.0)
+		hinted_at = now
+		main.ui.toast("Click: break    Right click: place    Y: inventory, crafting    F: flashlight" if _desktop() else "Trigger: break    Grip: place    Y: inventory, crafting", Color("#dfe3ea"), false, 5.0)
 
 
 func _hand_step(side: int, dt: float, now: float) -> void:
@@ -296,7 +312,8 @@ func _hand_step(side: int, dt: float, now: float) -> void:
 	var h = player.hands[side]
 	# (a computer has one pair of eyes: the right hand's)
 	var got := {}
-	if not (_desktop() and side == 0) and not _at_a_menu(side):
+	# (in someone's room: not before all their blocks are here)
+	if not (_desktop() and side == 0) and not _at_a_menu(side) and not craft.waiting():
 		var from := _from(side)
 		var way := _aim(side)
 		got = craft.world.ray(from, way, REACH_DESK if _desktop() else REACH)
@@ -465,8 +482,7 @@ func _show_in_hand(dt := 0.0) -> void:
 		in_hand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		in_hand.material_override = craft.mat
 		player.hands[1].node.add_child(in_hand)
-		var b := Basis.from_euler(Vector3(0.35, 0.6, 0.0)).scaled(Vector3.ONE * (0.085 / BlockWorld.B))
-		in_hand.transform = Transform3D(b, Vector3(0.0, 0.045, -0.115) - b * (Vector3.ONE * BlockWorld.B * 0.5))
+		in_hand.transform = block_at()
 	if some and id != in_hand_kind:
 		in_hand_kind = id
 		in_hand.mesh = cube(id)
@@ -492,23 +508,40 @@ func _show_tool(tool: int, dt: float) -> void:
 		tool_node = MeshInstance3D.new()
 		tool_node.mesh = CraftTable.pickaxe()
 		tool_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var m := ShaderMaterial.new()
-		m.shader = Shader.new()
-		m.shader.code = TOOL_SHADER
-		m.set_shader_parameter("big", RenderingServer.get_current_rendering_method() != "gl_compatibility")
-		tool_node.material_override = m
+		tool_node.material_override = tool_mat()
 		player.hands[1].node.add_child(tool_node)
 	tool_node.visible = tool != 0
 	if tool == 0:
 		return
-	# (down and up again, over and over; and back up when you stop)
-	var busy: bool = breaks[1] and not (hit[1] as Dictionary).is_empty()
-	swing = fmod(swing + dt * 3.4, 1.0) if busy or (swing > 0.0 and swing + dt * 3.4 < 1.0) else 0.0
-	var down := sin(swing * PI) * 0.95
-	# (the fist's round its handle, a bit over its foot; one point's ahead)
-	var b := Basis(Vector3.RIGHT, -0.55 - down) * Basis(Vector3.UP, PI * 0.5)
-	tool_node.transform = Transform3D(b, Vector3(-0.022, -0.004, -0.008) - b * Vector3(0, CraftTable.PX * 2.2, 0))
+	swing = swing_on(swing, breaks[1] and not (hit[1] as Dictionary).is_empty(), dt)
+	tool_node.transform = tool_at(swing)
 	(tool_node.material_override as ShaderMaterial).set_shader_parameter("sky_light", craft.mat.get_shader_parameter("sky_light"))
+
+
+static func tool_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = TOOL_SHADER
+	m.set_shader_parameter("big", RenderingServer.get_current_rendering_method() != "gl_compatibility")
+	return m
+
+
+## Where a block sits in a right hand (yours, or anyone's).
+static func block_at() -> Transform3D:
+	var b := Basis.from_euler(Vector3(0.35, 0.6, 0.0)).scaled(Vector3.ONE * (0.085 / BlockWorld.B))
+	return Transform3D(b, Vector3(0.0, 0.045, -0.115) - b * (Vector3.ONE * BlockWorld.B * 0.5))
+
+
+## ...and a tool, this far through its swing: the fist's round its handle, a bit
+## over its foot; one point's ahead.
+static func tool_at(p_swing: float) -> Transform3D:
+	var b := Basis(Vector3.RIGHT, -0.55 - sin(p_swing * PI) * 0.95) * Basis(Vector3.UP, PI * 0.5)
+	return Transform3D(b, Vector3(-0.022, -0.004, -0.008) - b * Vector3(0, CraftTable.PX * 2.2, 0))
+
+
+## Down and up again, over and over; and back up when it stops.
+static func swing_on(p_swing: float, busy: bool, dt: float) -> float:
+	return fmod(p_swing + dt * 3.4, 1.0) if busy or (p_swing > 0.0 and p_swing + dt * 3.4 < 1.0) else 0.0
 
 
 ## One block by itself.
@@ -669,10 +702,10 @@ func new_pic() -> MeshInstance3D:
 
 func show_pic(pic: MeshInstance3D, at: Vector3, size: float, id: int, faint := false) -> void:
 	pic.visible = id != 0
-	if id == BlockWorld.PICKAXE:
-		pic.mesh = CraftTable.pickaxe(true)
+	if id == BlockWorld.PICKAXE or id == LAMP_PIC:
+		pic.mesh = CraftTable.pickaxe(true) if id == BlockWorld.PICKAXE else CraftTable.lamp_picture()
 		pic.material_override = icon_faint if faint else icon_mat
-		var k := Basis(Vector3.BACK, -0.62).scaled(Vector3.ONE * (size * 0.80 / (13.0 * CraftTable.PX)))
+		var k := Basis(Vector3.BACK, -0.62 if id == BlockWorld.PICKAXE else 0.0).scaled(Vector3.ONE * (size * 0.80 / (13.0 * CraftTable.PX)))
 		pic.transform = Transform3D(k, at + Vector3(0, 0, 0.008) - k * Vector3(0, 6.6 * CraftTable.PX, 0))
 	elif id != 0:
 		pic.mesh = cube(id)

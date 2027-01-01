@@ -2663,15 +2663,25 @@ Eres tu fuzz otra vez
 Ты снова свой фазз
 もとの ファズに もどった
 
-ShroomCraft BETA V1.3 (EXIT is behind you)
-ShroomCraft BETA V1.3 (SALIR está detrás de ti)
-ShroomCraft BETA V1.3 (ВЫХОД позади тебя)
-ShroomCraft BETA V1.3 (でるは うしろ)
+ShroomCraft BETA V1.4 (EXIT is behind you)
+ShroomCraft BETA V1.4 (SALIR está detrás de ti)
+ShroomCraft BETA V1.4 (ВЫХОД позади тебя)
+ShroomCraft BETA V1.4 (でるは うしろ)
 
-Click: break    Right click: place    Y: inventory, crafting
-Clic: romper    Clic derecho: poner    Y: inventario, crear
-Клик: сломать    Правый клик: поставить    Y: инвентарь, крафт
-クリック: こわす    みぎクリック: おく    Y: もちもの、クラフト
+It's dark! Click your left thumbstick: flashlight
+¡Está oscuro! Presiona el stick izquierdo: linterna
+Темно! Нажми на левый стик: фонарик
+くらいね。 ひだりの スティックを おしこむと ライト
+
+It's dark! F: flashlight
+¡Está oscuro! F: linterna
+Темно! F: фонарик
+くらいね。 F: ライト
+
+Click: break    Right click: place    Y: inventory, crafting    F: flashlight
+Clic: romper    Clic derecho: poner    Y: inventario, crear    F: linterna
+Клик: сломать    Правый клик: поставить    Y: инвентарь, крафт    F: фонарик
+クリック: こわす    みぎクリック: おく    Y: もちもの、クラフト    F: ライト
 
 Trigger: break    Grip: place    Y: inventory, crafting
 Gatillo: romper    Grip: poner    Y: inventario, crear

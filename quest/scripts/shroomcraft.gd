@@ -10,7 +10,7 @@ extends Node3D
 ## Like in there, nobody outside sees or hears you.
 
 const AT := Vector3(0, 2000, 0)
-const VERSION := "V1.3"
+const VERSION := "V1.4"
 ## how far you see (in BlockWorld's pieces), and how far away one goes again
 const SEE := 5
 const GONE := 7
@@ -42,6 +42,11 @@ uniform vec3 low_col = vec3(0.6, 0.8, 1.0);
 uniform vec3 glow_col = vec3(1.0, 0.4, 0.1);
 uniform float glow = 0.0;
 uniform float sun_side = 1.0;
+// (build 115) the flashlights that are on: where, and which way
+uniform int torches = 0;
+uniform vec4 torch_at[4];
+uniform vec3 torch_way[4];
+varying vec3 world;
 varying vec3 p;
 varying float lit;
 varying flat int side;
@@ -51,6 +56,7 @@ void vertex() {
 	lit = COLOR.r;
 	side = int(COLOR.g * 8.0 + 0.5);
 	pic = int(COLOR.b * 8.0 + 0.5);
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	vec2 uv = side < 2 ? p.xz : (side < 4 ? vec2(p.z, -p.y) : vec2(p.x, -p.y));
@@ -74,7 +80,21 @@ void fragment() {
 		c = textureGrad(missing, uv * way, dx * way, dy * way).rgb;
 	}
 	float shade = side == 0 ? 1.0 : (side == 1 ? 0.45 : (side < 4 ? 0.66 : 0.82));
-	c *= lit * lit * shade * sky_light;
+	vec3 light = lit * lit * shade * sky_light;
+	if (torches > 0) {
+		vec3 out_ = side < 2 ? vec3(0.0, side == 0 ? 1.0 : -1.0, 0.0) : (side < 4 ? vec3(side == 2 ? 1.0 : -1.0, 0.0, 0.0) : vec3(0.0, 0.0, side == 4 ? 1.0 : -1.0));
+		float sum = 0.0;
+		for (int i = 0; i < torches; i++) {
+			vec3 v = world - torch_at[i].xyz;
+			float d = max(length(v), 0.05);
+			v /= d;
+			float beam = smoothstep(0.891, 0.974, dot(v, torch_way[i])) * (0.30 + 0.70 * max(-dot(v, out_), 0.0));
+			sum += torch_at[i].w * (beam * 1.15 / (1.0 + d * d * 0.03) * (1.0 - smoothstep(11.0, 17.0, d)) + 0.14 / (1.0 + d * d * 1.5));
+		}
+		// (in the sun you hardly see it)
+		light += sum * vec3(1.0, 0.94, 0.78) * (0.45 + 0.55 * lit) * (1.0 - 0.86 * min(light.g, 1.0));
+	}
+	c *= light;
 	float far = smoothstep(far_at.x, far_at.y, length(VERTEX));
 	if (far > 0.0) {
 		vec3 d = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz);
@@ -204,6 +224,12 @@ func setup(p_main) -> void:
 	build = CraftBuild.new()
 	add_child(build)
 	build.setup(self)
+	light = CraftLight.new()
+	add_child(light)
+	light.setup(self)
+	share = CraftShare.new()
+	add_child(share)
+	share.setup(self)
 
 
 func _exit_tree() -> void:
@@ -583,6 +609,9 @@ func change(c: Vector3i, id: int) -> bool:
 # all of them ("cbq" -> "cba"); whoever breaks or places one says so ("cb"), the
 # host tells everyone else, or says no when someone else was quicker ("cbn").
 
+## (build 115) the flashlights, and what the others in there are doing
+var light: CraftLight
+var share: CraftShare
 ## (hosting) who asked for the blocks, and how many changes they may still make
 ## right now; (joined) do we have them all, and what came so far
 var told := {}
@@ -592,7 +621,18 @@ var have_all := false
 var coming: Array = []
 
 
+var asked_at := -99.0
+
+
+## (build 115) In someone's room, until all their blocks are here: what you broke
+## or placed meanwhile would be gone for you again, but not for them. (A few
+## seconds at most: an older game may never answer.)
+func waiting() -> bool:
+	return main.net.mode == Net.JOINED and not have_all and clock - asked_at < 6.0
+
+
 func _ask() -> void:
+	asked_at = clock
 	have_all = main.net.mode != Net.JOINED
 	coming.clear()
 	if not have_all:
@@ -655,9 +695,10 @@ static func _cell(e) -> Variant:
 
 ## Hosting: someone in the room asks for the blocks, or changed one.
 func host_event(s: int, ev: Dictionary) -> void:
+	# (build 115: whoever's in there. Their own game says who may go in, and
+	# that's some without a rank too, like who may see GUS: the host didn't
+	# answer them, so they were all alone with their blocks)
 	var p: Dictionary = main.net.players.get(s, {})
-	if not (Net._may_vent(p) or bool(p.get("pickles", false)) or bool(p.get("spirit", false)) or bool(p.get("fin_me", false))):
-		return
 	var st := store(which())
 	if told_room != which():
 		told.clear()
@@ -669,6 +710,15 @@ func host_event(s: int, ev: Dictionary) -> void:
 		for i in range(parts):
 			var piece := all.slice(i * PART, (i + 1) * PART)
 			main.net.send_event_to(s, {"t": "cba", "i": i, "n": parts, "d": Marshalls.raw_to_base64(piece) if not piece.is_empty() else ""})
+		return
+	if str(ev["t"]) == "ch":
+		# what they hold and do: everyone in there sees it
+		var head: Vector3 = (p.get("pose", {}) as Dictionary).get("h", Vector3.ZERO)
+		if told.has(s) and holds(head):
+			share.heard(s, ev, clock)
+			if clock - float(share.who[s].get("passed", -9.0)) > 0.04:
+				share.who[s]["passed"] = clock
+				share.pass_on(CraftShare.clean(share.who[s]), s)
 		return
 	var c = _cell(ev.get("e"))
 	if c == null or not told.has(s):
@@ -683,7 +733,8 @@ func host_event(s: int, ev: Dictionary) -> void:
 	budget[s] = left
 	var was := _now_at(st, c)
 	if not holds(h) or h.distance_to(mid) > 6.0 or float(left[0]) < 1.0 or (id == BlockWorld.AIR) == (was == BlockWorld.AIR):
-		main.net.send_event_to(s, {"t": "cbn", "e": [c.x, c.y, c.z, was], "w": id})
+		# (b: what they think they broke: someone else has that one)
+		main.net.send_event_to(s, {"t": "cbn", "e": [c.x, c.y, c.z, was], "w": id, "b": ev.get("w", 0) if id == BlockWorld.AIR else 0})
 		return
 	left[0] = float(left[0]) - 1.0
 	_set_in(st, c, id)
@@ -706,6 +757,10 @@ func client_event(ev: Dictionary) -> void:
 			_take_all(st, raw)
 			have_all = true
 		return
+	if str(ev["t"]) == "ch":
+		if inside and CraftShare._num(ev.get("s")) and int(ev["s"]) != main.net.my_slot:
+			share.heard(int(ev["s"]), ev, clock)
+		return
 	var c = _cell(ev.get("e"))
 	if c == null or not have_all:
 		return
@@ -714,6 +769,11 @@ func client_event(ev: Dictionary) -> void:
 	if str(ev["t"]) == "cbn" and w > BlockWorld.AIR and w < BlockWorld.MOST_KINDS:
 		# (someone was quicker: you keep the block you wanted to place)
 		CraftBuild.give(st, w)
+		build._paint()
+	# (...and only one of you gets a block you both broke)
+	var b = ev.get("b", 0)
+	if str(ev["t"]) == "cbn" and CraftShare._num(b) and int(b) > BlockWorld.AIR and int(b) < BlockWorld.MOST_KINDS and int(st["bag"][int(b)]) > 0:
+		CraftBuild.take(st, int(b))
 		build._paint()
 
 
@@ -800,6 +860,8 @@ func enter() -> void:
 	main.vents._move_to(at, Vector3(0, 0, -1))
 	_plant_sign(at, Vector3(0, 0, -1), 1.9)
 	build.start()
+	light.start()
+	share.start()
 	main.ui.toast("ShroomCraft BETA %s (EXIT is behind you)" % VERSION, Color("#8fd46c"))
 
 
@@ -824,6 +886,8 @@ func leave() -> void:
 func _out() -> void:
 	inside = false
 	build.stop()
+	light.stop()
+	share.stop()
 	player.phys_only = PackedInt32Array()
 	for i in sign_cols:
 		player.phys.set_box(i, Vector3(0, -5000, 0), Vector3(0.01, 0.01, 0.01), Basis.IDENTITY)
@@ -1088,6 +1152,8 @@ func update(dt: float, now: float) -> void:
 			and _ready_round(world.block_of(head), 0):
 		_plant_sign(head, look.normalized(), 4.0)
 	build.update(dt, now)
+	share.update(dt, now)
+	light.update(dt, now)
 	_poke(now)
 
 

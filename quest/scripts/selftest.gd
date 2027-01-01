@@ -9777,7 +9777,7 @@ func _craft_check() -> Dictionary:
 	# its button, on the right wall, where you can reach it from the floor
 	var b: Dictionary = t.buttons.get("craft", {})
 	res["button_text"] = (b["label"] as Label3D).text if not b.is_empty() else ""
-	res["button_says_it"] = res["button_text"] == "ShroomCraft BETA V1.3"
+	res["button_says_it"] = res["button_text"] == "ShroomCraft BETA V1.4"
 	if b.is_empty():
 		return res
 	var at_btn: Vector3 = (b["mesh"] as Node3D).global_position + (b["frame"] as Node3D).global_transform.basis.z * 0.02
@@ -10005,6 +10005,7 @@ func _craft_check() -> Dictionary:
 	res["exit_comes_along"] = worst < ShroomCraft.SIGN_FAR + 3.0
 	res.merge(_craft_build_check(c))
 	res.merge(_craft_table_check(c))
+	res.merge(_craft_share_check(c))
 	# out through the bottom (NOCLIP): back on top
 	P.rig_pos = ShroomCraft.AT + Vector3(5, -9, 5) - P.rig_basis * P.head_local
 	c.update(DT, now)
@@ -10315,6 +10316,197 @@ func _missing_check() -> Dictionary:
 	return res
 
 
+## (V1.4) Flashlights, and seeing everything the others do.
+func _craft_share_check(c: ShroomCraft) -> Dictionary:
+	var res := {}
+	var b := c.build
+	var li := c.light
+	var sh := c.share
+	var net: Net = m.net
+	var bag: Array = c.here["bag"]
+	var keep := [net.mode, net.players, net.avatars, net.my_slot, c.hold, c.told, c.have_all]
+	var torches := func() -> int: return int(c.mat.get_shader_parameter("torches"))
+	b.test_aim = [Vector3(0.2, -0.3, -1.0), Vector3.ZERO]
+	b.fake_hands = []
+	li.start()
+	_craft_hold(c, {}, 0.1)
+	# a click of the left thumbstick: on; another: off. It's in your hand
+	res["off_at_first"] = not li.on and torches.call() == 0 and li.lamps.is_empty()
+	_craft_hold(c, {"0:primary_click": true}, 0.3)
+	_craft_hold(c, {}, 0.1)
+	var lamp: Node3D = li.lamps[-1]["node"] if li.lamps.has(-1) else null
+	res["a_click_turns_it_on"] = li.on and torches.call() == 1 and lamp != null and lamp.get_parent() == P.hands[0].node and li.clicks == 1
+	if lamp == null:
+		return res
+	var at: PackedVector4Array = c.mat.get_shader_parameter("torch_at")
+	var way: PackedVector3Array = c.mat.get_shader_parameter("torch_way")
+	res["it_shines_where_you_point"] = way[0].distance_to(b.test_aim[0].normalized()) < 0.02 and Vector3(at[0].x, at[0].y, at[0].z).distance_to(P.hands[0].pos) < 0.2 and at[0].w == 1.0
+	res["players_light_up_too"] = (li.lamps[-1]["spot"] as SpotLight3D).is_visible_in_tree() and (-(li.lamps[-1]["spot"] as Node3D).global_basis.z).normalized().distance_to(way[0]) < 0.02
+	_craft_hold(c, {"0:primary_click": true}, 0.3)
+	_craft_hold(c, {}, 0.1)
+	res["another_turns_it_off"] = not li.on and torches.call() == 0 and not li.lamps.has(-1)
+	# its button on the inventory does the same
+	b.set_open(true)
+	_craft_hold(c, {}, 0.1)
+	var spot: Dictionary = b.table.spots.filter(func(s: Dictionary) -> bool: return s["what"] == "light")[0]
+	b.fake_hands = [P.hands[0].pos, P.hands[0].pos + Vector3(0, 0, 3)]
+	_craft_hold(c, {}, 0.1)
+	b.fake_hands = [P.hands[0].pos, b.panel.global_transform * ((spot["at"] as Vector3) + Vector3(0, 0, 0.03))]
+	_craft_hold(c, {}, 0.05)
+	res["its_button_too"] = li.on and (spot["pic"] as Node3D).visible and (spot["pic"] as MeshInstance3D).material_override == b.icon_mat
+	b.fake_hands = []
+	b.set_open(false)
+	li.on = false
+	# when it gets dark it tells you how (once)
+	li.start()
+	c.hold = 0.25
+	b.hinted_at = now - 20.0
+	_craft_hold(c, {}, 0.1)
+	m.ui.toast_text = ""
+	_craft_hold(c, {}, 0.1)
+	var by_day: String = m.ui.toast_text
+	c.hold = 0.75
+	_craft_hold(c, {}, 0.2)
+	res["says_it_in_the_dark"] = by_day == "" and m.ui.toast_text == "It's dark! Click your left thumbstick: flashlight"
+	m.ui.toast_text = ""
+	_craft_hold(c, {}, 0.2)
+	res["says_it_once"] = m.ui.toast_text == ""
+	# someone else in there: a pretend one, right in front of you
+	net.avatars = {}
+	net.my_slot = 0
+	var friend := func(s: int, where: Vector3) -> RemoteAvatar:
+		var av := RemoteAvatar.new()
+		m.add_child(av)
+		av.setup(m.level.meshes, m.fonts, m.level.phys, m.fx)
+		av.set_profile("FRIEND", 2, "", "", false)
+		var q := Quaternion(Vector3.UP, 0.7)
+		av._show_pose({"h": where, "hq": q, "l": where + Vector3(-0.3, -0.2, -0.3), "lq": q, "r": where + Vector3(0.3, -0.2, -0.3), "rq": q}, now)
+		av.visible = true
+		net.avatars[s] = av
+		return av
+	var av: RemoteAvatar = friend.call(3, P.head + Vector3(0, 0, -1.5))
+	var under := c.world.block_of(P.head + Vector3(0, 0, -2.2))
+	under.y = c.world.top_at(under.x, under.z)
+	c.change(under, BlockWorld.STONE)
+	var say := {"t": "ch", "s": 3, "k": BlockWorld.PICKAXE, "d": [under.x, under.y, under.z], "h": 1, "f": [0.0, 0.0, -1.0]}
+	var mine_ := sh.sent
+	sh.heard(3, say, now)
+	_craft_hold(c, {}, 0.1)
+	var w: Dictionary = sh.who[3]
+	res["you_see_their_pickaxe"] = w["item"] != null and (w["item"] as Node3D).is_visible_in_tree() and (w["item"] as Node3D).get_parent() == av.hands[1] and (w["item"] as MeshInstance3D).mesh == CraftTable.pickaxe()
+	var half: float = ((w["over"] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("broken") if w["over"] != null else -1.0
+	_craft_hold(c, {}, 0.1)
+	var more: float = ((w["over"] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("broken") if w["over"] != null else -1.0
+	res["you_see_the_cracks"] = w["over"] != null and (w["over"] as Node3D).visible and half > 0.1 and more > half + 0.2 and (w["over"] as Node3D).global_position.distance_to(c.world.middle(under)) < 0.01
+	res["it_swings"] = float(w["swing"]) > 0.0
+	way = c.mat.get_shader_parameter("torch_way")
+	res["their_light_shines_for_you"] = torches.call() == 1 and li.lamps.has(3) and (li.lamps[3]["node"] as Node3D).get_parent() == av.hands[0] \
+		and way[0].distance_to(Basis(Vector3.UP, 0.7) * Vector3(0, 0, -1)) < 0.02
+	c.change(under, BlockWorld.AIR)
+	_craft_hold(c, {}, 0.05)
+	res["gone_when_its_broken"] = not (w["over"] as Node3D).visible
+	sh.heard(3, {"k": BlockWorld.PLANKS, "h": 1}, now)
+	_craft_hold(c, {}, 0.05)
+	res["you_see_their_block"] = (w["item"] as Node3D).visible and (w["item"] as MeshInstance3D).material_override == c.mat and torches.call() == 0 and not li.lamps.has(3)
+	sh.heard(3, {"k": 0}, now)
+	_craft_hold(c, {}, 0.05)
+	res["empty_hand"] = not (w["item"] as Node3D).visible
+	# only what makes sense counts
+	var ok := true
+	for bad in [{}, {"k": "x", "d": "y", "f": 5}, {"k": 9999, "d": [1, 2], "f": [1, 2]}, {"k": -4, "d": [1, -9, 2], "h": "q", "f": [NAN, 0, 0]}, {"k": [1], "d": [{}, 1, 2], "f": [INF, 0, 0]}, {"k": 2.0, "d": [1e12, 5, 3], "f": [9, 9, 9]}]:
+		sh.heard(3, bad, now)
+		_craft_hold(c, {}, 0.02)
+		ok = ok and w["c"] == null and w["f"] == Vector3.ZERO and int(w["k"]) in [0, 2]
+	res["nonsense_does_nothing"] = ok
+	# lots of lights: the four nearest shine on the blocks, yours always
+	li.on = true
+	for i in range(6):
+		friend.call(10 + i, P.head + Vector3(1.0 + i * 1.5, 0, 0))
+		sh.heard(10 + i, {"k": 0, "f": [0, 0, -1]}, now)
+	_craft_hold(c, {}, 0.05)
+	at = c.mat.get_shader_parameter("torch_at")
+	res["four_at_once"] = torches.call() == 4 and li.lamps.size() == 7 and Vector3(at[0].x, at[0].y, at[0].z).distance_to(P.hands[0].pos) < 0.2 and at[3].x < P.head.x + 4.4
+	# nothing heard for a while, or they're gone: nothing left of it
+	net.avatars[10].queue_free()
+	net.avatars.erase(10)
+	_craft_hold(c, {}, 0.05)
+	var one_less: bool = not sh.who.has(10) and not li.lamps.has(10)
+	now += CraftShare.GONE + 1.0
+	_craft_hold(c, {}, 0.05)
+	res["gone_when_they_are"] = one_less and sh.who.is_empty() and li.lamps.keys() == [-1]
+	for s in net.avatars:
+		net.avatars[s].queue_free()
+	net.avatars = {}
+	li.on = false
+	# what you say about yourself: only when something changes, and now and then
+	# (nobody's listening while you're alone)
+	res["alone_you_say_nothing"] = sh.sent == mine_
+	bag.fill(0)
+	c.here["bar"].fill(0)
+	CraftBuild.give(c.here, BlockWorld.PICKAXE)
+	c.here["held"] = BlockWorld.PICKAXE
+	li.on = true
+	b.breaks[1] = true
+	b.hit[1] = {"c": under, "n": Vector3i.UP, "d": 1.0}
+	b.dig[1] = under
+	b.dig_t[1] = 0.1
+	var ev := sh.mine()
+	sh.heard(4, ev, now)
+	var back: Dictionary = sh.who[4]
+	res["what_you_say_is_what_they_get"] = back["k"] == BlockWorld.PICKAXE and back["c"] == under and back["h"] == 1 and (back["f"] as Vector3).distance_to(li.way_in_hand()) < 0.06 \
+		and CraftShare.clean(back)["d"] == [under.x, under.y, under.z]
+	sh.who.erase(4)
+	b.breaks[1] = false
+	b.hit[1] = {}
+	b.dig_t[1] = 0.0
+	# hosting: whoever's in there counts, with a rank or not
+	net.mode = Net.HOSTING
+	var st: Dictionary = c.store(c.which())
+	# (high up, where there's only air in any world)
+	var cell := Vector3i(under.x, BlockWorld.HIGHEST - 1, under.z)
+	net.players = {5: {"peer": 77, "pose": {"h": c.world.middle(cell) + Vector3(0, 1.0, 0)}}}
+	c.told = {}
+	c.told_room = ""
+	c.host_event(5, {"t": "cbq"})
+	c.host_event(5, {"t": "cb", "e": [cell.x, cell.y, cell.z, BlockWorld.PLANKS], "w": 0})
+	res["no_rank_is_fine_in_there"] = c.told.has(5) and int((st["edits"].get(BlockWorld.key_of(cell), {}) as Dictionary).get(cell, -1)) == BlockWorld.PLANKS
+	c.host_event(5, {"t": "ch", "k": BlockWorld.PICKAXE, "f": [0, 0, -1]})
+	res["the_host_hears_them"] = sh.who.has(5) and sh.who[5]["k"] == BlockWorld.PICKAXE
+	sh.who.erase(5)
+	# ...but not from somewhere else
+	net.players[5]["pose"]["h"] = m.level.spawn
+	c.host_event(5, {"t": "ch", "k": BlockWorld.PICKAXE})
+	c.host_event(5, {"t": "cb", "e": [cell.x, cell.y, cell.z, 0], "w": PI})
+	res["only_from_in_there"] = not sh.who.has(5) and int(st["edits"][BlockWorld.key_of(cell)][cell]) == BlockWorld.PLANKS
+	# in someone's room: a block you both broke is only one of yours; and until
+	# their blocks are here you can't change any (a few seconds at most)
+	net.mode = Net.JOINED
+	st = c.store(c.which())
+	c.have_all = true
+	CraftBuild.give(st, BlockWorld.DIRT, 2)
+	c.client_event({"t": "cbn", "e": [cell.x, cell.y, cell.z, 0], "w": 0, "b": BlockWorld.DIRT})
+	res["one_block_for_two"] = int(st["bag"][BlockWorld.DIRT]) == 1
+	c.have_all = false
+	c.asked_at = c.clock
+	var wait0 := c.waiting()
+	c.asked_at = c.clock - 7.0
+	res["waits_for_their_blocks"] = wait0 and not c.waiting()
+	net.mode = keep[0]
+	net.players = keep[1]
+	net.avatars = keep[2]
+	net.my_slot = keep[3]
+	c.hold = keep[4]
+	c.told = keep[5]
+	c.have_all = keep[6]
+	li.on = false
+	bag.fill(0)
+	c.here["bar"].fill(0)
+	c.here["held"] = 0
+	b.test_aim = [Vector3.ZERO, Vector3.ZERO]
+	_craft_hold(c, {}, 0.05)
+	return res
+
+
 ## (V1.3) Crafting: planks out of wood, a pickaxe out of planks.
 func _craft_table_check(c: ShroomCraft) -> Dictionary:
 	var res := {}
@@ -10351,7 +10543,7 @@ func _craft_table_check(c: ShroomCraft) -> Dictionary:
 	clean.call()
 	b.set_open(true)
 	var all := t.spots.map(func(s: Dictionary) -> Array: return [s["at"], s["half"]]) + b.slots.map(func(s: Dictionary) -> Array: return [s["at"], CraftBuild.SLOT * 0.5 + 0.002])
-	var fits := t.spots.size() == 12
+	var fits := t.spots.size() == 13
 	for i in range(all.size()):
 		var p: Vector3 = all[i][0] - CraftBuild.PANEL_MID
 		fits = fits and absf(p.x) + all[i][1] < CraftBuild.PANEL_SIZE.x * 0.5 and absf(p.y) + all[i][1] < CraftBuild.PANEL_SIZE.y * 0.5
@@ -10851,7 +11043,7 @@ func _craft_desk_check(c: ShroomCraft) -> Dictionary:
 func _mp16_cells(c: ShroomCraft) -> Array:
 	# (the same for both: from the world as it was made)
 	var out := []
-	for q in [[2, -2], [-2, -2], [2, 2], [-2, 1], [1, -3]]:
+	for q in [[2, -2], [-2, -2], [2, 2], [-2, 1], [1, -3], [-3, -1]]:
 		var x: int = c.start.x + int(q[0])
 		var z: int = c.start.z + int(q[1])
 		out.append(Vector3i(x, BlockWorld.height(c.world.ns, x, z), z))
@@ -10908,7 +11100,17 @@ func _mp16_host() -> Dictionary:
 	c.build._break(cells[2], 1)
 	var up: Vector3i = cells[1] + Vector3i.UP
 	res["my_stone"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE and int(c.here["bag"][3]) == 2
+	# (V1.4) our flashlight's on, and there's a stone in our hand
+	c.light.on = true
 	res["i_see_their_planks"] = _mp2_run(20.0, func() -> bool: return c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.PLANKS)
+	# (V1.4) their pickaxe, their flashlight, and what they dig, here too; and the
+	# block of a friend who has no rank (who may only see GUS)
+	var who := c.share.who
+	res["i_see_their_pickaxe"] = _mp2_run(20.0, func() -> bool: return who.has(s) and int(who[s]["k"]) == BlockWorld.PICKAXE and who[s]["item"] != null and (who[s]["item"] as Node3D).is_visible_in_tree())
+	res["i_see_their_light"] = _mp2_run(5.0, func() -> bool: return c.light.lamps.has(s) and c.light.shining >= 2)
+	res["i_see_them_dig"] = _mp2_run(15.0, func() -> bool: return who.has(s) and who[s]["over"] != null and (who[s]["over"] as Node3D).visible \
+		and float(((who[s]["over"] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("broken")) > 0.05)
+	res["i_see_the_friends_leaves"] = _mp2_run(50.0, func() -> bool: return c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES)
 	_mp2_run(4.0)
 	res["my_stone_stays"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE
 	var far_x: int = cells[4].x + 60
@@ -10922,6 +11124,57 @@ func _mp16_host() -> Dictionary:
 	net.leave("")
 	_mp2_run(1.0)
 	P.owned.remove_at(P.owned.find("owner_badge"))
+	Roles.test_owner_id = ""
+	return res
+
+
+## (V1.4) The third one in there: no rank, but they may see GUS. Everything the
+## two others do reaches them (through the host), and their block everyone.
+func _mp16_friend() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var c: ShroomCraft = m.shroomcraft
+	_mp2_setup("FRIENDY", Vector3(-3.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["got_owner_id"] = _mp2_run(40.0, func() -> bool:
+		var f := FileAccess.open(_mp_arg("--ownerfile="), FileAccess.READ)
+		if f:
+			box["owner"] = f.get_as_text().strip_edges()
+		return Identity.is_id(str(box.get("owner", ""))))
+	_mp3_owner_setup(str(box.get("owner", "")))
+	m.profile.set_value("roles", "pass", "")
+	m.roles.load_saved()
+	m.roles.gus = true
+	res["no_rank"] = not m.vents.mod_ok() and not m.vents.pickles_ok() and not m.vents.spirit_ok() and m.vents.may_enter()
+	res["sees_room_with_two"] = _mp2_run(60.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room" and int(e[1]["n"]) >= 2:
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(2.0)
+	m.roles.gus = true
+	m.test_place.enter()
+	m.test_place.press("craft")
+	res["im_in"] = c.inside
+	res["have_them_all"] = _mp2_run(15.0, func() -> bool: return c.have_all)
+	res["i_see_the_hosts_light"] = _mp2_run(50.0, func() -> bool: return c.light.lamps.has(0) and int(c.share.who[0]["k"]) == BlockWorld.STONE)
+	res["i_see_the_others_pickaxe"] = _mp2_run(50.0, func() -> bool: return c.share.who.keys().any(func(s: int) -> bool: return s != 0 and int(c.share.who[s]["k"]) == BlockWorld.PICKAXE \
+		and c.share.who[s]["item"] != null and (c.share.who[s]["item"] as Node3D).is_visible_in_tree() and c.light.lamps.has(s)))
+	var cells := _mp16_cells(c)
+	res["i_see_their_planks"] = _mp2_run(20.0, func() -> bool: return c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.PLANKS)
+	_mp16_place(c, cells[5], BlockWorld.LEAVES)
+	_mp2_run(5.0)
+	res["my_leaves_stay"] = c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES and int(c.here["bag"][BlockWorld.LEAVES]) == 2
+	c.leave()
+	m.test_place.leave()
+	_mp2_run(1.0)
+	net.leave("")
+	_mp2_run(1.0)
 	Roles.test_owner_id = ""
 	return res
 
@@ -10975,6 +11228,8 @@ func _mp16_join() -> Dictionary:
 	var up: Vector3i = cells[1] + Vector3i.UP
 	res["i_see_their_stone"] = _mp2_run(20.0, func() -> bool: return c.world.at(up.x, up.y, up.z) == BlockWorld.STONE)
 	res["i_see_their_hole"] = _mp2_run(5.0, func() -> bool: return c.world.at(cells[2].x, cells[2].y, cells[2].z) == BlockWorld.AIR)
+	# (V1.4) the stone in their hand, and their flashlight
+	res["i_see_their_light_and_stone"] = _mp2_run(15.0, func() -> bool: return c.light.lamps.has(0) and int(c.share.who[0]["k"]) == BlockWorld.STONE and (c.share.who[0]["item"] as Node3D).is_visible_in_tree())
 	# (as if we hadn't seen their stone yet: they were quicker, we keep our dirt)
 	c.change(up, BlockWorld.AIR)
 	_mp16_place(c, cells[1], BlockWorld.DIRT)
@@ -10991,6 +11246,22 @@ func _mp16_join() -> Dictionary:
 	c.build.table._recipe(0)
 	res["i_made_planks"] = c.build.table._make() and int(c.here["bag"][BlockWorld.PLANKS]) == 4
 	_mp16_place(c, cells[3], BlockWorld.PLANKS)
+	_mp2_run(1.0)
+	# (V1.4) a pickaxe and a flashlight: dig a bit with them (right in front of us)
+	CraftBuild.give(c.here, BlockWorld.PICKAXE)
+	c.here["held"] = BlockWorld.PICKAXE
+	c.light.on = true
+	P.hands[1].local = Vector3(0.1, 1.5, -0.3)
+	c.build.test_aim[1] = Vector3(0.0, -1.0, -0.35)
+	for i in range(4):
+		c.build.fake = {"1:trigger": 0.0}
+		_mp2_run(0.4)
+		c.build.fake = {"1:trigger": 1.0}
+		_mp2_run(0.9)
+	c.build.fake = {}
+	c.build.test_aim[1] = Vector3.ZERO
+	res["i_dug_something"] = c.build.broken_n >= 2
+	res["i_see_the_friends_leaves"] = _mp2_run(50.0, func() -> bool: return c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES)
 	_mp2_run(1.0)
 	# out and in again: it's all there
 	c.leave()
@@ -13327,7 +13598,7 @@ func run(main) -> void:
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
 					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
-					"mp16host": _mp16_host, "mp16join": _mp16_join, "mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
+					"mp16host": _mp16_host, "mp16join": _mp16_join, "mp16friend": _mp16_friend, "mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
 			if only == "basics":
 				basics = true
 				break

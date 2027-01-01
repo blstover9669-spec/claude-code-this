@@ -532,7 +532,7 @@ func _desk_input() -> void:
 			looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT), Input.is_key_pressed(KEY_V) and not typing_name)
 	# (build 96) ShroomCraft: click breaks, right click places, Y is the inventory
 	shroomcraft.build.fake = CraftBuild.keys(bool(desk["reach"]), looking and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-		Input.is_key_pressed(KEY_Y) and not typing_name and not dev_typing)
+		Input.is_key_pressed(KEY_Y) and not typing_name and not dev_typing, Input.is_key_pressed(KEY_F) and not typing_name and not dev_typing)
 
 
 ## (V2.9.2, shots) The littlest mushroom ahead of the spawn (to make huge).
@@ -2879,6 +2879,8 @@ func _setup_shot() -> void:
 			# --inv (the inventory's open), --dig=0..1 (a block that far broken),
 			# --house; (V1.3) --pick (a pickaxe in your hand), --recipe=0 or 1
 			# (that one's touched), --planks (a wall of them), --desk (on a PC; --clean: without the keys)
+			# (V1.4) --light (your flashlight's on), --friend (someone with a
+			# flashlight digs with the pickaxe), --cave (you're in one)
 			mode = "vrsim"
 			roles.role = {"role": "MODERATOR"}
 			player.visible = true
@@ -2950,6 +2952,23 @@ func _setup_shot() -> void:
 					var side := -1.0 if h.side == 0 else 1.0
 					h.local = player.head_local + look10 * Vector3(side * 0.24, -0.27, -0.46)
 					h.basis_local = look10
+				if "--light" in args:
+					shroomcraft.light.on = true
+				if "--friend" in args:
+					var fr: RemoteAvatar = net.avatars.get(1)
+					if fr == null:
+						fr = RemoteAvatar.new()
+						add_child(fr)
+						fr.setup(level.meshes, fonts, level.phys, fx)
+						fr.set_profile("FRIEND", 3, "bow", "", false)
+						net.avatars[1] = fr
+					fr.visible = true
+					var fat := eye0 + Vector3(0.62, -0.16, -1.55)
+					var fq := Quaternion(Vector3.UP, 1.05)
+					fr._show_pose({"h": fat, "hq": fq, "l": fat + Basis(fq) * Vector3(-0.28, -0.22, -0.34), "lq": fq, "r": fat + Basis(fq) * Vector3(0.30, -0.14, -0.36), "rq": fq}, clock)
+					var fc := Vector3i(st0.x + 1, shroomcraft.world.top_at(st0.x, st0.z) + 2, st0.z - 5)
+					var fw := Basis(fq).inverse() * Vector3(-0.72, -0.02, -1.0).normalized()
+					shroomcraft.share.heard(1, {"k": BlockWorld.PICKAXE, "d": [fc.x, fc.y, fc.z], "h": 1, "f": [fw.x, fw.y, fw.z]}, shroomcraft.clock)
 				var bd: CraftBuild = shroomcraft.build
 				bd.fake = CraftBuild.keys(dig0 >= 0.0, false, false)
 				bd.fake["1:trigger"] = 1.0 if dig0 >= 0.0 and _t > 0.3 else 0.0

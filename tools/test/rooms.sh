@@ -24,7 +24,7 @@ one() { # who, key, more options
 }
 case $n in
   9) who="host watch snoop";; 10) who="host dev late";; 11) who="pickles dev other";; 12) who="boss play dev";;
-  13) who="host fin other";; 15) who="boss pickles watch"; rm -rf /tmp/mp15ids;; *) who="host join";;
+  13) who="host fin other";; 15) who="boss pickles watch"; rm -rf /tmp/mp15ids;; 16) who="host join friend";; *) who="host join";;
 esac
 # everyone's stamp first: they look for each other's at the start
 u="$d/home/godot/app_userdata/Shroom Scramble"; mkdir -p "$u"

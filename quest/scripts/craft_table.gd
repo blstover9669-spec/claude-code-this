@@ -8,6 +8,7 @@ extends RefCounted
 ##    it's yours (blocks: the next one's put in already, so you can go on)
 ##  - on the left are the recipes: touch one and it fills in by itself, or
 ##    shows what's still missing
+##  - (V1.4) under what comes out is the flashlight's button (CraftLight)
 ## Closing the inventory gives back whatever's still in there.
 
 const PLACE := 0.064
@@ -16,6 +17,7 @@ const MID := Vector3(-0.030, 0.242, 0.0)
 const OUT_AT := Vector3(0.163, 0.242, 0.0)
 const OUT_SIZE := 0.082
 const BOOK_X := -0.178
+const LIGHT_AT := Vector3(0.163, 0.160, 0.0)
 const CAN := Color("#8fd46c")
 const DIM := Color("#3b3f4a")
 
@@ -35,6 +37,22 @@ const PICTURE := [
 	"......S......",
 	"......s......"]
 const COLORS := {"H": Color("#cfa76d"), "h": Color("#a27a48"), "B": Color("#e4d9c3"), "S": Color("#7d5937"), "s": Color("#5b3d25")}
+## ...and a flashlight, for its button
+const LAMP := [
+	".............",
+	"..........y..",
+	".........yyy.",
+	"........Hyyyy",
+	".......HHHyy.",
+	"......sHHHH..",
+	".....SSsHH...",
+	"....SSSSs....",
+	"...SSBSS.....",
+	"..SSSSS......",
+	".SSSSS.......",
+	"..SSS........",
+	"...S........."]
+const LAMP_COLORS := {"H": Color("#4b505d"), "y": Color("#ffe98a"), "s": Color("#e9b44c"), "S": Color("#7b8296"), "B": Color("#e9b44c")}
 ## how big one of its pixels is (meters, in your hand)
 const PX := 0.0225
 
@@ -234,6 +252,7 @@ func make() -> void:
 	mi.position = Vector3((MID.x + PLACE_GAP + PLACE * 0.5 + OUT_AT.x - OUT_SIZE * 0.5) * 0.5, MID.y, 0.004)
 	build.panel.add_child(mi)
 	_spot("out", 0, OUT_AT, OUT_SIZE)
+	_spot("light", 0, LIGHT_AT, 0.060)
 	count = build._words("", 0.00036, OUT_AT + Vector3(0, -OUT_SIZE * 0.5 + 0.012, 0.008), Color.WHITE)
 
 
@@ -263,6 +282,10 @@ func paint() -> void:
 			"out":
 				id = int(recipes()[r]["id"]) if r >= 0 else 0
 				edge = CAN if r >= 0 else CraftBuild.EDGE
+			"light":
+				id = CraftBuild.LAMP_PIC
+				faint = not build.craft.light.on
+				edge = Color("#ffe98a") if not faint else CraftBuild.EDGE
 		var k := "%d %s" % [id, faint]
 		if k != s["shows"]:
 			s["shows"] = k
@@ -303,6 +326,8 @@ func poke(lp: Vector3, now: float) -> void:
 					did = _make()
 					if did:
 						build.sfx.tap("wood", 1.0, build.panel.global_position)
+				"light":
+					build.craft.light.toggle()
 			build.presses += 1
 			build._paint()
 			build.sfx.click(build.panel.global_position)
@@ -318,18 +343,26 @@ static var _meshes := {}
 ## It, made of little cubes (flat: only its front, for a picture of it). Its
 ## handle's foot is at 0, 0, 0 and it stands up; its two points are along x.
 static func pickaxe(flat := false) -> ArrayMesh:
-	if _meshes.has(flat):
-		return _meshes[flat]
+	return pixels("pickaxe %s" % flat, PICTURE, COLORS, flat)
+
+
+static func lamp_picture() -> ArrayMesh:
+	return pixels("lamp", LAMP, LAMP_COLORS, true)
+
+
+static func pixels(key: String, rows: Array, colors: Dictionary, flat: bool) -> ArrayMesh:
+	if _meshes.has(key):
+		return _meshes[key]
 	var v := PackedVector3Array()
 	var col := PackedColorArray()
-	var h := PICTURE.size()
+	var h := rows.size()
 	var is_in := func(x: int, y: int) -> bool:
-		return y >= 0 and y < h and x >= 0 and x < 13 and (PICTURE[y] as String)[x] != "."
+		return y >= 0 and y < h and x >= 0 and x < 13 and (rows[y] as String)[x] != "."
 	for y in range(h):
 		for x in range(13):
 			if not is_in.call(x, y):
 				continue
-			var c: Color = COLORS[(PICTURE[y] as String)[x]]
+			var c: Color = colors[(rows[y] as String)[x]]
 			var m := Vector3(x - 6, h - 1 - y, 0.0) * PX
 			var e := PX * 0.5
 			# [which way, two ways along that side, how light it is, a neighbor's there]
@@ -355,5 +388,5 @@ static func pickaxe(flat := false) -> ArrayMesh:
 	arr[Mesh.ARRAY_COLOR] = col
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	_meshes[flat] = out
+	_meshes[key] = out
 	return out

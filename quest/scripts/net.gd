@@ -1346,9 +1346,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 			"rp", "wd":
 				if s > 0 and players.has(s) and netgame:
 					netgame.host_event(s, ev)
-			"cb", "cbq":
+			"cb", "cbq", "ch":
 				# (build 96) ShroomCraft: someone broke or placed a block, or
-				# asks for all of them
+				# asks for all of them; (build 115) or says what they hold and do
 				if s > 0 and players.has(s) and main.shroomcraft:
 					main.shroomcraft.host_event(s, ev)
 			"fb":
@@ -1480,8 +1480,8 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 			"gs", "ge", "wv":
 				if mode == JOINED and netgame:
 					netgame.client_event(ev)
-			"cb", "cba", "cbn":
-				# (build 96) ShroomCraft's blocks
+			"cb", "cba", "cbn", "ch":
+				# (build 96) ShroomCraft's blocks, (build 115) and what others do
 				if mode == JOINED and main.shroomcraft:
 					main.shroomcraft.client_event(ev)
 			"ob", "obs":
