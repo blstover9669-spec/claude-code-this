@@ -15652,6 +15652,18 @@ func _crowd_check() -> Dictionary:
 	var all := cr.list.filter(func(b: CrowdBot) -> bool: return b.where(now).distance_to(at) < 3.0)
 	res["near_me"] = [got.size(), all.size()]
 	res["near_is_right"] = got.size() > 0 and absi(got.size() - all.size()) <= all.size() / 4
+	# (build 118) suddenly somewhere else in the crowd: a moment later the ones
+	# right next to you have their real faces, and nobody close has a far-away one
+	res["faces_with_gpu"] = _crowd_faces(cr)
+	dm.press("gpu")
+	_crowd_run(2.5)
+	res["faces_without_gpu"] = _crowd_faces(cr)
+	for k in ["faces_with_gpu", "faces_without_gpu"]:
+		var f: Array = res[k]
+		res["real_" + k] = f[0] > 20 and f[1] <= f[0] * 0.08 and f[2] > 40 and f[3] <= f[2] * 0.08
+	res["ms_per_frame_4000_without_gpu"] = _crowd_run(1.0)
+	dm.press("gpu")
+	_crowd_run(0.2)
 	# a crazy number: they come a few at a time, and 0 stops it
 	type.call("999999999")
 	res["a_long_number_fits"] = dm.bots_text.text == "999999999" and dm.bots_text.pixel_size < 0.0006
@@ -15751,6 +15763,32 @@ func _crowdrounds_check() -> Dictionary:
 	g.apply_bot_count()
 	g.stop_round(true)
 	return res
+
+
+## Standing in a few places in the crowd, a third of a second after getting
+## there: how many are right next to you and without their real face, how many
+## close by and with the far-away one.
+func _crowd_faces(cr: Crowd) -> Array:
+	var eye: Vector3 = m.camera.global_position
+	var out := [0, 0, 0, 0]
+	var spots := [Vector3(-6, 1.2, 6), Vector3(8, 1.2, 4), Vector3(0, 1.2, -15), Vector3(-14, 1.2, 1), Vector3(12, 1.2, 12)]
+	for i in range(6):
+		# (and up where the ones without GPU climb)
+		spots.append(m.level.nav.pos(m.level.nav.random_good()) + Vector3(0, 0.8, 0))
+	for q: Vector3 in spots:
+		m.camera.global_position = q
+		_crowd_run(0.34)
+		var near_to: float = minf(cr.look.near_to, 2.5) * 0.9
+		for b in cr.list:
+			var d := b.where(now).distance_to(q)
+			if d < near_to:
+				out[0] += 1
+				out[1] += 1 if b.pile >= CrowdLook.KINDS else 0
+			if d < 3.6:
+				out[2] += 1
+				out[3] += 1 if b.pile == CrowdLook.TINY else 0
+	m.camera.global_position = eye
+	return out
 
 
 ## A round with added bots only (and the nine off): does it go like a round?

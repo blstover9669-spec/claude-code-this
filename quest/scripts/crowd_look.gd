@@ -372,6 +372,8 @@ var base := 0.0
 var writes := 0
 ## whose turn it is to be looked at; how near is near right now
 var turn := 0
+var close := []
+var close_i := 0
 var near_to := NEAR
 var mid_to := MID
 var fit_at := 0.0
@@ -529,8 +531,11 @@ func tick(now: float) -> bool:
 	return over
 
 
-## Some of them each frame: near, farther or far away?
-func sort(list: Array[CrowdBot], eye: Vector3, now: float) -> void:
+## Near, farther or far away? The ones in the squares around you are looked at
+## several times a second (build 118: or one that jumps up to you still has the
+## face of one far away), the others take turns.
+func sort(crowd: Crowd, eye: Vector3, now: float) -> void:
+	var list := crowd.list
 	var n := list.size()
 	if n == 0:
 		return
@@ -544,12 +549,30 @@ func sort(list: Array[CrowdBot], eye: Vector3, now: float) -> void:
 			m += (order[k + KINDS] as Array).size()
 		near_to = clampf(near_to * (0.88 if a > MOST_NEAR else (1.08 if a < MOST_NEAR * 0.7 else 1.0)), 2.5, NEAR)
 		mid_to = clampf(mid_to * (0.9 if m > MOST_MID else (1.06 if m < MOST_MID * 0.75 else 1.0)), near_to + 2.0, MID)
-	for i in range(mini(n, clampi(n / 30, 8, 60))):
+	var left := mini(n, clampi(n / 40, 16, 90))
+	var again := true
+	while left > 0:
+		if close_i >= close.size():
+			if not again:
+				break
+			again = false
+			close_i = 0
+			close = crowd.in_squares(eye)
+			continue
+		var i: int = close[close_i]
+		close_i += 1
+		if i < n:
+			left -= 1
+			_fit(list[i], eye, now)
+	for i in range(mini(n, clampi(n / 50, 8, 50))):
 		turn = (turn + 1) % n
-		var b := list[turn]
-		var d := b.where(now).distance_to(eye)
-		# (it doesn't go back and forth when it's right at the edge)
-		var was := 2 if b.pile == TINY else (1 if b.pile >= KINDS else 0)
-		var far := 0 if d < near_to * (1.0 if was > 0 else 1.12) else (1 if d < mid_to * (1.0 if was > 1 else 1.08) or b.it else 2)
-		if far != was or b.pile < 0:
-			put(b, far)
+		_fit(list[turn], eye, now)
+
+
+func _fit(b: CrowdBot, eye: Vector3, now: float) -> void:
+	var d := b.where(now).distance_to(eye)
+	# (it doesn't go back and forth when it's right at the edge)
+	var was := 2 if b.pile == TINY else (1 if b.pile >= KINDS else 0)
+	var far := 0 if d < near_to * (1.0 if was > 0 else 1.12) else (1 if d < mid_to * (1.0 if was > 1 else 1.08) or b.it else 2)
+	if far != was or b.pile < 0:
+		put(b, far)

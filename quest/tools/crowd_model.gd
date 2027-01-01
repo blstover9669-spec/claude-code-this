@@ -30,9 +30,14 @@ static func run(main) -> void:
 			var body := t.v.size()
 			# (simpler and simpler, until it's simple enough; the antenna's thin
 			# springs need more to stay in one piece)
-			var most := (1100 if id == "antenna" else 420) if close else 130
+			var most := (1100 if id == "antenna" else 420) if close else (420 if id == "tuft" else 240)
 			var g := 0.0 if id == "cap" else 0.05
 			while true:
+				if id == "antenna" and not close:
+					# (build 118: simpler than that, its springs are gone and the
+					# balls hang in the air: so this one's made by hand)
+					t.antenna(hat)
+					break
 				t.v.resize(body)
 				t.n.resize(body)
 				t.c.resize(body)
@@ -52,8 +57,10 @@ static func run(main) -> void:
 	var tiny := new()
 	tiny.put(ball(Vector3.ZERO, Vector3.ONE * 0.36, 6, 4), CrowdLook.BODY, 0.0, Transform3D.IDENTITY, 1.0, 0.95)
 	for sg: float in [-1.0, 1.0]:
-		tiny.eye(Vector3(0.13 * sg, 0.09, 0.345), 0.1, 0.12, Color(1, 1, 1))
-		tiny.eye(Vector3(0.12 * sg, 0.085, 0.36), 0.055, 0.07, Color("#120a1c"))
+		# (flat on the ball, each turned out to its side: they don't stick out)
+		var ahead := Vector3(0.36 * sg, 0.2, 0.9).normalized()
+		tiny.eye(ahead * 0.356, ahead, 0.086, 0.1, Color(1, 1, 1), 8)
+		tiny.eye(ahead * 0.365 + Vector3(-0.008 * sg, -0.006, 0), ahead, 0.052, 0.064, Color("#120a1c"), 7)
 	var far := ArrayMesh.new()
 	tiny.surface(far)
 	print("CROWD MODEL tiny.res: saved %d, %s" % [ResourceSaver.save(far, DIR + "tiny.res", ResourceSaver.FLAG_COMPRESS), size(far, 0)])
@@ -68,13 +75,57 @@ func square(half: float) -> void:
 		u.append(Vector2((q[0] + 1) * 0.5, (q[1] + 1) * 0.5))
 
 
-## A flat eye, looking ahead (+Z).
-func eye(at: Vector3, w: float, h: float, col: Color) -> void:
-	for q in [[0, 1], [1, 0], [0, -1], [0, 1], [0, -1], [-1, 0]]:
-		v.append(at + Vector3(q[0] * w, q[1] * h, 0))
-		n.append(Vector3(0, 0.2, 1).normalized())
-		c.append(Color(col.r, col.g, col.b, 0.0))
-		u.append(Vector2(CrowdLook.BODY, 0))
+## A flat round eye, looking that way.
+func eye(at: Vector3, ahead: Vector3, w: float, h: float, col: Color, sides: int) -> void:
+	var rim := []
+	var side := Vector3.UP.cross(ahead).normalized()
+	var up := ahead.cross(side)
+	for i in range(sides):
+		var a := TAU * i / sides
+		rim.append(at + side * sin(a) * w + up * cos(a) * h)
+	for i in range(1, sides - 1):
+		for p: Vector3 in [rim[0], rim[i], rim[i + 1]]:
+			v.append(p)
+			n.append((ahead + Vector3(0, 0.3, 0)).normalized())
+			c.append(Color(col.r, col.g, col.b, 0.0))
+			u.append(Vector2(CrowdLook.BODY, 0))
+
+
+## The antenna hat with only a few triangles: its base, two springs (straight
+## now) and the two balls, in the real one's colors.
+func antenna(m: ArrayMesh) -> void:
+	var arr := m.surface_get_arrays(0)
+	var mv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var mc: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var top := -1e9
+	var low := 1e9
+	for p in mv:
+		top = maxf(top, p.y)
+		low = minf(low, p.y)
+	# what's a ball, a spring and the base: by how high it is
+	var ball_c := Vector3.ZERO
+	var sums := [[Vector3.ZERO, 0], [Vector3.ZERO, 0], [Vector3.ZERO, 0]]
+	var right := [Vector3.ZERO, 0]
+	for i in range(mv.size()):
+		var k := 0 if mv[i].y > top - 0.11 else (2 if mv[i].y < low + 0.09 else 1)
+		sums[k][0] += Vector3(pow(mc[i].r, 2.2), pow(mc[i].g, 2.2), pow(mc[i].b, 2.2))
+		sums[k][1] += 1
+		if k == 0 and mv[i].x > 0.0:
+			right[0] += mv[i]
+			right[1] += 1
+	ball_c = right[0] / maxi(right[1], 1)
+	var cols := sums.map(func(q: Array) -> Color:
+		var w: Vector3 = q[0] / maxi(q[1], 1)
+		return Color(w.x, w.y, w.z))
+	put(ball(Vector3(0, low + 0.035, 0), Vector3(0.115, 0.05, 0.115), 7, 4, cols[2]), CrowdLook.HAT, 0.0, Transform3D.IDENTITY, 0.0)
+	for sg: float in [-1.0, 1.0]:
+		var at := Vector3(ball_c.x * sg, ball_c.y, ball_c.z)
+		var from := Vector3(0.05 * sg, low + 0.06, 0)
+		var d := at - from
+		put(tube(4), CrowdLook.HAT, 0.0, Transform3D(Basis(Quaternion(Vector3.UP, d.normalized())) * Basis.from_scale(Vector3(0.34, d.length(), 0.34)), from), 0.0)
+		for i in range(c.size() - 8 * 3, c.size()):
+			c[i] = Color(cols[1].r, cols[1].g, cols[1].b, 0.0)
+		put(ball(at, Vector3.ONE * 0.062, 7, 5, cols[0]), CrowdLook.HAT, 0.0, Transform3D.IDENTITY, 0.0)
 
 
 static func size(m: ArrayMesh, s: int) -> String:

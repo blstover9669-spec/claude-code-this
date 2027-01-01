@@ -208,7 +208,7 @@ func update(dt: float, now: float) -> void:
 	if look.tick(now):
 		for b in list:
 			look.write(b)
-	look.sort(list, main.camera.global_position, now)
+	look.sort(self, main.camera.global_position, now)
 	if game.state == "play":
 		for b: CrowdBot in its.values():
 			if b.alive:
@@ -387,6 +387,20 @@ func file(b: CrowdBot) -> void:
 			squares[k] = [b.slot]
 		else:
 			l.append(b.slot)
+
+
+## Everyone in the nine squares around a place, or on a way through them (some
+## of them more than once).
+func in_squares(p: Vector3) -> Array:
+	var out := []
+	var ci := floori(p.x / SQUARE)
+	var cj := floori(p.z / SQUARE)
+	for ix in range(ci - 1, ci + 2):
+		for iz in range(cj - 1, cj + 2):
+			var l = squares.get(_sq(ix, iz))
+			if l != null:
+				out.append_array(l)
+	return out
 
 
 ## The ones within r meters of a place right now (looked at closely, so it's
