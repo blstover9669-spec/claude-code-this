@@ -13922,7 +13922,7 @@ func _devmenu_check() -> Dictionary:
 	res["b_opens_in_front"] = dm.open and dm.panel.visible and to_panel.length() < 0.8 and to_panel.normalized().dot(fwd) > 0.7
 	res["faces_you_not_backwards"] = dm.panel.global_transform.basis.z.normalized().dot(-to_panel.normalized()) > 0.95
 	var tabs: Array = dm.tab_labels.map(func(l): return (l as Label3D).text)
-	res["title_and_tabs"] = tabs == ["Mods", "Objects", "Ingame\ninformation", "Bans"] and dm.page == 0 \
+	res["title_and_tabs"] = tabs == ["Mods", "Objects", "Ingame\ninformation", "Bans", "Admin"] and dm.tab_labels[4].visible == dm.can_admin() and dm.page == 0 \
 		and dm.panel.get_children().any(func(n): return n is Label3D and (n as Label3D).text == "Developer menu")
 	res["black_white_text"] = dm.tab_labels.all(func(l): return not (l as Label3D).double_sided)
 	tap_b.call({"0:ax_button": true})
@@ -15879,7 +15879,7 @@ func _mp17_dev() -> Dictionary:
 	res["theirs_not_mine"] = cr.puppets and cr.list.all(func(b: CrowdBot) -> bool: return b.puppet)
 	_mp17_run(1.5)
 	dm._refresh_admin()
-	res["tab_says_so"] = dm.bots_note.text == "50 added now" and dm.by_id["gpu"]["label"].text == "ON"
+	res["tab_says_so"] = dm.bots_note.text == "50 now. 0 takes them away" and dm.by_id["gpu"]["label"].text == "ON"
 	res["late_one_in"] = _mp17_run(60.0, func() -> bool: return net.players.size() >= 3)
 	res["round_here"] = _mp17_run(40.0, func() -> bool: return m.game.state == "play")
 	res["all_in_it"] = _mp17_run(3.0, func() -> bool: return m.game.ents.size() >= 52)

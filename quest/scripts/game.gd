@@ -962,12 +962,12 @@ func _lava_step(rate: float) -> void:
 
 
 func _touching(a, b) -> bool:
-	# (far apart: nothing to look at)
-	if a.body_pos.distance_squared_to(b.body_pos) > 16.0:
-		return false
 	var pa: PackedVector3Array = a.sph_pos
-	var ra: PackedFloat32Array = a.sph_r
 	var pb: PackedVector3Array = b.sph_pos
+	# (far apart: nothing to look at)
+	if pa[0].distance_squared_to(pb[0]) > 16.0:
+		return false
+	var ra: PackedFloat32Array = a.sph_r
 	var rb: PackedFloat32Array = b.sph_r
 	for i in range(pa.size()):
 		if ra[i] <= 0.0:

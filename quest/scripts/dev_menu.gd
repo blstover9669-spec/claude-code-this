@@ -851,7 +851,7 @@ func _refresh_admin() -> void:
 	admin_keys.visible = on
 	_pill("gpu", main.crowd != null and main.crowd.gpu)
 	var n: int = main.crowd.want if main.crowd else 0
-	bots_note.text = ("%d added now" % n) if n > 0 else "0 takes them away again"
+	bots_note.text = ("%d now. 0 takes them away" % n) if n > 0 else "0 takes them away again"
 
 
 func _key(k: String) -> void:
