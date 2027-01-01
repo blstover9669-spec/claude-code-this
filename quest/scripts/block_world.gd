@@ -1,7 +1,8 @@
 class_name BlockWorld
 extends RefCounted
 ## (build 95) ShroomCraft's world: blocks. Five kinds of them: grass, dirt and
-## stone, and (build 97) the trees' wood and leaves. Its world generation is 16-bit: the seed is a 16-bit number
+## stone, and (build 97) the trees' wood and leaves; and (V1.3, build 114) the
+## planks you make out of wood. Its world generation is 16-bit: the seed is a 16-bit number
 ## (65,536 different worlds), and so are all the numbers the land is made from
 ## (n16) and how high it is (height16). Plains, hills, mountains and caves, as
 ## far as you go. build() makes a piece of it and what you see of that, in the
@@ -27,13 +28,17 @@ const DIRT := 2
 const STONE := 3
 const WOOD := 4
 const LEAVES := 5
+const PLANKS := 6
 ## how many kinds there are (with AIR); a newer game in your room may know
 ## more, up to this many: those show MISSING TEXTURE here
-const KINDS := 6
+const KINDS := 7
 const MOST_KINDS := 16
-const NAMES := ["", "Grass", "Dirt", "Stone", "Wood", "Leaves"]
+## ...and after the blocks come the things you can have but not place
+const PICKAXE := MOST_KINDS
+const ALL_KINDS := MOST_KINDS + 1
+const NAMES := ["", "Grass", "Dirt", "Stone", "Wood", "Leaves", "Planks"]
 ## what each of them sounds like
-const SOUNDS := ["grass", "grass", "dirt", "stone", "wood", "leaf"]
+const SOUNDS := ["grass", "grass", "dirt", "stone", "wood", "leaf", "wood"]
 ## a piece and the blocks right round it
 const PAD := CS + 2
 ## how wide the caves are; from how high up, and on how big a step, it's bare
@@ -45,7 +50,7 @@ const STEEP := 3
 const TREE := 5
 const TREELINE := 35
 ## the pictures: grass from above, grass from the side, dirt, stone, bark, the
-## rings in wood, leaves
+## rings in wood, leaves, planks
 const PIC_TOP := 0
 const PIC_SIDE := 1
 const PIC_DIRT := 2
@@ -53,7 +58,8 @@ const PIC_STONE := 3
 const PIC_BARK := 4
 const PIC_RINGS := 5
 const PIC_LEAVES := 6
-const PIC_MISSING := 7
+const PIC_PLANKS := 7
+const PIC_MISSING := 8
 
 ## the six sides of a block: which way, and its four corners (seen from outside,
 ## the way Godot draws fronts)
@@ -374,7 +380,9 @@ static func mesh(b: PackedByteArray) -> Dictionary:
 						pic = PIC_RINGS if f < 2 else PIC_BARK
 					elif id == LEAVES:
 						pic = PIC_LEAVES
-					elif id > LEAVES:
+					elif id == PLANKS:
+						pic = PIC_PLANKS
+					elif id > PLANKS:
 						pic = PIC_MISSING
 					var first := verts.size()
 					var even := 0
@@ -403,11 +411,13 @@ static func pic_of(id: int, f: int) -> int:
 			return PIC_RINGS if f < 2 else PIC_BARK
 		LEAVES:
 			return PIC_LEAVES
+		PLANKS:
+			return PIC_PLANKS
 	return id if id < KINDS else PIC_MISSING
 
 
 static func name_of(id: int) -> String:
-	return NAMES[id] if id < KINDS else "Missing texture"
+	return "Pickaxe" if id == PICKAXE else (NAMES[id] if id < KINDS else "Missing texture")
 
 
 static func sound_of(id: int) -> String:

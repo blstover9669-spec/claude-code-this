@@ -10,6 +10,7 @@ extends Node3D
 ## Like in there, nobody outside sees or hears you.
 
 const AT := Vector3(0, 2000, 0)
+const VERSION := "V1.3"
 ## how far you see (in BlockWorld's pieces), and how far away one goes again
 const SEE := 5
 const GONE := 7
@@ -58,15 +59,15 @@ void fragment() {
 	// (no two blocks next to each other are the same)
 	vec2 cell = floor(uv);
 	vec2 r = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 4375.85);
-	bool gone = pic == 7 || none;
+	bool gone = pic == 8 || none;
 	if (r.x > 0.5 && !gone) { uv.x = -uv.x; dx.x = -dx.x; dy.x = -dy.x; }
-	if (r.y > 0.5 && pic != 1 && !gone) { uv.y = -uv.y; dx.y = -dx.y; dy.y = -dy.y; }
+	if (r.y > 0.5 && pic != 1 && pic != 7 && !gone) { uv.y = -uv.y; dx.y = -dx.y; dy.y = -dy.y; }
 	// (sharp pixels, but smooth right on their edges: no flicker in a headset)
 	vec2 px = uv * 16.0;
 	vec2 seam = floor(px + 0.5);
 	vec2 wide = max((abs(dx) + abs(dy)) * 16.0, vec2(1e-4));
 	px = seam + clamp((px - seam) / wide, vec2(-0.5), vec2(0.5));
-	vec3 c = textureGrad(tiles, vec3(px / 16.0, float(min(pic, 6))), dx, dy).rgb;
+	vec3 c = textureGrad(tiles, vec3(px / 16.0, float(min(pic, 7))), dx, dy).rgb;
 	if (gone) {
 		// (a block this game has no picture for; not in a mirror on any side)
 		vec2 way = side == 0 || side == 3 || side == 4 ? vec2(1.0) : vec2(-1.0, 1.0);
@@ -225,7 +226,7 @@ static func holds(p: Vector3) -> bool:
 # ==================================================================== the look
 
 ## The blocks' pictures: grass from above and from the side, dirt, stone, bark,
-## the rings in wood, leaves. (All made up here, pixel by pixel.)
+## the rings in wood, leaves, planks. (All made up here, pixel by pixel.)
 static func tiles() -> Texture2DArray:
 	var rnd := RandomNumberGenerator.new()
 	rnd.seed = 95
@@ -242,7 +243,7 @@ static func tiles() -> Texture2DArray:
 	var out: Array[Image] = []
 	var bark := ["#6e4c2f", "#5b3d25", "#7d5937", "#4a311d", "#8b6641"]
 	var leaf := ["#3f8f3a", "#347a30", "#4da246", "#296527", "#66b556"]
-	for t in range(7):
+	for t in range(8):
 		var im := Image.create(16, 16, false, Image.FORMAT_RGB8)
 		var streak := []
 		for x in range(16):
@@ -264,6 +265,18 @@ static func tiles() -> Texture2DArray:
 					c = c.darkened(rnd.randf() * 0.07)
 				elif t == 6:
 					c = pick.call(leaf, [0.34, 0.26, 0.20, 0.13, 0.07])
+				elif t == 7:
+					# (three boards, each with its own color and grain, a dark
+					# gap under it, and somewhere a joint with a nail on each side)
+					var board := 0 if y < 5 else (1 if y < 11 else 2)
+					var row: int = y - [0, 5, 11][board]
+					c = Color(["#c59a63", "#b98d57", "#cca46e"][board])
+					c = c.darkened(0.10 if (row * 5 + int(x / 4) * 3 + board * 2) % 7 == 0 else rnd.randf() * 0.05)
+					var joint: int = [11, 4, 8][board]
+					if y == [4, 10, 15][board] or x == joint:
+						c = Color("#7c5a34")
+					elif row == 1 and absi(x - joint) == 2:
+						c = Color("#6a4a2b")
 				else:
 					c = pick.call(brown, [0.42, 0.24, 0.20, 0.08, 0.06])
 				im.set_pixel(x, y, c)
@@ -787,7 +800,7 @@ func enter() -> void:
 	main.vents._move_to(at, Vector3(0, 0, -1))
 	_plant_sign(at, Vector3(0, 0, -1), 1.9)
 	build.start()
-	main.ui.toast("ShroomCraft BETA (EXIT is behind you)", Color("#8fd46c"))
+	main.ui.toast("ShroomCraft BETA %s (EXIT is behind you)" % VERSION, Color("#8fd46c"))
 
 
 ## Where your head goes, standing on top of a column.

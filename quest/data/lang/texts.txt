@@ -2663,20 +2663,20 @@ Eres tu fuzz otra vez
 Ты снова свой фазз
 もとの ファズに もどった
 
-ShroomCraft BETA (EXIT is behind you)
-ShroomCraft BETA (SALIR está detrás de ti)
-ShroomCraft BETA (ВЫХОД позади тебя)
-ShroomCraft BETA (でるは うしろ)
+ShroomCraft BETA V1.3 (EXIT is behind you)
+ShroomCraft BETA V1.3 (SALIR está detrás de ti)
+ShroomCraft BETA V1.3 (ВЫХОД позади тебя)
+ShroomCraft BETA V1.3 (でるは うしろ)
 
-Click: break    Right click: place    Y: inventory
-Clic: romper    Clic derecho: poner    Y: inventario
-Клик: сломать    Правый клик: поставить    Y: инвентарь
-クリック: こわす    みぎクリック: おく    Y: もちもの
+Click: break    Right click: place    Y: inventory, crafting
+Clic: romper    Clic derecho: poner    Y: inventario, crear
+Клик: сломать    Правый клик: поставить    Y: инвентарь, крафт
+クリック: こわす    みぎクリック: おく    Y: もちもの、クラフト
 
-Trigger: break    Grip: place    Y: inventory
-Gatillo: romper    Grip: poner    Y: inventario
-Курок: сломать    Grip: поставить    Y: инвентарь
-トリガー: こわす    グリップ: おく    Y: もちもの
+Trigger: break    Grip: place    Y: inventory, crafting
+Gatillo: romper    Grip: poner    Y: inventario, crear
+Курок: сломать    Grip: поставить    Y: инвентарь, крафт
+トリガー: こわす    グリップ: おく    Y: もちもの、クラフト
 
 Break a block first
 Primero rompe un bloque
@@ -2702,6 +2702,36 @@ In your hand: {t}
 En tu mano: {1}
 У тебя в руке: {1}
 てに もっている: {1}
+
+CRAFTING
+CREAR
+КРАФТ
+クラフト
+
+Touch a recipe, or put blocks in
+Toca una receta o pon bloques
+Коснись рецепта или положи блоки
+レシピに さわるか ブロックを いれてね
+
+You need {n} more: {t}
+Te faltan {1}: {2}
+Нужно ещё {1}: {2}
+あと {1}こ いるよ: {2}
+
+Pick a block below first
+Primero elige un bloque abajo
+Сначала выбери блок внизу
+さきに したの ブロックを えらんでね
+
+That doesn't make anything
+Con eso no se crea nada
+Из этого ничего не выйдет
+それでは なにも できないよ
+
++{n} {t}
++{1} {2}
++{1} {2}
++{1} {2}
 
 Break blocks to fill it
 Rompe bloques para llenarlo
@@ -2757,6 +2787,21 @@ leaves
 hojas
 листья
 はっぱ
+
+Planks
+Tablas
+Доски
+いた
+
+planks
+tablas
+доски
+いた
+
+Pickaxe
+Pico
+Кирка
+つるはし
 
 # ------------------------------------------------------------ the TV's games
 PICK A GAME

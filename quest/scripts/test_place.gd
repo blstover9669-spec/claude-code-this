@@ -303,7 +303,7 @@ func _build() -> void:
 	_btn(bb, "back", "BACK", Vector2(0, 0), Vector2(0.84, 0.26), Color("#ff8a5b"))
 	# ShroomCraft BETA, on the right wall (its world starts to make itself)
 	var cb := _board(CRAFT, Vector2(2.9, 0.95), Basis(Vector3.UP, -PI * 0.5))
-	_btn(cb, "craft", "ShroomCraft BETA", Vector2(0, 0), Vector2(2.6, 0.62), GRASS)
+	_btn(cb, "craft", "ShroomCraft BETA " + ShroomCraft.VERSION, Vector2(0, 0), Vector2(2.6, 0.62), GRASS)
 	if main.shroomcraft:
 		main.shroomcraft.prepare()
 	if main.chatbot:

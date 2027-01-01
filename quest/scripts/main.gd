@@ -564,7 +564,8 @@ func open_menus() -> Array:
 		out.append([rolegiver.panel, -1, 0.55])
 	for p in [modmenu, console, budget, testing, advmenu, shroomcraft.build if shroomcraft else null]:
 		if p != null and p.open and p.panel != null:
-			out.append([p.panel, 0, 0.35])
+			# (ShroomCraft's is higher: the crafting's on top of it)
+			out.append([p.panel, 0, 0.50 if p is CraftBuild else 0.35])
 	return out
 
 
@@ -2876,13 +2877,14 @@ func _setup_shot() -> void:
 			# over the ground), --go=x,z (blocks from the start); (build 96)
 			# --bag=grass,dirt,stone,wood,leaves (how many you have), --held=1..5,
 			# --inv (the inventory's open), --dig=0..1 (a block that far broken),
-			# --house
+			# --house; (V1.3) --pick (a pickaxe in your hand), --recipe=0 or 1
+			# (that one's touched), --planks (a wall of them), --desk (on a PC; --clean: without the keys)
 			mode = "vrsim"
 			roles.role = {"role": "MODERATOR"}
 			player.visible = true
 			player.needs_spawn = false
 			player.head_local = Vector3(0, 1.6, 0)
-			var opt := {"day": "0.2", "seed": "4711", "turn": "0", "tip": "-6", "up": "1.6", "go": "0,0", "bag": "0,0,0", "held": "0", "dig": "-1"}
+			var opt := {"day": "0.2", "seed": "4711", "turn": "0", "tip": "-6", "up": "1.6", "go": "0,0", "bag": "0,0,0", "held": "0", "dig": "-1", "recipe": "-1"}
 			for a in args:
 				for k in opt:
 					if a.begins_with("--%s=" % k):
@@ -2893,6 +2895,7 @@ func _setup_shot() -> void:
 			shroomcraft.start += Vector3i(int(go[0]), 0, int(go[1]))
 			shroomcraft.enter()
 			shroomcraft.hold = float(opt["day"])
+			profile.set_value("p2", Announcement.KEY, true)
 			var st0: Vector3i = shroomcraft.start
 			while shroomcraft.shown.size() < shroomcraft.order.size():
 				shroomcraft._grow(20)
@@ -2909,6 +2912,13 @@ func _setup_shot() -> void:
 				if int(bag0[i]) > 0:
 					CraftBuild.give(shroomcraft.here, i + 1, int(bag0[i]))
 			shroomcraft.here["held"] = int(opt["held"])
+			if "--pick" in args:
+				CraftBuild.give(shroomcraft.here, BlockWorld.PICKAXE)
+				shroomcraft.here["held"] = BlockWorld.PICKAXE
+			if "--planks" in args:
+				for q in range(15):
+					var wx := st0.x + q % 5 - 2
+					shroomcraft.change(Vector3i(wx, shroomcraft.world.top_at(st0.x, st0.z) + 1 + q / 5, st0.z - 5), BlockWorld.PLANKS)
 			var inv0 := "--inv" in args
 			var dig0 := float(opt["dig"])
 			var eye0 := ShroomCraft.AT + Vector3(st0.x + 0.5, shroomcraft.world.top_at(st0.x, st0.z) + 1.0 + float(opt["up"]), st0.z + 0.5) * BlockWorld.B
@@ -2917,6 +2927,23 @@ func _setup_shot() -> void:
 				roles.role = {"role": "MODERATOR"}
 				player.rig_basis = Basis.IDENTITY
 				player.rig_pos = eye0 - player.head_local
+				if "--desk" in args and _t > 0.1:
+					# (on from here with a mouse and keys)
+					get_tree().process_frame.connect(func() -> void: roles.role = {"role": "MODERATOR"})
+					player.start_desktop()
+					player.desk_body = shroomcraft._on_top(st0) - Vector3(0, VRPlayer.DESK_EYE, 0)
+					player.head_basis = look10
+					desk["pitch"] = deg_to_rad(float(opt["tip"]))
+					desk_test = true
+					mode = "desktop"
+					if not "--clean" in args:
+						_show_desk_hud(true)
+					shroomcraft.build.fake = CraftBuild.keys(false, false, false)
+					if inv0:
+						shroomcraft.build.set_open(true)
+						shroomcraft.build.table._recipe(int(opt["recipe"]))
+						shroomcraft.build._paint()
+					return
 				player.vel = Vector3.ZERO
 				player.head_basis_local = look10
 				for h in player.hands:
@@ -2936,6 +2963,9 @@ func _setup_shot() -> void:
 					player.hands[1].local = player.head_local + look10 * Vector3(0.20, -0.20, -0.42)
 					if not bd.open:
 						bd.set_open(true)
+						if int(opt["recipe"]) >= 0:
+							bd.table._recipe(int(opt["recipe"]))
+							bd._paint()
 		"test_mirror", "test_fuzz":
 			# you in TEST's mirror as the player model (fuzz: the toggle off)
 			mode = "vrsim"

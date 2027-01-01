@@ -9777,7 +9777,7 @@ func _craft_check() -> Dictionary:
 	# its button, on the right wall, where you can reach it from the floor
 	var b: Dictionary = t.buttons.get("craft", {})
 	res["button_text"] = (b["label"] as Label3D).text if not b.is_empty() else ""
-	res["button_says_it"] = res["button_text"] == "ShroomCraft BETA"
+	res["button_says_it"] = res["button_text"] == "ShroomCraft BETA V1.3"
 	if b.is_empty():
 		return res
 	var at_btn: Vector3 = (b["mesh"] as Node3D).global_position + (b["frame"] as Node3D).global_transform.basis.z * 0.02
@@ -9827,7 +9827,7 @@ func _craft_check() -> Dictionary:
 	var ids := kinds.keys()
 	ids.sort()
 	res["kinds"] = kinds
-	res["only_these_kinds"] = ids == [BlockWorld.AIR, BlockWorld.GRASS, BlockWorld.DIRT, BlockWorld.STONE, BlockWorld.WOOD, BlockWorld.LEAVES] and ShroomCraft.tiles().get_layers() == 7
+	res["only_these_kinds"] = ids == [BlockWorld.AIR, BlockWorld.GRASS, BlockWorld.DIRT, BlockWorld.STONE, BlockWorld.WOOD, BlockWorld.LEAVES] and ShroomCraft.tiles().get_layers() == 8
 	res.merge(_craft_trees_check(c))
 	# (build 96) dirt never lies on top without grass, in any world
 	for s in range(12):
@@ -10004,6 +10004,7 @@ func _craft_check() -> Dictionary:
 	res["it_goes_on"] = P.head.x - from.x > 100.0 and gap == 0 and far_off <= ShroomCraft.GONE and c.shown.size() < 240 and w.chunks.size() == c.shown.size()
 	res["exit_comes_along"] = worst < ShroomCraft.SIGN_FAR + 3.0
 	res.merge(_craft_build_check(c))
+	res.merge(_craft_table_check(c))
 	# out through the bottom (NOCLIP): back on top
 	P.rig_pos = ShroomCraft.AT + Vector3(5, -9, 5) - P.rig_basis * P.head_local
 	c.update(DT, now)
@@ -10314,6 +10315,218 @@ func _missing_check() -> Dictionary:
 	return res
 
 
+## (V1.3) Crafting: planks out of wood, a pickaxe out of planks.
+func _craft_table_check(c: ShroomCraft) -> Dictionary:
+	var res := {}
+	var b := c.build
+	var t := b.table
+	var w := c.world
+	const W := BlockWorld.WOOD
+	const PL := BlockWorld.PLANKS
+	const PICK := BlockWorld.PICKAXE
+	var bag: Array = c.here["bag"]
+	var bar: Array = c.here["bar"]
+	var clean := func() -> void:
+		bag.fill(0)
+		bar.fill(0)
+		c.here["held"] = 0
+		t.grid.fill(0)
+		t.ghost.fill(0)
+		b.fake_hands = []
+	var grid_of := func(rows: String) -> Array: return Array(rows.replace("/", "").split("")).map(func(ch: String) -> int: return {".": 0, "W": W, "P": PL, "D": BlockWorld.DIRT, "K": PICK}[ch])
+	# the recipes: one tree block, wherever it is, makes planks; five planks
+	# make a pickaxe, in its shape; nothing else makes anything
+	var anywhere := true
+	for i in range(9):
+		var g := [0, 0, 0, 0, 0, 0, 0, 0, 0]
+		g[i] = W
+		anywhere = anywhere and CraftTable.makes(g) == 0
+	res["planks_need_one_tree_block"] = anywhere and CraftTable.recipes()[0]["id"] == PL and CraftTable.recipes()[0]["n"] == 4
+	res["pickaxe_needs_its_shape"] = CraftTable.makes(grid_of.call("PPP/.P./.P.")) == 1 and CraftTable.recipes()[1]["id"] == PICK and CraftTable.recipes()[1]["n"] == 1
+	var nope := []
+	for g in [".../.../...", "WW./.../...", "W.W/.../...", "P../.../...", "D../.../...", "WD./.../...", "PPP/.P./...", "PP./.P./.P.", ".P./.P./PPP", "PPP/.P./.W.", "WWW/.W./.W.", "PPP/PPP/PPP", "PPP/.P./.PP", "K../.../...", "P../PPP/P.."]:
+		nope.append(CraftTable.makes(grid_of.call(g)))
+	res["nothing_else_makes_anything"] = nope.count(-1) == nope.size()
+	# the panel: everything's on it, in its own place, and nothing overlaps
+	clean.call()
+	b.set_open(true)
+	var all := t.spots.map(func(s: Dictionary) -> Array: return [s["at"], s["half"]]) + b.slots.map(func(s: Dictionary) -> Array: return [s["at"], CraftBuild.SLOT * 0.5 + 0.002])
+	var fits := t.spots.size() == 12
+	for i in range(all.size()):
+		var p: Vector3 = all[i][0] - CraftBuild.PANEL_MID
+		fits = fits and absf(p.x) + all[i][1] < CraftBuild.PANEL_SIZE.x * 0.5 and absf(p.y) + all[i][1] < CraftBuild.PANEL_SIZE.y * 0.5
+		for j in range(i):
+			var q: Vector3 = all[i][0] - all[j][0]
+			fits = fits and maxf(absf(q.x), absf(q.y)) > float(all[i][1]) + float(all[j][1])
+	res["crafting_fits_on_the_panel"] = fits
+	res["a_hand_at_its_top_is_at_the_menu"] = m.open_menus().any(func(e: Array) -> bool: return e[0] == b.panel and Vector2(0.21, 0.40).length() < float(e[2]))
+	# a hand: what it touches, and off it again
+	var at := func(s: Dictionary) -> Vector3: return b.panel.global_transform * ((s["at"] as Vector3) + Vector3(0, 0, 0.03))
+	var spot := func(what: String, i := 0) -> Dictionary:
+		return b.slots[i] if what == "slot" else t.spots.filter(func(s: Dictionary) -> bool: return s["what"] == what and s["i"] == i)[0]
+	var off := func(seconds := 0.1) -> void:
+		b.fake_hands = [P.hands[0].pos, P.hands[0].pos + Vector3(0, 0, 3)]
+		_craft_hold(c, {}, seconds)
+	var slide := func(what: String, i := 0) -> void:
+		b.fake_hands = [P.hands[0].pos, at.call(spot.call(what, i))]
+		_craft_hold(c, {}, 0.05)
+	var touch := func(what: String, i := 0) -> void:
+		slide.call(what, i)
+		off.call(0.25)
+	var shown := func(what: String, i := 0) -> bool: return (spot.call(what, i)["pic"] as Node3D).visible
+	# planks, by hand: pick the wood, put one in, take what comes out
+	CraftBuild.give(c.here, W, 3)
+	b._paint()
+	off.call()
+	touch.call("place", 4)
+	res["pick_something_first"] = t.grid.max() == 0 and t.words.text == "Pick a block below first"
+	touch.call("slot", 0)
+	touch.call("place", 4)
+	res["one_goes_in"] = t.grid == [0, 0, 0, 0, W, 0, 0, 0, 0] and bag[W] == 2 and shown.call("place", 4) and shown.call("out") and t.count.text == "4"
+	touch.call("out")
+	res["four_planks_come_out"] = bag[PL] == 4 and t.words.text == "+4 Planks" and bar == [W, PL, 0, 0, 0, 0, 0, 0, 0, 0]
+	res["the_next_ones_in_already"] = t.grid[4] == W and bag[W] == 1
+	touch.call("out")
+	touch.call("out")
+	res["until_its_used_up"] = bag[PL] == 12 and bag[W] == 0 and t.grid.max() == 0 and not shown.call("out") and not W in bar
+	touch.call("out")
+	res["nothing_out_of_nothing"] = bag[PL] == 12
+	# a pickaxe, by hand: slide over the top row, then down the middle
+	touch.call("slot", 1)
+	res["planks_picked"] = int(c.here["held"]) == PL
+	for i in [0, 1, 2]:
+		slide.call("place", i)
+	slide.call("place", 1)
+	res["sliding_fills_and_never_empties"] = t.grid == [PL, PL, PL, 0, 0, 0, 0, 0, 0]
+	slide.call("place", 4)
+	slide.call("place", 7)
+	off.call(0.5)
+	res["it_shows_a_pickaxe"] = shown.call("out") and t.grid == grid_of.call("PPP/.P./.P.") and bag[PL] == 7 and t.count.text == ""
+	touch.call("place", 7)
+	res["touch_again_takes_it_back"] = t.grid[7] == 0 and bag[PL] == 8 and not shown.call("out")
+	touch.call("out")
+	res["says_when_its_nothing"] = bag[PICK] == 0 and t.words.text == "That doesn't make anything"
+	touch.call("place", 7)
+	touch.call("out")
+	res["a_pickaxe_comes_out"] = bag[PICK] == 1 and bag[PL] == 7 and t.grid.max() == 0 and PICK in bar
+	res["its_in_your_hand"] = int(c.here["held"]) == PICK and b.tool_node != null and b.tool_node.visible and not b.in_hand.visible and b.held_words.text == "In your hand: Pickaxe"
+	# the recipes: they fill it in; what's missing is faint, and it's said
+	touch.call("recipe", 1)
+	res["a_recipe_fills_in"] = t.grid == grid_of.call("PPP/.P./.P.") and bag[PL] == 2
+	touch.call("recipe", 0)
+	res["another_one_gives_it_back_first"] = t.grid.max() == 0 and bag[PL] == 7 and t.ghost == [0, 0, 0, 0, W, 0, 0, 0, 0] and t.words.text == "You need 1 more: Wood"
+	bag[PL] = 3
+	touch.call("recipe", 1)
+	res["says_whats_missing"] = t.words.text == "You need 2 more: Planks" and t.grid == grid_of.call("PPP/.../...") and t.ghost == grid_of.call(".../.P./.P.") and shown.call("place", 7) and not shown.call("out")
+	res["the_missing_ones_are_faint"] = (spot.call("place", 7)["pic"] as MeshInstance3D).material_override == b.pic_faint and (spot.call("place", 0)["pic"] as MeshInstance3D).material_override == b.pic_mat
+	# closing it gives everything back
+	b.set_open(false)
+	res["closing_gives_it_back"] = bag[PL] == 3 and t.grid.max() == 0 and t.ghost.max() == 0
+	# a lot of random touching: nothing's lost, and nothing comes from nowhere
+	clean.call()
+	CraftBuild.give(c.here, W, 40)
+	CraftBuild.give(c.here, PL, 11)
+	CraftBuild.give(c.here, BlockWorld.DIRT, 5)
+	var worth := func() -> int: return (int(bag[W]) + t.grid.count(W)) * 4 + int(bag[PL]) + t.grid.count(PL) + (int(bag[PICK]) + t.grid.count(PICK)) * 5
+	var had: int = worth.call()
+	var wrong := 0
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 13
+	b.set_open(true)
+	for n in range(3000):
+		t.stroke = ""
+		match rnd.randi() % 9:
+			0, 1, 2, 3:
+				t._place(rnd.randi() % 9)
+			4, 5:
+				t._make()
+			6:
+				t._recipe(rnd.randi() % 2)
+			7:
+				var k := rnd.randi() % 10
+				if int(bar[k]) != 0:
+					b.pick(int(bar[k]))
+			8:
+				if n % 7 == 0:
+					b.set_open(false)
+					wrong += int(t.grid.max() != 0)
+					b.set_open(true)
+		wrong += int(worth.call() != had or int(bag[BlockWorld.DIRT]) + t.grid.count(BlockWorld.DIRT) != 5 or bag.min() < 0)
+		for id in range(1, BlockWorld.ALL_KINDS):
+			wrong += int(bar.count(id) != int(int(bag[id]) > 0))
+	b.set_open(false)
+	res["random_touching"] = [t.made_n, wrong, int(bag[PL]), int(bag[PICK])]
+	res["nothing_lost_or_from_nowhere"] = wrong == 0 and t.made_n > 20 and worth.call() == had
+	# the pickaxe: stone in a quarter of the time, the rest in half; only the
+	# hand it's in; a grip places nothing with it
+	clean.call()
+	b.fake_hands = []
+	res["pickaxe_is_faster"] = is_equal_approx(CraftBuild.time_of(BlockWorld.STONE, PICK), float(CraftBuild.TIME[BlockWorld.STONE]) * 0.25) \
+		and is_equal_approx(CraftBuild.time_of(BlockWorld.DIRT, PICK), float(CraftBuild.TIME[BlockWorld.DIRT]) * 0.5) and CraftBuild.time_of(PL) == float(CraftBuild.TIME[PL])
+	P.rig_basis = Basis.IDENTITY
+	P.head_basis_local = Basis.IDENTITY
+	P.hands[1].local = Vector3(0.3, 1.7, -0.3)
+	P.rig_pos = c._on_top(Vector3i(c.start.x - 6, 0, c.start.z + 5)) - P.head_local
+	P.vel = Vector3.ZERO
+	P.reset_hands()
+	b.test_aim[1] = Vector3(0.15, -1.0, -0.5)
+	_craft_hold(c, {}, 1.2)
+	_craft_settle(c)
+	var hit: Dictionary = b.hit[1]
+	res["points_at_the_ground"] = not hit.is_empty()
+	if hit.is_empty():
+		return res
+	var cell: Vector3i = hit["c"]
+	var with := []
+	for tool in [0, PICK]:
+		clean.call()
+		if tool != 0:
+			CraftBuild.give(c.here, PICK)
+			c.here["held"] = PICK
+		c.change(cell, BlockWorld.AIR)
+		c.change(cell, BlockWorld.STONE)
+		_craft_hold(c, {}, 0.4)
+		var n := 0
+		while w.at(cell.x, cell.y, cell.z) == BlockWorld.STONE and n < 200:
+			_craft_hold(c, {"1:trigger": 1.0}, DT)
+			n += 1
+		with.append(snappedf(n * DT, 0.01))
+		_craft_hold(c, {}, 0.3)
+	res["stone_by_hand_and_with_it_s"] = with
+	res["stone_breaks_fast_with_it"] = with[0] > 0.9 and with[0] < 1.1 and with[1] > 0.2 and with[1] < 0.3
+	res["you_keep_holding_it"] = int(c.here["held"]) == PICK and bag[BlockWorld.STONE] == 1 and b.tool_node.visible and b._tool(1) == PICK and b._tool(0) == 0
+	var put := b.placed_n
+	b.said_at = -99.0
+	_craft_hold(c, {"1:grip": 1.0}, 0.1)
+	_craft_hold(c, {}, 0.1)
+	res["you_cant_place_a_pickaxe"] = b.placed_n == put and m.ui.toast_text == "Y: pick a block" and bag[PICK] == 1
+	# planks in the world: they're placed, solid, look like planks, and come back
+	clean.call()
+	CraftBuild.give(c.here, PL, 2)
+	c.here["held"] = PL
+	_craft_hold(c, {}, 0.3)
+	hit = b.hit[1]
+	var into: Vector3i = (hit["c"] as Vector3i) + (hit["n"] as Vector3i) if not hit.is_empty() else Vector3i.ZERO
+	_craft_hold(c, {"1:grip": 1.0}, 0.1)
+	_craft_hold(c, {}, 0.1)
+	var mid := w.middle(into)
+	res["planks_are_placed"] = w.at(into.x, into.y, into.z) == PL and bag[PL] == 1 and m.level.phys.sdf(mid.x, mid.y, mid.z, PackedInt32Array([c.col])) < -0.2
+	_craft_settle(c)
+	var pics := {}
+	for q in (BlockWorld.mesh(w.with_border(BlockWorld.key_of(into)))["cols"] as PackedColorArray):
+		pics[roundi(q.b * 8.0)] = true
+	res["they_look_like_planks"] = pics.has(BlockWorld.PIC_PLANKS) and not pics.has(BlockWorld.PIC_MISSING) and BlockWorld.pic_of(PL, 2) == BlockWorld.PIC_PLANKS and BlockWorld.pic_of(9, 2) == BlockWorld.PIC_MISSING \
+		and BlockWorld.name_of(PL) == "Planks" and BlockWorld.name_of(PICK) == "Pickaxe" and BlockWorld.sound_of(PL) == "wood"
+	_craft_hold(c, {"1:trigger": 1.0}, float(CraftBuild.TIME[PL]) + 0.05)
+	_craft_hold(c, {}, 0.1)
+	res["and_come_back"] = w.at(into.x, into.y, into.z) == BlockWorld.AIR and bag[PL] == 2
+	# in a room: planks go through, a pickaxe never is a block
+	res["in_a_room"] = ShroomCraft._cell([3, 20, 4, PL]) == Vector3i(3, 20, 4) and ShroomCraft._cell([3, 20, 4, PICK]) == null
+	clean.call()
+	b.test_aim[1] = Vector3.ZERO
+	return res
+
+
 ## (build 96) Breaking, placing and the inventory (you're in ShroomCraft).
 func _craft_build_check(c: ShroomCraft) -> Dictionary:
 	var res := {}
@@ -10580,9 +10793,49 @@ func _craft_desk_check(c: ShroomCraft) -> Dictionary:
 	run.call(false, false, true, 0.1)
 	run.call(false, false, false, 0.1)
 	res["y_key_opens"] = b.open
+	# (V1.3) look at a spot on the panel, and click it: it stays where it is
+	c.here["bag"].fill(0)
+	c.here["bar"].fill(0)
+	CraftBuild.give(c.here, BlockWorld.DIRT, 2)
+	CraftBuild.give(c.here, BlockWorld.WOOD, 2)
+	c.here["held"] = BlockWorld.DIRT
+	b._paint()
+	P.desk_panel = true # (the game sets this every frame, for any open panel)
+	var look := {"yaw": 0.4, "pitch": -0.9}
+	var see := func(click: bool, seconds: float) -> void:
+		b.fake = CraftBuild.keys(click, false, false)
+		for i in range(maxi(1, int(round(seconds / DT)))):
+			P.update_desktop(DT, now, {"fwd": 0.0, "strafe": 0.0, "jump": false, "sprint": false, "reach": click, "yaw": look["yaw"], "pitch": look["pitch"], "down": false})
+			c.update(DT, now)
+			now += DT
+	var click_on := func(s: Dictionary) -> void:
+		for n in range(3):
+			var d: Vector3 = (b.panel.global_transform * (s["at"] as Vector3) - P.head).normalized()
+			look["yaw"] = atan2(-d.x, -d.z)
+			look["pitch"] = asin(d.y)
+			see.call(false, 0.05)
+		see.call(true, 0.1)
+		see.call(false, 0.25)
+	var find := func(what: String, i: int) -> Dictionary: return b.table.spots.filter(func(s: Dictionary) -> bool: return s["what"] == what and s["i"] == i)[0]
+	var n1 := b.broken_n
+	click_on.call(b.slots[1])
+	res["click_picks_a_slot"] = int(c.here["held"]) == BlockWorld.WOOD
+	click_on.call(find.call("place", 0))
+	res["click_puts_it_in"] = b.table.grid == [BlockWorld.WOOD, 0, 0, 0, 0, 0, 0, 0, 0]
+	click_on.call(find.call("out", 0))
+	click_on.call(find.call("recipe", 1))
+	res["click_makes_planks"] = int(c.here["bag"][BlockWorld.PLANKS]) + b.table.grid.count(BlockWorld.PLANKS) == 4 and b.table.words.text == "You need 1 more: Planks"
+	res["no_block_broke_meanwhile"] = b.broken_n == n1
+	# (look far away: it comes along)
+	look["yaw"] = 2.6
+	look["pitch"] = 0.3
+	see.call(false, 0.1)
+	var mid_at: Vector3 = b.panel.global_transform * CraftBuild.PANEL_MID - P.head
+	P.desk_panel = false
+	res["it_comes_along"] = mid_at.normalized().dot(P.head_basis * Vector3(0, 0, -1)) > 0.75
 	run.call(false, false, true, 0.1)
 	run.call(false, false, false, 0.1)
-	res["y_key_closes"] = not b.open
+	res["y_key_closes"] = not b.open and P.desk_panel_at == null
 	m.mode = keep
 	return res
 
@@ -10655,7 +10908,7 @@ func _mp16_host() -> Dictionary:
 	c.build._break(cells[2], 1)
 	var up: Vector3i = cells[1] + Vector3i.UP
 	res["my_stone"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE and int(c.here["bag"][3]) == 2
-	res["i_see_their_dirt"] = _mp2_run(20.0, func() -> bool: return c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.DIRT)
+	res["i_see_their_planks"] = _mp2_run(20.0, func() -> bool: return c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.PLANKS)
 	_mp2_run(4.0)
 	res["my_stone_stays"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE
 	var far_x: int = cells[4].x + 60
@@ -10733,7 +10986,11 @@ func _mp16_join() -> Dictionary:
 	net.send_event_host({"t": "cb", "e": [x, BlockWorld.height(c.world.ns, x, cells[4].z), cells[4].z, 0], "w": 1})
 	_mp2_run(0.5)
 	# and one they see
-	_mp16_place(c, cells[3], BlockWorld.DIRT)
+	# (V1.3) planks, made out of a tree block in here
+	CraftBuild.give(c.here, BlockWorld.WOOD)
+	c.build.table._recipe(0)
+	res["i_made_planks"] = c.build.table._make() and int(c.here["bag"][BlockWorld.PLANKS]) == 4
+	_mp16_place(c, cells[3], BlockWorld.PLANKS)
 	_mp2_run(1.0)
 	# out and in again: it's all there
 	c.leave()
@@ -10745,7 +11002,7 @@ func _mp16_join() -> Dictionary:
 	m.test_place.press("craft")
 	res["all_there_again"] = _mp2_run(6.0, func() -> bool:
 		return c.have_all and c.world.at(up.x, up.y, up.z) == BlockWorld.STONE and c.world.at(cells[2].x, cells[2].y, cells[2].z) == BlockWorld.AIR \
-			and c.world.at(cells[0].x, cells[0].y, cells[0].z) == BlockWorld.AIR and c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.DIRT)
+			and c.world.at(cells[0].x, cells[0].y, cells[0].z) == BlockWorld.AIR and c.world.at(cells[3].x, cells[3].y + 1, cells[3].z) == BlockWorld.PLANKS)
 	_mp2_run(0.5)
 	res["and_you_see_it"] = _craft_looks_right(c, [BlockWorld.key_of(up), BlockWorld.key_of(cells[2])])
 	res["the_host_goes_again"] = _mp2_run(30.0, func() -> bool:

@@ -6,23 +6,27 @@ extends Node3D
 ##  Y        the inventory, on your left hand: ten slots with the blocks you
 ##           have (a kind shows up with your first one, and at 0 its slot is
 ##           empty again); touch one with your right hand to pick it
+##           (V1.3) Over the slots is the crafting: see CraftTable
 ## On a computer: click breaks, right click places, Y is the inventory (click
 ## the one you want).
-## What you're about to place shows in your right hand.
+## What you're about to place shows in your right hand, and so does a pickaxe:
+## that hand breaks stone four times as fast with it, and the rest twice.
 
 ## how far a hand reaches (meters; on a computer: from your eyes)
 const REACH := 2.7
 const REACH_DESK := 3.2
-## how long a block takes to break: -, grass, dirt, stone, wood, leaves
-const TIME := [1.0, 0.50, 0.45, 0.95, 0.75, 0.22]
+## how long a block takes to break: -, grass, dirt, stone, wood, leaves, planks
+const TIME := [1.0, 0.50, 0.45, 0.95, 0.75, 0.22, 0.60]
 const REST := 0.12
-const BITS := [Color.WHITE, Color("#6cb950"), Color("#9a6642"), Color("#9a98a4"), Color("#7d5937"), Color("#4da246")]
+const BITS := [Color.WHITE, Color("#6cb950"), Color("#9a6642"), Color("#9a98a4"), Color("#7d5937"), Color("#4da246"), Color("#c59a63")]
 ## the inventory's slots: two rows of five (all of them in reach of a hand)
 const SLOTS := 10
 const ROW := 5
 const SLOT := 0.074
 const SLOT_GAP := 0.084
-const PANEL_SIZE := Vector2(0.445, 0.265)
+## (from under the slots to over the crafting)
+const PANEL_SIZE := Vector2(0.445, 0.550)
+const PANEL_MID := Vector3(0, 0.1425, 0)
 const PICKED := Color("#ffe066")
 const EDGE := Color("#565b68")
 
@@ -81,6 +85,13 @@ var y_was := false
 var y_combo := false
 var presses := 0
 var pic_mat: ShaderMaterial
+var pic_faint: ShaderMaterial
+var icon_mat: StandardMaterial3D
+var icon_faint: StandardMaterial3D
+var table: CraftTable
+## the pickaxe in your hand, and how far through a swing it is
+var tool_node: MeshInstance3D
+var swing := 0.0
 var held_words: Label3D
 var in_hand: MeshInstance3D
 var in_hand_kind := 0
@@ -97,7 +108,7 @@ var fake_hands: Array = []
 ## A world nobody has been in yet: nothing changed, ten empty slots.
 static func fresh(p_seed: int) -> Dictionary:
 	var bag := []
-	bag.resize(BlockWorld.MOST_KINDS)
+	bag.resize(BlockWorld.ALL_KINDS)
 	bag.fill(0)
 	var bar := []
 	bar.resize(SLOTS)
@@ -124,6 +135,8 @@ func setup(p_craft: ShroomCraft) -> void:
 	main = craft.main
 	player = craft.player
 	sfx = craft.sfx
+	table = CraftTable.new()
+	table.setup(self)
 
 
 # ================================================================ the controls
@@ -209,6 +222,8 @@ func stop() -> void:
 		o.visible = false
 	if in_hand:
 		in_hand.visible = false
+	if tool_node:
+		tool_node.visible = false
 
 
 func _make_over() -> void:
@@ -265,10 +280,10 @@ func update(dt: float, now: float) -> void:
 		_poke(now)
 	for side in range(2):
 		_hand_step(side, dt, now)
-	_show_in_hand()
+	_show_in_hand(dt)
 	if hint_at >= 0.0 and now >= hint_at:
 		hint_at = -1.0
-		main.ui.toast("Click: break    Right click: place    Y: inventory" if _desktop() else "Trigger: break    Grip: place    Y: inventory", Color("#dfe3ea"), false, 5.0)
+		main.ui.toast("Click: break    Right click: place    Y: inventory, crafting" if _desktop() else "Trigger: break    Grip: place    Y: inventory, crafting", Color("#dfe3ea"), false, 5.0)
 
 
 func _hand_step(side: int, dt: float, now: float) -> void:
@@ -313,7 +328,7 @@ func _hand_step(side: int, dt: float, now: float) -> void:
 	if o.visible:
 		var id := craft.world.at(dig[side].x, dig[side].y, dig[side].z)
 		var on_it: bool = breaks[side] and not got.is_empty() and got["c"] == dig[side]
-		over_mat[side].set_shader_parameter("broken", clampf(float(dig_t[side]) / time_of(id), 0.0, 1.0) if on_it else 0.0)
+		over_mat[side].set_shader_parameter("broken", clampf(float(dig_t[side]) / time_of(id, _tool(side)), 0.0, 1.0) if on_it else 0.0)
 		var c := Color.BLACK.lerp(Color("#cfd8ff"), craft.night)
 		over_mat[side].set_shader_parameter("rim", Vector4(c.r, c.g, c.b, 0.8 * float(over_a[side])))
 
@@ -350,7 +365,7 @@ func _break_step(side: int, dt: float, now: float) -> void:
 		# (the bottom of the world stays: you'd fall out)
 		return
 	dig_t[side] = float(dig_t[side]) + dt
-	if float(dig_t[side]) >= time_of(id):
+	if float(dig_t[side]) >= time_of(id, _tool(side)):
 		dig_t[side] = 0.0
 		rest[side] = now + REST
 		_break(c, side)
@@ -372,8 +387,17 @@ func _break(c: Vector3i, side: int) -> void:
 	_paint()
 
 
-static func time_of(id: int) -> float:
-	return TIME[id] if id < BlockWorld.KINDS else 0.5
+static func time_of(id: int, tool := 0) -> float:
+	var t: float = TIME[id] if id < BlockWorld.KINDS else 0.5
+	if tool == BlockWorld.PICKAXE:
+		t *= 0.25 if id == BlockWorld.STONE else 0.5
+	return t
+
+
+## What a hand breaks with (0: just the hand): a tool is in your right one.
+func _tool(side: int) -> int:
+	var id := int(craft.here["held"])
+	return id if side == 1 and id >= BlockWorld.MOST_KINDS and int(craft.here["bag"][id]) > 0 else 0
 
 
 ## A block came or went: its sound, and (broken) bits of it flying.
@@ -392,6 +416,8 @@ func _place(side: int, now: float) -> void:
 	var bag: Array = craft.here["bag"]
 	var id := int(craft.here["held"])
 	var got: Dictionary = hit[side]
+	if _tool(1) != 0:
+		id = 0
 	if id == 0 or int(bag[id]) <= 0:
 		if now - said_at > 2.5:
 			said_at = now
@@ -426,10 +452,12 @@ func somebody_in(c: Vector3i) -> bool:
 	return false
 
 
-## What you're about to place, small, in your right hand.
-func _show_in_hand() -> void:
+## What you're about to place, small, in your right hand; or your pickaxe (it
+## swings while you break something with it).
+func _show_in_hand(dt := 0.0) -> void:
 	var id := int(craft.here["held"])
-	var some: bool = id > 0 and int(craft.here["bag"][id]) > 0
+	var some: bool = id > 0 and id < BlockWorld.MOST_KINDS and int(craft.here["bag"][id]) > 0
+	_show_tool(_tool(1), dt)
 	if in_hand == null:
 		if not some:
 			return
@@ -443,6 +471,44 @@ func _show_in_hand() -> void:
 		in_hand_kind = id
 		in_hand.mesh = cube(id)
 	in_hand.visible = some
+
+
+const TOOL_SHADER := """
+shader_type spatial;
+render_mode unshaded, shadows_disabled, fog_disabled;
+uniform vec3 sky_light = vec3(1.0);
+// (the PC's big renderer wants its colors another way)
+uniform bool big = false;
+void fragment() {
+	ALBEDO = (big ? pow(COLOR.rgb, vec3(2.2)) : COLOR.rgb) * sky_light;
+}
+"""
+
+
+func _show_tool(tool: int, dt: float) -> void:
+	if tool == 0 and tool_node == null:
+		return
+	if tool_node == null:
+		tool_node = MeshInstance3D.new()
+		tool_node.mesh = CraftTable.pickaxe()
+		tool_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := ShaderMaterial.new()
+		m.shader = Shader.new()
+		m.shader.code = TOOL_SHADER
+		m.set_shader_parameter("big", RenderingServer.get_current_rendering_method() != "gl_compatibility")
+		tool_node.material_override = m
+		player.hands[1].node.add_child(tool_node)
+	tool_node.visible = tool != 0
+	if tool == 0:
+		return
+	# (down and up again, over and over; and back up when you stop)
+	var busy: bool = breaks[1] and not (hit[1] as Dictionary).is_empty()
+	swing = fmod(swing + dt * 3.4, 1.0) if busy or (swing > 0.0 and swing + dt * 3.4 < 1.0) else 0.0
+	var down := sin(swing * PI) * 0.95
+	# (the fist's round its handle, a bit over its foot; one point's ahead)
+	var b := Basis(Vector3.RIGHT, -0.55 - down) * Basis(Vector3.UP, PI * 0.5)
+	tool_node.transform = Transform3D(b, Vector3(-0.022, -0.004, -0.008) - b * Vector3(0, CraftTable.PX * 2.2, 0))
+	(tool_node.material_override as ShaderMaterial).set_shader_parameter("sky_light", craft.mat.get_shader_parameter("sky_light"))
 
 
 ## One block by itself.
@@ -491,10 +557,20 @@ func set_open(v: bool) -> void:
 	open = v
 	if panel == null:
 		return
+	if not v:
+		table.back()
 	panel.visible = v
 	main.ui.hide_watch = v
+	# (on a computer it stays put, its middle in front of you, and you look at
+	# what you want to click)
+	player.desk_panel_at = player.head_basis * Vector3(0, 0, -1) if v and _desktop() else null
+	panel.transform = ModMenu.PANEL
+	if _desktop():
+		panel.position -= ModMenu.PANEL.basis * (PANEL_MID - Vector3(0, 0.05, 0))
 	if v:
-		ModMenu.face_you(panel, player)
+		if not _desktop():
+			ModMenu.face_you(panel, player)
+		table.opened()
 		_paint()
 		# (it doesn't press what your hand's already at)
 		for s in slots:
@@ -547,8 +623,8 @@ func _make_panel() -> void:
 	panel.transform = ModMenu.PANEL
 	panel.visible = false
 	player.hands[0].node.add_child(panel)
-	_box(Vector3(PANEL_SIZE.x + 0.012, PANEL_SIZE.y + 0.012, 0.010), Vector3(0, 0, -0.010), Color("#d0d4dc"), 92)
-	_box(Vector3(PANEL_SIZE.x, PANEL_SIZE.y, 0.012), Vector3(0, 0, -0.008), Color("#23262e"), 93)
+	_box(Vector3(PANEL_SIZE.x + 0.012, PANEL_SIZE.y + 0.012, 0.010), PANEL_MID + Vector3(0, 0, -0.010), Color("#d0d4dc"), 92)
+	_box(Vector3(PANEL_SIZE.x, PANEL_SIZE.y, 0.012), PANEL_MID + Vector3(0, 0, -0.008), Color("#23262e"), 93)
 	_words("INVENTORY", 0.00046, Vector3(0, 0.106, 0.002), Color("#f4f6fa"))
 	var sh := Shader.new()
 	var code := ShroomCraft.BLOCK_SHADER.replace("fog_disabled;", "fog_disabled, depth_test_disabled, depth_draw_never;").strip_edges()
@@ -559,36 +635,62 @@ func _make_panel() -> void:
 	pic_mat.set_shader_parameter("missing", MissingTexture.tile())
 	pic_mat.set_shader_parameter("none", MissingTexture.none)
 	pic_mat.render_priority = 96
+	# (the same, faint: what's still missing)
+	pic_faint = pic_mat.duplicate()
+	pic_faint.shader = Shader.new()
+	pic_faint.shader.code = sh.code.replace("ALPHA = 1.0;", "ALPHA = 0.30;")
+	icon_mat = _on_top(Color.WHITE, 96)
+	icon_mat.vertex_color_use_as_albedo = true
+	icon_mat.vertex_color_is_srgb = true
+	icon_faint = icon_mat.duplicate()
+	icon_faint.albedo_color.a = 0.30
 	for i in range(SLOTS):
 		var at := Vector3((i % ROW - (ROW - 1) * 0.5) * SLOT_GAP, 0.042 - (i / ROW) * SLOT_GAP, 0.0)
 		var edge := _box(Vector3(SLOT + 0.009, SLOT + 0.009, 0.010), at, EDGE, 94)
 		_box(Vector3(SLOT, SLOT, 0.012), at + Vector3(0, 0, 0.001), Color("#3b3f4a"), 95)
-		var pic := MeshInstance3D.new()
-		pic.material_override = pic_mat
-		pic.layers = Mirror.EYES_ONLY
-		pic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var b := (Basis(Vector3.RIGHT, deg_to_rad(30.0)) * Basis(Vector3.UP, deg_to_rad(45.0))).scaled(Vector3.ONE * (0.038 / BlockWorld.B))
-		pic.transform = Transform3D(b, at + Vector3(0, 0.004, 0.002) - b * (Vector3.ONE * BlockWorld.B * 0.5))
-		pic.visible = false
-		panel.add_child(pic)
+		var pic := new_pic()
 		var count := _words("", 0.00032, at + Vector3(0, -SLOT * 0.5 + 0.011, 0.008), Color.WHITE)
 		slots.append({"i": i, "at": at, "edge": edge, "pic": pic, "kind": 0, "count": count, "inside": false, "cool": 0.0})
+	table.make()
 	# what's in your hand, in words
 	held_words = _words("", 0.00034, Vector3(0, -0.111, 0.002), Color("#cfd4de"))
+
+
+## A picture of something in a slot this big: a block, or a pickaxe (faint:
+## you don't have it yet).
+func new_pic() -> MeshInstance3D:
+	var pic := MeshInstance3D.new()
+	pic.layers = Mirror.EYES_ONLY
+	pic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pic.visible = false
+	panel.add_child(pic)
+	return pic
+
+
+func show_pic(pic: MeshInstance3D, at: Vector3, size: float, id: int, faint := false) -> void:
+	pic.visible = id != 0
+	if id == BlockWorld.PICKAXE:
+		pic.mesh = CraftTable.pickaxe(true)
+		pic.material_override = icon_faint if faint else icon_mat
+		var k := Basis(Vector3.BACK, -0.62).scaled(Vector3.ONE * (size * 0.80 / (13.0 * CraftTable.PX)))
+		pic.transform = Transform3D(k, at + Vector3(0, 0, 0.008) - k * Vector3(0, 6.6 * CraftTable.PX, 0))
+	elif id != 0:
+		pic.mesh = cube(id)
+		pic.material_override = pic_faint if faint else pic_mat
+		var b := (Basis(Vector3.RIGHT, deg_to_rad(30.0)) * Basis(Vector3.UP, deg_to_rad(45.0))).scaled(Vector3.ONE * (size * 0.51 / BlockWorld.B))
+		pic.transform = Transform3D(b, at + Vector3(0, 0.004, 0.002) - b * (Vector3.ONE * BlockWorld.B * 0.5))
 
 
 func _paint() -> void:
 	if panel == null:
 		return
+	table.paint()
 	var held := int(craft.here["held"])
 	for s in slots:
 		var id := int(craft.here["bar"][s["i"]])
-		var pic: MeshInstance3D = s["pic"]
 		if id != int(s["kind"]):
 			s["kind"] = id
-			if id != 0:
-				pic.mesh = cube(id)
-		pic.visible = id != 0
+			show_pic(s["pic"], s["at"], SLOT, id)
 		var l: Label3D = s["count"]
 		l.text = str(int(craft.here["bag"][id])) if id != 0 else ""
 		# (the number ends at the slot's corner, however long)
@@ -603,8 +705,22 @@ func pick(id: int) -> void:
 	_paint()
 
 
+## Where on the panel you touch it (in its own space): your right hand, or on a
+## computer what the crosshair's on while you click.
+func _touching() -> Vector3:
+	var inv := panel.global_transform.affine_inverse()
+	if not _desktop():
+		return inv * _hand(1)
+	var from := inv * player.head
+	var way := inv.basis * (player.head_basis * Vector3(0, 0, -1))
+	if _amount(1, &"trigger") < 0.5 or way.z > -0.01:
+		return Vector3(0, 0, 9)
+	return from - way * (from.z / way.z)
+
+
 func _poke(now: float) -> void:
-	var lp: Vector3 = panel.global_transform.affine_inverse() * _hand(1)
+	var lp := _touching()
+	table.poke(lp, now)
 	for s in slots:
 		var at: Vector3 = s["at"]
 		var on: bool = absf(lp.x - at.x) < SLOT * 0.5 + 0.002 and absf(lp.y - at.y) < SLOT * 0.5 + 0.002 and lp.z < 0.03 + VRPlayer.HAND_R and lp.z > -0.08

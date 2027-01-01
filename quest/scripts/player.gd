@@ -1209,6 +1209,11 @@ var desk_was_room := false
 var desk_freeze := false
 ## an owner panel is open: hold the left hand so it shows in front of you
 var desk_panel := false
+## (build 114) that panel stays where it opened (which way that was), so you can
+## look at any spot on it and click that: it only comes along when you look past
+## its edge (how far that is, sideways and up). null: always right in front of you
+var desk_panel_at = null
+const DESK_PANEL_EDGE := Vector2(0.60, 0.72)
 ## (build 89) on the slide
 var desk_sliding := false
 ## where the hands are drawn (resting hands are drawn bobbing but kept tucked in,
@@ -1406,9 +1411,20 @@ func _desk_hands(dt: float, now: float, cam_b: Basis, reach: bool) -> void:
 		h.pos = desk_show[h.side] if active else head + cam_b * Vector3(0.12 * s, -0.25, -0.05)
 		if h.side == 0 and desk_panel:
 			# an owner panel (console, Budget, Testing) faces you, just ahead
-			var pb := cam_b * InGameConsole.PANEL.basis.inverse()
+			var view := cam_b
+			if desk_panel_at != null:
+				var to := cam_b * Vector3(0, 0, -1)
+				var f: Vector3 = desk_panel_at
+				for n in range(24):
+					view = Basis.from_euler(Vector3(asin(clampf(f.y, -1.0, 1.0)), atan2(-f.x, -f.z), 0.0))
+					var d := view.inverse() * to
+					if d.z < -0.3 and absf(d.x) < -d.z * DESK_PANEL_EDGE.x and absf(d.y) < -d.z * DESK_PANEL_EDGE.y:
+						break
+					f = (f.lerp(to, 0.15) if f.dot(to) > -0.8 else to).normalized()
+				desk_panel_at = f
+			var pb := view * InGameConsole.PANEL.basis.inverse()
 			h.world_basis = pb
-			h.pos = head + cam_b * Vector3(0.0, -0.05, -0.45) - pb * InGameConsole.PANEL.origin
+			h.pos = head + view * Vector3(0.0, -0.05, -0.45) - pb * InGameConsole.PANEL.origin
 		h.vel = (h.pos - h.prev) / maxf(dt, 1e-4)
 		h.target = h.pos
 		h.last_t = h.pos
