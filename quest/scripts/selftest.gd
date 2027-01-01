@@ -5773,6 +5773,7 @@ func _pclogin_check() -> Dictionary:
 	await pl.get_code()
 	pl.over_at = 0
 	pl.update(0.1, now + 200.0)
+	pl.update(0.1, now + 200.1)
 	for i in range(5):
 		await m.get_tree().process_frame
 	res["over"] = pl.state == "over" and pl.code == "" and acc["slot"] == "" and not acc["data"].has("login")

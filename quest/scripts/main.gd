@@ -167,7 +167,9 @@ var tutorial: Tutorial
 ## everything black for a while (the scare), on top of the quick blink
 var dark_t := -1.0
 var dark_len := 0.0
-const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)"
+const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · O settings · M back"
+## (build 119: these only show to owners)
+const DESK_OWNER := " · owners: 1 console, 2 Budget, 3 Testing (T spawns)"
 
 
 func _ready() -> void:
@@ -207,7 +209,7 @@ func _ready() -> void:
 	# open again with SteamVR's own, once
 	if steamvr and not xr_on and not web and _steamvr_retry():
 		return
-	if steamvr and not xr_on and "--real" in args and not _is_shot() and load("res://scripts/real/real_gate.gd").vr_again(self):
+	if steamvr and not xr_on and not _is_shot() and load("res://scripts/real/real_gate.gd").vr_again(self):
 		return
 	_make_fonts()
 	_make_rig()
@@ -768,7 +770,7 @@ func _desk_hint(v: String) -> void:
 
 
 func _desk_keys_text() -> String:
-	return DESK_KEYS + (" · F11 full screen" if pc else "")
+	return DESK_KEYS + (DESK_OWNER if roles and roles.loaded and roles.can_give() else "") + (" · F11 full screen" if pc else "")
 
 
 func _hello() -> void:

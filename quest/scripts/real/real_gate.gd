@@ -317,15 +317,16 @@ static func at_start(m) -> bool:
 ## the headset may still have been busy with the last one. Once more, a
 ## moment later. (True: it's opening again.)
 static func vr_again(m) -> bool:
-	if not "--real" in m.args or not "--was-vr" in m.args or "--real2" in m.args:
+	if not "--was-vr" in m.args or "--real2" in m.args:
 		return false
 	OS.delay_msec(2500)
-	var a := PackedStringArray(["--rendering-method", "forward_plus", "--"])
+	# (build 119: the normal game too, after it's been switched off, LOG IN or LOG OUT)
+	var a := PackedStringArray(["--rendering-method", "forward_plus", "--"] if "--real" in m.args else ["--"])
 	a.append_array(m.args)
 	a.append("--real2")
 	if OS.create_process(OS.get_executable_path(), a) <= 0:
 		return false
-	print("REAL SCRAMBLE: VR didn't come back, trying once more")
+	print("VR didn't come back, trying once more")
 	m.get_tree().quit()
 	return true
 

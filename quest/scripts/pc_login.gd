@@ -294,8 +294,8 @@ func _quest(now: float) -> void:
 	if code != "":
 		if Time.get_ticks_msec() >= over_at:
 			code = ""
+			old_over_at = Time.get_ticks_msec()
 			_say("over")
-			drop_code()
 		elif now >= look_at:
 			look_at = now + LOOK
 			show_page()

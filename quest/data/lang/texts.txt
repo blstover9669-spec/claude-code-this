@@ -3115,10 +3115,10 @@ F11 pantalla completa
 F11 полный экран
 F11 ぜんがめん
 
-WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · M menu · owners: 1 console, 2 Budget, 3 Testing (T spawns)
-WASD moverse · ratón mirar · Espacio saltar · Shift correr · W en una pared trepar · clic tocar · F agarrar · Enter empezar · Q/E modo · M menú · owners: 1 console, 2 Budget, 3 Testing (T spawns)
-WASD ходить · мышь смотреть · Пробел прыжок · Shift бег · W у стены лезть · клик касаться · F хватать · Enter старт · Q/E режим · M меню · owners: 1 console, 2 Budget, 3 Testing (T spawns)
-WASD うごく · マウス みる · Space ジャンプ · Shift はしる · かべで W のぼる · クリック タッチ · F つかむ · Enter スタート · Q/E モード · M メニュー · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+WASD move · mouse look · Space jump · Shift sprint · hold W on a wall to climb · click poke (hold to keep reaching) · F grab · Enter start · Q/E mode · O settings · M back
+WASD moverse · ratón mirar · Espacio saltar · Shift correr · W en una pared trepar · clic tocar · F agarrar · Enter empezar · Q/E modo · O ajustes · M volver
+WASD ходить · мышь смотреть · Пробел прыжок · Shift бег · W у стены лезть · клик касаться · F хватать · Enter старт · Q/E режим · O настройки · M назад
+WASD うごく · マウス みる · Space ジャンプ · Shift はしる · かべで W のぼる · クリック タッチ · F つかむ · Enter スタート · Q/E モード · O せってい · M もどる
 
 REAL SCRAMBLE couldn't start on this PC, so it's off
 REAL SCRAMBLE no arrancó en esta PC, así que está apagado
@@ -3374,6 +3374,11 @@ PlayFab: signing in...
 PlayFab: entrando...
 PlayFab: входим...
 PlayFab: サインインちゅう...
+
+{t} · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+{1} · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+{1} · owners: 1 console, 2 Budget, 3 Testing (T spawns)
+{1} · owners: 1 console, 2 Budget, 3 Testing (T spawns)
 
 {t} · F11 full screen
 {1} · F11 pantalla completa
