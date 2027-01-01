@@ -3,7 +3,7 @@ extends RefCounted
 ## the shrmonks' own look (FuzzModel), only simpler, so 200 of them fit on a
 ## Quest. Every corner knows which part it belongs to (UV.x) and which side
 ## (UV.y); CrowdLook's shader puts the parts where they belong.
-##   tools/crowd_model.sh
+##   tools/ground_map.sh      makes them again (after FuzzModel or a hat changed)
 
 const DIR := "res://data/crowd/"
 
@@ -37,7 +37,8 @@ static func run(main) -> void:
 		# (simpler and simpler, until it's simple enough)
 		var g := 0.0 if id == "cap" else 0.05
 		t.simple_hat(m, g)
-		while t.v.size() > 420 * 3:
+		# (the antenna's thin springs need more to stay in one piece)
+		while t.v.size() > (1100 if id == "antenna" else 420) * 3:
 			t = new()
 			g *= 1.12
 			t.simple_hat(m, g)

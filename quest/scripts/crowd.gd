@@ -48,6 +48,8 @@ var clock := 0.0
 ## who's whose turn: to be worked out, to be looked at
 var turn := 0
 var due := 0.0
+## the next sound one of them may make (or 50 bots drown out everything else)
+var hush := 0.0
 ## GPU off: how many may look for a new way over the move points now (so many a
 ## second for all of them)
 var plans := 0.0
@@ -311,10 +313,22 @@ func _work_out(dt: float, now: float) -> void:
 		_moods(b, now)
 		_apart(b)
 		Bot.replans_left = 1 if plans >= 1.0 else 0
+		var s: Sfx = main.sfx
+		var on := s.enabled
+		var i3 := s.i3
+		s.enabled = on and _heard(b, now)
 		b.live(now, 1.0 / RATE)
+		s.enabled = on
+		if s.i3 != i3:
+			hush = now + 0.1
 		if plans >= 1.0 and Bot.replans_left == 0:
 			plans -= 1.0
 		_touch(b, now)
+
+
+## Near enough to hear, and not all of them at once.
+func _heard(b: CrowdBot, now: float) -> bool:
+	return now >= hush and b.pos.distance_squared_to(main.player.body_pos) < 144.0
 
 
 ## Not on top of each other.
@@ -334,12 +348,12 @@ func _moods(b: CrowdBot, now: float) -> void:
 	var z := now < b.stun_until
 	var s := now < b.swing_until
 	if z != b.dizzy:
-		if z:
-			b.stand(now, maxf(b.stun_until - now, 0.05)) if gpu and (b.way & CrowdLook.F_GROUND) != 0 and (now >= b.t1 or b.lift < 0.01) else null
-		else:
-			b.face0 = b.face_at(now)
-			b.t0 = minf(b.t0, now - 0.3) if now >= b.t1 else b.t0
+		if not z:
+			# (it stays turned the way it was spinning last)
+			b.stand(now, 0.05)
 			b.see_at = minf(b.see_at, now)
+		elif gpu and not puppets and (now >= b.t1 or b.lift < 0.01):
+			b.stand(now, maxf(b.stun_until - now, 0.05)) # (not one that's flying: that lands first)
 		b.dizzy = z
 		moved[b.slot] = true
 		b.dress()
@@ -478,6 +492,20 @@ func _nearest(b: CrowdBot, from_list: Array, now: float, far: float):
 
 ## On its way to x, z on the ground, and the room hears of it.
 func _send(b: CrowdBot, x: float, z: float, now: float, seconds: float, way := 0, lift := 0.0) -> void:
+	if not main.devmenu.objects.states.is_empty():
+		# (the developer moved things on the map: the ground's picture doesn't
+		# know about those, so it feels its way too)
+		var a := Vector3(b.pos.x, CrowdGround.height(b.pos.x, b.pos.z) + Bot.BOT_R + 0.06, b.pos.z)
+		var c := Vector3(x, CrowdGround.height(x, z) + Bot.BOT_R + 0.06, z)
+		var l := a.distance_to(c)
+		if l > 0.05:
+			var mid := (a + c) * 0.5
+			if level.phys.sphere_cast(level.phys.gather(mid.x, mid.y, mid.z, l * 0.5 + 0.5), a, c, 0.3):
+				var k := clampf((a.distance_to(level.phys.res_pos) - 0.15) / l, 0.0, 1.0)
+				x = lerpf(a.x, c.x, k)
+				z = lerpf(a.z, c.z, k)
+				seconds = maxf(seconds * k, 0.15)
+				b.side = -b.side
 	if now >= b.t1 and b.vel.length_squared() < 0.1:
 		way |= CrowdLook.F_SETS_OFF
 	b.go(Vector3(x, 0, z), now, seconds, way | CrowdLook.F_GROUND, lift)
@@ -506,7 +534,9 @@ func _toward(b: CrowdBot, now: float, x: float, z: float, run: float, again: flo
 			var l := minf(d + 0.3, maxf(free, 0.4))
 			_send(b, p.x + dx * l, p.z + dz * l, now, l / (run * 1.45), reach, 0.4)
 			b.see_at = b.t1
-			b._chirp(now, 1.35)
+			if _heard(b, now):
+				hush = now + 0.15
+				b._chirp(now, 1.35)
 			return
 		var l := clampf(d, 0.1, step)
 		_send(b, p.x + dx * l, p.z + dz * l, now, l / run, reach)

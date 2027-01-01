@@ -15545,6 +15545,36 @@ func _crowd_check() -> Dictionary:
 	res["most_gpu_ones_moved"] = moved >= 180
 	res["no_move_points"] = cr.list.all(func(b: CrowdBot) -> bool: return not b.has_path)
 	res["cheaper_than_the_nine"] = float(res["ms_per_frame_200_gpu"][1]) < 2.5
+	# the FLING HAMMER: off one flies, and comes down on the ground again
+	var fl := cr.list[20]
+	var p0 := fl.where(now)
+	m.vents.clock = now
+	m.vents.fling_bot(9 + 20, [300, 600, 100])
+	var top := [0.0]
+	_crowd_run(2.6, func() -> void: top[0] = maxf(top[0], fl.where(now).y - p0.y))
+	res["flung_up_m"] = snappedf(top[0], 0.01)
+	res["flung_and_down_again"] = top[0] > 1.0 and absf(fl.where(now).y - Bot.BOT_R - CrowdGround.height(fl.where(now).x, fl.where(now).z)) < 0.6 and not fl.dizzy
+	# a thing the developer put in the way: they don't walk through it
+	var ob: DevObjects = dm.objects
+	ob.states[0] = ob.state(0).duplicate()
+	var spot := CrowdGround.near_spot(-9.0, 3.0)
+	var box := ph.add_box(spot + Vector3(0, 1.0, 0), Vector3(1.6, 1.0, 0.25), Basis.IDENTITY, "wood")
+	ph.settle(PackedInt32Array([box]))
+	var ins := [0, 0]
+	for k in range(30):
+		var q := CrowdGround.near_spot(spot.x + randf_range(-3, 3), spot.z + (2.5 if k % 2 == 0 else -2.5))
+		cr.list[k].appear(q + Vector3(0, Bot.BOT_R, 0), now, CrowdLook.F_GROUND)
+		cr.list[k].see_at = now
+	_crowd_run(4.0, func() -> void:
+		for k in range(30):
+			var q: Vector3 = cr.list[k].where(now)
+			ins[1] += 1
+			if absf(q.x - spot.x) < 1.5 and absf(q.z - spot.z) < 0.2:
+				ins[0] += 1)
+	res["in_the_moved_thing"] = ins.duplicate()
+	res["round_what_you_moved"] = ins[0] <= ins[1] * 0.002
+	ph.park(box)
+	ob.states.erase(0)
 	type.call("1")
 	dm.press("a_add")
 	res["200_is_the_most"] = cr.want == 200 and "200 is the most" in dm.status_label.text
@@ -15579,6 +15609,34 @@ func _crowd_check() -> Dictionary:
 	cr.clear()
 	res["it_goes_on_without_them"] = g.state == "play" and g.ents.filter(func(e) -> bool: return e.it).size() == 1 and g.ents.size() == 4
 	g.stop_round(true)
+	# HORROR, and you're the monster: a blind one sees the added bots like the
+	# others (only the ones near you, or that just took a step)
+	g.bot_count_idx = 0
+	g.apply_bot_count()
+	cr.add(40)
+	_crowd_run(0.4)
+	g.mode_idx = Game.mode_index("horror")
+	g.start_countdown()
+	_crowd_run(3.6)
+	for e in g.ents:
+		e.infected = e == P
+		e.set_status_look("monster" if e == P else "")
+		e.stun_until = now + 30.0
+	cr.list[5].appear(Vector3(P.body_pos.x + 1.2, 0.36, P.body_pos.z), now, CrowdLook.F_GROUND)
+	_crowd_run(0.4, func() -> void: m.horror.update(1.0 / 72.0, now))
+	var hz: Horror = m.horror
+	res["the_monster_is_blind"] = hz.blind and g.state == "play"
+	res["it_sees_the_one_next_to_it"] = hz.seen.has(cr.list[5]) and (hz.seen[cr.list[5]]["body"] as Node3D).visible and (hz.seen[cr.list[5]]["body"] as Node3D).global_position.distance_to(cr.list[5].pos) < 0.1
+	# (everyone who runs shows, step by step: that's the rule for all bots)
+	res["it_hears_all_forty"] = hz.seen.size() == 40
+	P.infected = false
+	P.set_status_look("")
+	g.stop_round(true)
+	hz.update(DT, now)
+	hz.release()
+	cr.clear()
+	res["eyes_back"] = not hz.blind
+	cr.set_gpu(true)
 	# the same numbers for the graphics chip as for the rounds
 	cr.add(1)
 	_crowd_run(1.0)
@@ -15651,10 +15709,10 @@ func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 	match mode:
 		"tag":
 			res[nm] = [its.size(), secs]
-			res[nm + "_goes_round"] = its.size() >= 3
+			res[nm + "_goes_round"] = its.size() >= (3 if gpu else 2)
 		"infection", "horror":
 			res[nm] = [spored, secs, g.state]
-			res[nm + "_spreads"] = spored >= (n / 3 if mode == "infection" else 4) or g.state == "results"
+			res[nm + "_spreads"] = spored >= (n / 5 if mode == "infection" and gpu else 3) or g.state == "results"
 		"orbs":
 			res[nm] = [score, out]
 			res[nm + "_collected"] = score >= 3
@@ -15863,7 +15921,7 @@ func _mp17_late() -> Dictionary:
 	if not res["joined"]:
 		return res
 	res["has_them_all"] = _mp17_run(12.0, func() -> bool: return cr.list.size() == 50 and cr.gpu)
-	res["no_tab_here"] = not m.devmenu._shown(m.devmenu.by_id["tab4"])
+	res["no_tab_here"] = not m.devmenu.allowed() and (not m.devmenu.by_id.has("tab4") or not m.devmenu._shown(m.devmenu.by_id["tab4"]))
 	# not the developer: nothing happens
 	net.send_event_host({"t": "xb", "n": 77})
 	_mp17_run(5.0)

@@ -2369,12 +2369,60 @@ func _setup_shot() -> void:
 			var cb: CrowdBot = crowd.list[0]
 			for b in crowd.list:
 				b.refresh(clock)
+				# (up close: one on the ground, out in the open; or who's IT)
+				if b.pos.y < 0.9 and b.pos.z > 2.0 and b.pos.x < 0.0 and not (cb.it or cb.infected):
+					cb = b
 				if b.it or b.infected:
 					cb = b
 			if "--close" in OS.get_cmdline_user_args():
 				var ahead := Vector3(sin(cb.facing + 0.5), 0.1, cos(cb.facing + 0.5))
-				_look(cb.where(clock) + ahead * 2.1 + Vector3(0, 0.5, 0), cb.where(clock) + Vector3(0, 0.15, 0))
+				var far := 2.1
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--near="):
+						far = float(a.substr(7))
+				_look(cb.where(clock) + ahead * far + Vector3(0, far * 0.25, 0), cb.where(clock) + Vector3(0, 0.1, 0))
 			else:
+				if "--hats" in OS.get_cmdline_user_args():
+					# the six hats next to each other (the first six bots)
+					for b in crowd.list:
+						b.facing = 0.0
+						b.active = b.slot < 6
+						b.appear(Vector3(-13.6 + b.slot * 0.95, Bot.BOT_R + 45.0, 6.0), clock, 0)
+					crowd.want = 0
+					var keep := crowd
+					crowd = Crowd.new()
+					crowd.main = self
+					keep.look.tick(clock)
+					bots.resize(Bot.PROFILES.size())
+					game.stop_round(true)
+					_look(Vector3(-11.2, 45.75, 8.7), Vector3(-11.2, 45.55, 6.0))
+					return
+				if "--check" in OS.get_cmdline_user_args():
+					# only the bots, from right above, standing still in time: and
+					# where the game thinks each of them is, in the same picture
+					# (is that where the graphics chip puts them?)
+					camera.cull_mask = 1 << 18
+					camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+					camera.size = 50.0
+					camera.far = 200.0
+					for mi in crowd.look.get_children():
+						(mi as VisualInstance3D).layers = 1 << 18
+					camera.global_transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, 60, 0))
+					crowd.look.tick(clock)
+					crowd.process_mode = Node.PROCESS_MODE_DISABLED
+					var held := clock
+					var said := []
+					for b in crowd.list:
+						var q := camera.unproject_position(b.where(held))
+						said.append([b.pname, snappedf(q.x, 0.1), snappedf(q.y, 0.1), b.color.to_html(false), b.active and b.alive])
+					print("WHERE " + JSON.stringify(said))
+					var still := crowd
+					crowd = Crowd.new()
+					crowd.main = self
+					crowd.look = still.look
+					bots.resize(Bot.PROFILES.size())
+					game.stop_round(true)
+					return
 				var eye := Vector3(-9.0, 4.2, 9.5)
 				var mid := Vector3(-2.0, 0.0, 0.5)
 				for a in OS.get_cmdline_user_args():

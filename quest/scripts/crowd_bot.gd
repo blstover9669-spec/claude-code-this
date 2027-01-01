@@ -98,7 +98,8 @@ func _notification(what: int) -> void:
 
 func _flags() -> int:
 	var f := way
-	if active and alive and visible:
+	# (in someone else's room: not before we've heard where it is)
+	if active and alive and visible and (heard_at >= 0.0 or not puppet):
 		f |= CrowdLook.F_SHOWN
 	if looks == "it":
 		f |= CrowdLook.F_IT
@@ -329,11 +330,14 @@ func turn(on: bool, now: float) -> void:
 
 ## Where the host says it is (without GPU), a few times a second.
 func puppet_push(t: float, p: Vector3, _f: float, v: Vector3, fl: int) -> void:
-	var gap := clampf(t - heard_at, 0.06, 0.4) if heard_at >= 0.0 else 0.2
+	var first := heard_at < 0.0
+	var gap := clampf(t - heard_at, 0.06, 0.4)
 	heard_at = t
 	if gpu:
 		return
-	if where(t).distance_to(p) > 4.0:
+	# (a little ahead of what they said, so it isn't behind by the time it's there)
+	p += Vector3(v.x, 0.0, v.z) * 0.1
+	if first or where(t).distance_to(p) > 4.0:
 		facing = atan2(v.x, v.z)
 		appear(p, t, 0)
 		return

@@ -260,7 +260,7 @@ void fragment() {
 """
 
 ## the round shadow under each
-const SHADOW_SHADER := "shader_type spatial;\nrender_mode skip_vertex_transform, unshaded, depth_draw_never, shadows_disabled;\n" + COMMON + """
+const SHADOW_SHADER := "shader_type spatial;\nrender_mode skip_vertex_transform, unshaded, depth_draw_never, shadows_disabled, cull_disabled;\n" + COMMON + """
 varying vec2 at;
 void vertex() {
 	int fl = int(MODEL_MATRIX[3].y + 0.5);
@@ -356,11 +356,17 @@ func setup(p_most: int) -> void:
 		hats.append(_many(hm, ceili(float(most) / HATS.size())))
 
 
+static var _shaders := {}
+
+
 func _mat(code: String) -> ShaderMaterial:
-	var sh := Shader.new()
-	sh.code = code
+	# (each shader made ready only once)
+	if not _shaders.has(code):
+		var sh := Shader.new()
+		sh.code = code
+		_shaders[code] = sh
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = _shaders[code]
 	m.set_shader_parameter("ground", CrowdGround.texture())
 	mats.append(m)
 	return m
