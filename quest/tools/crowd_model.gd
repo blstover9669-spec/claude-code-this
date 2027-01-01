@@ -14,37 +14,67 @@ var u := PackedVector2Array()
 
 
 static func run(main) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
-	var out := ArrayMesh.new()
-	var far := ArrayMesh.new()
-	for close in [true, false]:
-		var t := new()
-		t.fuzz(close, main)
-		t.surface(out)
-	# its round shadow, and its name tag (flat squares)
-	for half in [0.42, 1.0]:
-		var t := new()
-		for q in [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]]:
-			t.v.append(Vector3(q[0] * half, 0, q[1] * half) if half < 1.0 else Vector3(q[0], -q[1], 0))
-			t.n.append(Vector3.UP)
-			t.c.append(Color.WHITE)
-			t.u.append(Vector2((q[0] + 1) * 0.5, (q[1] + 1) * 0.5))
-		t.surface(out)
-	print("CROWD MODEL: saved %d, near %s, far %s" % [ResourceSaver.save(out, DIR + "fuzz.res", ResourceSaver.FLAG_COMPRESS), size(out, 0), size(out, 1)])
+	var dir := ProjectSettings.globalize_path(DIR)
+	DirAccess.make_dir_recursive_absolute(dir)
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".res"):
+			DirAccess.remove_absolute(dir.path_join(f))
+	# (build 117) each with its hat in one piece: near you (near_), and farther
+	# away (mid_); each with its round shadow and its name tag
 	for id in CrowdLook.HATS:
-		var m: ArrayMesh = main.level.meshes["hatonly_" + id]
-		var t := new()
-		# (simpler and simpler, until it's simple enough)
-		var g := 0.0 if id == "cap" else 0.05
-		t.simple_hat(m, g)
-		# (the antenna's thin springs need more to stay in one piece)
-		while t.v.size() > (1100 if id == "antenna" else 420) * 3:
-			t = new()
-			g *= 1.12
-			t.simple_hat(m, g)
-		var hm := ArrayMesh.new()
-		t.surface(hm)
-		print("CROWD HAT %s: saved %d, %s" % [id, ResourceSaver.save(hm, DIR + "hat_" + id + ".res", ResourceSaver.FLAG_COMPRESS), size(hm, 0)])
+		var hat: ArrayMesh = main.level.meshes["hatonly_" + id]
+		for close in [true, false]:
+			var out := ArrayMesh.new()
+			var t := new()
+			t.fuzz(close, main)
+			var body := t.v.size()
+			# (simpler and simpler, until it's simple enough; the antenna's thin
+			# springs need more to stay in one piece)
+			var most := (1100 if id == "antenna" else 420) if close else 130
+			var g := 0.0 if id == "cap" else 0.05
+			while true:
+				t.v.resize(body)
+				t.n.resize(body)
+				t.c.resize(body)
+				t.u.resize(body)
+				t.simple_hat(hat, g)
+				if t.v.size() - body <= most * 3 or g == 0.0 and id == "cap":
+					break
+				g *= 1.12
+			t.surface(out)
+			for half in [0.42, 1.0]:
+				var q := new()
+				q.square(half)
+				q.surface(out)
+			var file: String = ("near_" if close else "mid_") + id + ".res"
+			print("CROWD MODEL %s: saved %d, %s" % [file, ResourceSaver.save(out, DIR + file, ResourceSaver.FLAG_COMPRESS), size(out, 0)])
+	# far away: a few dots on the screen, so only a ball with eyes
+	var tiny := new()
+	tiny.put(ball(Vector3.ZERO, Vector3.ONE * 0.36, 6, 4), CrowdLook.BODY, 0.0, Transform3D.IDENTITY, 1.0, 0.95)
+	for sg: float in [-1.0, 1.0]:
+		tiny.eye(Vector3(0.13 * sg, 0.09, 0.345), 0.1, 0.12, Color(1, 1, 1))
+		tiny.eye(Vector3(0.12 * sg, 0.085, 0.36), 0.055, 0.07, Color("#120a1c"))
+	var far := ArrayMesh.new()
+	tiny.surface(far)
+	print("CROWD MODEL tiny.res: saved %d, %s" % [ResourceSaver.save(far, DIR + "tiny.res", ResourceSaver.FLAG_COMPRESS), size(far, 0)])
+
+
+## A flat square: the shadow (on the ground), or the name tag (facing you).
+func square(half: float) -> void:
+	for q in [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]]:
+		v.append(Vector3(q[0] * half, 0, q[1] * half) if half < 1.0 else Vector3(q[0], -q[1], 0))
+		n.append(Vector3.UP)
+		c.append(Color.WHITE)
+		u.append(Vector2((q[0] + 1) * 0.5, (q[1] + 1) * 0.5))
+
+
+## A flat eye, looking ahead (+Z).
+func eye(at: Vector3, w: float, h: float, col: Color) -> void:
+	for q in [[0, 1], [1, 0], [0, -1], [0, 1], [0, -1], [-1, 0]]:
+		v.append(at + Vector3(q[0] * w, q[1] * h, 0))
+		n.append(Vector3(0, 0.2, 1).normalized())
+		c.append(Color(col.r, col.g, col.b, 0.0))
+		u.append(Vector2(CrowdLook.BODY, 0))
 
 
 static func size(m: ArrayMesh, s: int) -> String:

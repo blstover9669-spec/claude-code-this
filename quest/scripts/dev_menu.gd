@@ -851,7 +851,10 @@ func _refresh_admin() -> void:
 	admin_keys.visible = on
 	_pill("gpu", main.crowd != null and main.crowd.gpu)
 	var n: int = main.crowd.want if main.crowd else 0
-	bots_note.text = ("%d now. 0 takes them away" % n) if n > 0 else "0 takes them away again"
+	var here: int = main.crowd.list.size() if main.crowd else 0
+	bots_note.text = "0 takes them away again" if n == 0 else (("%d here, %d more coming. 0: stop" % [here, n - here]) if here < n else "%d now. 0 takes them away" % n)
+	# (a long number gets smaller, so it fits in the box)
+	bots_text.pixel_size = 0.0008 * minf(1.0, 6.0 / maxi(bots_text.text.length(), 1))
 
 
 func _key(k: String) -> void:
@@ -864,7 +867,7 @@ func _key(k: String) -> void:
 				editing = ""
 			_:
 				if k.is_valid_int() and k != "-":
-					bots_typed = (k if fresh else bots_typed + k).left(4)
+					bots_typed = (k if fresh else bots_typed + k).left(12)
 					if bots_typed.length() > 1:
 						bots_typed = str(int(bots_typed))
 					fresh = false
@@ -1298,7 +1301,7 @@ func _build_admin(pg: Node3D) -> void:
 	_rect(pg, Vector2(0.19, 0.0012), -0.07, -0.145, Color("#1e1e1e"), P_LINE)
 	_text(pg, "GPU", 0.00042, PAGE_X, -0.172, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
 	_toggle(pg, ADMIN, "gpu", -0.014, -0.172)
-	_text(pg, "no move points, and more of them", 0.00027, PAGE_X, -0.207, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_text(pg, "no move points, and much lighter", 0.00027, PAGE_X, -0.207, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
 	admin_keys = Node3D.new()
 	admin_keys.name = "AdminKeys"
 	pg.add_child(admin_keys)

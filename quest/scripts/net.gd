@@ -1148,7 +1148,8 @@ func _host_gone() -> void:
 # ================================================================= messages
 # First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON),
 # 4 bots (host -> everyone), 5 voice (VoiceChat: you -> host -> everyone else),
-# 9 TV games, 10 where the added GPU bots set off to (host -> everyone, build 116).
+# 9 TV games, 10 and 11 where the added bots set off to (host -> everyone,
+# build 116 and 117).
 
 func _send_event(peer: int, ev: Dictionary) -> void:
 	if enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED or test_mute:
@@ -1499,7 +1500,7 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 		if mode == JOINED and netgame:
 			netgame.on_bots(pkt, now)
 		return
-	if pkt[0] == Crowd.PKT and pkt.size() >= 2:
+	if (pkt[0] == Crowd.PKT or pkt[0] == Crowd.PKT2) and pkt.size() >= 2:
 		if mode == JOINED and main.crowd:
 			main.crowd.take_moves(pkt, now)
 		return

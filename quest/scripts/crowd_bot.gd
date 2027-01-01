@@ -5,8 +5,11 @@ extends Bot
 ## a Bot for the rounds), but it has no models of its own: only the numbers
 ## the graphics chip needs to draw it on its way from one place to the next.
 ##
-## Without GPU it thinks like the regular ones: move points (Nav), jumping,
-## climbing; only ten times a second instead of every frame.
+## Without GPU the first 50 think like the regular ones: move points (Nav),
+## jumping, climbing; only eight times a second instead of every frame. That's
+## a lot of work, so (build 117: there's no limit any more) the ones after them
+## go from move point to move point without working out every step: they walk,
+## leap and climb along the same ways.
 ## With GPU it has no move points: it looks along the ground (CrowdGround) to
 ## see how far the way is free, picks where to go, and the graphics chip moves
 ## it there.
@@ -30,6 +33,20 @@ var looks := ""
 var armed := false
 var dizzy := false
 var swinging := false
+## (build 117) which pile of models it's on, and where (CrowdLook)
+var pile := -1
+var pile_at := 0
+## the squares of the map its way goes through (Crowd.near)
+var squares := PackedInt32Array()
+var mark := 0
+## when it was last looked at; its turn to pick a new way (Crowd._see)
+var fresh_at := -1.0
+var ticket := 0
+## along the move points: the one it's going to, and the one before
+var node := -1
+var node_was := -1
+## what Crowd counted it as
+var counts := 0
 ## without GPU: worked out up to here
 var sim_until := 0.0
 var shadow_in := 0
@@ -62,9 +79,22 @@ func born(p_crowd: Crowd, i: int) -> void:
 
 # ================================================================= its looks
 
+## Along the move points, without every step worked out.
+func rails() -> bool:
+	return not gpu and slot >= Crowd.THINKERS
+
+
 func set_active(on: bool) -> void:
 	active = on
+	_turned()
 	dress()
+
+
+## IT, spores, out, dizzy...: whatever the round did to it, the crowd keeps
+## count (nobody has time to look at all of them every frame).
+func _turned() -> void:
+	if crowd != null and slot < crowd.list.size() and crowd.list[slot] == self:
+		crowd.count(self)
 
 
 func set_alive(a: bool) -> void:
@@ -126,13 +156,38 @@ func dress() -> void:
 
 # ============================================================== where it is
 
+## How far along its way it is: the time on it, and 0 to 1; on its way back?
+## (When nobody has told it where to next, it goes back and forth.)
+var _c := 0.0
+var _k := 0.0
+var _back := false
+var _late := false
+
+
+func _along(now: float) -> void:
+	var dt := maxf(t1 - t0, 0.001)
+	_c = maxf(now - t0, 0.0)
+	_back = false
+	_late = false
+	if _c > dt and (way & CrowdLook.F_BEAT) != 0:
+		_late = true
+		_c = fmod(_c, 2.0 * (dt + CrowdLook.REST))
+		if _c >= dt + CrowdLook.REST:
+			_c -= dt + CrowdLook.REST
+			_back = true
+	_k = minf(_c / dt, 1.0)
+
+
 ## Where it is now, as you see it (the same as the graphics chip works out,
 ## without its little hops).
 func where(now: float) -> Vector3:
-	var k := clampf((now - t0) / maxf(t1 - t0, 0.001), 0.0, 1.0)
+	_along(now)
+	var k := 1.0 - _k if _back else _k
 	var p := from_p.lerp(to_p, k)
 	if (way & CrowdLook.F_GROUND) != 0:
 		p.y = CrowdGround.height(p.x, p.z) + BOT_R + 4.0 * lift * k * (1.0 - k)
+	elif (way & CrowdLook.F_RAIL) != 0:
+		p.y += 4.0 * lift * k * (1.0 - k)
 	return p
 
 
@@ -143,13 +198,21 @@ func face_at(now: float) -> float:
 	var dz := to_p.z - from_p.z
 	if dx * dx + dz * dz < 0.0025:
 		return face0
-	var u := clampf((now - t0) * 4.5, 0.0, 1.0)
-	return wrapf(face0 + wrapf(atan2(dx, dz) - face0, -PI, PI) * u * u * (3.0 - 2.0 * u), -PI, PI)
+	_along(now)
+	var f0 := face0
+	var f1 := atan2(dx, dz)
+	if _back:
+		f0 = f1
+		f1 += PI
+	elif _late:
+		f0 = f1 + PI
+	var u := clampf(_c * 4.5, 0.0, 1.0)
+	return wrapf(f0 + wrapf(f1 - f0, -PI, PI) * u * u * (3.0 - 2.0 * u), -PI, PI)
 
 
 func cycle_at(now: float) -> float:
-	var k := clampf((now - t0) / maxf(t1 - t0, 0.001), 0.0, 1.0)
-	return cycle0 + Vector2(to_p.x - from_p.x, to_p.z - from_p.z).length() * k / 0.3
+	_along(now)
+	return cycle0 + Vector2(to_p.x - from_p.x, to_p.z - from_p.z).length() * _k / 0.3
 
 
 ## Off it goes: to there, in this many seconds (from where you see it now).
@@ -165,11 +228,12 @@ func go(to: Vector3, now: float, seconds: float, p_way: int, p_lift := 0.0) -> v
 	lift = p_lift
 	flags = _flags()
 	crowd.look.write(self)
+	crowd.file(self)
 
 
 ## It stands there (for this long).
 func stand(now: float, seconds: float) -> void:
-	var g := CrowdLook.F_GROUND if gpu and ((way & CrowdLook.F_GROUND) != 0 or now >= t1) else 0
+	var g := CrowdLook.F_GROUND if gpu and ((way & CrowdLook.F_GROUND) != 0 or now >= t1) else (CrowdLook.F_RAIL if rails() else 0)
 	go(where(now), now, seconds, g, 0.0 if g != 0 else lift)
 
 
@@ -183,21 +247,26 @@ func appear(p: Vector3, now: float, p_way: int) -> void:
 	t1 = now
 	face0 = facing
 	way = p_way
-	lift = 0.0 if (p_way & CrowdLook.F_GROUND) != 0 else p.y - BOT_R
+	lift = 0.0 if (p_way & (CrowdLook.F_GROUND | CrowdLook.F_RAIL)) != 0 else p.y - BOT_R
 	flags = _flags()
 	crowd.look.write(self)
+	crowd.file(self)
 
 
 ## Where it is, for the rounds (who touches whom).
 func refresh(now: float) -> void:
+	# (the first 50 without GPU know where they are: they work it out)
+	if fresh_at == now or not (gpu or puppet or rails()):
+		return
+	fresh_at = now
 	var was := ground_time
 	pos = where(now)
 	body_pos = pos
 	facing = face_at(now)
 	anim_phase = cycle_at(now)
-	var going := now < t1
-	vel = Vector3(to_p.x - from_p.x, 0.0, to_p.z - from_p.z) / maxf(t1 - t0, 0.001) if going else Vector3.ZERO
-	jumping = going and ((way & CrowdLook.F_AIR) != 0 or ((way & CrowdLook.F_GROUND) != 0 and lift > 0.01))
+	var going := _c < t1 - t0
+	vel = Vector3(to_p.x - from_p.x, 0.0, to_p.z - from_p.z) / maxf(t1 - t0, 0.001) * (-1.0 if _back else 1.0) if going else Vector3.ZERO
+	jumping = going and ((way & CrowdLook.F_AIR) != 0 or ((way & (CrowdLook.F_GROUND | CrowdLook.F_RAIL)) != 0 and lift > 0.01))
 	ground_time = was if jumping else now
 	_hands()
 
@@ -227,13 +296,19 @@ func _animate(_dt: float, _now: float) -> void:
 	pass
 
 
-func place_at(node: int) -> void:
+func place_at(at_node: int) -> void:
 	var now := crowd.clock
 	if gpu:
 		appear(CrowdGround.any_spot() + Vector3(0, BOT_R, 0), now, CrowdLook.F_GROUND)
-		see_at = now + randf() * 0.5
+		crowd.see(self, now + randf() * 0.5)
 		return
-	super(node)
+	if rails():
+		node = at_node
+		node_was = -1
+		appear(crowd.spot_at(at_node), now, CrowdLook.F_RAIL)
+		crowd.see(self, now + randf() * 0.5)
+		return
+	super(at_node)
 	sim_until = now
 	appear(pos, now, 0)
 
@@ -241,7 +316,7 @@ func place_at(node: int) -> void:
 ## Knocked away or flung (a sword, a FLING HAMMER): with GPU it flies to where
 ## it comes down; without, it's a jump like any other.
 func _start_jump(now: float, to: int) -> void:
-	if not gpu:
+	if not gpu and not rails():
 		super(now, to)
 		return
 	var v := vel
@@ -252,8 +327,16 @@ func _start_jump(now: float, to: int) -> void:
 	if d > 0.05:
 		flat = flat.normalized()
 		d = minf(d, CrowdGround.free_way(p.x, p.z, flat.x, flat.y, d))
-	go(Vector3(p.x + flat.x * d, 0, p.z + flat.y * d), now, t, CrowdLook.F_GROUND, clampf(v.y * v.y / (2.0 * G), 0.05, 4.0))
-	see_at = t1
+	var x := p.x + flat.x * d
+	var z := p.z + flat.y * d
+	var up := clampf(v.y * v.y / (2.0 * G), 0.05, 4.0)
+	if gpu:
+		go(Vector3(x, 0, z), now, t, CrowdLook.F_GROUND, up)
+	else:
+		# (down from wherever it is, to the ground; then to the nearest move point)
+		go(Vector3(x, CrowdGround.height(x, z) + BOT_R, z), now, t, CrowdLook.F_RAIL, up)
+		node = -1
+	crowd.see(self, t1)
 	crowd.moved[slot] = true
 
 
@@ -306,13 +389,18 @@ func turn(on: bool, now: float) -> void:
 	intent = "wander"
 	target = null
 	intent_node = -1
+	node = -1
+	node_was = -1
 	if on:
 		# down from wherever it is, to the ground
 		jumping = false
 		var s := CrowdGround.near_spot(p.x, p.z)
 		var down := Vector3(s.x, s.y + BOT_R, s.z)
 		go(down, now, clampf(p.distance_to(down) * 0.16, 0.05, 1.2), CrowdLook.F_AIR, s.y)
-		see_at = t1
+		crowd.see(self, t1)
+	elif rails():
+		go(p, now, 0.05, CrowdLook.F_RAIL)
+		crowd.see(self, now + randf() * 0.4)
 	else:
 		pos = p
 		vel = Vector3.ZERO

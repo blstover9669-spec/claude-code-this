@@ -1610,8 +1610,11 @@ func _swimmers(at: Vector3) -> Dictionary:
 			who["h0"] = player.hands[0].pos
 			who["h1"] = player.hands[1].pos
 	for b in bots:
-		# (build 116: GPU bots stay out of the water)
-		if b.active and b.alive and b.visible and not (b is CrowdBot and b.gpu):
+		# (build 116: GPU bots stay out of the water, and so do all after the
+		# first 50 added ones)
+		if b is CrowdBot and (b.gpu or b.slot >= Crowd.THINKERS):
+			break
+		if b.active and b.alive and b.visible:
 			who[b] = [b.pos, 1.0]
 	for s in net.avatars:
 		var a: RemoteAvatar = net.avatars[s]
@@ -1747,6 +1750,8 @@ func step(dt: float, now: float) -> void:
 	_blink_step(dt)
 	Bot.replans_left = 2
 	for b in bots:
+		if b is CrowdBot:
+			break # (the crowd runs those)
 		b.update(dt, now)
 	Bot.separate(bots)
 	crowd.update(dt, now)

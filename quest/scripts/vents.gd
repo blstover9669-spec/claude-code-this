@@ -1655,8 +1655,11 @@ func _hammer(dt: float, now: float) -> void:
 		return
 	var fv := fling_of(swing)
 	var bots: Array = main.bots
-	for i in range(bots.size()):
-		var b: Bot = bots[i]
+	# (build 117: the nine, and the added ones near the hammer)
+	var close: Array = bots.slice(0, Bot.PROFILES.size())
+	close.append_array(main.crowd.near(head, 2.0))
+	for b: Bot in close:
+		var i: int = Bot.PROFILES.size() + b.slot if b is CrowdBot else bots.find(b)
 		var key := "b%d" % i
 		if not b.active or not b.alive or now < float(hit_cool.get(key, 0.0)) or b.pos.distance_to(head) > Bot.BOT_R + HAMMER_R:
 			continue

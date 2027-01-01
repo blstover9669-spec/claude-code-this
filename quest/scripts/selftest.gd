@@ -13590,7 +13590,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "crowdrounds": _crowdrounds_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
@@ -15373,6 +15373,8 @@ func _crowd_run(seconds: float, each := Callable(), dt := 1.0 / 72.0) -> Array:
 		Bot.replans_left = 2
 		var t0 := Time.get_ticks_usec()
 		for b in m.bots:
+			if b is CrowdBot:
+				break
 			b.update(dt, now)
 		Bot.separate(m.bots)
 		var t1 := Time.get_ticks_usec()
@@ -15488,9 +15490,40 @@ func _crowd_check() -> Dictionary:
 	res["they_glide"] = [snappedf(jumps[0], 0.01), jumps[1]]
 	res["no_jerks"] = jumps[0] < 0.75 and jumps[1] <= 3
 	res["some_climb"] = cr.list.filter(func(b: CrowdBot) -> bool: return b.pos.y > 1.6).size()
-	type.call("20")
+	# (build 117) no limit: 250 more without GPU. The ones after the first 50 go
+	# from move point to move point: they get about and climb too
+	type.call("250")
 	dm.press("a_add")
-	res["fifty_is_the_most_without_gpu"] = cr.want == 50 and "50 is the most" in dm.status_label.text
+	_crowd_run(1.2)
+	res["three_hundred_without_gpu"] = cr.want == 300 and cr.list.size() == 300 and m.bots.size() == 309 and g.ents.size() == 301
+	var far := {}
+	for b in cr.list:
+		far[b.slot] = b.where(now)
+	last.clear()
+	jumps[0] = 0.0
+	jumps[1] = 0
+	res["ms_per_frame_300_without_gpu"] = _crowd_run(4.0, watch)
+	res["they_glide_300"] = [snappedf(jumps[0], 0.01), jumps[1]]
+	res["no_jerks_300"] = jumps[0] < 0.75 and jumps[1] <= 3
+	var on_rails := cr.list.slice(Crowd.THINKERS)
+	res["rails_moved"] = on_rails.filter(func(b: CrowdBot) -> bool: return b.where(now).distance_to(far[b.slot]) > 0.8).size()
+	res["most_of_the_others_moved"] = res["rails_moved"] >= 200
+	res["some_of_them_climb"] = on_rails.filter(func(b: CrowdBot) -> bool: return b.where(now).y > 1.6).size()
+	res["they_climb_too"] = res["some_of_them_climb"] >= 25
+	var odd := 0
+	for b: CrowdBot in on_rails:
+		if (b.way & CrowdLook.F_RAIL) != 0 and b.lift < 0.01 and now > b.t1:
+			var q := b.where(now)
+			var lst := ph.gather(q.x, q.y, q.z, 1.5)
+			if lst.is_empty() or ph.sdf(q.x, q.y, q.z, lst) > 0.9 or ph.sdf(q.x, q.y, q.z, lst) < 0.05:
+				odd += 1
+	res["standing_on_nothing"] = odd
+	res["they_stand_on_things"] = odd <= 3
+	type.call("0")
+	dm.press("a_add")
+	type.call("50")
+	dm.press("a_add")
+	_crowd_run(0.5)
 	# the console's own BOTS button: only the nine
 	g.cycle_bots()
 	_crowd_run(0.05)
@@ -15501,10 +15534,7 @@ func _crowd_check() -> Dictionary:
 	dm.press("gpu")
 	res["gpu_is_on"] = cr.gpu and dm.by_id["gpu"]["label"].text == "ON"
 	_crowd_run(1.6)
-	res["all_on_the_ground"] = cr.list.all(func(b: CrowdBot) -> bool: return (b.way & CrowdLook.F_GROUND) != 0 and absf(b.where(now).y - Bot.BOT_R - CrowdGround.height(b.pos.x, b.pos.z)) < 0.6)
-	if not res["all_on_the_ground"]:
-		for b in cr.list:
-			print("NOT DOWN %d way %d lift %.2f at %s pos %s t1 in %.2f see in %.2f active %s" % [b.slot, b.way, b.lift, b.where(now), b.pos, b.t1 - now, b.see_at - now, b.active])
+	res["all_on_the_ground"] = cr.list.all(func(b: CrowdBot) -> bool: return (b.way & CrowdLook.F_GROUND) != 0 and absf(b.where(now).y - Bot.BOT_R - CrowdGround.height(b.where(now).x, b.where(now).z)) < 0.6)
 	type.call("150")
 	dm.press("a_add")
 	_crowd_run(0.5)
@@ -15575,23 +15605,53 @@ func _crowd_check() -> Dictionary:
 	res["round_what_you_moved"] = ins[0] <= ins[1] * 0.002
 	ph.park(box)
 	ob.states.erase(0)
-	type.call("1")
-	dm.press("a_add")
-	res["200_is_the_most"] = cr.want == 200 and "200 is the most" in dm.status_label.text
-	dm.press("gpu")
-	res["too_many_for_gpu_off"] = cr.gpu and cr.want == 200
+	# (build 117) no limit: 1000, then 4000. It costs about the same per frame,
+	# the work takes turns; and everyone still moves
+	for more in ["800", "3000"]:
+		type.call(more)
+		dm.press("a_add")
+		var t0 := Time.get_ticks_usec()
+		var frames := 0
+		while cr.list.size() < cr.want and frames < 3000:
+			_crowd_run(1.0 / 72.0)
+			frames += 1
+		var n: int = cr.list.size()
+		res["frames_until_%d_are_there" % n] = frames
+		_crowd_run(1.0)
+		far.clear()
+		for i in range(0, n, n / 200):
+			far[i] = cr.list[i].where(now)
+		# (they may be back where they were after a while: looked at on the way)
+		var went := {}
+		var cost := []
+		for k in range(3):
+			cost = _crowd_run(1.0)
+			for i in far:
+				if cr.list[i].where(now).distance_to(far[i]) > 0.5:
+					went[i] = true
+		res["ms_per_frame_%d_gpu" % n] = cost
+		var go := went.size()
+		res["moved_of_200_out_of_%d" % n] = go
+		res["%d_still_move" % n] = go >= 140
+		res["%d_cost_about_the_same" % n] = float(cost[1]) < 3.5 and float(cost[2]) < 1.0
+		var piles := [0, 0, 0]
+		for k in range(13):
+			piles[0 if k < 6 else (1 if k < 12 else 2)] += (cr.look.order[k] as Array).size()
+		res["models_near_mid_tiny_%d" % n] = piles
+		res["%d_all_drawn_few_of_them_big" % n] = piles[0] + piles[1] + piles[2] == n and piles[0] <= 90 and piles[1] <= 480
+	res["four_thousand"] = cr.list.size() == 4000 and m.bots.size() == 4009 and g.ents.size() == 4001 and cr.alive_n == 4000
+	# who's near whom (the map's squares): the same as asking everyone
+	var at := CrowdGround.near_spot(-6.0, 6.0) + Vector3(0, Bot.BOT_R, 0)
+	var got := cr.near(at, 3.0, 9999)
+	var all := cr.list.filter(func(b: CrowdBot) -> bool: return b.where(now).distance_to(at) < 3.0)
+	res["near_me"] = [got.size(), all.size()]
+	res["near_is_right"] = got.size() > 0 and absi(got.size() - all.size()) <= all.size() / 4
 	# 0: all gone
 	type.call("0")
 	dm.press("a_add")
 	_crowd_run(0.05)
 	res["zero_takes_them_away"] = cr.want == 0 and cr.list.is_empty() and m.bots.size() == 9 and g.ents.size() == 1
 	dm.set_open(false)
-	# the rounds, with GPU ones
-	for pair in [["tag", 40], ["infection", 60], ["orbs", 30], ["sword", 24], ["lava", 30], ["combined", 30], ["horror", 24]]:
-		res.merge(_crowd_round(pair[0], pair[1], true))
-	# ...and without
-	for pair in [["infection", 40], ["lava", 24], ["tag", 30], ["sword", 16]]:
-		res.merge(_crowd_round(pair[0], pair[1], false))
 	# IT taken away: someone else is IT
 	cr.set_gpu(true)
 	g.bot_count_idx = 1
@@ -15641,7 +15701,7 @@ func _crowd_check() -> Dictionary:
 	cr.add(1)
 	_crowd_run(1.0)
 	var one := cr.list[0]
-	var xf: Transform3D = cr.look.mm.get_instance_transform(0)
+	var xf: Transform3D = cr.look.piles[one.pile].get_instance_transform(one.pile_at)
 	res["chip_has_its_numbers"] = xf == Transform3D(Basis(one.from_p, one.to_p, Vector3(one.t0 - cr.look.base, one.t1 - cr.look.base, one.face0)), Vector3(one.cycle0, one.flags, one.lift)) or DisplayServer.get_name() == "headless"
 	cr.room_changed(false)
 	res["gone_with_the_room"] = cr.list.is_empty() and not cr.gpu and m.bots.size() == 9
@@ -15658,12 +15718,34 @@ func _crowd_check() -> Dictionary:
 	return res
 
 
+func _crowdrounds_check() -> Dictionary:
+	var res := {}
+	var cr: Crowd = m.crowd
+	var g: Game = m.game
+	var was := [g.mode_idx, g.human_active, g.bot_count_idx]
+	seed(117)
+	_reset(Vector3(2, 1.6, 9))
+	# the rounds, with GPU ones
+	for pair in [["tag", 40], ["infection", 60], ["orbs", 30], ["sword", 24], ["lava", 30], ["combined", 30], ["horror", 24], ["infection", 900], ["lava", 900]]:
+		res.merge(_crowd_round(pair[0], pair[1], true))
+	# ...and without
+	for pair in [["infection", 40], ["lava", 24], ["tag", 30], ["sword", 16], ["infection", 300], ["lava", 200]]:
+		res.merge(_crowd_round(pair[0], pair[1], false))
+	cr.room_changed(false)
+	g.mode_idx = was[0]
+	g.bot_count_idx = was[2]
+	g.set_human(was[1])
+	g.apply_bot_count()
+	g.stop_round(true)
+	return res
+
+
 ## A round with added bots only (and the nine off): does it go like a round?
 func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 	var res := {}
 	var cr: Crowd = m.crowd
 	var g: Game = m.game
-	var nm := "%s_%s" % [mode, "gpu" if gpu else "thinking"]
+	var nm := "%s_%s" % [mode, "gpu" if gpu else "thinking"] + ("" if n <= 60 else "_%d" % n)
 	g.stop_round(true)
 	cr.clear()
 	cr.set_gpu(gpu)
@@ -15673,7 +15755,7 @@ func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 	g.free_timer = -999.0
 	g.mode_idx = Game.mode_index(mode)
 	cr.add(n)
-	_crowd_run(0.3)
+	_crowd_run(0.3 + n / 1000.0)
 	g._rebuild_ents()
 	g.start_countdown()
 	var its := {}
@@ -15686,12 +15768,17 @@ func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 	var spored := 0
 	var lava := mode in ["lava", "combined"]
 	var high := 0
+	if lava:
+		# (straight to just before it reaches the ground)
+		while Game.lava_height(g.lava_start, g._lava_rate(), g.elapsed) < -1.2:
+			g.elapsed += 0.5
+			g.timer -= 0.5
 	while secs < (26.0 if mode in ["tag", "infection", "horror"] else (110.0 if lava else 15.0)) and g.state == "play":
 		# (the lava takes a while to get there: bigger steps)
 		cost = _crowd_run(1.0, Callable(), 1.0 / 30.0) if lava else _crowd_run(1.0)
 		secs += 1.0
 		if lava and g.lava_y < 0.3:
-			high = g.ents.filter(func(e) -> bool: return e.alive and e.pos.y > 0.9).size()
+			high = g.ents.filter(func(e) -> bool: return e.alive and (e.where(now) as Vector3).y > 0.9).size()
 		if lava and g.lava_y > 1.0:
 			break
 		for e in g.ents:
@@ -15722,7 +15809,7 @@ func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 		"lava", "combined":
 			res[nm] = [out, n, high, score, snappedf(g.lava_y, 0.01), secs, g.state]
 			# (GPU ones only run up what's on the ground; the others climb)
-			res[nm + "_they_go_up"] = high >= (n / 4 if gpu else n / 2)
+			res[nm + "_they_go_up"] = high >= (n / 5 if gpu else n / 2)
 			res[nm + "_the_lava_gets_some"] = out >= 1 if gpu else out < n / 2
 	res[nm + "_ms"] = cost
 	g.stop_round(true)

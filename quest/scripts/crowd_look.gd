@@ -12,9 +12,14 @@ extends Node3D
 ##   column 2  to (x, y, z)
 ##   column 3  when it set off, when it's there, which way it faced
 ##   column 4  its run cycle then, its flags (F_...), and for a bot on the
-##             ground map how high it leaps on the way (otherwise: how high
-##             what's under it is, for its shadow)
-## and 4 more: its color, and which bot it is (for its name).
+##             ground map or between move points how high it leaps on the way
+##             (otherwise: how high what's under it is, for its shadow)
+## and 4 more: its color, and which name it has.
+##
+## (build 117) However many there are: the ones near you have the whole model,
+## the ones farther away a simpler one, and the ones far away are a ball with
+## eyes (each kind is drawn in one go). Who's which is looked at all the time,
+## some of them each frame; with very many, the simpler ones start nearer.
 
 const DIR := "res://data/crowd/"
 const HATS := ["cap", "leaf", "tuft", "antenna", "horns", "bow"]
@@ -42,8 +47,18 @@ const F_AIR := 256
 const F_SETS_OFF := 512
 const F_STOPS := 1024
 const F_SWING := 2048
-## from this far away: the simpler model
-const NEAR := 11.0
+## (build 117) along a way between two move points; and: nobody told it where
+## to go next, so it goes back and forth until someone does
+const F_RAIL := 4096
+const F_BEAT := 8192
+## it rests this long at each end then
+const REST := 0.2
+## up to this near the whole model, up to there the simpler one; and about this
+## many of each at most
+const NEAR := 9.0
+const MID := 26.0
+const MOST_NEAR := 56
+const MOST_MID := 320
 ## name tags: as far as this
 const NAMES_FAR := 26.0
 const HOP := 0.3
@@ -53,6 +68,7 @@ uniform highp sampler2D ground : filter_nearest, repeat_disable;
 uniform highp float now;
 const float R = 0.36;
 const float HOP = 0.3;
+const float REST = 0.2;
 
 highp float rnd(highp float i, highp float s) {
 	return fract(sin(i * 12.9898 + s * 78.233) * 43758.5453);
@@ -85,34 +101,56 @@ Fuzz fuzz(highp mat4 m, int fl, highp float id) {
 	highp float t1 = m[2].y;
 	highp float f0 = m[2].z;
 	highp float dt = max(t1 - t0, 0.001);
-	highp float k = clamp((now - t0) / dt, 0.0, 1.0);
 	highp vec3 d = b - a;
 	highp float len = length(d.xz);
-	bool going = now < t1 && len > 0.02;
+	highp float f1 = len > 0.05 ? atan(d.x, d.z) : f0;
+	// how long it's been on its way; nobody said where to next: back again,
+	// and so on, with a little rest at each end
+	highp float c = max(now - t0, 0.0);
+	bool back = false;
+	if (c > dt && (fl & 8192) != 0) {
+		c = mod(c, 2.0 * (dt + REST));
+		f0 = f1 + PI;
+		if (c >= dt + REST) {
+			c -= dt + REST;
+			back = true;
+			f0 = f1;
+			f1 += PI;
+		}
+	}
+	highp float k = min(c / dt, 1.0);
+	bool going = c < dt && len > 0.02;
+	float turned = smoothstep(0.0, 1.0, c * 4.5);
+	highp float walked = len * k / 0.3;
+	if (back) k = 1.0 - k;
 	Fuzz f;
 	f.at = mix(a, b, k);
 	f.speed = going ? len / dt : 0.0;
 	f.rise = going ? d.y / dt : 0.0;
-	f.cycle = m[3].x + len * k / 0.3;
-	highp float f1 = len > 0.05 ? atan(d.x, d.z) : f0;
-	f.face = f0 + (mod(f1 - f0 + PI, TAU) - PI) * smoothstep(0.0, 1.0, (now - t0) * 4.5);
+	f.cycle = m[3].x + walked;
+	f.face = f0 + (mod(f1 - f0 + PI, TAU) - PI) * turned;
 	f.air = (fl & 256) != 0;
 	f.under = m[3].z;
-	if ((fl & 2) != 0) {
-		// no move points: its feet follow the ground, hop by hop
+	if ((fl & 4098) != 0) {
+		// no move points: its feet follow the ground, hop by hop (or from one
+		// move point to the next: straight, or leaping)
 		highp float leap = m[3].z;
-		f.under = ground_at(f.at.xz);
-		f.at.y = f.under + R;
+		if ((fl & 2) != 0) {
+			f.under = ground_at(f.at.xz);
+			f.at.y = f.under + R;
+		} else {
+			f.under = leap > 0.01 ? -100.0 : f.at.y - R;
+		}
 		if (leap > 0.01) {
 			f.at.y += 4.0 * leap * k * (1.0 - k);
-			f.rise = going ? 4.0 * leap * (1.0 - 2.0 * k) / dt : 0.0;
+			f.rise += going ? 4.0 * leap * (1.0 - 2.0 * k) / dt * (back ? -1.0 : 1.0) : 0.0;
 			f.air = going;
 		} else {
 			highp float tt = 0.46 + 0.08 * rnd(id, 1.0);
 			highp float u = fract(now / tt + rnd(id, 2.0));
 			highp float amp = going ? HOP : 0.0;
-			if ((fl & 512) != 0) amp *= smoothstep(0.0, 0.25, now - t0);
-			if ((fl & 1024) != 0) amp *= smoothstep(0.0, 0.25, t1 - now);
+			if ((fl & 512) != 0) amp *= smoothstep(0.0, 0.25, c);
+			if ((fl & 1024) != 0) amp *= smoothstep(0.0, 0.25, dt - c);
 			f.at.y += 4.0 * amp * u * (1.0 - u);
 			f.rise = 4.0 * amp * (1.0 - 2.0 * u) / tt;
 		}
@@ -123,8 +161,6 @@ Fuzz fuzz(highp mat4 m, int fl, highp float id) {
 """
 
 const FUZZ_SHADER := "shader_type spatial;\nrender_mode skip_vertex_transform, diffuse_lambert, specular_disabled;\n" + COMMON + """
-uniform float far_one = 0.0;
-uniform float near_dist = 11.0;
 uniform vec3 monster : source_color = vec3(1.0);
 uniform vec3 monster_glow : source_color = vec3(1.0);
 varying vec3 tint;
@@ -158,12 +194,11 @@ void vertex() {
 	highp float id = INSTANCE_CUSTOM.a;
 	int part = int(UV.x + 0.5);
 	Fuzz f = fuzz(MODEL_MATRIX, fl, id);
-	float off = distance(f.at, INV_VIEW_MATRIX[3].xyz);
 	bool it = (fl & 4) != 0;
 	bool spores = (fl & 8) != 0;
 	bool ghost = (fl & 16) != 0;
 	bool dizzy = (fl & 32) != 0;
-	bool hide = (fl & 1) == 0 || (part != 2 && (off > near_dist) != (far_one > 0.5))
+	bool hide = (fl & 1) == 0
 		|| (part == 7 && !(it || spores) ) || (part == 8 && !dizzy) || (part == 9 && (fl & 64) == 0) || (part == 2 && ghost);
 	tint = INSTANCE_CUSTOM.rgb;
 	glow = vec3(0.0);
@@ -316,47 +351,49 @@ void fragment() {
 """
 
 static var names_tex: ImageTexture
+static var _shaders := {}
 
-var mm: MultiMesh
-var hats: Array[MultiMesh] = []
+const KINDS := 6
+## the last pile: the tiny ones
+const TINY := KINDS * 2
+
 var mats: Array[ShaderMaterial] = []
-## how many are in it
-var most := 0
+## one pile for each model (near with each hat, farther with each hat, tiny),
+## and the bots in it, in the order they're in there
+var piles: Array[MultiMesh] = []
+var order: Array = []
 ## times start over from here now and then, so they stay small numbers
 var base := 0.0
 var writes := 0
+## whose turn it is to be looked at; how near is near right now
+var turn := 0
+var near_to := NEAR
+var mid_to := MID
+var fit_at := 0.0
 
 
-func setup(p_most: int) -> void:
+func setup() -> void:
 	name = "CrowdLook"
 	top_level = true
-	most = p_most
-	var fuzz := (load(DIR + "fuzz.res") as ArrayMesh).duplicate() as ArrayMesh
-	var near := _mat(FUZZ_SHADER)
-	var far := _mat(FUZZ_SHADER)
-	far.set_shader_parameter("far_one", 1.0)
-	for m: ShaderMaterial in [near, far]:
-		m.set_shader_parameter("monster", Horror.MONSTER)
-		m.set_shader_parameter("monster_glow", Horror.MONSTER_GLOW)
-		m.set_shader_parameter("near_dist", NEAR)
+	var skin := _mat(FUZZ_SHADER)
+	skin.set_shader_parameter("monster", Horror.MONSTER)
+	skin.set_shader_parameter("monster_glow", Horror.MONSTER_GLOW)
 	var shadow := _mat(SHADOW_SHADER)
 	shadow.render_priority = 1
 	var tags := _mat(NAME_SHADER)
 	tags.render_priority = 2
 	tags.set_shader_parameter("names", names_picture())
 	tags.set_shader_parameter("names_far", NAMES_FAR)
-	var i := 0
-	for m in [near, far, shadow, tags]:
-		fuzz.surface_set_material(i, m)
-		i += 1
-	mm = _many(fuzz, most)
-	for id in HATS:
-		var hm := (load(DIR + "hat_" + id + ".res") as ArrayMesh).duplicate() as ArrayMesh
-		hm.surface_set_material(0, near)
-		hats.append(_many(hm, ceili(float(most) / HATS.size())))
-
-
-static var _shaders := {}
+	for k in range(TINY + 1):
+		var file := "tiny" if k == TINY else ("near_" if k < KINDS else "mid_") + str(HATS[k % KINDS])
+		var mesh := (load(DIR + file + ".res") as ArrayMesh).duplicate() as ArrayMesh
+		var i := 0
+		for m in [skin, shadow, tags]:
+			if i < mesh.get_surface_count():
+				mesh.surface_set_material(i, m)
+			i += 1
+		piles.append(_many(mesh, 16))
+		order.append([])
 
 
 func _mat(code: String) -> ShaderMaterial:
@@ -372,7 +409,7 @@ func _mat(code: String) -> ShaderMaterial:
 	return m
 
 
-func _many(mesh: Mesh, count: int) -> MultiMesh:
+func _many(mesh: Mesh, room: int) -> MultiMesh:
 	var q := MultiMesh.new()
 	q.transform_format = MultiMesh.TRANSFORM_3D
 	# (the color isn't used, but without it the Quest's renderer multiplies the
@@ -380,7 +417,7 @@ func _many(mesh: Mesh, count: int) -> MultiMesh:
 	q.use_colors = true
 	q.use_custom_data = true
 	q.mesh = mesh
-	q.instance_count = count
+	q.instance_count = room
 	q.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = q
@@ -400,30 +437,80 @@ static func names_picture() -> ImageTexture:
 	return names_tex
 
 
-## How many there are to draw.
-func count(n: int) -> void:
-	mm.visible_instance_count = n
-	for k in range(hats.size()):
-		hats[k].visible_instance_count = (n + hats.size() - 1 - k) / hats.size()
+## How many are drawn in all.
+func count() -> int:
+	var n := 0
+	for o: Array in order:
+		n += o.size()
+	return n
+
+
+## Onto a pile (off the one it was on): 0 near, 1 farther, 2 tiny.
+func put(b: CrowdBot, far: int) -> void:
+	var k := TINY if far == 2 else far * KINDS + b.slot % KINDS
+	if b.pile == k:
+		return
+	take(b)
+	var o: Array = order[k]
+	b.pile = k
+	b.pile_at = o.size()
+	o.append(b)
+	var q := piles[k]
+	if o.size() > q.instance_count:
+		# (more room, twice as much: that empties it, so all of them again)
+		q.instance_count = q.instance_count * 2
+		for c: CrowdBot in o:
+			_paint(c)
+			write(c)
+	else:
+		_paint(b)
+		write(b)
+	q.visible_instance_count = o.size()
+
+
+## Off its pile (the last one takes its place).
+func take(b: CrowdBot) -> void:
+	if b.pile < 0:
+		return
+	var o: Array = order[b.pile]
+	var last: CrowdBot = o.pop_back()
+	piles[b.pile].visible_instance_count = o.size()
+	if last != b:
+		last.pile_at = b.pile_at
+		o[b.pile_at] = last
+		_paint(last)
+		write(last)
+	b.pile = -1
+
+
+## Nobody left.
+func empty() -> void:
+	for k in range(order.size()):
+		for b: CrowdBot in order[k]:
+			b.pile = -1
+		order[k].clear()
+		piles[k].visible_instance_count = 0
+		if piles[k].instance_count > 1024:
+			piles[k].instance_count = 16
+	near_to = NEAR
+	mid_to = MID
 
 
 ## A bot's numbers, for the graphics chip.
 func write(b: CrowdBot) -> void:
+	if b.pile < 0:
+		return
 	writes += 1
-	var xf := Transform3D(Basis(b.from_p, b.to_p, Vector3(b.t0 - base, b.t1 - base, b.face0)), Vector3(b.cycle0, b.flags, b.lift))
-	var i := b.slot
-	mm.set_instance_transform(i, xf)
-	hats[i % hats.size()].set_instance_transform(i / hats.size(), xf)
+	piles[b.pile].set_instance_transform(b.pile_at, Transform3D(Basis(b.from_p, b.to_p, Vector3(b.t0 - base, b.t1 - base, b.face0)),
+		Vector3(b.cycle0, b.flags, b.lift)))
 
 
-## Its color and its name (once, when it comes).
-func paint(b: CrowdBot) -> void:
+## Its color and its name (once, when it comes onto a pile).
+func _paint(b: CrowdBot) -> void:
 	var c := b.color.srgb_to_linear()
-	c.a = b.slot
-	mm.set_instance_color(b.slot, Color.WHITE)
-	mm.set_instance_custom_data(b.slot, c)
-	hats[b.slot % hats.size()].set_instance_color(b.slot / hats.size(), Color.WHITE)
-	hats[b.slot % hats.size()].set_instance_custom_data(b.slot / hats.size(), c)
+	c.a = b.slot % Crowd.names_count()
+	piles[b.pile].set_instance_color(b.pile_at, Color.WHITE)
+	piles[b.pile].set_instance_custom_data(b.pile_at, c)
 
 
 ## Every frame: what time it is. (True: times started over, so every bot's
@@ -435,3 +522,29 @@ func tick(now: float) -> bool:
 	for m in mats:
 		m.set_shader_parameter("now", now - base)
 	return over
+
+
+## Some of them each frame: near, farther or far away?
+func sort(list: Array[CrowdBot], eye: Vector3, now: float) -> void:
+	var n := list.size()
+	if n == 0:
+		return
+	if now >= fit_at:
+		# very many: fewer of them with the better models
+		fit_at = now + 0.4
+		var a := 0
+		var m := 0
+		for k in range(KINDS):
+			a += (order[k] as Array).size()
+			m += (order[k + KINDS] as Array).size()
+		near_to = clampf(near_to * (0.88 if a > MOST_NEAR else (1.08 if a < MOST_NEAR * 0.7 else 1.0)), 2.5, NEAR)
+		mid_to = clampf(mid_to * (0.9 if m > MOST_MID else (1.06 if m < MOST_MID * 0.75 else 1.0)), near_to + 2.0, MID)
+	for i in range(mini(n, clampi(n / 30, 8, 60))):
+		turn = (turn + 1) % n
+		var b := list[turn]
+		var d := b.where(now).distance_to(eye)
+		# (it doesn't go back and forth when it's right at the edge)
+		var was := 2 if b.pile == TINY else (1 if b.pile >= KINDS else 0)
+		var far := 0 if d < near_to * (1.0 if was > 0 else 1.12) else (1 if d < mid_to * (1.0 if was > 1 else 1.08) or b.it else 2)
+		if far != was or b.pile < 0:
+			put(b, far)

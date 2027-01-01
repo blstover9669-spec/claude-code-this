@@ -655,27 +655,18 @@ func _paint_board(c: Control) -> void:
 				if e.it:
 					sub = "YOU are IT" if e == player else ("%s is IT" % e.pname)
 		elif m == "infection":
-			var clean := 0
-			for e in ents:
-				if not e.infected:
-					clean += 1
+			var left: Array = game.tally()
+			var clean: int = left[0] - left[1]
 			sub = "%d of %d still clean" % [clean, ents.size()]
 		elif m == "orbs":
 			sub = ("You have %d orbs" % player.score) if game.human_active else "Grab the orbs!"
 		elif m == "combined":
-			var standing := 0
-			var clean_n := 0
-			for e in ents:
-				if e.alive:
-					standing += 1
-					if not e.infected:
-						clean_n += 1
+			var left: Array = game.tally()
+			var standing: int = left[0]
+			var clean_n: int = left[0] - left[1]
 			sub = "%d standing · %d clean · lava %.1fm" % [standing, clean_n, maxf(0.0, game.lava_y)]
 		else:
-			var alive_n := 0
-			for e in ents:
-				if e.alive:
-					alive_n += 1
+			var alive_n: int = game.tally()[0]
 			sub = "%d still standing · lava %.1fm" % [alive_n, maxf(0.0, game.lava_y)]
 	else:
 		line = "ROUND OVER"

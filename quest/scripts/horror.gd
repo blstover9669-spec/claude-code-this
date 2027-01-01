@@ -311,7 +311,8 @@ func _set_blind(on: bool) -> void:
 ## a bot's footsteps follow its run).
 func _update_seen(dt: float) -> void:
 	var here := {}
-	for e in game.ents:
+	# (build 117: of the added bots, the ones around it)
+	for e in game.around(player.body_pos, 16.0, 60):
 		if e == player or not is_instance_valid(e) or not e.alive:
 			continue
 		var body: Node3D = null

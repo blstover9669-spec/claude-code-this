@@ -44,6 +44,8 @@ const ORB_COUNT := 16
 
 var player: VRPlayer
 var bots: Array = []
+## (build 116) the developer's added bots; they come last in `bots` and `ents`
+var crowd: Crowd
 var nav: Nav
 var level: Level
 var sfx: Sfx
@@ -241,10 +243,51 @@ func _rebuild_ents(for_round := false) -> void:
 func bots_came(fresh: Array) -> void:
 	var sword: bool = mode()["id"] == "sword" and (state == "play" or state == "countdown")
 	for b: CrowdBot in fresh:
-		if not ents.has(b):
-			ents.append(b)
-		b.arm(sword)
+		ents.append(b)
+		if sword:
+			b.arm(true)
 	_changed()
+
+
+## (build 117) Everyone in the round but the added bots (there can be any number
+## of those, so nothing that happens every frame looks at all of them: Crowd
+## counts them, and knows who's near whom).
+func firsts() -> Array:
+	var n := 0
+	for e in ents:
+		if e is CrowdBot:
+			return ents.slice(0, n)
+		n += 1
+	return ents
+
+
+## Everyone in the round who could be within r meters of a place.
+func around(p: Vector3, r: float, most := 40) -> Array:
+	if crowd == null or crowd.list.size() < 60:
+		return ents
+	var l := firsts()
+	if l == ents:
+		return ents
+	l.append_array(crowd.near(p, r, most))
+	return l
+
+
+## With hundreds of added bots, what happens among them isn't told one by one:
+## the room hears it with the next snapshot, all at once.
+func _too_many(a, b) -> bool:
+	return crowd != null and crowd.list.size() > Crowd.OLD_MOST and a is CrowdBot and b is CrowdBot
+
+
+## How many are still in, and how many of those have spores.
+func tally() -> Array:
+	var n := crowd.alive_n if crowd else 0
+	var s := crowd.spores_n if crowd else 0
+	for e in firsts():
+		if e.alive:
+			n += 1
+			if e.infected:
+				s += 1
+	return [n, s]
 
 
 ## ...or took them away again.
@@ -580,6 +623,9 @@ func _apply_end(reason: String, res: Array) -> void:
 func _compute_results() -> Array:
 	var m: String = mode()["id"]
 	var rows := ents.duplicate()
+	if crowd and crowd.list.size() > 60:
+		rows = firsts()
+		rows.append_array(_best_added(m, 14))
 	# in every mode, anyone still in the round ranks above anyone who dropped out
 	if m == "tag":
 		rows.sort_custom(func(a, b): return a.alive if a.alive != b.alive else a.it_time < b.it_time)
@@ -630,13 +676,43 @@ func _compute_results() -> Array:
 	return out
 
 
+## (build 117) The best few of the added bots this round (sorting thousands of
+## them would take a while).
+func _best_added(m: String, most: int) -> Array:
+	var out := []
+	var marks := []
+	for b: CrowdBot in crowd.list:
+		var k: float = 1e6 if b.alive else b.out_time
+		match m:
+			"tag":
+				k -= b.it_time
+			"infection", "horror":
+				k += b.infected_at - (3e5 if b.infected else 0.0)
+			"orbs", "combined":
+				k += b.score * 100.0
+			"sword":
+				k += b.health
+			_:
+				k += b.pos.y
+		if out.size() < most or k > float(marks[-1]):
+			var i := marks.size()
+			while i > 0 and float(marks[i - 1]) < k:
+				i -= 1
+			marks.insert(i, k)
+			out.insert(i, b)
+			if out.size() > most:
+				marks.pop_back()
+				out.pop_back()
+	return out
+
+
 static func fmt_time(t: float) -> String:
 	var s := maxi(0, ceili(t))
 	return "%d:%02d" % [s / 60, s % 60]
 
 
 func _apply_speed() -> void:
-	for e in ents:
+	for e in firsts(): # (an added bot knows by itself)
 		e.speed_mult = 1.12 if (e.it or e.infected) else 1.0
 
 
@@ -707,7 +783,7 @@ func update(dt: float, t: float) -> void:
 ## Online, hosting: whoever goes away mid-round (ghost on the chair, AFK, the
 ## wardrobe) can't stay IT: it passes on.
 func _away_check() -> void:
-	for e in ents:
+	for e in firsts():
 		if e.it and e.alive and _away(e):
 			e.it = false
 			e.set_status_look(spore_look() if e.infected else "")
@@ -730,7 +806,7 @@ func _remote_update(dt: float, t: float) -> void:
 		"play":
 			timer = maxf(0.0, timer - dt)
 			elapsed += dt
-			for e in ents:
+			for e in firsts():
 				if e.it and e.alive:
 					e.it_time += dt
 			if has_lava():
@@ -752,7 +828,7 @@ func _local_checks(dt: float, t: float) -> void:
 		return
 	var m: String = mode()["id"]
 	if (m == "tag" or m == "infection" or m == "combined" or m == "horror") and (player.it or player.infected) and t >= player.stun_until:
-		for b in ents:
+		for b in around(player.body_pos, 3.0):
 			if b == player or not b.alive or _away(b) or t < b.immune_until:
 				continue
 			if t < float(touch_cool.get(b, 0.0)) or not _touching(player, b):
@@ -775,7 +851,7 @@ func _local_checks(dt: float, t: float) -> void:
 		var speed := tip.distance_to(tip_prev) / maxf(dt, 1e-4)
 		tip_prev = tip
 		if speed > SWING_SPEED:
-			for b in ents:
+			for b in around(player.body_pos, 3.5):
 				if b == player or not b.alive or _away(b) or t < b.hurt_until or t < float(touch_cool.get(b, 0.0)):
 					continue
 				var c: Vector3 = Geometry3D.get_closest_point_to_segment(b.pos, ends[0], tip)
@@ -817,7 +893,11 @@ func remote_report(a, r: Dictionary, t: float) -> void:
 
 
 func _ent_named(k: String):
-	for e in ents:
+	# (an added bot: by its number)
+	if k.begins_with("b") and int(k.substr(1)) >= Bot.PROFILES.size():
+		var i := int(k.substr(1))
+		return bots[i] if i < bots.size() and bots[i].active else null
+	for e in firsts():
 		if _k(e) == k:
 			return e
 	return null
@@ -847,47 +927,44 @@ func _touch_pair(a, b, t: float) -> void:
 
 func _mode_update(dt: float, t: float) -> void:
 	var m: String = mode()["id"]
+	# (build 117: the added bots look after themselves: Crowd)
+	var few := firsts()
 	if m == "tag":
-		for a in ents:
+		for a in few:
 			if not a.it or not a.alive:
 				continue
 			a.it_time += dt
-			# someone else's headset says who they tag (their view counts);
-			# (build 116) an added bot looks at who it's after by itself
-			if t < a.stun_until or a is RemoteAvatar or a is CrowdBot:
+			# someone else's headset says who they tag (their view counts)
+			if t < a.stun_until or a is RemoteAvatar:
 				continue
-			for b in ents:
+			for b in around(a.body_pos, 3.0):
 				if b == a or b.it or not b.alive or t < b.immune_until or _away(b):
 					continue
 				if _touching(a, b):
 					_pass_tag(a, b, t)
 					break
 	elif spreads():
-		for a in ents:
-			if not a.infected or not a.alive or t < a.stun_until or a is RemoteAvatar or a is CrowdBot:
+		for a in few:
+			if not a.infected or not a.alive or t < a.stun_until or a is RemoteAvatar:
 				continue
-			for b in ents:
+			for b in around(a.body_pos, 3.0):
 				if b != a and b.alive and not b.infected and not _away(b) and _touching(a, b):
 					_infect(a, b, t)
-		var all_in := ents.size() > 1
-		for e in ents:
-			if e.alive and not e.infected:
-				all_in = false
-				break
-		if all_in:
+		var left := tally()
+		if ents.size() > 1 and left[0] == left[1]:
 			_end_round("Everyone's a monster!" if m == "horror" else "Everyone got spored!")
 	elif m == "orbs":
 		_orbs_step(t)
 	elif m == "lava":
 		_lava_step(_lava_rate())
 	elif m == "combined":
-		for a in ents:
+		for a in few:
 			if a.it and a.alive:
 				a.it_time += dt
-		for a in ents:
-			if not a.alive or not (a.it or a.infected) or t < a.stun_until or a is RemoteAvatar or a is CrowdBot:
+		for a in few:
+			if not a.alive or not (a.it or a.infected) or t < a.stun_until or a is RemoteAvatar:
 				continue
-			for b in ents:
+			for b in around(a.body_pos, 3.0):
 				if b == a or not b.alive or t < b.immune_until or _away(b) or not _touching(a, b):
 					continue
 				if a.it and not b.it and not b.infected:
@@ -906,14 +983,15 @@ func _mode_update(dt: float, t: float) -> void:
 
 
 func _orbs_step(t: float) -> void:
+	var few := firsts()
 	for i in range(ORB_COUNT):
 		if orb_active[i] == 0:
 			if orb_respawn[i] > 0.0 and t > orb_respawn[i]:
 				_place_orb(i)
 			continue
-		for e in ents:
+		for e in few:
 			# other players' headsets say which orbs they grab
-			if e.alive and not (e is RemoteAvatar or e is CrowdBot) and _near_point(e, orb_pos[i], 0.3):
+			if e.alive and not e is RemoteAvatar and _near_point(e, orb_pos[i], 0.3):
 				_collect(i, e, t)
 				break
 
@@ -942,8 +1020,8 @@ func dry_time(y: float) -> float:
 ## Raise the lava, melt anyone under it, end when one (or nobody) is left.
 func _lava_step(rate: float) -> void:
 	lava_y = lava_height(lava_start, rate, elapsed)
-	var alive_n := 0
-	for e in ents:
+	var alive_n := crowd.alive_n if crowd else 0
+	for e in firsts():
 		if not e.alive:
 			continue
 		var y: float = e.pos.y - 0.12 if e.is_bot else e.body_pos.y - 0.05
@@ -1060,12 +1138,11 @@ func _infect(a, b, t: float) -> void:
 				_award(0, "")
 	else:
 		sfx.tag("other", b.body_pos)
-	var left := 0
-	for e in ents:
-		if not e.infected:
-			left += 1
+	var still := tally()
+	var left: int = still[0] - still[1]
 	log_event("%s spored %s (%d left)" % [a.pname, b.pname, left])
-	_net({"e": "spore", "a": _k(a), "b": _k(b)})
+	if not _too_many(a, b):
+		_net({"e": "spore", "a": _k(a), "b": _k(b)})
 
 
 ## HORROR: the monster tagged someone: they're a monster now (their dark
@@ -1094,12 +1171,11 @@ func _catch(a, b, t: float) -> void:
 			_award(0, "")
 	else:
 		sfx.tag("other", b.body_pos)
-	var left := 0
-	for e in ents:
-		if not e.infected:
-			left += 1
+	var still := tally()
+	var left: int = still[0] - still[1]
 	log_event("%s caught %s (%d left)" % [a.pname, b.pname, left])
-	_net({"e": "spore", "a": _k(a), "b": _k(b)})
+	if not _too_many(a, b):
+		_net({"e": "spore", "a": _k(a), "b": _k(b)})
 
 
 ## Whose hands are on whom: true when one of a's hands touches any part of b.
@@ -1175,23 +1251,30 @@ func _sword_step(dt: float, t: float) -> void:
 		var speed := tip.distance_to(tip_prev) / maxf(dt, 1e-4)
 		tip_prev = tip
 		if speed > SWING_SPEED:
-			for b in ents:
+			for b in around(player.body_pos, 3.5):
 				if b == player or not b.alive or t < b.hurt_until or _away(b):
 					continue
 				var c: Vector3 = Geometry3D.get_closest_point_to_segment(b.pos, ends[0], tip)
 				if c.distance_to(b.pos) < _hit_r(b):
 					_sword_hit(player, b, speed > CRIT_SPEED, t)
-	for b in ents:
-		if not b.is_bot or not b.alive or b.target == null or t < b.stun_until or t < b.attack_at:
-			continue
-		var foe = b.target
-		if not foe.alive or _away(foe) or not ents.has(foe) or foe.body_pos.distance_to(b.pos) > BOT_REACH:
-			continue
-		b.swing_until = t + 0.3
-		b.attack_at = t + randf_range(0.8, 1.3) / b.skill
-		sfx._play3d("whoosh", b.pos, 0.5, randf_range(1.2, 1.5))
-		if t >= foe.hurt_until:
-			_sword_hit(b, foe, randf() < 0.2, t)
+	for b in firsts():
+		if b.is_bot:
+			bot_swings(b, t)
+
+
+## A bot in a SWORD FIGHT: does it swing at who it's after? (True: it did.)
+func bot_swings(b: Bot, t: float) -> bool:
+	if not b.alive or b.target == null or t < b.stun_until or t < b.attack_at:
+		return false
+	var foe = b.target
+	if not foe.alive or _away(foe) or foe.body_pos.distance_to(b.pos) > BOT_REACH or not ents.has(foe):
+		return false
+	b.swing_until = t + 0.3
+	b.attack_at = t + randf_range(0.8, 1.3) / b.skill
+	sfx._play3d("whoosh", b.pos, 0.5, randf_range(1.2, 1.5))
+	if t >= foe.hurt_until:
+		_sword_hit(b, foe, randf() < 0.2, t)
+	return true
 
 
 func _sword_hit(a, b, crit: bool, t: float) -> void:
@@ -1239,7 +1322,8 @@ func _melt(e) -> void:
 func _knock_out(e, how: String) -> void:
 	if not e.alive:
 		return
-	_net({"e": "out", "k": _k(e), "how": how})
+	if not _too_many(e, e):
+		_net({"e": "out", "k": _k(e), "how": how})
 	e.alive = false
 	e.out_time = elapsed
 	e.out_how = how
@@ -1322,15 +1406,14 @@ func make_it(nxt) -> void:
 func _check_round_over() -> void:
 	if state != "play" or has_lava():
 		return
-	var alive_n := 0
-	var spores := 0
+	var left := tally()
+	var alive_n: int = left[0]
+	var spores: int = left[1]
 	var last = null
-	for e in ents:
-		if e.alive:
-			alive_n += 1
-			last = e
-			if e.infected:
-				spores += 1
+	if alive_n == 1:
+		for e in ents:
+			if e.alive:
+				last = e
 	var m: String = mode()["id"]
 	if alive_n == 0:
 		_end_round("Everyone fell!")
@@ -1450,7 +1533,7 @@ func _brain(bot: Bot, t: float) -> void:
 		else:
 			var threat = null
 			var td := 1e9
-			for e in ents:
+			for e in around(bot.pos, 11.0, 24):
 				if e == bot or not e.alive:
 					continue
 				var hunting: bool = e.it if m == "tag" else e.infected
@@ -1512,7 +1595,7 @@ func _brain(bot: Bot, t: float) -> void:
 			# 3. clean ones run from nearby spores and from IT
 			var threat = null
 			var td := 9.0 * (0.75 + 0.25 * bot.skill)
-			for e in ents:
+			for e in around(bot.pos, 9.0, 24):
 				if e != bot and e.alive and (e.infected or e.it):
 					var d: float = e.body_pos.distance_to(bot.pos)
 					if d < td:
@@ -1561,7 +1644,7 @@ func _best_orb(bot: Bot) -> int:
 			continue
 		var s := orb_pos[i].distance_to(bot.pos) + maxf(0.0, orb_pos[i].y - bot.pos.y) * 0.8
 		for b in bots:
-			if b is CrowdBot and b.gpu:
+			if b is CrowdBot and (b.gpu or b.slot >= Crowd.THINKERS):
 				break
 			if b != bot and b.active and b.intent == "goto" and b.intent_node == orb_node[i] and b.pos.distance_to(orb_pos[i]) < orb_pos[i].distance_to(bot.pos):
 				s += 8.0
@@ -1604,7 +1687,9 @@ func _pick_refuge(bot: Bot) -> int:
 	# (build 116) the spots the added bots are going to or sitting on
 	var held_by := {}
 	for b in bots:
-		if b is CrowdBot and b != bot and b.active and b.alive and b.intent == "goto" and not b.gpu:
+		if b is CrowdBot and (b.gpu or b.slot >= Crowd.THINKERS):
+			break
+		if b is CrowdBot and b != bot and b.active and b.alive and b.intent == "goto":
 			held_by[b.intent_node] = int(held_by.get(b.intent_node, 0)) + 1
 	for i in nav.good_list:
 		var arrive := nav.flood_time(i)
@@ -1651,7 +1736,7 @@ func _pick_refuge(bot: Bot) -> int:
 func _pick_target(bot: Bot, m: String, t: float, current):
 	var best = null
 	var bd := 1e9
-	for e in ents:
+	for e in around(bot.pos, 12.0, 24):
 		if e == bot or not e.alive or _away(e):
 			continue
 		if m == "tag":

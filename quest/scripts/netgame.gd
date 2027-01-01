@@ -69,6 +69,8 @@ func setup(p_main) -> void:
 func key_of(e) -> String:
 	if e == player:
 		return "p%d" % maxi(net.my_slot, 0)
+	if e is CrowdBot:
+		return "b%d" % (Bot.PROFILES.size() + e.slot)
 	if e is Bot:
 		return "b%d" % bots.find(e)
 	if e is RemoteAvatar:
@@ -257,6 +259,8 @@ func snapshot() -> Dictionary:
 		"ls": game.lava_start, "e": es, "o": orbs, "r": res, "f": Array(game.feed)}
 	if main.crowd and (main.crowd.want > 0 or main.crowd.gpu):
 		out["xb"] = [main.crowd.want, 1 if main.crowd.gpu else 0, main.crowd.short()]
+		if main.crowd.list.size() > Crowd.OLD_MOST:
+			out["xc"] = [main.crowd.looks.size(), main.crowd.long()]
 	return out
 
 
@@ -326,9 +330,18 @@ func apply_snapshot(s: Dictionary) -> void:
 		if g.mode()["id"] == "sword" and (g.state == "play" or g.state == "countdown"):
 			g._show_hp(e)
 	if main.crowd and typeof(xb) == TYPE_ARRAY and xb.size() >= 3:
-		for b in main.crowd.take_short(str(xb[2]), g.mode()["id"] == "horror"):
-			if not list.has(b):
-				list.append(b)
+		var xc = s.get("xc")
+		var dark: bool = g.mode()["id"] == "horror"
+		if typeof(xc) == TYPE_ARRAY and xc.size() == 2:
+			main.crowd.take_long(str(xc[1]), int(xc[0]), dark)
+		else:
+			main.crowd.take_short(str(xb[2]), dark)
+		# (the first few came with a whole row)
+		var had := 0
+		for e in list:
+			if e is CrowdBot:
+				had += 1
+		list.append_array(main.crowd.list.slice(had))
 	g.ents = list
 	if g.has_orbs() and g.state == "play":
 		var on := PackedByteArray()
@@ -457,10 +470,10 @@ func _on_report(r: Dictionary) -> void:
 func bot_packet(now: float) -> PackedByteArray:
 	var list := []
 	third = (third + 1) % 3
-	for i in range(bots.size()):
+	for i in range(mini(bots.size(), Bot.PROFILES.size() + Crowd.THINKERS)):
 		var b: Bot = bots[i]
 		if b is CrowdBot and (b.gpu or i % 3 != third):
-			continue # (build 116: GPU ones go with send_moves)
+			continue # (build 116: GPU ones go with send_moves, and so do all after these)
 		if b.active and b.alive:
 			list.append(i)
 	var pkt := PackedByteArray()

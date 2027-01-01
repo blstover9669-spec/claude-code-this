@@ -86,14 +86,27 @@ var net_snaps: Array = []
 var net_facing := 0.0
 var net_flags := 0
 
-var it := false
-var infected := false
-var alive := true
+## (build 117: an added bot tells its crowd when one of these changes)
+var it := false:
+	set(v):
+		it = v
+		_turned()
+var infected := false:
+	set(v):
+		infected = v
+		_turned()
+var alive := true:
+	set(v):
+		alive = v
+		_turned()
 var ghost := false
 var score := 0
 var it_time := 0.0
 var tags := 0
-var stun_until := 0.0
+var stun_until := 0.0:
+	set(v):
+		stun_until = v
+		_turned()
 var immune_until := 0.0
 var out_time := 0.0
 var out_how := ""
@@ -243,6 +256,10 @@ func setup(profile: Dictionary, p_phys: Phys, p_nav: Nav, p_sfx: Sfx, p_fx: FX, 
 	shadow.mesh = shared["shadow_mesh"]
 	shadow.material_override = shared["shadow_mat"]
 	world.add_child(shadow)
+
+
+func _turned() -> void:
+	pass
 
 
 func set_active(on: bool) -> void:
