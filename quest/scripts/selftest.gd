@@ -5875,7 +5875,7 @@ func _discord_check() -> Dictionary:
 	res["at_the_bottom_of_the_rules"] = [snappedf(at.y, 0.01), snappedf(lowest, 0.01)]
 	res["under_all_the_rules"] = board.is_ancestor_of(b) and b.is_visible_in_tree() and at.y + DiscordButton.SIZE.y * 0.5 < lowest - 0.03
 	res["on_the_paper"] = absf(at.x) + DiscordButton.SIZE.x * 0.5 < NewBoards.RULES_W * 0.5 and at.y - DiscordButton.SIZE.y * 0.5 > NewBoards.RULES_Y - NewBoards.RULES_H * 0.5 + 0.02
-	res["says_discord"] = says == ["Discord", "13+"]
+	res["says_discord"] = says == ["Discord"]
 	# a real hand, from standing in front of the board: one press, one page
 	var xf := b.global_transform
 	var stand := board.global_transform * Vector3(0.15, 0.0, 0.7)

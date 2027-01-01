@@ -39,9 +39,8 @@ func setup(p_main) -> void:
 	st = GiftLooks._st()
 	NewBoards.plate(st, SIZE.x, SIZE.y, SIZE.z, Vector3(0, 0, SIZE.z * 0.5), 0.05, BLUE)
 	NewBoards._put(cap, st, NewBoards._mat())
-	for q in [["Discord", 0.00215, Vector3(-0.035, 0.0, 0), Color.WHITE], ["13+", 0.0009, Vector3(SIZE.x * 0.5 - 0.062, 0.0, 0), Color("#cfd4ff")]]:
-		var l := NewBoards._ink(cap, main.fonts["bold"], q[0], q[1], (q[2] as Vector3) + Vector3(0, 0, SIZE.z + 0.002), q[3])
-		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var l := NewBoards._ink(cap, main.fonts["bold"], "Discord", 0.00215, Vector3(0, 0, SIZE.z + 0.002), Color.WHITE)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 
 
 ## Where it goes ("": nowhere, and the button's gone).
