@@ -94,6 +94,11 @@ var sweep_i := 0
 ## the ones that set off somewhere else since the room last heard
 var moved := {}
 var heard_by := 0
+## someone came in: tell the first 200 again then; who asked for all of them,
+## and how far we are; and when to ask the host ourselves
+var again := []
+var telling := {}
+var ask_at := 0.0
 ## what the host last said about all of them
 var said := PackedByteArray()
 var stats := {"picks": 0, "moves_out": 0, "moves_in": 0, "bytes": 0}
@@ -210,6 +215,7 @@ func update(dt: float, now: float) -> void:
 				b.it_time += dt
 	_moods(now)
 	if puppets:
+		_ask(now)
 		return
 	if not gpu:
 		_work_out(dt, now)
@@ -247,7 +253,9 @@ func _more_or_fewer(now: float) -> void:
 		look.put(b, 1)
 		moved[b.slot] = true
 		fresh.append(b)
-	if not puppets:
+	if puppets:
+		ask_at = now + 0.3
+	else:
 		game.bots_came(fresh)
 
 
@@ -478,6 +486,8 @@ func _work_out(dt: float, now: float) -> void:
 			if b.intent == "chase":
 				chasing[b.slot] = b
 		_apart(b)
+		# (the ones who chase are a little faster)
+		b.speed_mult = 1.12 if b.it or b.infected else 1.0
 		Bot.replans_left = 1 if plans >= 1.0 else 0
 		var s: Sfx = main.sfx
 		var on := s.enabled
@@ -524,8 +534,7 @@ func _moods(now: float) -> void:
 			if not z:
 				# (it stays turned the way it was spinning last)
 				b.stand(now, 0.05)
-				if not puppets:
-					see(b, now)
+				see(b, now)
 			elif not puppets and (gpu or b.rails()) and (now >= b.t1 or b.lift < 0.01):
 				b.stand(now, maxf(b.stun_until - now, 0.05)) # (not one that's flying: that lands first)
 			b.dizzy = z
@@ -614,6 +623,8 @@ func _sweep(now: float) -> void:
 
 ## It picks a new way then (or as soon as there's time after that).
 func see(b: CrowdBot, t: float) -> void:
+	if puppets or not (b.gpu or b.rails()):
+		return # (the host says where, or it thinks for itself: _work_out)
 	b.see_at = t
 	b.ticket = (b.ticket + 1) & 4095
 	if wheel_at < 0:
@@ -1044,28 +1055,57 @@ func _hop(b: CrowdBot, now: float, run: float) -> void:
 
 # =============================================================== the room
 
-## Hosting: who set off where since the last time (for someone new: all of
-## them, some at a time).
-func send_moves(_now: float) -> void:
+## Hosting: who set off where since the last time.
+func send_moves(now: float) -> void:
 	if list.is_empty():
 		moved.clear()
+		telling.clear()
 		return
 	var who := net.players.size() * 100 + net.watchers.size()
 	if who > heard_by:
-		for b in list:
-			moved[b.slot] = true
+		# someone came in (a friend with build 116 doesn't ask where they are:
+		# the first 200 once more, when their game has made them)
+		again = [now + 0.8, now + 3.0]
 	heard_by = who
-	if moved.is_empty():
-		return
+	if not again.is_empty() and now >= float(again[0]):
+		again.pop_front()
+		for i in range(mini(list.size(), OLD_MOST)):
+			moved[i] = true
+	if not moved.is_empty():
+		var some := []
+		for i: int in moved:
+			some.append(i)
+			if some.size() >= MOVES_A_TIME:
+				break
+		for i in some:
+			moved.erase(i)
+		for pkt in _pack(some):
+			net.send_all(pkt, true)
+	# someone asked where all of them are: some at a time
+	for s: int in telling.keys():
+		var i: int = telling[s]
+		if i >= list.size() or not net.players.has(s):
+			telling.erase(s)
+			continue
+		for pkt in _pack(range(i, mini(i + MOVES_A_TIME, list.size()))):
+			net.send_packet_to(s, pkt)
+		telling[s] = i + MOVES_A_TIME
+
+
+## Hosting: someone's game has made them all now, and wants to know where they
+## are.
+func asked(s: int) -> void:
+	if not telling.has(s):
+		telling[s] = 0
+
+
+## These ones' ways, as packets.
+func _pack(some: Array) -> Array:
 	var old := PackedByteArray([PKT, 0])
 	var new := PackedByteArray([PKT2, 0, 0])
 	var n := 0
 	var m := 0
-	var done := []
-	for i: int in moved:
-		if done.size() >= MOVES_A_TIME:
-			break
-		done.append(i)
+	for i: int in some:
 		if i >= list.size():
 			continue
 		var b := list[i]
@@ -1105,17 +1145,29 @@ func send_moves(_now: float) -> void:
 				new.encode_s16(o + MOVE2_BYTES, roundi(b.from_p.y * 200.0))
 				new.encode_s16(o + MOVE2_BYTES + 2, roundi(b.to_p.y * 200.0))
 			m += 1
-	for i in done:
-		moved.erase(i)
+	var out := []
 	if n > 0:
 		old[1] = n
-		net.send_all(old, true)
-		stats["bytes"] += old.size()
+		out.append(old)
 	if m > 0:
 		new.encode_u16(1, m)
-		net.send_all(new, true)
-		stats["bytes"] += new.size()
+		out.append(new)
+	for pkt: PackedByteArray in out:
+		stats["bytes"] += pkt.size()
 	stats["moves_out"] += n + m
+	return out
+
+
+## In someone else's room: all of them are made, but some haven't been heard of:
+## ask (not too often).
+func _ask(now: float) -> void:
+	if now < ask_at or list.size() != want:
+		return
+	ask_at = now + 2.5
+	for b in list:
+		if b.heard_at < 0.0 and (gpu or b.slot >= THINKERS):
+			net.send_event_host({"t": "xb", "q": 1})
+			return
 
 
 ## In someone else's room: where they set off to.
@@ -1184,6 +1236,8 @@ func room_changed(joined: bool) -> void:
 	gpu = false
 	puppets = joined
 	moved.clear()
+	telling.clear()
+	again.clear()
 	heard_by = 0
 
 

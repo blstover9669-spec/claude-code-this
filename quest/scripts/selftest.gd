@@ -15607,6 +15607,7 @@ func _crowd_check() -> Dictionary:
 	ob.states.erase(0)
 	# (build 117) no limit: 1000, then 4000. It costs about the same per frame,
 	# the work takes turns; and everyone still moves
+	var mem := OS.get_static_memory_usage()
 	for more in ["800", "3000"]:
 		type.call(more)
 		dm.press("a_add")
@@ -15640,12 +15641,20 @@ func _crowd_check() -> Dictionary:
 		res["models_near_mid_tiny_%d" % n] = piles
 		res["%d_all_drawn_few_of_them_big" % n] = piles[0] + piles[1] + piles[2] == n and piles[0] <= 90 and piles[1] <= 480
 	res["four_thousand"] = cr.list.size() == 4000 and m.bots.size() == 4009 and g.ents.size() == 4001 and cr.alive_n == 4000
+	res["kb_for_each"] = snappedf(float(OS.get_static_memory_usage() - mem) / 1024.0 / 3800.0, 0.1)
 	# who's near whom (the map's squares): the same as asking everyone
 	var at := CrowdGround.near_spot(-6.0, 6.0) + Vector3(0, Bot.BOT_R, 0)
 	var got := cr.near(at, 3.0, 9999)
 	var all := cr.list.filter(func(b: CrowdBot) -> bool: return b.where(now).distance_to(at) < 3.0)
 	res["near_me"] = [got.size(), all.size()]
 	res["near_is_right"] = got.size() > 0 and absi(got.size() - all.size()) <= all.size() / 4
+	# a crazy number: they come a few at a time, and 0 stops it
+	type.call("999999999")
+	res["a_long_number_fits"] = dm.bots_text.text == "999999999" and dm.bots_text.pixel_size < 0.0006
+	dm.press("a_add")
+	_crowd_run(0.4)
+	res["a_crazy_number_comes_bit_by_bit"] = cr.want == 1000003999 and cr.list.size() > 4100 and cr.list.size() < 12000
+	res["the_tab_then"] = dm.bots_note.text
 	# 0: all gone
 	type.call("0")
 	dm.press("a_add")
@@ -15799,6 +15808,9 @@ func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 			res[nm + "_goes_round"] = its.size() >= (3 if gpu else 2)
 		"infection", "horror":
 			res[nm] = [spored, secs, g.state]
+			if not gpu:
+				# (the first ones think for themselves, all through the round)
+				res[nm + "_one_brain_each"] = cr.list.slice(0, Crowd.THINKERS).all(func(b: CrowdBot) -> bool: return b.ticket == 0 or b.see_at < now - 20.0)
 			res[nm + "_spreads"] = spored >= (n / 5 if mode == "infection" and gpu else 3) or g.state == "results"
 		"orbs":
 			res[nm] = [score, out]
@@ -15838,7 +15850,7 @@ func _mp17_run(seconds: float, until := Callable()) -> bool:
 			var t: float = m.clock
 			mp17_at[str(u)] = {"g": cr.gpu, "b": cr.list.map(func(b: CrowdBot) -> Array:
 				var p := b.where(t)
-				return [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), (1 if b.it else 0) | (2 if b.infected else 0) | (4 if b.alive else 0)])}
+				return [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), (1 if b.it else 0) | (2 if b.infected else 0) | (4 if b.alive and (b.heard_at >= 0.0 or not b.puppet) else 0)])}
 		return until.is_valid() and until.call())
 
 
@@ -15850,7 +15862,7 @@ func _mp17_save(who: String) -> void:
 
 ## How far apart the same bots are in two games, at the same moments.
 func _mp17_compare(who: String) -> Dictionary:
-	var out := {"gpu": [], "thinking": [], "same_looks": 0, "other_looks": 0, "moments": 0}
+	var out := {"gpu": [], "gpu_600": [], "thinking": [], "same_looks": 0, "other_looks": 0, "moments": 0}
 	var theirs = JSON.parse_string(FileAccess.get_file_as_string(_mp17_path(who)))
 	if typeof(theirs) != TYPE_DICTIONARY:
 		return out
@@ -15867,9 +15879,9 @@ func _mp17_compare(who: String) -> Dictionary:
 				out["same_looks"] += 1
 			else:
 				out["other_looks"] += 1
-			if (int(a[i][3]) & 4) != 0:
-				out["gpu" if mp17_at[u]["g"] else "thinking"].append(Vector3(a[i][0], a[i][1], a[i][2]).distance_to(Vector3(b[i][0], b[i][1], b[i][2])))
-	for k in ["gpu", "thinking"]:
+			if (int(a[i][3]) & 4) != 0 and (int(b[i][3]) & 4) != 0:
+				out[("gpu" if a.size() < 600 else "gpu_600") if mp17_at[u]["g"] else "thinking"].append(Vector3(a[i][0], a[i][1], a[i][2]).distance_to(Vector3(b[i][0], b[i][1], b[i][2])))
+	for k in ["gpu", "gpu_600", "thinking"]:
 		var l: Array = out[k]
 		l.sort()
 		out[k] = [l.size(), snappedf(l[l.size() / 2], 0.01), snappedf(l[int(l.size() * 0.95)], 0.01), snappedf(l[-1], 0.01)] if l.size() > 0 else []
@@ -15910,9 +15922,11 @@ func _mp17_host() -> Dictionary:
 	_mp17_run(4.0)
 	res["it_was"] = cr.list[7].tags
 	g.stop_round(false)
+	# (build 117) no limit: 550 more from the developer
+	res["six_hundred"] = _mp17_run(40.0, func() -> bool: return cr.list.size() == 600)
 	res["gpu_goes_off"] = _mp17_run(40.0, func() -> bool: return not cr.gpu)
 	_mp17_run(8.0)
-	res["still_fifty"] = cr.list.size() == 50
+	res["still_six_hundred"] = cr.list.size() == 600
 	res["all_gone_again"] = _mp17_run(30.0, func() -> bool: return cr.want == 0 and cr.list.is_empty())
 	res["moves_sent"] = cr.stats.duplicate()
 	_mp2_run(5.0)
@@ -15920,6 +15934,7 @@ func _mp17_host() -> Dictionary:
 		var c := _mp17_compare(who)
 		res["with_" + who] = c
 		res["same_places_" + who] = c["gpu"].size() == 4 and c["gpu"][0] > 300 and c["gpu"][1] < 0.3 and c["gpu"][2] < 0.9
+		res["same_places_600_" + who] = c["gpu_600"].size() == 4 and c["gpu_600"][0] > 1200 and c["gpu_600"][1] < 0.3 and c["gpu_600"][2] < 1.0
 		res["same_places_without_gpu_" + who] = c["thinking"].size() == 4 and c["thinking"][1] < 0.9
 		res["same_looks_" + who] = c["same_looks"] > 50 * c["other_looks"]
 	_mp2_run(20.0, func() -> bool: return net.players.size() == 1)
@@ -15973,6 +15988,14 @@ func _mp17_dev() -> Dictionary:
 	res["their_it_is_it_here"] = _mp17_run(14.0, func() -> bool: return cr.list[7].it and (cr.list[7].flags & CrowdLook.F_IT) != 0)
 	res["round_over_here"] = _mp17_run(20.0, func() -> bool: return m.game.state != "play")
 	_mp17_run(1.0)
+	dm.press("bots")
+	for k in ["5", "5", "0"]:
+		dm.press("a_k" + k)
+	dm.press("a_add")
+	res["six_hundred_here_too"] = _mp17_run(10.0, func() -> bool: return cr.list.size() == 600)
+	_mp17_run(3.0)
+	res["heard_of_all_of_them"] = cr.list.filter(func(b: CrowdBot) -> bool: return b.heard_at >= 0.0).size() == 600
+	_mp17_run(5.0)
 	dm.press("gpu")
 	res["off_here_too"] = _mp17_run(6.0, func() -> bool: return not cr.gpu)
 	_mp17_run(10.0)
@@ -16008,12 +16031,16 @@ func _mp17_late() -> Dictionary:
 	if not res["joined"]:
 		return res
 	res["has_them_all"] = _mp17_run(12.0, func() -> bool: return cr.list.size() == 50 and cr.gpu)
+	var t0: float = m.clock
+	res["knows_where_all_are"] = _mp17_run(6.0, func() -> bool: return cr.list.all(func(b: CrowdBot) -> bool: return b.heard_at >= 0.0))
+	res["secs_until_then"] = snappedf(m.clock - t0, 0.01)
 	res["no_tab_here"] = not m.devmenu.allowed() and (not m.devmenu.by_id.has("tab4") or not m.devmenu._shown(m.devmenu.by_id["tab4"]))
 	# not the developer: nothing happens
 	net.send_event_host({"t": "xb", "n": 77})
 	_mp17_run(5.0)
 	res["nothing_happened"] = cr.want == 50
 	_mp17_run(40.0, func() -> bool: return m.game.state == "play")
+	res["six_hundred_here_too"] = _mp17_run(60.0, func() -> bool: return cr.list.size() == 600)
 	res["off_here_too"] = _mp17_run(45.0, func() -> bool: return not cr.gpu)
 	res["gone_here_too"] = _mp17_run(30.0, func() -> bool: return cr.list.is_empty())
 	_mp17_save("late")

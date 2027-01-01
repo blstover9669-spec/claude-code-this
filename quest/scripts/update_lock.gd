@@ -13,7 +13,7 @@ extends Node3D
 ## the internet said this time (never an old saved copy).
 
 ## this copy's build: export_presets.cfg's version/code (the self-test checks they match)
-const BUILD := 116
+const BUILD := 117
 ## (P2) what it's called: export_presets.cfg's version/name
 const VERSION := "P2-V1.0"
 ## where the newest APK is, if the file doesn't say (only these places are opened)

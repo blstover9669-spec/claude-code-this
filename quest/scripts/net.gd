@@ -1225,6 +1225,15 @@ func send_voice(b: PackedByteArray) -> void:
 
 
 ## A raw packet to everyone in your room (hosting), reliable or not.
+## (build 117) ...or to one of them.
+func send_packet_to(s: int, pkt: PackedByteArray) -> void:
+	if enet == null or mode != HOSTING or test_mute or s == 0 or not players.has(s):
+		return
+	enet.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	enet.set_target_peer(int(players[s]["peer"]))
+	enet.put_packet(pkt)
+
+
 func send_all(pkt: PackedByteArray, reliable: bool) -> void:
 	if enet == null or mode != HOSTING or test_mute:
 		return
@@ -1360,7 +1369,9 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 			"xb":
 				# (build 116) the Admin tab's bots: only for the developer (their
 				# ID was checked when they came in)
-				if s > 0 and players.has(s) and bool(players[s].get("owner", false)) and Roles.is_main_owner_id(str(players[s].get("pid", ""))) and main.crowd:
+				if s > 0 and players.has(s) and ev.has("q") and main.crowd:
+					main.crowd.asked(s) # (build 117: anyone may ask where they all are)
+				elif s > 0 and players.has(s) and bool(players[s].get("owner", false)) and Roles.is_main_owner_id(str(players[s].get("pid", ""))) and main.crowd:
 					main.crowd.host_event(ev)
 			"ob":
 				# (V2.8.0) the developer (V2.9.0: or a DEVELOPER) changed one of

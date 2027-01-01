@@ -2366,6 +2366,8 @@ func _setup_shot() -> void:
 			if "--gpu" in OS.get_cmdline_user_args():
 				crowd.set_gpu(true)
 			crowd.add(cn)
+			while crowd.list.size() < crowd.want:
+				_fast_forward(0.05)
 			_fast_forward(1.0)
 			if cmode != "":
 				game.mode_idx = Game.mode_index(cmode)
@@ -2417,9 +2419,17 @@ func _setup_shot() -> void:
 					crowd.process_mode = Node.PROCESS_MODE_DISABLED
 					var held := clock
 					var said := []
+					# (--far=0..2: all of them with that model)
+					var far := -1
+					for a in OS.get_cmdline_user_args():
+						if a.begins_with("--far="):
+							far = int(a.substr(6))
 					for b in crowd.list:
+						if far >= 0:
+							crowd.look.put(b, far)
 						var q := camera.unproject_position(b.where(held))
-						said.append([b.pname, snappedf(q.x, 0.1), snappedf(q.y, 0.1), b.color.to_html(false), b.active and b.alive])
+						said.append([b.pname, snappedf(q.x, 0.1), snappedf(q.y, 0.1), b.color.to_html(false), b.active and b.alive,
+							"%d way %d lift %.2f on it %.2f of %.2f s, from %s to %s" % [b.slot, b.way, b.lift, held - b.t0, b.t1 - b.t0, b.from_p, b.to_p]])
 					print("WHERE " + JSON.stringify(said))
 					var still := crowd
 					crowd = Crowd.new()
@@ -3332,9 +3342,14 @@ func _setup_shot() -> void:
 						# (build 116) the Admin tab: 50 typed, and added
 						Roles.test_owner_id = identity.id
 						devmenu.press("tab4")
+						# (--type=1000: another number)
+						var t := "50"
+						for a in OS.get_cmdline_user_args():
+							if a.begins_with("--type="):
+								t = a.substr(7)
 						devmenu.press("bots")
-						devmenu.press("a_k5")
-						devmenu.press("a_k0")
+						for c in t:
+							devmenu.press("a_k" + c)
 						if shot_view == "devmenu_admin":
 							devmenu.press("gpu")
 							devmenu.press("a_add")

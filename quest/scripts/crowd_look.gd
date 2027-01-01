@@ -94,7 +94,7 @@ struct Fuzz {
 };
 
 // where a bot is now, out of its 12 numbers
-Fuzz fuzz(highp mat4 m, int fl, highp float id) {
+Fuzz fuzz(highp mat4 m, int fl, highp float id, highp vec3 eye) {
 	highp vec3 a = m[0].xyz;
 	highp vec3 b = m[1].xyz;
 	highp float t0 = m[2].x;
@@ -156,6 +156,11 @@ Fuzz fuzz(highp mat4 m, int fl, highp float id) {
 		}
 	}
 	if ((fl & 32) != 0) f.face = f0 + (now - t0) * 9.0;
+	// never through your head: round it (you'd see it from the inside)
+	highp vec2 off = f.at.xz - eye.xz;
+	highp float near = length(off);
+	float level = 1.0 - smoothstep(0.7, 1.1, abs(f.at.y - eye.y));
+	f.at.xz += off / max(near, 0.01) * max(0.75 - near, 0.0) * level;
 	return f;
 }
 """
@@ -193,7 +198,7 @@ void vertex() {
 	int fl = int(MODEL_MATRIX[3].y + 0.5);
 	highp float id = INSTANCE_CUSTOM.a;
 	int part = int(UV.x + 0.5);
-	Fuzz f = fuzz(MODEL_MATRIX, fl, id);
+	Fuzz f = fuzz(MODEL_MATRIX, fl, id, INV_VIEW_MATRIX[3].xyz);
 	bool it = (fl & 4) != 0;
 	bool spores = (fl & 8) != 0;
 	bool ghost = (fl & 16) != 0;
@@ -299,7 +304,7 @@ const SHADOW_SHADER := "shader_type spatial;\nrender_mode skip_vertex_transform,
 varying vec2 at;
 void vertex() {
 	int fl = int(MODEL_MATRIX[3].y + 0.5);
-	Fuzz f = fuzz(MODEL_MATRIX, fl, INSTANCE_CUSTOM.a);
+	Fuzz f = fuzz(MODEL_MATRIX, fl, INSTANCE_CUSTOM.a, INV_VIEW_MATRIX[3].xyz);
 	at = VERTEX.xz / 0.42;
 	highp float y = f.under + 0.012;
 	if ((fl & 1) == 0 || f.under < -50.0) {
@@ -327,7 +332,7 @@ varying float fade;
 void vertex() {
 	int fl = int(MODEL_MATRIX[3].y + 0.5);
 	highp float id = INSTANCE_CUSTOM.a;
-	Fuzz f = fuzz(MODEL_MATRIX, fl, id);
+	Fuzz f = fuzz(MODEL_MATRIX, fl, id, INV_VIEW_MATRIX[3].xyz);
 	highp vec3 c = (VIEW_MATRIX * vec4(f.at + vec3(0.0, 0.82, 0.0), 1.0)).xyz;
 	float off = length(c);
 	fade = clamp((names_far - off) * 0.25, 0.0, 1.0);
