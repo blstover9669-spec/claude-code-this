@@ -376,6 +376,14 @@ func refresh() -> void:
 ## At start (once your ID is ready): your saved pass, ban and custom roles.
 ## The OWNER badge belongs to the owner's ID only now (it was free in
 ## V1.0.2), and the owner's ID always has it.
+## (build 119) the saved role and ban, to see if another device changed them
+func load_key() -> String:
+	var out := ""
+	for k in ["pass", "beta", "gus", "ban", "customs"]:
+		out += str(main.profile.get_value("roles", k, "")) + "|"
+	return out
+
+
 func load_saved() -> void:
 	if not identity.ready:
 		return

@@ -35,6 +35,8 @@ var profile_path := "user://profile.cfg"
 var nonsaver := false
 var has_saved_name := false
 var pending_first_room := false
+## (build 119) the PC game's closing
+var closing := false
 ## the mirror next to the scoreboard (a matching one hangs in the wardrobe)
 const WOOD := Color("#7a4a2c")
 var spawn_mirror: Mirror
@@ -156,6 +158,8 @@ var online: OnlineSave
 var services: Services
 var fatal: FatalScreen
 var announcement: Announcement
+## (build 119) the Quest's account on a PC
+var pclogin: PcLogin
 ## the tutorial (the first time the game opens, once)
 var tutorial: Tutorial
 ## everything black for a while (the scare), on top of the quick blink
@@ -165,7 +169,7 @@ const DESK_KEYS := "WASD move · mouse look · Space jump · Shift sprint · hol
 
 
 func _ready() -> void:
-	args = OS.get_cmdline_user_args()
+	args = Args.all()
 	web = OS.has_feature("web")
 	# (the SteamVR copy is a computer version too, but with VR on)
 	steamvr = OS.has_feature("steamvr") or "--steamvr" in args
@@ -223,6 +227,9 @@ func _ready() -> void:
 	if start_title and not (_is_shot() and "--view=loading" in args):
 		await start_title.finish()
 	loaded = true
+	if pc and not "--selftest" in args and not _is_shot():
+		# (build 119) closing the window: what you've got goes up first
+		get_tree().auto_accept_quit = false
 	if loading:
 		loading_fade = 0.0
 	if real_mode and real != null and real_gate != null and not _is_shot():
@@ -337,7 +344,7 @@ func _make_web_ui(pc_card := false) -> void:
 	box.add_child(web_note)
 	if pc_card:
 		var quit := _web_button("QUIT", Color("#ff8787"))
-		quit.pressed.connect(func() -> void: get_tree().quit())
+		quit.pressed.connect(close_game)
 		box.add_child(quit)
 	else:
 		var back := _web_button("Back to Mode 1: Old", Color("#74c0fc"))
@@ -478,8 +485,9 @@ static func _key2(a: Key, b: Key) -> bool:
 func _desk_input() -> void:
 	if desk_test:
 		return
-	if (flat_giver and flat_giver.visible) or tutorial.typing():
-		# the role giver's window (or the tutorial's NAME wall): you stand still, keys type in it
+	if (flat_giver and flat_giver.visible) or tutorial.typing() or pclogin.open:
+		# the role giver's window (or the tutorial's NAME wall, or the code of
+		# the PC login): you stand still, keys type in it
 		for k in ["fwd", "strafe"]:
 			desk[k] = 0.0
 		for k in ["jump", "sprint", "reach"]:
@@ -494,7 +502,9 @@ func _desk_input() -> void:
 		if devmenu:
 			devmenu.fake = _devmenu_keys(false, false, false)
 		desk["down"] = false
-		if tutorial.typing():
+		if pclogin.open:
+			desk["reach"] = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		elif tutorial.typing():
 			# (the NAME wall: the letters type, the arrow keys still walk, a click still pokes)
 			desk["fwd"] = (1.0 if Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0)
 			desk["strafe"] = (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
@@ -560,6 +570,8 @@ func open_menus() -> Array:
 	var out := []
 	if settings and settings.open and settings.panel:
 		out.append([settings.panel, -1, 0.45])
+	if pclogin and pclogin.open and pclogin.panel:
+		out.append([pclogin.panel, -1, 0.5])
 	if devmenu and devmenu.open and devmenu.panel:
 		out.append([devmenu.panel, -1, 0.62])
 	if rolegiver and rolegiver.open and rolegiver.panel and not rolegiver.flat:
@@ -596,6 +608,38 @@ func _notification(what: int) -> void:
 			identity.fetch_time(self)
 	elif (what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED) and online != null:
 		online.hurry()
+	if (what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN) and online != null:
+		online.peek()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and pc and loaded and not closing:
+		close_game()
+
+
+## (build 119) The PC game's being closed: what you've got goes up first, so
+## it's on your Quest too (a few seconds at most).
+func close_game() -> void:
+	closing = true
+	await online.last(4.0)
+	get_tree().quit()
+
+
+## (build 119) What your other device did meanwhile (OnlineSave.share): the
+## game goes on with it.
+func take_shared(all: ConfigFile) -> void:
+	var role_was := str(roles.load_key()) if roles and roles.loaded else ""
+	profile.clear()
+	for s in all.get_sections():
+		for k in all.get_section_keys(s):
+			profile.set_value(s, k, all.get_value(s, k))
+	profile.save(profile_path)
+	player.pname = str(profile.get_value("player", "name", player.pname))
+	_load_shop()
+	player.set_color(int(profile.get_value("player", "color", player.color_idx)))
+	if roles and roles.loaded and str(roles.load_key()) != role_was:
+		roles.load_saved()
+	if net:
+		net.profile_changed()
+	ui.labels_dirty = true
+	ui.dirty = true
 
 
 func _input(event: InputEvent) -> void:
@@ -606,10 +650,16 @@ func _input(event: InputEvent) -> void:
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
+	if ke != null and ke.pressed and pclogin != null and pclogin.open and not ke.ctrl_pressed and not ke.alt_pressed:
+		# (build 119) the code of the PC login, in VR too
+		pclogin.key(ke)
+		return
 	if mode != "desktop" or desk_test:
 		return
-	if key_down and ke.keycode == KEY_F1 and ke.shift_pressed and owner_exe:
+	if key_down and ke.keycode == KEY_F1 and ke.shift_pressed and (owner_exe or Args.is_public()):
 		# the owner's private .exe: Shift+F1 opens the role giver (and closes it)
+		# (build 119: in the PC game for everyone too; only an owner's account
+		# can open it)
 		if rolegiver.open:
 			rolegiver.set_open(false)
 		elif roles.can_give():
@@ -1091,7 +1141,7 @@ func _build() -> void:
 	# its own ModeratorMenu for everyone instead)
 	modmenu = ModMenu.new()
 	add_child(modmenu)
-	if OS.has_feature("mod") or "--mod" in OS.get_cmdline_user_args():
+	if OS.has_feature("mod") or "--mod" in args:
 		modmenu.setup(player, level.phys, sfx, ui, fonts)
 	else:
 		modmenu.setup(player, level.phys, sfx, ui, fonts, self)
@@ -1220,6 +1270,9 @@ func _build() -> void:
 	announcement = Announcement.new()
 	add_child(announcement)
 	announcement.setup(self)
+	pclogin = PcLogin.new()
+	add_child(pclogin)
+	pclogin.setup(self)
 	settings = Settings.new()
 	add_child(settings)
 	settings.setup(self)
@@ -1423,7 +1476,8 @@ func _tos_agreed() -> void:
 ## (P2) The rules and the tutorial wait for the FATAL_ERR_SCREEN and for OK on
 ## the announcement.
 func _may_begin() -> bool:
-	return under_construction.allows_play() and not fatal.inside and not announcement.open and not announcement.waiting()
+	return under_construction.allows_play() and not fatal.inside and not announcement.open and not announcement.waiting() \
+		and not pclogin.open and not pclogin.waiting()
 
 
 ## (P2) Out of the FATAL_ERR_SCREEN: like at a normal start.
@@ -1738,6 +1792,7 @@ func step(dt: float, now: float) -> void:
 			update_lock.update(dt, now)
 		fatal.update(dt, now)
 		announcement.update(dt, now)
+		pclogin.update(dt, now)
 		settings.update(dt, now)
 		if real_gate:
 			real_gate.update(dt, now)

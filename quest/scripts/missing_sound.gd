@@ -9,7 +9,7 @@ static var pretend: Array = []
 ## The copy with no sounds at all (export feature "nosounds"): none of the files
 ## are in it, and the few sounds made in code are kept quiet too. Only people
 ## talking are heard.
-static var none: bool = OS.has_feature("nosounds") or "--nosounds" in OS.get_cmdline_user_args()
+static var none: bool = OS.has_feature("nosounds") or "--nosounds" in Args.all()
 ## which ones were missing
 static var gone := {}
 

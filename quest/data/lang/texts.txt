@@ -3475,3 +3475,169 @@ Old saves, old roles and old bans
 Partidas, roles y bans viejos
 Старые сохранения, роли и баны
 ふるい セーブ、ロール、バン
+
+# ------------------------------------ (build 119) your Quest account on a PC
+PC LOGIN
+ENTRAR EN PC
+ВХОД НА ПК
+PCで ログイン
+
+LOG IN
+ENTRAR
+ВОЙТИ
+ログイン
+
+LOG OUT
+SALIR
+ВЫЙТИ
+ログアウト
+
+GET A CODE
+DAME UN CÓDIGO
+ПОЛУЧИТЬ КОД
+コードを もらう
+
+NEW CODE
+CÓDIGO NUEVO
+НОВЫЙ КОД
+あたらしい コード
+
+SURE?
+¿SEGURO?
+ТОЧНО?
+ほんとうに?
+
+NOT NOW
+AHORA NO
+НЕ СЕЙЧАС
+あとで
+
+PLAY ON YOUR PC TOO
+JUEGA TAMBIÉN EN TU PC
+ИГРАЙ И НА КОМПЬЮТЕРЕ
+PCでも あそぼう
+
+The same name, Shrooms, hats and role there.
+Con el mismo nombre, Shrooms, gorros y rol.
+То же имя, грибы, шапки и роль.
+なまえも キノコも ぼうしも おなじ。
+
+Type this in the PC game:
+Escribe esto en el juego de PC:
+Введи это в игре на ПК:
+PCの ゲームに これを いれてね:
+
+It works once. Minutes left: {d}
+Sirve una vez. Minutos: {1}
+Работает один раз. Минут: {1}
+1かいだけ つかえる。のこり {1}ふん
+
+NEVER give this code to anyone!
+¡NUNCA le des este código a nadie!
+НИКОМУ не давай этот код!
+このコードを だれにも おしえないで!
+
+Whoever has it has your account.
+Quien lo tenga, tiene tu cuenta.
+У кого он есть, у того твой аккаунт.
+しっている ひとは きみに なれて しまう。
+
+YOUR QUEST ACCOUNT
+TU CUENTA DE QUEST
+ТВОЙ АККАУНТ С QUEST
+Questの アカウント
+
+You're logged in on this PC.
+Has entrado en este PC.
+Ты вошёл на этом ПК.
+このPCで ログインちゅう。
+
+You play on a Quest? Log in, and you have
+¿Juegas en un Quest? Entra y aquí tendrás
+Играешь на Quest? Войди, и здесь будут
+Questで あそんでる? ログイン すると
+
+the same name, Shrooms, hats and role here.
+el mismo nombre, Shrooms, gorros y rol.
+то же имя, грибы, шапки и роль.
+なまえも キノコも ぼうしも おなじに なるよ。
+
+DO YOU PLAY ON A QUEST?
+¿JUEGAS EN UN QUEST?
+ТЫ ИГРАЕШЬ НА QUEST?
+Questで あそんでる?
+
+Then play here with the same account!
+¡Pues juega aquí con la misma cuenta!
+Тогда играй тут с тем же аккаунтом!
+おなじ アカウントで あそべるよ!
+
+On your Quest, open the game and press the menu button:
+En tu Quest, abre el juego y pulsa el botón de menú:
+На Quest открой игру и нажми кнопку меню:
+Questで ゲームを ひらいて メニューボタンを おしてね:
+
+PC LOGIN, then GET A CODE. Type it in here.
+ENTRAR EN PC y DAME UN CÓDIGO. Escríbelo aquí.
+ВХОД НА ПК, потом ПОЛУЧИТЬ КОД. Введи его сюда.
+PCで ログイン、コードを もらう。ここに いれてね。
+
+DELETE
+BORRAR
+СТЕРЕТЬ
+けす
+
+Making a code...
+Haciendo un código...
+Делаю код...
+コードを つくっています...
+
+Your PC is logged in!
+¡Tu PC ya ha entrado!
+Твой ПК вошёл!
+PCで ログイン できたよ!
+
+That code is over: get a new one.
+Ese código ya no sirve: pide otro.
+Время кода вышло: возьми новый.
+そのコードは もう つかえない。あたらしいのを もらってね。
+
+No internet. Try again.
+No hay internet. Inténtalo otra vez.
+Нет интернета. Попробуй ещё раз.
+インターネットが ないよ。もういちど ためしてね。
+
+One moment...
+Un momento...
+Секунду...
+ちょっと まってね...
+
+That code doesn't work. Get a new one on your Quest.
+Ese código no sirve. Pide otro en tu Quest.
+Этот код не работает. Возьми новый на Quest.
+そのコードは つかえない。Questで あたらしいのを もらってね。
+
+That code is too old. Get a new one on your Quest.
+Ese código es muy viejo. Pide otro en tu Quest.
+Этот код устарел. Возьми новый на Quest.
+そのコードは ふるいよ。Questで あたらしいのを もらってね。
+
+This account is banned.
+Esta cuenta está bloqueada.
+Этот аккаунт забанен.
+このアカウントは つかえません。
+
+That didn't work. Get a new code on your Quest.
+No funcionó. Pide otro código en tu Quest.
+Не получилось. Возьми новый код на Quest.
+うまく いかなかった。Questで あたらしい コードを もらってね。
+
+You're in! The game opens again...
+¡Ya estás! El juego se abre otra vez...
+Готово! Игра откроется снова...
+ログイン できたよ! ゲームが もういちど ひらくよ...
+
+Logged out! The game opens again...
+¡Has salido! El juego se abre otra vez...
+Ты вышел! Игра откроется снова...
+ログアウト したよ! ゲームが もういちど ひらくよ...

@@ -37,7 +37,8 @@ func setup(p_main) -> void:
 func waiting() -> bool:
 	if force:
 		return true
-	return not main.nonsaver and not main.web and not bool(main.profile.get_value("p2", KEY, false))
+	# (build 119: the PC game for everyone never had the save it's about)
+	return not main.nonsaver and not main.web and not Args.is_public() and not bool(main.profile.get_value("p2", KEY, false))
 
 
 func update(dt: float, now: float) -> void:

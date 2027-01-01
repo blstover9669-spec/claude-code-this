@@ -153,7 +153,7 @@ func _load_map(from: float, share: float) -> void:
 func _grow_grass() -> void:
 	grass = RealGrass.new()
 	add_child(grass)
-	if not "--nograss" in OS.get_cmdline_user_args():
+	if not "--nograss" in Args.all():
 		await grass.build(small, snowy)
 	print("REAL grass: ", grass.count)
 
@@ -193,7 +193,7 @@ func _lamp(at: Vector3, color: Color, reach: float) -> OmniLight3D:
 
 ## (test pictures) --noshadow, --nossao, --time= (seconds since sunrise)
 func _test_args() -> void:
-	for a in OS.get_cmdline_user_args():
+	for a in Args.all():
 		if a == "--noshadow":
 			sky.sun.shadow_enabled = false
 		elif a == "--nossao":
@@ -230,7 +230,7 @@ func _hear(path: String, seconds: float, what: String) -> void:
 	while not main.loaded:
 		await get_tree().process_frame
 	await get_tree().create_timer(1.0).timeout
-	for a in OS.get_cmdline_user_args():
+	for a in Args.all():
 		if a.begins_with("--windy="):
 			wind_now.strength = float(a.substr(8))
 			wind_now._want = wind_now.strength
@@ -336,7 +336,7 @@ func _elsewhere() -> bool:
 ## Everything drawn once from all around, still behind the loading screen (so
 ## nothing stutters the first time you look at it).
 func warm_up() -> void:
-	if "--nowarm" in OS.get_cmdline_user_args():
+	if "--nowarm" in Args.all():
 		return
 	doing = "getting ready"
 	var vp := SubViewport.new()
@@ -414,7 +414,7 @@ func tour(path: String) -> void:
 	while not main.loaded:
 		await get_tree().process_frame
 	main.mode = "freecam"
-	if "--nobots" in OS.get_cmdline_user_args():
+	if "--nobots" in Args.all():
 		for b in main.bots:
 			b.visible = false
 			b.position.y = -500.0

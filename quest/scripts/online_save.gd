@@ -11,6 +11,13 @@ extends Node
 ## the headset's own number, which never leaves it (PlayFab only gets a code
 ## made from it). A headset's number stays the same for as long as the game's
 ## signed with the same key (tools/signing_cert.txt).
+## (build 119) One save for two: whoever logs in on a PC with the account from
+## their Quest (PcLogin) has the same ID there, and both games share what you
+## have: name, Shrooms, hats, badges, role, bans, presents. That part is on
+## PlayFab a second time ("both"), locked with the account's own stamp: each of
+## your devices can open it, nobody else. Before something goes up, what the
+## other one did meanwhile comes in first (merge: nothing gets lost). Volume,
+## language and the STEAMVR settings stay on each device.
 
 const SALT := "shroom scramble online save 1|"
 const NOTES := "user://online.cfg"
@@ -23,6 +30,13 @@ const RETRY := 60.0
 ## PlayFab takes 10,000 letters in one piece, so a save goes up in pieces
 const PIECE := 9000
 const MOST := 6
+## (build 119) what both devices had the last time they met, what stays on each
+## device, and how often to look what the other one did
+const BOTH := "user://both.cfg"
+const OWN := ["settings", "steamvr", "dev", "playfab"]
+const PEEK := 300.0
+## who played on this PC before somebody logged in
+const KEPT := "user://before_login/"
 
 var main
 var pf: PlayFab
@@ -54,6 +68,21 @@ var fresh := false
 var why_not := ""
 ## how often the save has gone up from here
 var rev := 0
+## (build 119) does another device have this account too? guest: this one's
+## logged in with another one's account (the save that comes back on that
+## headset isn't this one's to touch)
+var both := false
+var guest := false
+var was := ConfigFile.new()
+var both_rev := 0
+var both_sum := ""
+var both_look := 0.0
+var both_sec := ""
+## what PlayFab said at the start, and whether an old login code's still there
+var there := {}
+var code_left := false
+## logged in or out just now: nothing more from this start (the game opens again)
+var closed := false
 ## for the self-test: another headset, and running in it at all
 static var test_headset := ""
 var test_run := false
@@ -66,7 +95,7 @@ func setup(p_main, p_mine := true) -> void:
 
 
 func off() -> bool:
-	return not mine or main.nonsaver or main.web or (("--selftest" in main.args or main._is_shot()) and not test_run) or secret() == ""
+	return closed or not mine or main.nonsaver or main.web or (("--selftest" in main.args or main._is_shot()) and not test_run) or secret() == ""
 
 
 # ================================================================ the lock
@@ -162,23 +191,40 @@ static func open_save(b64: String, sec: String) -> Dictionary:
 	return d
 
 
-static func _pieces(user_data: Dictionary) -> String:
-	var info = JSON.parse_string(str(PlayFab._dict(user_data.get("save")).get("Value", "")))
+static func _pieces(user_data: Dictionary, what := "save") -> String:
+	var info = JSON.parse_string(str(PlayFab._dict(user_data.get(what)).get("Value", "")))
 	if typeof(info) != TYPE_DICTIONARY:
 		return ""
 	var out := ""
 	for i in range(clampi(int(info.get("n", 0)), 0, MOST)):
-		out += str(PlayFab._dict(user_data.get("save%d" % i)).get("Value", ""))
+		out += str(PlayFab._dict(user_data.get("%s%d" % [what, i])).get("Value", ""))
+	return out
+
+
+static func _keys(what: String) -> Array:
+	var out := [what]
+	for i in range(MOST):
+		out.append("%s%d" % [what, i])
 	return out
 
 
 ## Does PlayFab know this headset? -> {net, code, json}
+## (build 119: logged in here with another device's account, it's that one's)
 func _ask() -> Dictionary:
-	var keys := ["save"]
-	for i in range(MOST):
-		keys.append("save%d" % i)
+	var info := {"GetUserData": true, "UserDataKeys": _keys("save") + _keys("both") + ["login"]}
+	if guest:
+		return await pf._call("Client/LoginWithCustomID", {"TitleId": PlayFab.TITLE, "CustomId": _account(),
+			"CreateAccount": false, "InfoRequestParameters": info})
 	return await pf._call("Client/LoginWithAndroidDeviceID", {"TitleId": PlayFab.TITLE, "AndroidDeviceId": box(secret()),
-		"CreateAccount": false, "InfoRequestParameters": {"GetUserData": true, "UserDataKeys": keys}})
+		"CreateAccount": false, "InfoRequestParameters": info})
+
+
+## Whose stamp is here (PlayFab's name for the account; "" = nobody's yet).
+func _account() -> String:
+	var k := CryptoKey.new()
+	if not FileAccess.file_exists(main.identity.key_path) or k.load(main.identity.key_path, false) != OK:
+		return ""
+	return Identity.raw_id(k.save_to_string(true))
 
 
 ## Its answer: the locked save, "" (there's none), or null (no answer yet).
@@ -190,6 +236,8 @@ func _answer(r: Dictionary):
 		var ud := PlayFab._dict(PlayFab._dict(PlayFab._dict(j.get("data")).get("InfoResultPayload")).get("UserData"))
 		var info = JSON.parse_string(str(PlayFab._dict(ud.get("save")).get("Value", "")))
 		got_rev = int(info.get("rev", 0)) if typeof(info) == TYPE_DICTIONARY else 0
+		there = ud
+		code_left = ud.has("login")
 		return _pieces(ud)
 	match str(j.get("error", "")):
 		"AccountNotFound":
@@ -210,6 +258,10 @@ func begin() -> void:
 	why_not = ""
 	restored = ""
 	started = Time.get_ticks_msec()
+	there = {}
+	code_left = false
+	both_sec = ""
+	both_look = 0.0
 	if off():
 		done = true
 		return
@@ -218,6 +270,12 @@ func begin() -> void:
 	asked = bool(notes.get_value("save", "asked", false))
 	sent = str(notes.get_value("save", "sent", ""))
 	rev = int(notes.get_value("save", "rev", 0))
+	both = bool(notes.get_value("both", "on", false))
+	guest = bool(notes.get_value("both", "guest", false)) and _account() != ""
+	both_rev = int(notes.get_value("both", "rev", 0))
+	was = ConfigFile.new()
+	was.load(BOTH)
+	both_sum = was.encode_to_text().md5_text()
 	if FileAccess.file_exists(BACK):
 		_put_back(open_save(FileAccess.get_file_as_string(BACK), secret()), true)
 		DirAccess.remove_absolute(BACK)
@@ -254,18 +312,43 @@ func take() -> bool:
 	if off() or got == null:
 		return false
 	_know()
-	if got == "" or not (fresh or got_rev > rev):
+	var did := false
+	if not guest and got != "" and (fresh or got_rev > rev):
+		var d := open_save(got, secret())
+		if not d.is_empty():
+			main.identity.drop()
+			if not _put_back(d):
+				return false
+			rev = got_rev
+			sent = ""
+			_keep_notes()
+			fresh = false
+			did = true
+	return _take_both() or did
+
+
+## (build 119) At the start, before the game reads your save: what your other
+## device did since this one was on.
+func _take_both() -> bool:
+	if not there.has("both"):
 		return false
-	var d := open_save(got, secret())
+	var k := CryptoKey.new()
+	if not FileAccess.file_exists(main.identity.key_path) or k.load(main.identity.key_path, false) != OK:
+		return false
+	var d := open_both(there, both_secret(k))
 	if d.is_empty():
 		return false
-	main.identity.drop()
-	if not _put_back(d):
+	both = true
+	both_look = PEEK
+	if int(d["rev"]) <= both_rev:
+		_keep_notes()
 		return false
-	rev = got_rev
-	sent = ""
-	_keep_notes()
-	fresh = false
+	var here := ConfigFile.new()
+	here.load(main.profile_path)
+	if merge(was, here, d["save"]).save(main.profile_path) != OK:
+		return false
+	_met(d["save"], int(d["rev"]))
+	print("Your other device's save came in")
 	return true
 
 
@@ -291,7 +374,12 @@ func _keep_notes() -> void:
 	notes.set_value("save", "asked", asked)
 	notes.set_value("save", "sent", sent)
 	notes.set_value("save", "rev", rev)
-	notes.save(NOTES)
+	if both or guest:
+		notes.set_value("both", "on", both)
+		notes.set_value("both", "guest", guest)
+		notes.set_value("both", "rev", both_rev)
+	if not closed:
+		notes.save(NOTES)
 
 
 ## The save's files, before the game reads them. add: you played here as
@@ -332,14 +420,31 @@ func update(now: float) -> void:
 	if pf == null or pf.state != "in" or pf.busy or hold or now < look_at or off():
 		return
 	look_at = now + LOOK
-	if not asked:
+	if not asked and not guest:
 		_ask_again()
 		return
 	if now < sent_at + EVERY:
 		return
-	var text := collect()
+	if both and main.has_saved_name and (now >= both_look or not shared()):
+		_both_then_own()
+		return
+	_own()
+
+
+func _own() -> void:
+	var text := "" if guest else collect()
 	if text != "" and (text.md5_text() != sent or pf.headset_known != box(secret())):
 		_send(text)
+
+
+func _both_then_own() -> void:
+	sent_at = clock
+	pf.busy = true
+	var fine: bool = await share()
+	pf.busy = false
+	if fine:
+		problem = ""
+		_own()
 
 
 ## The headset's coming off, or the game's closing: what's new goes up now.
@@ -347,6 +452,31 @@ func hurry() -> void:
 	if problem == "":
 		look_at = 0.0
 		sent_at = -INF
+
+
+## (build 119) Back in this game: what did the other device do meanwhile?
+func peek() -> void:
+	if both and clock > both_look - PEEK + 30.0:
+		both_look = 0.0
+		hurry()
+
+
+## (build 119) The game's being closed: what isn't up yet goes up, but it
+## doesn't keep you waiting for long.
+func last(secs: float) -> void:
+	if off() or pf == null or pf.state != "in" or problem != "":
+		return
+	var till := Time.get_ticks_msec() + int(secs * 1000.0)
+	if both and not shared():
+		while pf.busy and Time.get_ticks_msec() < till:
+			await get_tree().process_frame
+		if pf.busy:
+			return
+		_both_then_own()
+	elif not guest and not pf.busy:
+		_own()
+	while pf.busy and Time.get_ticks_msec() < till:
+		await get_tree().process_frame
 
 
 ## (there was no internet at the very first start)
@@ -367,6 +497,8 @@ func _ask_again() -> void:
 			hold = true
 			rev = got_rev
 			main.ui.toast("Found your old save! Close the game and open it again to get it back.", Color("#ffd43b"), true, 8.0)
+	if there.has("both") and not hold:
+		both = true
 	_know()
 	_keep_notes()
 
@@ -421,10 +553,225 @@ func _fine(r: Dictionary) -> bool:
 	return true
 
 
+# ================================================ (build 119) one save for two
+
+## The key for what your devices share: made with the account's own stamp.
+static func both_secret(k: CryptoKey) -> String:
+	return Crypto.new().sign(HashingContext.HASH_SHA256, "shroom scramble both 1".sha256_buffer(), k).hex_encode().sha256_text()
+
+
+static func _stays(section: String, key: String) -> bool:
+	return section in OWN or (section == "roles" and key == "time_offset")
+
+
+## The part of a save your devices share (always in the same order).
+static func shared_of(cf: ConfigFile) -> ConfigFile:
+	var out := ConfigFile.new()
+	var names := Array(cf.get_sections())
+	names.sort()
+	for s in names:
+		var keys := Array(cf.get_section_keys(s))
+		keys.sort()
+		for k in keys:
+			if not _stays(s, k):
+				out.set_value(s, k, cf.get_value(s, k))
+	return out
+
+
+## Is what's here the same as what both have?
+func shared() -> bool:
+	return shared_of(main.profile).encode_to_text().md5_text() == both_sum
+
+
+## What's on PlayFab for both, opened: {"rev", "save"}, or {} (there's none, or
+## somebody's been at it).
+static func open_both(user_data: Dictionary, sec: String) -> Dictionary:
+	var d = JSON.parse_string(unlock(_pieces(user_data, "both"), sec))
+	if typeof(d) != TYPE_DICTIONARY or int(d.get("v", 0)) != 1:
+		return {}
+	var cf := ConfigFile.new()
+	if cf.parse(str(d.get("save", ""))) != OK or str(cf.get_value("player", "name", "")) == "":
+		return {}
+	return {"rev": int(d.get("rev", 0)), "save": cf}
+
+
+static func _val(cf: ConfigFile, s: String, k: String):
+	return cf.get_value(s, k) if cf.has_section_key(s, k) else null
+
+
+static func _same(a, b) -> bool:
+	return typeof(a) == typeof(b) and a == b
+
+
+## Three saves into one: what both had the last time (old), this device's (here)
+## and the other one's. What only one of them changed is taken; Shrooms both
+## earned are added up, and so are the hats and badges.
+static func merge(old: ConfigFile, here: ConfigFile, other: ConfigFile) -> ConfigFile:
+	var out := ConfigFile.new()
+	# (never met before, or this device forgot: the other one's, but nothing's lost)
+	var first := old.get_sections().is_empty()
+	for cf in [here, other]:
+		for s in cf.get_sections():
+			for k in cf.get_section_keys(s):
+				if _stays(s, k):
+					if cf == here:
+						out.set_value(s, k, cf.get_value(s, k))
+					continue
+				if out.has_section_key(s, k):
+					continue
+				var h = _val(here, s, k)
+				var o = _val(other, s, k)
+				var b = _val(old, s, k)
+				var v = o
+				if not first and _same(h, b):
+					v = o
+				elif (not first and _same(o, b)) or _same(h, o):
+					v = h
+				elif h == null or o == null:
+					v = h if o == null else o
+				elif s == "shop" and k == "shrooms":
+					v = maxi(int(h), int(o)) if first else maxi(0, int(o) + int(h) - (0 if b == null else int(b)))
+				elif h is PackedStringArray and o is PackedStringArray:
+					v = PackedStringArray(o)
+					for x in h:
+						if not v.has(x):
+							v.append(x)
+				elif h is bool and o is bool and (s in ["gifts", "og", "death", "p2", "tutorial"] or k == "badge"):
+					v = h or o
+				elif k.ends_with("_progress") or s == "tv" or k in ["tos", "version"]:
+					v = maxi(int(h), int(o)) if not h is bool else h
+				elif s == "roles" and k == "ban":
+					v = h if str(h) != "" else o
+				elif not first:
+					v = h
+				if v != null:
+					out.set_value(s, k, v)
+	return out
+
+
+## Both have this now.
+func _met(cf: ConfigFile, r: int) -> void:
+	was = shared_of(cf)
+	both_sum = was.encode_to_text().md5_text()
+	both_rev = r
+	if not closed:
+		was.save(BOTH)
+	_keep_notes()
+
+
+## What the other device did comes in, and what this one did goes up. (Signed
+## in, and nothing else going on with PlayFab.) True: both have the same now.
+func share() -> bool:
+	if main.identity.key == null or not main.has_saved_name:
+		return true
+	if both_sec == "":
+		both_sec = both_secret(main.identity.key)
+	var r: Dictionary = await pf._call("Client/GetUserData", {"Keys": _keys("both")}, true)
+	if closed or not _fine(r):
+		return false
+	var d := open_both(PlayFab._dict(PlayFab._dict(PlayFab._dict(r.get("json")).get("data")).get("Data")), both_sec)
+	if not d.is_empty() and int(d["rev"]) > both_rev:
+		var all := merge(was, main.profile, d["save"])
+		_met(d["save"], int(d["rev"]))
+		main.take_shared(all)
+		print("Your other device's save came in")
+	both_look = clock + PEEK
+	if shared() and not d.is_empty():
+		return true
+	var now := shared_of(main.profile)
+	var n := maxi(both_rev, int(d.get("rev", 0))) + 1
+	var b := lock(JSON.stringify({"v": 1, "rev": n, "save": now.encode_to_text()}), both_sec)
+	var pieces := ceili(b.length() / float(PIECE))
+	if pieces > MOST:
+		problem = "your save is too big"
+		look_at = INF
+		return false
+	var data := {"both": JSON.stringify({"v": 1, "n": pieces, "rev": n, "build": UpdateLock.BUILD, "at": int(main.identity.now_unix())})}
+	for i in range(pieces):
+		data["both%d" % i] = b.substr(i * PIECE, PIECE)
+	r = await pf._call("Client/UpdateUserData", {"Data": data, "Permission": "Private"}, true)
+	if closed or not _fine(r):
+		return false
+	_met(now, n)
+	return true
+
+
+# ----------------------------------------------- logged in on a PC (PcLogin)
+
+func _files() -> Dictionary:
+	return {"profile.cfg": main.profile_path, "id_key.pem": main.identity.key_path, "online.cfg": NOTES}
+
+
+## The settings that belong to this device, without anybody's save.
+func _only_settings() -> ConfigFile:
+	var out := ConfigFile.new()
+	for s in main.profile.get_sections():
+		for k in main.profile.get_section_keys(s):
+			if _stays(s, k) and s != "playfab":
+				out.set_value(s, k, main.profile.get_value(s, k))
+	return out
+
+
+## From the next start on, this PC's game is the account with this stamp.
+## Whoever played here before is kept for LOG OUT.
+func become(stamp: String, d: Dictionary) -> bool:
+	var set_here := _only_settings()
+	set_here.set_value("steamvr", "login_asked", true)
+	if not guest and main.has_saved_name:
+		DirAccess.make_dir_recursive_absolute(KEPT)
+		for f in _files():
+			if FileAccess.file_exists(_files()[f]):
+				DirAccess.copy_absolute(_files()[f], KEPT + f)
+	if merge(ConfigFile.new(), set_here, d["save"]).save(main.profile_path) != OK:
+		return false
+	var k := FileAccess.open(main.identity.key_path, FileAccess.WRITE)
+	if k == null:
+		return false
+	k.store_string(stamp)
+	k.close()
+	notes = ConfigFile.new()
+	asked = true
+	sent = ""
+	rev = 0
+	both = true
+	guest = true
+	_met(d["save"], int(d["rev"]))
+	_close()
+	return true
+
+
+## LOG OUT: nobody's logged in any more, and who played here before is back.
+func give_back() -> void:
+	var set_here := _only_settings()
+	set_here.erase_section_key("steamvr", "login_asked")
+	for f in _files().values() + [BOTH, BACK]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+	for f in _files():
+		if FileAccess.file_exists(KEPT + f):
+			DirAccess.copy_absolute(KEPT + f, _files()[f])
+			DirAccess.remove_absolute(KEPT + f)
+	var p := ConfigFile.new()
+	p.load(main.profile_path)
+	if p.has_section_key("player", "name"):
+		set_here.set_value("steamvr", "login_asked", true)
+	for s in set_here.get_sections():
+		for k in set_here.get_section_keys(s):
+			p.set_value(s, k, set_here.get_value(s, k))
+	p.save(main.profile_path)
+	_close()
+
+
+## (the game opens again now: this one doesn't write anything any more)
+func _close() -> void:
+	closed = true
+	main.profile_path = "user://closing.cfg"
+
+
 ## For the SERVERS board's bottom line.
 func line() -> String:
 	if off():
 		return ""
 	if problem != "":
 		return "save not online: " + problem
-	return "your save is online" if sent != "" else ""
+	return "your save is online" if sent != "" or (guest and both_rev > 0) else ""

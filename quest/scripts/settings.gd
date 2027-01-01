@@ -16,6 +16,8 @@ extends Node3D
 ##   CO-DEVELOPERs)
 ##     DEVELOPER MENU  ON: tap B on the right controller (B on a computer)
 ##                     and the Developer menu opens (see DevMenu). Saved.
+##   PC LOGIN (build 119; on a PC it's LOG IN)
+##     a code to play with the same account on a PC (see PcLogin)
 ##   STEAMVR (only in the SteamVR copy for computers)
 ##     TEXTURES       ON: every part of the map has its own texture
 ##     ANTI-ALIASING  OFF, 2X, 4X, 8X: smoother edges (more is slower)
@@ -484,6 +486,8 @@ func update(dt: float, now: float) -> void:
 				_bright_slide(hi, lp, near_it, now)
 			DEV_TAB:
 				_dev_touch(hi, lp, near_it, now)
+			PcLogin.TAB_QUEST, PcLogin.TAB_PC:
+				main.pclogin.page_touch(hi, lp, near_it, now)
 	if tab_name() == "UPDATE LOG":
 		_log_update(dt)
 
@@ -627,6 +631,8 @@ func toggle() -> void:
 		_ids()
 		_show_dev()
 		_show_svr()
+		if main.pclogin:
+			main.pclogin.show_page()
 		_show_tab()
 		if tab_name() == "UPDATE LOG":
 			main.update_log.refresh(clock)
@@ -713,6 +719,8 @@ func _tab_w() -> float:
 ## the developer, DEVELOPERs and CO-DEVELOPERs.
 func tabs() -> Array:
 	var t: Array = TABS.duplicate()
+	if main.pclogin != null and main.pclogin.tab() != "":
+		t.append(main.pclogin.tab())
 	if main.steamvr:
 		t.append(SVR_TAB)
 	if main.roles != null and main.roles.can_dev():
@@ -863,6 +871,10 @@ func _build() -> void:
 		log_labels.append(l)
 	_box(lg, Vector3(SCROLL_W, SCROLL_TOP - SCROLL_BOTTOM, 0.006), Vector3(SCROLL_X, (SCROLL_TOP + SCROLL_BOTTOM) * 0.5, 0.0), TRACK)
 	scroll_thumb = _box(lg, Vector3(SCROLL_W + 0.008, 1.0, 0.012), Vector3(SCROLL_X, SCROLL_TOP, 0.004), FILL)
+	# PC LOGIN
+	for t in [PcLogin.TAB_QUEST, PcLogin.TAB_PC]:
+		if built_tabs.has(t):
+			main.pclogin.build_page(pages[built_tabs.find(t)])
 	# DEV SETTINGS: the DEVELOPER MENU switch, and what it does
 	# STEAMVR (the SteamVR copy): a button for each setting
 	svr_buttons = {}

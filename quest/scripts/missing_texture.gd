@@ -28,7 +28,7 @@ static var gone := {}
 static var pretend: Array = []
 ## The copy with no textures at all (export feature "notextures"): none of the
 ## files are in it, and ShroomCraft's blocks do without their pictures too.
-static var none: bool = OS.has_feature("notextures") or "--notextures" in OS.get_cmdline_user_args()
+static var none: bool = OS.has_feature("notextures") or "--notextures" in Args.all()
 
 
 ## The picture itself.

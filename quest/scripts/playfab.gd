@@ -50,6 +50,8 @@ var role_sent := "?"
 var worker := ""
 ## (build 104) the headset this account belongs to, as PlayFab knows it (OnlineSave)
 var headset_known := ""
+## (build 119) the number of a PC login code this account has now (PcLogin)
+var pc_slot := ""
 var busy := false
 var retry_at := 0.0
 ## (V2.6.1) when to try the role tag again after the Worker said no (only the
@@ -174,6 +176,7 @@ func sign_in() -> void:
 	if name_sent.begins_with(want.substr(0, NAME_MAX - 5) + "-"):
 		name_sent = want
 	headset_known = str(_dict(_dict(info.get("AccountInfo")).get("AndroidDeviceInfo")).get("AndroidDeviceId", ""))
+	pc_slot = str(_dict(_dict(info.get("AccountInfo")).get("IosDeviceInfo")).get("IosDeviceId", ""))
 	worker = str(_dict(info.get("TitleData")).get("worker_url", "")).strip_edges()
 	state = "in"
 	retry_at = 0.0
@@ -482,10 +485,11 @@ static func _dict(v) -> Dictionary:
 
 
 ## One call to PlayFab (or the Worker): {net: reached it?, code, json}.
-func _call(url: String, body: Dictionary, signed_in := false) -> Dictionary:
+## (build 119) as_ticket: signed in as somebody else than this game is (PcLogin)
+func _call(url: String, body: Dictionary, signed_in := false, as_ticket := "") -> Dictionary:
 	if not url.begins_with("https://"):
 		url = API + url
-	calls.append([url, body])
+	calls.append([url, body, (as_ticket if as_ticket != "" else ticket) if signed_in else ""])
 	if calls.size() > 40:
 		calls.pop_front()
 	if fake.is_valid():
@@ -501,7 +505,7 @@ func _call(url: String, body: Dictionary, signed_in := false) -> Dictionary:
 	add_child(http)
 	var hs := PackedStringArray(["Content-Type: application/json"])
 	if signed_in:
-		hs.append("X-Authorization: " + ticket)
+		hs.append("X-Authorization: " + (as_ticket if as_ticket != "" else ticket))
 	var err := http.request(url, hs, HTTPClient.METHOD_POST, JSON.stringify(body))
 	if err != OK:
 		http.queue_free()

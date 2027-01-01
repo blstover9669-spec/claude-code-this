@@ -394,7 +394,7 @@ func _bar() -> void:
 	note.modulate = Color("#9fd0ff")
 	note.position = Vector3(0, NOTE_Y, 0)
 	bar.add_child(note)
-	for a in OS.get_cmdline_user_args():
+	for a in Args.all():
 		if a.begins_with("--say="):
 			note.text = a.substr(6) # (pictures)
 	_set_fill(0.0)

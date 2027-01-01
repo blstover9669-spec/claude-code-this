@@ -5179,23 +5179,56 @@ class FakePlayFab:
 	func no(why: String) -> Dictionary:
 		return {"net": true, "code": 400, "json": {"error": why, "errorMessage": why}}
 
-	func of(headset: String) -> String:
+	func of(headset: String, what := "headset") -> String:
 		for id in accounts:
-			if accounts[id]["headset"] == headset:
+			if accounts[id].get(what, "") == headset:
 				return id
 		return ""
+
+	func kept(id: String, want: Array) -> Dictionary:
+		var out := {}
+		for k in want:
+			if accounts[id]["data"].has(k):
+				out[k] = {"Value": accounts[id]["data"][k], "Permission": "Private"}
+		return out
 
 	func answer(url: String, body: Dictionary) -> Dictionary:
 		if offline:
 			return {"net": false, "why": "no internet"}
 		match url.get_file():
 			"LoginWithCustomID":
+				if not accounts.has(body["CustomId"]) and not body.get("CreateAccount", true):
+					return no("AccountNotFound")
 				signed = body["CustomId"]
 				if not accounts.has(signed):
 					made += 1
 					accounts[signed] = {"data": {}, "headset": "", "name": ""}
 				var info := {"AccountInfo": {"AndroidDeviceInfo": {"AndroidDeviceId": accounts[signed]["headset"]}} if accounts[signed]["headset"] != "" else {}}
+				if str(accounts[signed].get("slot", "")) != "":
+					info["AccountInfo"]["IosDeviceInfo"] = {"IosDeviceId": accounts[signed]["slot"]}
+				info["UserData"] = kept(signed, body["InfoRequestParameters"].get("UserDataKeys", []))
 				return ok({"SessionTicket": "T", "PlayFabId": "P", "InfoResultPayload": info})
+			"LoginWithIOSDeviceID":
+				# (build 119) a PC with a login code
+				var found := of(body["DeviceId"], "slot")
+				if found == "" or body.get("CreateAccount", true):
+					return no("AccountNotFound")
+				if banned == found:
+					return no("AccountBanned")
+				signed = found
+				return ok({"SessionTicket": "PC", "InfoResultPayload": {"UserData": kept(found, body["InfoRequestParameters"]["UserDataKeys"])}})
+			"LinkIOSDeviceID":
+				if str(accounts[signed].get("slot", "")) != "" and accounts[signed]["slot"] != body["DeviceId"]:
+					return no("AccountAlreadyLinked")
+				accounts[signed]["slot"] = body["DeviceId"]
+				return ok()
+			"UnlinkIOSDeviceID":
+				if body.has("DeviceId") and accounts[signed].get("slot", "") != body["DeviceId"]:
+					return no("DeviceNotLinked")
+				accounts[signed]["slot"] = ""
+				return ok()
+			"GetUserData":
+				return ok({"Data": kept(signed, body["Keys"])})
 			"LoginWithAndroidDeviceID":
 				if body["AndroidDeviceId"] == banned:
 					return no("AccountBanned")
@@ -5213,7 +5246,9 @@ class FakePlayFab:
 				if refuse != "":
 					return no(refuse)
 				ups += 1
-				for k in body["Data"]:
+				for k in body.get("KeysToRemove", []):
+					accounts[signed]["data"].erase(k)
+				for k in body.get("Data", {}):
 					biggest = maxi(biggest, str(body["Data"][k]).length())
 					accounts[signed]["data"][k] = body["Data"][k]
 				return ok()
@@ -5435,6 +5470,396 @@ func _onlinesave_check() -> Dictionary:
 	pf.state = was[7]
 	m.has_saved_name = was[8]
 	m.roles.quit_fn = was[9]
+	return res
+
+
+## (build 119) Your Quest's account on a PC: the code, what the PC gets, one
+## save for both (nobody loses anything), wrong, used and old codes, LOG OUT.
+func _pclogin_check() -> Dictionary:
+	var res := {}
+	var on: OnlineSave = m.online
+	var pf: PlayFab = m.playfab
+	var pl: PcLogin = m.pclogin
+	var st: Settings = m.settings
+	var srv := FakePlayFab.new()
+	var old := [m.profile_path, m.profile, m.identity.key_path, m.identity.id, m.identity.key, m.identity.pub_pem, P.pname, pf.state, m.has_saved_name, m.identity.raw, P.shrooms, P.owned, P.color_idx, P.hat, m.identity.time_known]
+	var was_work := PcLogin.work
+	PcLogin.work = 1
+	pl.dry = true
+	# --- the code
+	var codes := {}
+	var fits := true
+	for i in range(300):
+		var c := PcLogin.new_code()
+		codes[c] = 1
+		fits = fits and c.length() == 8 and PcLogin.clean(c) == c
+	res["codes"] = fits and codes.size() == 300
+	res["no_words_no_look_alikes"] = PcLogin.LETTERS.length() == 28 and not Array("AEIOUY01".split("")).any(func(x: String) -> bool: return PcLogin.LETTERS.contains(x))
+	res["typed_any_way"] = PcLogin.clean(" k7mp-3xqh ") == "K7MP3XQH" and PcLogin.shown("K7MP3XQH") == "K7MP-3XQH" and PcLogin.clean("K7MP3XQH22") == "K7MP3XQH"
+	var s1 := PcLogin.stretch("K7MP3XQH")
+	res["same_code_same_key"] = s1 == PcLogin.stretch("K7MP3XQH") and s1 != PcLogin.stretch("K7MP3XQG") and s1.length() == 64
+	res["playfab_never_gets_the_code"] = not PcLogin.slot(s1).contains(s1.left(20)) and not PcLogin.slot(s1).contains("K7MP") and PcLogin.slot(s1).length() <= 100
+	PcLogin.work = was_work
+	var t0 := Time.get_ticks_msec()
+	PcLogin.stretch("K7MP3XQH")
+	res["one_try_ms"] = Time.get_ticks_msec() - t0
+	res["a_lot_of_work"] = PcLogin.work >= 256
+	PcLogin.work = 1
+	# --- three saves into one
+	var cf := func(d: Dictionary) -> ConfigFile:
+		var c := ConfigFile.new()
+		for k in d:
+			c.set_value(str(k).get_slice("/", 0), str(k).get_slice("/", 1), d[k])
+		return c
+	var a0: ConfigFile = cf.call({"player/name": "BOB", "shop/shrooms": 100, "shop/owned": PackedStringArray(["cap"]), "shop/hat": "cap", "settings/music": 0.5, "roles/ban": "", "shop/tag_progress": 3})
+	var a1: ConfigFile = cf.call({"player/name": "BOB", "shop/shrooms": 130, "shop/owned": PackedStringArray(["cap", "bow"]), "shop/hat": "cap", "settings/music": 0.9, "roles/ban": "", "shop/tag_progress": 5, "gifts/pad": true})
+	var a2: ConfigFile = cf.call({"player/name": "ROB", "shop/shrooms": 90, "shop/owned": PackedStringArray(["cap", "tuft"]), "shop/hat": "tuft", "settings/music": 0.1, "roles/ban": "B", "shop/tag_progress": 4, "death/cursed": true})
+	var mg := OnlineSave.merge(a0, a1, a2)
+	res["merge"] = [mg.get_value("player", "name"), mg.get_value("shop", "shrooms"), mg.get_value("shop", "owned"), mg.get_value("shop", "hat"), mg.get_value("settings", "music"), mg.get_value("roles", "ban"), mg.get_value("shop", "tag_progress"), mg.get_value("gifts", "pad", false), mg.get_value("death", "cursed", false)]
+	res["nothing_lost"] = res["merge"] == ["ROB", 120, PackedStringArray(["cap", "tuft", "bow"]), "tuft", 0.9, "B", 5, true, true]
+	res["the_same_either_way"] = int(OnlineSave.merge(a0, a2, a1).get_value("shop", "shrooms")) == 120 and OnlineSave.merge(a0, a2, a1).get_value("player", "name") == "ROB"
+	var m2 := OnlineSave.merge(ConfigFile.new(), a1, a2)
+	res["never_met"] = int(m2.get_value("shop", "shrooms")) == 130 and Array(m2.get_value("shop", "owned")).size() == 3 and m2.get_value("player", "name") == "ROB" and m2.get_value("settings", "music") == 0.9
+	res["unchanged_here"] = OnlineSave.shared_of(OnlineSave.merge(a0, a0, a2)).encode_to_text() == OnlineSave.shared_of(a2).encode_to_text()
+	res["settings_stay"] = not OnlineSave.shared_of(a1).has_section("settings") and OnlineSave.merge(a0, a0, a2).get_value("settings", "music") == 0.5
+	# --- two devices: each with its own files and its own number
+	on.test_run = true
+	pf.fake = srv.answer
+	m.identity.time_known = false
+	m.identity.key_path = "user://plt_key.pem"
+	var dev := {"q": {}, "pc": {}}
+	var files := [OnlineSave.NOTES, OnlineSave.BOTH, "user://plt_profile.cfg", "user://plt_key.pem", OnlineSave.KEPT + "profile.cfg", OnlineSave.KEPT + "id_key.pem", OnlineSave.KEPT + "online.cfg"]
+	var now_on := ["q"]
+	# put this device's files away, and take the other one's out
+	var go_to := func(d: String) -> void:
+		var box := {}
+		for f in files:
+			if FileAccess.file_exists(f):
+				box[f] = FileAccess.get_file_as_bytes(f)
+				DirAccess.remove_absolute(f)
+		dev[now_on[0]] = box
+		now_on[0] = d
+		DirAccess.make_dir_recursive_absolute(OnlineSave.KEPT)
+		for f in dev[d]:
+			FileAccess.open(f, FileAccess.WRITE).store_buffer(dev[d][f])
+		OnlineSave.test_headset = {"q": "9f3b5c7d1e2a4b60", "pc": "aaaabbbb12341234"}[d]
+		pl.as_pc = 1 if d == "pc" else 0
+	# the game starts on this device (like main._build, services)
+	var start := func() -> void:
+		on.closed = false
+		on.sent_at = -INF
+		on.look_at = 0.0
+		m.profile_path = "user://plt_profile.cfg"
+		m.identity.drop()
+		pf.state = "off"
+		pf.retry_at = 0.0
+		on.hold = false
+		on.problem = ""
+		on.begin()
+		await on.wait(3.0)
+		on.take()
+		if FileAccess.file_exists("user://plt_key.pem"):
+			m.identity.setup(false)
+		else:
+			m.identity._use(Crypto.new().generate_rsa(1024))
+			m.identity.key.save("user://plt_key.pem", false)
+		m.profile = ConfigFile.new()
+		P.pname = ""
+		m.load_profile()
+		if m.has_saved_name:
+			await pf.sign_in()
+	var clk := [5000.0]
+	var run := func(secs: float) -> void:
+		var till: float = clk[0] + secs
+		while clk[0] < till:
+			clk[0] += 0.5
+			on.update(clk[0])
+	var named := func(nm: String, sh: int, hats: Array) -> void:
+		P.pname = nm
+		P.shrooms = sh
+		P.owned = PackedStringArray(hats)
+		m.save_profile()
+		m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+		m.save_shop()
+	for f in files:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+	# --- the Quest: a player with things, and a code
+	go_to.call("q")
+	await start.call()
+	named.call("BOBBY", 123, ["cap", "bow"])
+	await pf.sign_in()
+	run.call(20.0)
+	var qid: String = m.identity.id
+	var acc: Dictionary = srv.accounts[qid]
+	res["nothing_shared_without_a_pc"] = not on.both and not acc["data"].has("both") and acc["data"].has("save")
+	res["tab_on_the_quest"] = pl.tab() == "PC LOGIN" and st.tabs().has("PC LOGIN") and not pl.waiting()
+	if st.open:
+		st.toggle()
+	st.toggle()
+	st.select_tab(st.built_tabs.find("PC LOGIN"))
+	pl.press_page()
+	var ms := Time.get_ticks_msec()
+	while (pl.working or pl.state == "making") and Time.get_ticks_msec() - ms < 5000:
+		await m.get_tree().process_frame
+	var c1 := pl.code
+	res["code_shown"] = pl.state == "code" and c1.length() == 8 and (pl.page["big"] as Label3D).text == PcLogin.shown(c1) and (pl.page["w1"] as Label3D).text.contains("NEVER") \
+		and (pl.page["btn"] as Label3D).text == "NEW CODE" and pl.minutes_left() == 30
+	var all := JSON.stringify(acc["data"])
+	res["all_locked"] = acc["data"].has("login") and acc["data"].has("both") and not all.contains("BOBBY") and not all.contains("PRIVATE") and not all.contains(c1) and not str(acc["slot"]).contains(c1)
+	res["fits_playfab"] = srv.biggest <= 10000
+	# a new code: the old one's number is gone
+	var slot1: String = acc["slot"]
+	await pl.get_code()
+	var c2 := pl.code
+	res["new_code_old_one_off"] = c2 != c1 and c2.length() == 8 and acc["slot"] != slot1 and pl.state == "code"
+	st.toggle()
+	# --- the PC: somebody already played here
+	go_to.call("pc")
+	pl.code = ""
+	pl.state = ""
+	on.both = false
+	await start.call()
+	named.call("PCGUY", 7, ["tuft"])
+	m.profile.set_value("steamvr", "turn", 2)
+	m.profile.set_value("p2", Announcement.KEY, true)
+	m.profile.save(m.profile_path)
+	await pf.sign_in()
+	run.call(20.0)
+	var pcid: String = m.identity.id
+	res["another_player"] = pcid != qid and srv.accounts[pcid]["data"].has("save")
+	res["tab_on_the_pc"] = pl.tab() == "LOG IN"
+	pl.test_run = true
+	res["asks_the_first_time"] = pl.waiting() and not m._may_begin()
+	pl.test_run = false
+	P.needs_spawn = false
+	P.room_mode = false
+	pl.force = true
+	for i in range(8):
+		now += 0.2
+		pl.update(0.2, now)
+	res["opens_by_itself"] = pl.open and pl.panel.visible and m.open_menus().any(func(x: Array) -> bool: return x[0] == pl.panel)
+	# typed with a hand, and on the keyboard
+	var xf: Transform3D = pl.panel.global_transform
+	var hand := func(id: String) -> void:
+		for z in [0.2, 0.01]:
+			for k in pl.keys:
+				if k["id"] == id:
+					pl.fake_hands = [Vector3(0, -50, 0), xf * Vector3(k["at"].x, k["at"].y, z)]
+			now += 0.2
+			pl.update(0.2, now)
+	hand.call("K")
+	hand.call("7")
+	hand.call("7")
+	hand.call("DEL")
+	res["typed_by_hand"] = pl.typed == "K7" and (pl.boxes[0] as Label3D).text == "K" and (pl.boxes[1] as Label3D).text == "7" and (pl.boxes[2] as Label3D).text == ""
+	var ev := func(kc: Key, uni := 0) -> void:
+		var ke := InputEventKey.new()
+		ke.pressed = true
+		ke.keycode = kc
+		ke.unicode = uni
+		m._input(ke)
+	ev.call(KEY_M, 109)
+	ev.call(KEY_A, 97)
+	ev.call(KEY_KP_3, 51)
+	res["typed_on_the_keyboard"] = pl.typed == "K7M3"
+	for i in range(4):
+		ev.call(KEY_BACKSPACE)
+	pl.fake_hands = []
+	# wrong, then right
+	await pl.use_code("22222222" if c2 != "22222222" else "33333333")
+	res["wrong_code"] = pl.state == "wrong" and pl.typed == "" and (pl.says as Label3D).text.contains("doesn't work") and m.identity.id == pcid and pl.opened_again == 0
+	srv.offline = true
+	await pl.use_code(c2)
+	res["no_internet_says_so"] = pl.state == "offline"
+	srv.offline = false
+	pf.calls.clear()
+	await pl.use_code(c2)
+	res["in"] = pl.state == "in" and pl.who == "BOBBY" and pl.opened_again == 1 and on.closed and on.off()
+	res["as_the_quests_account"] = pf.calls.filter(func(c: Array) -> bool: return str(c[0]).ends_with("UnlinkIOSDeviceID") or str(c[0]).ends_with("UpdateUserData")).all(func(c: Array) -> bool: return c[2] == "PC")
+	res["used_up"] = acc["slot"] == "" and not acc["data"].has("login")
+	# (what's still running doesn't write over it)
+	m.profile.set_value("shop", "shrooms", 1)
+	m.profile.save(m.profile_path)
+	run.call(100.0)
+	pl.close()
+	await start.call()
+	res["the_same_player"] = m.identity.id == qid and P.pname == "BOBBY" and P.shrooms == 123 and Array(P.owned).has("bow") and not m.tos_needed() and on.guest and on.both
+	res["pc_settings_stay"] = int(m.profile.get_value("steamvr", "turn", 0)) == 2 and bool(m.profile.get_value("steamvr", "login_asked", false))
+	pl.test_run = true
+	res["asks_only_once"] = not pl.waiting()
+	pl.test_run = false
+	var qbox: String = acc["headset"]
+	# --- plays on the PC: the Quest has it too; its own save isn't touched
+	var own := str(acc["data"]["save0"])
+	P.shrooms += 50
+	P.owned.append("tuft")
+	m.save_shop()
+	run.call(70.0)
+	res["pc_sends_it"] = on.shared() and on.both_rev == 2 and str(acc["data"]["save0"]) == own and acc["headset"] == qbox
+	res["pc_board_line"] = on.line() == "your save is online"
+	go_to.call("q")
+	await start.call()
+	res["quest_gets_it"] = P.shrooms == 173 and Array(P.owned).has("tuft") and not on.guest and m.identity.id == qid and on.both
+	run.call(70.0)
+	res["and_its_own_save_too"] = str(acc["data"]["save0"]) != own
+	# --- both play without meeting: Shrooms add up, hats come together
+	P.shrooms += 10
+	m.save_shop()
+	go_to.call("pc")
+	await start.call()
+	P.shrooms += 5
+	P.owned.append("halo")
+	m.save_shop()
+	run.call(70.0)
+	go_to.call("q")
+	await start.call()
+	var q1 := P.shrooms
+	run.call(70.0)
+	go_to.call("pc")
+	await start.call()
+	res["both_earned"] = [q1, P.shrooms]
+	res["adds_up"] = q1 == 188 and P.shrooms == 188 and Array(P.owned).has("halo")
+	# while it's running: the other one's news come in live
+	run.call(70.0)
+	go_to.call("q")
+	await start.call()
+	P.shrooms += 100
+	P.pname = "BOBBYTWO"
+	m.save_profile()
+	m.save_shop()
+	run.call(70.0)
+	var both_now: Dictionary = OnlineSave.open_both(srv.kept(qid, OnlineSave._keys("both")), on.both_sec)
+	dev["q"] = {}
+	var qfiles := {}
+	for f in files:
+		if FileAccess.file_exists(f):
+			qfiles[f] = FileAccess.get_file_as_bytes(f)
+	# (an older game of the same device that was asleep: it still has the old ones)
+	on.both_rev -= 1
+	on.was = OnlineSave.shared_of(cf.call({"player/name": "BOBBY", "shop/shrooms": 188}))
+	on.both_sum = ""
+	P.pname = "BOBBY"
+	P.shrooms = 190
+	m.profile.set_value("player", "name", "BOBBY")
+	m.save_shop()
+	on.peek()
+	on.both_look = 0.0
+	run.call(70.0)
+	res["live"] = [P.shrooms, P.pname, m.profile.get_value("shop", "shrooms"), m.profile.get_value("player", "name")]
+	res["came_in_live"] = res["live"] == [290, "BOBBYTWO", 290, "BOBBYTWO"] and int(both_now["rev"]) < on.both_rev
+	# --- somebody at the data, or an old one put back: nothing happens
+	var good: Dictionary = (acc["data"] as Dictionary).duplicate(true)
+	acc["data"]["both0"] = "AAAA" + str(acc["data"]["both0"]).substr(4)
+	P.shrooms = 300
+	m.save_shop()
+	run.call(70.0)
+	res["changed_ones_are_ignored"] = P.shrooms == 300 and int((OnlineSave.open_both(srv.kept(qid, OnlineSave._keys("both")), on.both_sec)["save"] as ConfigFile).get_value("shop", "shrooms")) == 300
+	for k in good:
+		acc["data"][k] = good[k]
+	on.both_look = 0.0
+	run.call(70.0)
+	res["an_old_one_put_back"] = P.shrooms == 300
+	# --- a code that's over, and one that's used: the Quest says so
+	await pl.get_code()
+	var c3 := pl.code
+	srv.accounts[qid]["slot"] = ""
+	acc["data"].erase("login")
+	pl.look_at = 0.0
+	pl.update(0.1, now + 100.0)
+	for i in range(5):
+		await m.get_tree().process_frame
+	res["quest_sees_its_used"] = pl.state == "used" and pl.code == ""
+	await pl.get_code()
+	pl.over_at = 0
+	pl.update(0.1, now + 200.0)
+	for i in range(5):
+		await m.get_tree().process_frame
+	res["over"] = pl.state == "over" and pl.code == "" and acc["slot"] == "" and not acc["data"].has("login")
+	await pl.get_code()
+	var c4 := pl.code
+	var locked = JSON.parse_string(acc["data"]["login"])
+	var sec4 := PcLogin.stretch(c4)
+	var inside = JSON.parse_string(OnlineSave.unlock(locked["d"], sec4))
+	inside["at"] = int(inside["at"]) - 3600
+	locked["d"] = OnlineSave.lock(JSON.stringify(inside), sec4)
+	acc["data"]["login"] = JSON.stringify(locked)
+	go_to.call("pc")
+	pl.code = ""
+	await start.call()
+	on.guest = false
+	m.identity.time_known = true
+	await pl.use_code(c4)
+	res["too_old"] = pl.state == "old" and acc["slot"] == ""
+	on.guest = true
+	m.identity.time_known = false
+	# --- LOG OUT: it asks if you're sure; what you did goes up; the one from
+	# before is back
+	pl.state = ""
+	P.shrooms = 333
+	m.save_shop()
+	if st.open:
+		st.toggle()
+	st.toggle()
+	st.select_tab(st.built_tabs.find("LOG IN"))
+	res["says_who"] = (pl.page["big"] as Label3D).text == P.pname and (pl.page["btn"] as Label3D).text == "LOG OUT"
+	pl.press_page()
+	var sure := (pl.page["btn"] as Label3D).text
+	res["sure_first"] = sure == "SURE?" and on.guest and not on.closed
+	pl.press_page()
+	ms = Time.get_ticks_msec()
+	while pl.working and Time.get_ticks_msec() - ms < 5000:
+		await m.get_tree().process_frame
+	res["out"] = pl.state == "out" and pl.opened_again == 2 and on.closed
+	res["went_up_first"] = int((OnlineSave.open_both(srv.kept(qid, OnlineSave._keys("both")), on.both_sec)["save"] as ConfigFile).get_value("shop", "shrooms")) == 333
+	if st.open:
+		st.toggle()
+	await start.call()
+	res["the_one_from_before"] = m.identity.id == pcid and P.pname == "PCGUY" and P.shrooms == 7 and not on.guest and not on.both and int(m.profile.get_value("steamvr", "turn", 0)) == 2
+	# a banned account
+	srv.banned = qid
+	srv.accounts[qid]["slot"] = PcLogin.slot(PcLogin.stretch("BBBBBBBB"))
+	await pl.use_code("BBBBBBBB")
+	res["banned"] = pl.state == "banned"
+	# --- the PC game for everyone doesn't listen to the test switches
+	res["no_test_switches"] = Array(Args.only_ours(PackedStringArray(["--real", "--selftest", "--owner-exe", "--gpu=RTX", "--view=x", "--was-vr", "--brokers=x"]))) == ["--real", "--was-vr"]
+	# (tidy up)
+	for f in files:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+	OnlineSave.test_headset = ""
+	PcLogin.work = was_work
+	on.test_run = false
+	on.closed = false
+	on.both = false
+	on.guest = false
+	on.both_sec = ""
+	on.was = ConfigFile.new()
+	on.both_rev = 0
+	pf.fake = Callable()
+	pf.calls.clear()
+	pl.as_pc = -1
+	pl.dry = false
+	pl.opened_again = 0
+	pl.close()
+	pl.state = ""
+	pl.code = ""
+	m.profile_path = old[0]
+	m.profile = old[1]
+	m.identity.key_path = old[2]
+	m.identity.id = old[3]
+	m.identity.key = old[4]
+	m.identity.pub_pem = old[5]
+	m.identity.raw = old[9]
+	m.identity.time_known = old[14]
+	m.identity.ready = true
+	P.pname = old[6]
+	pf.state = old[7]
+	m.has_saved_name = old[8]
+	P.shrooms = old[10]
+	P.owned = old[11]
+	P.set_color(old[12])
+	P.set_hat(old[13])
 	return res
 
 
@@ -13590,7 +14015,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "crowdrounds": _crowdrounds_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "pclogin": _pclogin_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "crowdrounds": _crowdrounds_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

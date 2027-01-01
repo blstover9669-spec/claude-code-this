@@ -181,11 +181,11 @@ func setup(p_main) -> void:
 	avatars_root.name = "RemotePlayers"
 	main.level.add_child(avatars_root)
 	broker_urls = BROKERS.duplicate()
-	for a in OS.get_cmdline_user_args():
+	for a in Args.all():
 		if a.begins_with("--brokers="):
 			broker_urls = Array(a.substr(10).split(",", false))
 			local_test = true
-	if "--selftest" in OS.get_cmdline_user_args() and not local_test:
+	if "--selftest" in Args.all() and not local_test:
 		broker_urls = []
 	if OS.has_feature("web"):
 		unavailable = "Online rooms are in the Quest app (APK) for now."
