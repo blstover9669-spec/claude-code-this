@@ -974,11 +974,13 @@ func _animate(dt: float, now: float) -> void:
 ## Keep bots from stacking on top of each other.
 static func separate(bots: Array) -> void:
 	var min_d := BOT_R * 2.0
-	for i in range(bots.size()):
+	# (build 116: the added ones, after these, look after themselves)
+	var n := mini(bots.size(), PROFILES.size())
+	for i in range(n):
 		var a: Bot = bots[i]
 		if not a.active or not a.alive or a.puppet:
 			continue
-		for j in range(i + 1, bots.size()):
+		for j in range(i + 1, n):
 			var b: Bot = bots[j]
 			if not b.active or not b.alive or b.puppet:
 				continue

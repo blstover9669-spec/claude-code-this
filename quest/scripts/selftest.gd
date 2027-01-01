@@ -13590,7 +13590,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "crowd": _crowd_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,
@@ -13602,7 +13602,7 @@ func run(main) -> void:
 					"mp11pickles": _mp11_pickles, "mp11dev": _mp11_dev, "mp11other": _mp11_other,
 					"updatelock": _updatelock_check, "objphys": _objphys_check, "unbans": _unbans_check,
 					"mp12boss": _mp12_boss, "mp12play": _mp12_play, "mp12dev": _mp12_dev,
-					"mp16host": _mp16_host, "mp16join": _mp16_join, "mp16friend": _mp16_friend, "mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
+					"mp16host": _mp16_host, "mp16join": _mp16_join, "mp16friend": _mp16_friend, "mp17host": _mp17_host, "mp17dev": _mp17_dev, "mp17late": _mp17_late, "mp15boss": _mp15.bind("boss"), "mp15pickles": _mp15.bind("pickles"), "mp15watch": _mp15.bind("watch"), "mp13host": _mp13_host, "mp13fin": _mp13_fin, "mp13other": _mp13_other}
 			if only == "basics":
 				basics = true
 				break
@@ -15359,4 +15359,520 @@ func _mp12_dev() -> Dictionary:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.profile_path))
 	m.profile_path = keep_path
 	Roles.test_owner_id = ""
+	return res
+
+
+# ========================================== (build 116) the developer's bots
+
+## Some seconds of the game, as main runs it (bots, the added ones, the round).
+func _crowd_run(seconds: float, each := Callable(), dt := 1.0 / 72.0) -> Array:
+	var ms := [0.0, 0.0, 0.0]
+	var n := int(round(seconds / dt))
+	for i in range(n):
+		now += dt
+		Bot.replans_left = 2
+		var t0 := Time.get_ticks_usec()
+		for b in m.bots:
+			b.update(dt, now)
+		Bot.separate(m.bots)
+		var t1 := Time.get_ticks_usec()
+		m.crowd.update(dt, now)
+		var t2 := Time.get_ticks_usec()
+		m.game.update(dt, now)
+		ms[0] += t1 - t0
+		ms[1] += t2 - t1
+		ms[2] += Time.get_ticks_usec() - t2
+		if each.is_valid():
+			each.call()
+	return ms.map(func(x: float) -> float: return snappedf(x / 1000.0 / maxi(n, 1), 0.01))
+
+
+func _crowd_check() -> Dictionary:
+	var res := {}
+	var cr: Crowd = m.crowd
+	var g: Game = m.game
+	var dm: DevMenu = m.devmenu
+	var r: Roles = m.roles
+	var ph: Phys = m.level.phys
+	var was := [r.is_owner, r.is_developer, Roles.test_owner_id, m.profile_path, g.mode_idx, g.human_active, g.bot_count_idx]
+	m.profile_path = "user://selftest_profile.cfg"
+	m.profile.set_value("dev", "menu", true)
+	seed(116)
+	_reset(Vector3(2, 1.6, 9))
+	cr.clock = now
+	var ta := Time.get_ticks_usec()
+	for i in range(60):
+		m.level.nav.find_path(m.level.nav.random_good(), m.level.nav.random_good())
+	res["one_way_over_move_points_ms"] = snappedf((Time.get_ticks_usec() - ta) / 60000.0, 0.01)
+	# the ground GPU bots look at: still the real map
+	res["ground_is_there"] = CrowdGround.ready() and CrowdGround.spots.size() > 30000
+	var off := 0
+	var wet := 0
+	for i in range(700):
+		var s := CrowdGround.any_spot()
+		var lst := ph.gather(s.x, s.y + Bot.BOT_R, s.z, 1.2)
+		var d := ph.sdf(s.x, s.y + Bot.BOT_R, s.z, lst)
+		if d < Bot.BOT_R - 0.04 or ph.sdf(s.x, s.y + Bot.BOT_R - 0.06, s.z, lst) > Bot.BOT_R:
+			off += 1
+		if Pool.over(s.x, s.z, 0.1):
+			wet += 1
+	res["ground_dots_wrong_of_700"] = off
+	res["ground_fits_the_map"] = off <= 7
+	res["ground_stays_out_of_the_water"] = wet == 0
+	# the tab: only the developer's own headsets (not other owners, not roles)
+	dm.set_open(true)
+	r.is_owner = false
+	r.is_developer = false
+	dm._show_page()
+	var tab: Dictionary = dm.by_id["tab4"]
+	res["nobody_else_sees_admin"] = not dm._shown(tab) and not dm.tab_labels[4].visible
+	dm.press("tab4")
+	dm.press("a_add")
+	res["nobody_else_opens_it"] = dm.page != 4 and cr.want == 0
+	r.is_owner = true
+	Roles.test_owner_id = "SOMEONEELSE123456789"
+	dm._show_page()
+	res["other_owners_dont"] = not dm._shown(tab) and not dm.tab_labels[4].visible
+	Roles.test_owner_id = m.identity.id
+	r.is_developer = true
+	dm._show_page()
+	res["you_see_it"] = dm._shown(tab) and dm.tab_labels[4].visible and dm.tab_labels[4].text == "Admin"
+	dm.press("tab4")
+	var on_it := dm.controls.filter(func(c: Dictionary) -> bool: return int(c["page"]) == 4 and dm._shown(c)).map(func(c: Dictionary) -> String: return str(c["id"]) + ":" + str(c["kind"]))
+	res["on_it"] = on_it
+	res["one_box_one_button_and_gpu"] = on_it == ["bots:box", "a_add:button", "gpu:toggle"]
+	res["the_button_is_green"] = (dm.by_id["a_add"]["fill"].material_override as StandardMaterial3D).albedo_color == DevMenu.ON
+	var type := func(t: String) -> void:
+		dm.press("bots")
+		for c in t:
+			dm.press("a_k" + c)
+		dm.press("a_kOK")
+	# 50 typed, green pressed: 50 bots
+	g.set_human(true)
+	g.stop_round(true)
+	g.bot_count_idx = 0
+	g.apply_bot_count()
+	dm.press("a_add")
+	res["nothing_typed_nothing_happens"] = cr.want == 0
+	type.call("50")
+	res["typed"] = dm.bots_text.text
+	res["keys_only_while_typing"] = not dm.admin_keys.visible
+	dm.press("a_add")
+	_crowd_run(0.3)
+	res["fifty_typed_fifty_there"] = cr.want == 50 and cr.list.size() == 50 and m.bots.size() == 59 and g.ents.size() == 51
+	res["names_all_different"] = cr.list.map(func(b: CrowdBot) -> String: return b.pname).reduce(func(a: Dictionary, n: String) -> Dictionary: a[n] = true; return a, {}).size() == 50
+	res["the_tab_says"] = dm.bots_note.text + " / " + dm.status_label.text
+	# without GPU: they think like the others, and they get about
+	var start := cr.list.map(func(b: CrowdBot) -> Vector3: return b.pos)
+	var spread := [0.0]
+	var jumps := [0.0, 0]
+	var last := {}
+	var watch := func() -> void:
+		for b in cr.list:
+			var p: Vector3 = b.where(now)
+			if last.has(b.slot) and b.active and b.alive:
+				var d: float = p.distance_to(last[b.slot])
+				if d > 2.0:
+					jumps[1] += 1 # (it fell off the island, and is back on it)
+				else:
+					jumps[0] = maxf(jumps[0], d)
+			last[b.slot] = p
+	res["ms_per_frame_50_thinking"] = _crowd_run(6.0, watch)
+	var moved := 0
+	var low := 0
+	for b in cr.list:
+		moved += 1 if b.pos.distance_to(start[b.slot]) > 1.0 else 0
+		low += 1 if b.pos.y < -3.0 else 0
+	res["they_get_about"] = [moved, low]
+	res["most_of_them_moved"] = moved >= 42 and low <= 1
+	res["they_glide"] = [snappedf(jumps[0], 0.01), jumps[1]]
+	res["no_jerks"] = jumps[0] < 0.75 and jumps[1] <= 3
+	res["some_climb"] = cr.list.filter(func(b: CrowdBot) -> bool: return b.pos.y > 1.6).size()
+	type.call("20")
+	dm.press("a_add")
+	res["fifty_is_the_most_without_gpu"] = cr.want == 50 and "50 is the most" in dm.status_label.text
+	# the console's own BOTS button: only the nine
+	g.cycle_bots()
+	_crowd_run(0.05)
+	res["bots_button_is_the_nine"] = m.bots.slice(0, 9).filter(func(b: Bot) -> bool: return b.active).size() == 3 and cr.list.all(func(b: CrowdBot) -> bool: return b.active) and g.ents.size() == 54
+	g.bot_count_idx = 0
+	g.apply_bot_count()
+	# GPU on: no move points any more, down on the ground, and up to 200
+	dm.press("gpu")
+	res["gpu_is_on"] = cr.gpu and dm.by_id["gpu"]["label"].text == "ON"
+	_crowd_run(1.6)
+	res["all_on_the_ground"] = cr.list.all(func(b: CrowdBot) -> bool: return (b.way & CrowdLook.F_GROUND) != 0 and absf(b.where(now).y - Bot.BOT_R - CrowdGround.height(b.pos.x, b.pos.z)) < 0.6)
+	if not res["all_on_the_ground"]:
+		for b in cr.list:
+			print("NOT DOWN %d way %d lift %.2f at %s pos %s t1 in %.2f see in %.2f active %s" % [b.slot, b.way, b.lift, b.where(now), b.pos, b.t1 - now, b.see_at - now, b.active])
+	type.call("150")
+	dm.press("a_add")
+	_crowd_run(0.5)
+	res["two_hundred"] = cr.want == 200 and cr.list.size() == 200 and m.bots.size() == 209
+	for b in cr.list:
+		b.has_path = false
+	var bad := [0, 0, 0]
+	last.clear()
+	jumps[0] = 0.0
+	jumps[1] = 0
+	var tick := [0]
+	var inside := func() -> void:
+		watch.call()
+		tick[0] += 1
+		if tick[0] % 9 != 0:
+			return
+		for b in cr.list:
+			if b.slot % 4 != tick[0] / 9 % 4:
+				continue
+			var p: Vector3 = b.where(now)
+			bad[2] += 1
+			if Pool.over(p.x, p.z, 0.0):
+				bad[1] += 1
+			var lst := ph.gather(p.x, p.y + 0.1, p.z, 0.8)
+			if not lst.is_empty() and ph.sdf(p.x, p.y + 0.1, p.z, lst) < 0.17:
+				bad[0] += 1
+	start = cr.list.map(func(b: CrowdBot) -> Vector3: return b.pos)
+	_crowd_run(5.0, inside)
+	res["in_a_wall_in_water_looked"] = bad.duplicate()
+	res["never_in_walls"] = bad[0] <= bad[2] * 0.004 and bad[1] == 0
+	res["gpu_glide"] = [snappedf(jumps[0], 0.01), jumps[1]]
+	res["gpu_no_jerks"] = jumps[0] < 0.3 and jumps[1] == 0
+	res["ms_per_frame_200_gpu"] = _crowd_run(4.0)
+	moved = 0
+	for b in cr.list:
+		moved += 1 if b.pos.distance_to(start[b.slot]) > 1.0 else 0
+	res["gpu_ones_moved"] = moved
+	res["most_gpu_ones_moved"] = moved >= 180
+	res["no_move_points"] = cr.list.all(func(b: CrowdBot) -> bool: return not b.has_path)
+	res["cheaper_than_the_nine"] = float(res["ms_per_frame_200_gpu"][1]) < 2.5
+	type.call("1")
+	dm.press("a_add")
+	res["200_is_the_most"] = cr.want == 200 and "200 is the most" in dm.status_label.text
+	dm.press("gpu")
+	res["too_many_for_gpu_off"] = cr.gpu and cr.want == 200
+	# 0: all gone
+	type.call("0")
+	dm.press("a_add")
+	_crowd_run(0.05)
+	res["zero_takes_them_away"] = cr.want == 0 and cr.list.is_empty() and m.bots.size() == 9 and g.ents.size() == 1
+	dm.set_open(false)
+	# the rounds, with GPU ones
+	for pair in [["tag", 40], ["infection", 60], ["orbs", 30], ["sword", 24], ["lava", 30], ["combined", 30], ["horror", 24]]:
+		res.merge(_crowd_round(pair[0], pair[1], true))
+	# ...and without
+	for pair in [["infection", 40], ["lava", 24], ["tag", 30], ["sword", 16]]:
+		res.merge(_crowd_round(pair[0], pair[1], false))
+	# IT taken away: someone else is IT
+	cr.set_gpu(true)
+	g.bot_count_idx = 1
+	g.apply_bot_count()
+	g.mode_idx = Game.mode_index("tag")
+	cr.add(12)
+	_crowd_run(0.2)
+	g.start_countdown()
+	_crowd_run(4.2)
+	for e in g.ents:
+		if e.it:
+			e.it = false
+			e.set_status_look("")
+	g.make_it(cr.list[3])
+	cr.clear()
+	res["it_goes_on_without_them"] = g.state == "play" and g.ents.filter(func(e) -> bool: return e.it).size() == 1 and g.ents.size() == 4
+	g.stop_round(true)
+	# the same numbers for the graphics chip as for the rounds
+	cr.add(1)
+	_crowd_run(1.0)
+	var one := cr.list[0]
+	var xf: Transform3D = cr.look.mm.get_instance_transform(0)
+	res["chip_has_its_numbers"] = xf == Transform3D(Basis(one.from_p, one.to_p, Vector3(one.t0 - cr.look.base, one.t1 - cr.look.base, one.face0)), Vector3(one.cycle0, one.flags, one.lift)) or DisplayServer.get_name() == "headless"
+	cr.room_changed(false)
+	res["gone_with_the_room"] = cr.list.is_empty() and not cr.gpu and m.bots.size() == 9
+	g.mode_idx = was[4]
+	g.bot_count_idx = was[6]
+	g.set_human(was[5])
+	g.apply_bot_count()
+	g.stop_round(true)
+	r.is_owner = was[0]
+	r.is_developer = was[1]
+	Roles.test_owner_id = was[2]
+	m.profile.set_value("dev", "menu", false)
+	m.profile_path = was[3]
+	return res
+
+
+## A round with added bots only (and the nine off): does it go like a round?
+func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
+	var res := {}
+	var cr: Crowd = m.crowd
+	var g: Game = m.game
+	var nm := "%s_%s" % [mode, "gpu" if gpu else "thinking"]
+	g.stop_round(true)
+	cr.clear()
+	cr.set_gpu(gpu)
+	g.bot_count_idx = 0
+	g.apply_bot_count()
+	g.human_active = false
+	g.free_timer = -999.0
+	g.mode_idx = Game.mode_index(mode)
+	cr.add(n)
+	_crowd_run(0.3)
+	g._rebuild_ents()
+	g.start_countdown()
+	var its := {}
+	var hit := [0]
+	var cost := _crowd_run(4.0)
+	if g.state != "play":
+		res[nm + "_starts"] = false
+		return res
+	var secs := 0.0
+	var spored := 0
+	var lava := mode in ["lava", "combined"]
+	var high := 0
+	while secs < (26.0 if mode in ["tag", "infection", "horror"] else (110.0 if lava else 15.0)) and g.state == "play":
+		# (the lava takes a while to get there: bigger steps)
+		cost = _crowd_run(1.0, Callable(), 1.0 / 30.0) if lava else _crowd_run(1.0)
+		secs += 1.0
+		if lava and g.lava_y < 0.3:
+			high = g.ents.filter(func(e) -> bool: return e.alive and e.pos.y > 0.9).size()
+		if lava and g.lava_y > 1.0:
+			break
+		for e in g.ents:
+			if e.it:
+				its[e] = true
+			if e.health < Game.MAX_HEALTH:
+				hit[0] += 1
+		spored = g.ents.filter(func(e) -> bool: return e.infected).size()
+		if (mode == "tag" and its.size() >= 4) or (mode in ["infection", "horror"] and spored >= n / 2) or (mode == "sword" and hit[0] > 3):
+			break
+	var out := g.ents.filter(func(e) -> bool: return not e.alive).size()
+	var score := 0
+	for e in g.ents:
+		score += e.score
+	match mode:
+		"tag":
+			res[nm] = [its.size(), secs]
+			res[nm + "_goes_round"] = its.size() >= 3
+		"infection", "horror":
+			res[nm] = [spored, secs, g.state]
+			res[nm + "_spreads"] = spored >= (n / 3 if mode == "infection" else 4) or g.state == "results"
+		"orbs":
+			res[nm] = [score, out]
+			res[nm + "_collected"] = score >= 3
+		"sword":
+			res[nm] = [hit[0], secs, out]
+			res[nm + "_they_fight"] = hit[0] > 0
+		"lava", "combined":
+			res[nm] = [out, n, high, score, snappedf(g.lava_y, 0.01), secs, g.state]
+			# (GPU ones only run up what's on the ground; the others climb)
+			res[nm + "_they_go_up"] = high >= (n / 4 if gpu else n / 2)
+			res[nm + "_the_lava_gets_some"] = out >= 1 if gpu else out < n / 2
+	res[nm + "_ms"] = cost
+	g.stop_round(true)
+	g.human_active = true
+	return res
+
+
+## (build 116, live: three games) The developer, in someone else's room, adds
+## 50 GPU bots on their Admin tab; someone without any rank tries to add some
+## too, and comes in later. Everyone has the same bots in the same places (each
+## game writes down where they are, once a second by the computer's clock), in a
+## round too, without GPU too, and 0 takes them away everywhere.
+##   rooms.sh 17
+var mp17_at := {}
+
+
+func _mp17_path(who: String) -> String:
+	return _mp_arg("--ownerfile=").get_base_dir().path_join("where_%s.json" % who)
+
+
+func _mp17_run(seconds: float, until := Callable()) -> bool:
+	var cr: Crowd = m.crowd
+	return _mp2_run(seconds, func() -> bool:
+		var u := int(Time.get_unix_time_from_system())
+		if not mp17_at.has(str(u)) and not cr.list.is_empty():
+			var t: float = m.clock
+			mp17_at[str(u)] = {"g": cr.gpu, "b": cr.list.map(func(b: CrowdBot) -> Array:
+				var p := b.where(t)
+				return [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), (1 if b.it else 0) | (2 if b.infected else 0) | (4 if b.alive else 0)])}
+		return until.is_valid() and until.call())
+
+
+func _mp17_save(who: String) -> void:
+	var f := FileAccess.open(_mp17_path(who), FileAccess.WRITE)
+	f.store_string(JSON.stringify(mp17_at))
+	f.close()
+
+
+## How far apart the same bots are in two games, at the same moments.
+func _mp17_compare(who: String) -> Dictionary:
+	var out := {"gpu": [], "thinking": [], "same_looks": 0, "other_looks": 0, "moments": 0}
+	var theirs = JSON.parse_string(FileAccess.get_file_as_string(_mp17_path(who)))
+	if typeof(theirs) != TYPE_DICTIONARY:
+		return out
+	for u in theirs:
+		if not mp17_at.has(u) or mp17_at[u]["g"] != theirs[u]["g"]:
+			continue
+		var a: Array = mp17_at[u]["b"]
+		var b: Array = theirs[u]["b"]
+		if a.size() != b.size():
+			continue
+		out["moments"] += 1
+		for i in range(a.size()):
+			if int(a[i][3]) == int(b[i][3]):
+				out["same_looks"] += 1
+			else:
+				out["other_looks"] += 1
+			if (int(a[i][3]) & 4) != 0:
+				out["gpu" if mp17_at[u]["g"] else "thinking"].append(Vector3(a[i][0], a[i][1], a[i][2]).distance_to(Vector3(b[i][0], b[i][1], b[i][2])))
+	for k in ["gpu", "thinking"]:
+		var l: Array = out[k]
+		l.sort()
+		out[k] = [l.size(), snappedf(l[l.size() / 2], 0.01), snappedf(l[int(l.size() * 0.95)], 0.01), snappedf(l[-1], 0.01)] if l.size() > 0 else []
+	return out
+
+
+func _mp17_host() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var cr: Crowd = m.crowd
+	var g: Game = m.game
+	# (the dev copy's stamp stands in for the developer's)
+	var dk := CryptoKey.new()
+	dk.load("user://mp17_dev.pem")
+	Roles.test_owner_id = Identity.id_of(dk.save_to_string(true))
+	_mp2_setup("HOSTY", Vector3(0.0, 1.5, 15.0))
+	net.host_room(false)
+	res["hosting"] = _mp2_run(10.0, func() -> bool: return net.in_room())
+	res["developer_joined"] = _mp2_run(60.0, func() -> bool:
+		return net.players.values().any(func(p): return str(p.get("role", "")) == "DEVELOPER"))
+	res["their_bots_came"] = _mp17_run(30.0, func() -> bool: return cr.want == 50 and cr.list.size() == 50)
+	res["gpu_ones"] = cr.gpu and not cr.puppets
+	res["late_joined"] = _mp17_run(60.0, func() -> bool: return net.players.size() >= 3)
+	_mp17_run(9.0)
+	res["only_the_developer_may"] = cr.want == 50
+	# a round of TAG with all of them
+	g.mode_idx = Game.mode_index("tag")
+	g.toggle_round()
+	res["round_on"] = _mp17_run(8.0, func() -> bool: return g.state == "play")
+	res["in_the_round"] = g.ents.size()
+	_mp17_run(7.0)
+	for e in g.ents:
+		if e.it:
+			e.it = false
+			e.set_status_look("")
+	g.make_it(cr.list[7])
+	g._net({"e": "itnow", "k": g._k(cr.list[7])})
+	_mp17_run(4.0)
+	res["it_was"] = cr.list[7].tags
+	g.stop_round(false)
+	res["gpu_goes_off"] = _mp17_run(40.0, func() -> bool: return not cr.gpu)
+	_mp17_run(8.0)
+	res["still_fifty"] = cr.list.size() == 50
+	res["all_gone_again"] = _mp17_run(30.0, func() -> bool: return cr.want == 0 and cr.list.is_empty())
+	res["moves_sent"] = cr.stats.duplicate()
+	_mp2_run(5.0)
+	for who in ["dev", "late"]:
+		var c := _mp17_compare(who)
+		res["with_" + who] = c
+		res["same_places_" + who] = c["gpu"].size() == 4 and c["gpu"][0] > 300 and c["gpu"][1] < 0.3 and c["gpu"][2] < 0.9
+		res["same_places_without_gpu_" + who] = c["thinking"].size() == 4 and c["thinking"][1] < 0.9
+		res["same_looks_" + who] = c["same_looks"] > 50 * c["other_looks"]
+	_mp2_run(20.0, func() -> bool: return net.players.size() == 1)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp17_dev() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var cr: Crowd = m.crowd
+	var dm: DevMenu = m.devmenu
+	Roles.test_owner_id = m.identity.id
+	if not P.owned.has("owner_badge"):
+		P.owned.append("owner_badge")
+	_mp2_setup("DEVY", Vector3(3.0, 1.5, 12.0))
+	m.roles.refresh()
+	res["developer"] = m.roles.is_developer and m.roles.main_owner()
+	var box := {"id": ""}
+	res["sees_room"] = _mp2_run(40.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room":
+				box["id"] = e[0]
+				return true
+		return false)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	_mp2_run(2.0)
+	m.profile.set_value("dev", "menu", true)
+	dm.set_open(true)
+	dm.press("tab4")
+	res["on_the_tab"] = dm.page == DevMenu.ADMIN
+	dm.press("gpu")
+	dm.press("bots")
+	dm.press("a_k5")
+	dm.press("a_k0")
+	dm.press("a_add")
+	res["told"] = dm.status_label.text
+	res["fifty_here_too"] = _mp17_run(10.0, func() -> bool: return cr.list.size() == 50 and cr.gpu)
+	res["theirs_not_mine"] = cr.puppets and cr.list.all(func(b: CrowdBot) -> bool: return b.puppet)
+	_mp17_run(1.5)
+	dm._refresh_admin()
+	res["tab_says_so"] = dm.bots_note.text == "50 added now" and dm.by_id["gpu"]["label"].text == "ON"
+	res["late_one_in"] = _mp17_run(60.0, func() -> bool: return net.players.size() >= 3)
+	res["round_here"] = _mp17_run(40.0, func() -> bool: return m.game.state == "play")
+	res["all_in_it"] = _mp17_run(3.0, func() -> bool: return m.game.ents.size() >= 52)
+	res["their_it_is_it_here"] = _mp17_run(14.0, func() -> bool: return cr.list[7].it and (cr.list[7].flags & CrowdLook.F_IT) != 0)
+	res["round_over_here"] = _mp17_run(20.0, func() -> bool: return m.game.state != "play")
+	_mp17_run(1.0)
+	dm.press("gpu")
+	res["off_here_too"] = _mp17_run(6.0, func() -> bool: return not cr.gpu)
+	_mp17_run(10.0)
+	dm.press("bots")
+	dm.press("a_k0")
+	dm.press("a_add")
+	res["gone_here_too"] = _mp17_run(6.0, func() -> bool: return cr.list.is_empty())
+	res["moves_heard"] = cr.stats.duplicate()
+	_mp17_save("dev")
+	dm.set_open(false)
+	_mp2_run(9.0)
+	net.leave("")
+	_mp2_run(1.0)
+	Roles.test_owner_id = ""
+	return res
+
+
+func _mp17_late() -> Dictionary:
+	var res := {}
+	var net: Net = m.net
+	var cr: Crowd = m.crowd
+	_mp2_setup("LATEY", Vector3(-2.0, 1.5, 12.0))
+	var box := {"id": ""}
+	res["sees_room_with_two"] = _mp2_run(80.0, func() -> bool:
+		for e in net.room_list():
+			if e[1]["name"] == "HOSTY's room" and int(e[1]["n"]) >= 2:
+				box["id"] = e[0]
+				return true
+		return false)
+	_mp2_run(8.0)
+	net.join_room(box["id"])
+	res["joined"] = _mp2_run(30.0, func() -> bool: return net.mode == Net.JOINED)
+	if not res["joined"]:
+		return res
+	res["has_them_all"] = _mp17_run(12.0, func() -> bool: return cr.list.size() == 50 and cr.gpu)
+	res["no_tab_here"] = not m.devmenu._shown(m.devmenu.by_id["tab4"])
+	# not the developer: nothing happens
+	net.send_event_host({"t": "xb", "n": 77})
+	_mp17_run(5.0)
+	res["nothing_happened"] = cr.want == 50
+	_mp17_run(40.0, func() -> bool: return m.game.state == "play")
+	res["off_here_too"] = _mp17_run(45.0, func() -> bool: return not cr.gpu)
+	res["gone_here_too"] = _mp17_run(30.0, func() -> bool: return cr.list.is_empty())
+	_mp17_save("late")
+	_mp2_run(8.0)
+	net.leave("")
+	_mp2_run(1.0)
 	return res

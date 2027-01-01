@@ -207,6 +207,9 @@ static func _away(e) -> bool:
 func apply_bot_count() -> void:
 	for i in range(bots.size()):
 		var b: Bot = bots[i]
+		# (build 116: the ones the developer added are always there)
+		if b is CrowdBot:
+			break
 		var on := i < bot_count()
 		if on and not b.active:
 			b.place_at(nav.random_good())
@@ -223,11 +226,46 @@ func _rebuild_ents(for_round := false) -> void:
 	if human_active and not (for_round and player.away):
 		ents.append(player)
 	for b in bots:
-		if b.active:
+		if b.active and not b is CrowdBot:
 			ents.append(b)
 	for r in remotes:
 		if r.ready_to_play() and not (for_round and r.away):
 			ents.append(r)
+	# (after the real players: they keep their rows on the scoreboard)
+	for b in bots:
+		if b.active and b is CrowdBot:
+			ents.append(b)
+
+
+## (build 116) The developer added some bots: they're in, mid-round too.
+func bots_came(fresh: Array) -> void:
+	var sword: bool = mode()["id"] == "sword" and (state == "play" or state == "countdown")
+	for b: CrowdBot in fresh:
+		if not ents.has(b):
+			ents.append(b)
+		b.arm(sword)
+	_changed()
+
+
+## ...or took them away again.
+func bots_left() -> void:
+	var was_it = null
+	var kept := []
+	for e in ents:
+		if e is CrowdBot and not e.active:
+			if e.it and e.alive:
+				was_it = e
+			e.it = false
+			continue
+		kept.append(e)
+	if kept.size() == ents.size():
+		return
+	ents = kept
+	if state == "play" and not remote:
+		if was_it != null:
+			_hand_it_on(was_it)
+		_check_round_over()
+	_changed()
 
 
 func set_human(on: bool) -> void:
@@ -306,7 +344,8 @@ func _reset_roles() -> void:
 		e.set_status_look("")
 	for b in bots:
 		b.attack_at = 0.0
-		b.hp_label.visible = false
+		if b.hp_label:
+			b.hp_label.visible = false
 		if not b.alive:
 			b.set_alive(true)
 	for i in range(ORB_COUNT):
@@ -317,6 +356,9 @@ func _reset_roles() -> void:
 func _set_swords(on: bool) -> void:
 	player.sword.visible = on and ents.has(player)
 	for b in bots:
+		if b is CrowdBot:
+			b.arm(on)
+			continue
 		b.sword.visible = on and b.active
 		b.hp_label.visible = on and b.active
 		if on:
@@ -330,7 +372,7 @@ func _set_swords(on: bool) -> void:
 
 
 func _show_hp(e) -> void:
-	if e is Bot or e is RemoteAvatar:
+	if (e is Bot and not e is CrowdBot) or e is RemoteAvatar:
 		var k: float = clampf(e.health / MAX_HEALTH, 0.0, 1.0)
 		e.hp_label.text = "%d HP" % ceili(e.health)
 		e.hp_label.modulate = Color("#ff5a5a").lerp(Color("#7bed9f"), k)
@@ -372,9 +414,13 @@ func start_countdown() -> void:
 				b.place_at(ground[randi() % ground.size()])
 	toast(mode()["name"], Color("#ffd166"), true)
 	var keys := []
+	var added := false
 	for e in ents:
-		keys.append(_k(e))
-	_net({"e": "count", "ents": keys})
+		if e is CrowdBot:
+			added = true # (build 116: all of them, in a word)
+		else:
+			keys.append(_k(e))
+	_net({"e": "count", "ents": keys, "xb": added})
 	_changed()
 
 
@@ -494,7 +540,7 @@ func _apply_begin(t: float, it_e, inf_e) -> void:
 func _end_round(reason: String) -> void:
 	var res := _compute_results()
 	var rows := []
-	for r in res:
+	for r in res.slice(0, NetGame.MOST_RESULTS):
 		rows.append({"name": r["name"], "color": (r["color"] as Color).to_html(false), "stat": r["stat"], "key": r["key"]})
 	_net({"e": "end", "why": reason, "res": rows})
 	_apply_end(reason, res)
@@ -603,6 +649,8 @@ func update(dt: float, t: float) -> void:
 		return
 	var skill: float = DIFFICULTY[difficulty]["skill"]
 	for b in bots:
+		if b is CrowdBot:
+			break # (Crowd runs the added ones)
 		if not b.active:
 			continue
 		b.skill = skill * (1.0 if state == "play" else 0.85)
@@ -804,8 +852,9 @@ func _mode_update(dt: float, t: float) -> void:
 			if not a.it or not a.alive:
 				continue
 			a.it_time += dt
-			# someone else's headset says who they tag (their view counts)
-			if t < a.stun_until or a is RemoteAvatar:
+			# someone else's headset says who they tag (their view counts);
+			# (build 116) an added bot looks at who it's after by itself
+			if t < a.stun_until or a is RemoteAvatar or a is CrowdBot:
 				continue
 			for b in ents:
 				if b == a or b.it or not b.alive or t < b.immune_until or _away(b):
@@ -815,7 +864,7 @@ func _mode_update(dt: float, t: float) -> void:
 					break
 	elif spreads():
 		for a in ents:
-			if not a.infected or not a.alive or t < a.stun_until or a is RemoteAvatar:
+			if not a.infected or not a.alive or t < a.stun_until or a is RemoteAvatar or a is CrowdBot:
 				continue
 			for b in ents:
 				if b != a and b.alive and not b.infected and not _away(b) and _touching(a, b):
@@ -836,7 +885,7 @@ func _mode_update(dt: float, t: float) -> void:
 			if a.it and a.alive:
 				a.it_time += dt
 		for a in ents:
-			if not a.alive or not (a.it or a.infected) or t < a.stun_until or a is RemoteAvatar:
+			if not a.alive or not (a.it or a.infected) or t < a.stun_until or a is RemoteAvatar or a is CrowdBot:
 				continue
 			for b in ents:
 				if b == a or not b.alive or t < b.immune_until or _away(b) or not _touching(a, b):
@@ -864,7 +913,7 @@ func _orbs_step(t: float) -> void:
 			continue
 		for e in ents:
 			# other players' headsets say which orbs they grab
-			if e.alive and not e is RemoteAvatar and _near_point(e, orb_pos[i], 0.3):
+			if e.alive and not (e is RemoteAvatar or e is CrowdBot) and _near_point(e, orb_pos[i], 0.3):
 				_collect(i, e, t)
 				break
 
@@ -913,6 +962,9 @@ func _lava_step(rate: float) -> void:
 
 
 func _touching(a, b) -> bool:
+	# (far apart: nothing to look at)
+	if a.body_pos.distance_squared_to(b.body_pos) > 16.0:
+		return false
 	var pa: PackedVector3Array = a.sph_pos
 	var ra: PackedFloat32Array = a.sph_r
 	var pb: PackedVector3Array = b.sph_pos
@@ -1202,7 +1254,9 @@ func _knock_out(e, how: String) -> void:
 			toast({"melted": "YOU MELTED!", "frozen": "YOU FROZE!", "poofed": "YOU GOT POOFED!"}.get(how, "YOU FELL!") + " Spectating…", Color("#ff7a45"), true)
 			_haptic_player(1.0, 0.2)
 	log_event("%s %s!" % [e.pname, {"melted": "melted", "frozen": "froze", "poofed": "got poofed"}.get(how, "fell off")])
-	if e is Bot or e is RemoteAvatar:
+	if e is CrowdBot:
+		e.arm(false)
+	elif e is Bot or e is RemoteAvatar:
 		e.hp_label.visible = false
 		e.sword.visible = false
 	# what happens next is the host's call (it tells everyone)
@@ -1507,6 +1561,8 @@ func _best_orb(bot: Bot) -> int:
 			continue
 		var s := orb_pos[i].distance_to(bot.pos) + maxf(0.0, orb_pos[i].y - bot.pos.y) * 0.8
 		for b in bots:
+			if b is CrowdBot and b.gpu:
+				break
 			if b != bot and b.active and b.intent == "goto" and b.intent_node == orb_node[i] and b.pos.distance_to(orb_pos[i]) < orb_pos[i].distance_to(bot.pos):
 				s += 8.0
 		if s < bs:
@@ -1545,6 +1601,11 @@ func _pick_refuge(bot: Bot) -> int:
 	var best := -1
 	var bs := -1e9
 	var keep_score := -1e9
+	# (build 116) the spots the added bots are going to or sitting on
+	var held_by := {}
+	for b in bots:
+		if b is CrowdBot and b != bot and b.active and b.alive and b.intent == "goto" and not b.gpu:
+			held_by[b.intent_node] = int(held_by.get(b.intent_node, 0)) + 1
 	for i in nav.good_list:
 		var arrive := nav.flood_time(i)
 		if arrive == INF:
@@ -1557,8 +1618,10 @@ func _pick_refuge(bot: Bot) -> int:
 		# lasting the whole round beats any spot the lava gets to first
 		if dry >= cap:
 			spare += END_SAFE_BONUS
-		var crowd := 0.0
+		var crowd: float = held_by.get(i, 0) * (80.0 if nav.nr[i] < 1.0 else 22.0)
 		for b in bots:
+			if b is CrowdBot:
+				break
 			if b == bot or not b.active or not b.alive:
 				continue
 			var held: bool = b.intent_node == i and b.intent == "goto"

@@ -689,6 +689,8 @@ func _paint_board(c: Control) -> void:
 		rows = game.results
 	else:
 		for e in ents:
+			if rows.size() >= 10:
+				break # (that's all it has room for)
 			var badge := ""
 			if e.it:
 				badge = "IT"

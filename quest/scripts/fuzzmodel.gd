@@ -35,9 +35,9 @@ static func meshes() -> Dictionary:
 		"player_arm": limb(), "fuzz_joint": joint(), "bot_hand": bot_hand(), "bot_arm": limb()}
 
 
-## The fluffy ball.
-static func body() -> ArrayMesh:
-	var ico := _icosphere(3)
+## The fluffy ball (build 116: rounder or simpler, for a whole crowd of them).
+static func body(round := 3) -> ArrayMesh:
+	var ico := _icosphere(round)
 	var verts: Array = ico[0]
 	var faces: Array = ico[1]
 	var pos := []

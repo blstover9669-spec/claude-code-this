@@ -34,14 +34,21 @@ extends Node3D
 ##     every banned player (the owner's BAN, from the message boards) and the
 ##     time they have left, each with UNBAN: their game gets it as soon as
 ##     it's on, and they can play again
+##   Admin (build 116; only the developer: nobody else even sees the tab)
+##     a box for a number, and a green button: that many more bots, for
+##     everyone in the room (0: no added bots any more). GPU: they need no
+##     move points, the graphics chip moves them (see Crowd)
 ## The right trigger is the pointer's while PointToObject is on, then FLY's,
 ## then TELEPORT's; the left trigger is TELEPORT's.
 
 const W := 0.9
 const H := 0.58
 ## the tabs down the left (only their words)
-const TABS := ["Mods", "Objects", "Ingame\ninformation", "Bans"]
-const TAB_Y := [0.16, 0.095, 0.015, -0.065]
+const TABS := ["Mods", "Objects", "Ingame\ninformation", "Bans", "Admin"]
+const TAB_Y := [0.16, 0.095, 0.015, -0.065, -0.5]
+## (build 116) with the Admin tab there: a little closer together
+const TAB_Y5 := [0.17, 0.118, 0.052, -0.016, -0.068]
+const ADMIN := 4
 ## (build 77) the Bans page: rows a page, and where they go
 const BAN_ROWS := 5
 const BAN_Y := [0.075, 0.03, -0.015, -0.06, -0.105]
@@ -139,6 +146,12 @@ var box_values := {}
 ## Ingame information: the values
 var info_values: Array = []
 var info_at := 0.0
+## (build 116) Admin: the number in the box, its keys, and who it's for
+var bots_text: Label3D
+var bots_note: Label3D
+var admin_keys: Node3D
+var bots_typed := ""
+var admin_was := false
 ## (build 77) Bans: each row's holder, name, time left; who's on each row;
 ## the page; what the list was when last drawn
 var ban_rows: Array = []
@@ -279,6 +292,11 @@ func allowed() -> bool:
 
 func can_objects() -> bool:
 	return roles.can_dev_objects()
+
+
+## (build 116) The Admin tab: the game's developer, on their own headsets.
+func can_admin() -> bool:
+	return roles.main_owner()
 
 
 ## Typing in a box (the computer's keys go there, not to the game).
@@ -662,6 +680,8 @@ static func _over(c: Dictionary, lp: Vector3) -> bool:
 
 func _shown(c: Dictionary) -> bool:
 	var pg := int(c["page"])
+	if (pg == ADMIN or str(c["id"]) == "tab%d" % ADMIN) and not can_admin():
+		return false
 	if pg >= 0 and pg != page:
 		return false
 	var holder: Node3D = c.get("holder")
@@ -676,6 +696,8 @@ func press(id: String) -> void:
 			_show_page()
 			_status("Objects: only DEVELOPERs can use them")
 			return
+		if i == ADMIN and not can_admin():
+			return
 		page = i
 		editing = ""
 		_show_page()
@@ -683,6 +705,9 @@ func press(id: String) -> void:
 		return
 	if id.begins_with("k_"):
 		_key(id.substr(2))
+		return
+	if id.begins_with("a_") or id == "gpu" or id == "bots":
+		_admin(id)
 		return
 	if id.begins_with("unban") and id.length() == 6:
 		_unban_row(int(id.substr(5)))
@@ -794,7 +819,57 @@ static func _axis(a: String) -> int:
 	return 0 if a == "x" else (1 if a == "y" else 2)
 
 
+## (build 116) The Admin tab: its box, its green button, and GPU.
+func _admin(id: String) -> void:
+	if not can_admin() or main.crowd == null:
+		return
+	if id.begins_with("a_k"):
+		_key(id.substr(3))
+		return
+	match id:
+		"bots":
+			editing = "bots"
+			fresh = true
+		"a_add":
+			if bots_typed == "":
+				_status("Type a number first")
+			else:
+				editing = ""
+				_status(main.crowd.ask(int(bots_typed)))
+		"gpu":
+			_status(main.crowd.ask_gpu(not main.crowd.gpu))
+	_refresh_admin()
+
+
+func _refresh_admin() -> void:
+	if bots_text == null:
+		return
+	var on := editing == "bots"
+	bots_text.text = (bots_typed + "|") if on and not fresh else (bots_typed if bots_typed != "" else ("|" if on else "0"))
+	bots_text.modulate = TEXT if bots_typed != "" or on else FAINT
+	(by_id["bots"]["border"].material_override as StandardMaterial3D).albedo_color = BLUE if on else EDGE
+	admin_keys.visible = on
+	_pill("gpu", main.crowd != null and main.crowd.gpu)
+	var n: int = main.crowd.want if main.crowd else 0
+	bots_note.text = ("%d added now" % n) if n > 0 else "0 takes them away again"
+
+
 func _key(k: String) -> void:
+	if editing == "bots":
+		match k:
+			"BACK":
+				bots_typed = "" if fresh else bots_typed.left(-1)
+				fresh = false
+			"OK":
+				editing = ""
+			_:
+				if k.is_valid_int() and k != "-":
+					bots_typed = (k if fresh else bots_typed + k).left(4)
+					if bots_typed.length() > 1:
+						bots_typed = str(int(bots_typed))
+					fresh = false
+		_refresh_admin()
+		return
 	if editing == "":
 		_status("Poke a Y, X or Z box first")
 		return
@@ -876,6 +951,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif k == KEY_ESCAPE:
 		editing = ""
 		_refresh_objects()
+		_refresh_admin()
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -893,6 +969,16 @@ func _show_page() -> void:
 	# (not the DEVELOPER any more: not on Objects)
 	if page == 1 and not can_objects():
 		page = 0
+	# (build 116) Admin: there for the developer, and nobody else
+	admin_was = can_admin()
+	if page == ADMIN and not admin_was:
+		page = 0
+	for i in range(tab_labels.size()):
+		var y: float = (TAB_Y5 if admin_was else TAB_Y)[i]
+		(tab_labels[i] as Node3D).position.y = y
+		(tab_marks[i] as Node3D).position.y = y
+		by_id["tab%d" % i]["y"] = y
+	(tab_labels[ADMIN] as Node3D).visible = admin_was
 	for i in range(pages.size()):
 		(pages[i] as Node3D).visible = i == page
 	for i in range(tab_labels.size()):
@@ -901,9 +987,9 @@ func _show_page() -> void:
 		lab.modulate = TEXT if i == page else (FAINT if locked else DIM)
 		(tab_marks[i] as Node3D).visible = i == page
 	lock_note.visible = not can_objects()
-	page_title.text = ["Mods", "Objects", "Ingame information", "Bans"][page]
+	page_title.text = ["Mods", "Objects", "Ingame information", "Bans", "Admin"][page]
 	page_sub.text = ["Things to do while you play", "Pick, move, size and change the map's objects",
-		"About this game, right now", "Banned players: UNBAN lets them play again"][page]
+		"About this game, right now", "Banned players: UNBAN lets them play again", "Bots, for everyone in the room"][page]
 
 
 func _refresh_all() -> void:
@@ -918,6 +1004,7 @@ func _refresh_all() -> void:
 	_refresh_objects()
 	_refresh_info()
 	_refresh_bans()
+	_refresh_admin()
 
 
 func is_on(id: String) -> bool:
@@ -1015,7 +1102,7 @@ func _refresh_live(now: float) -> void:
 		info_at = now + 0.5
 		fps_label.text = "FPS %d" % roundi(Engine.get_frames_per_second())
 		# (a role given or taken while it's open)
-		if lock_note.visible == can_objects():
+		if lock_note.visible == can_objects() or admin_was != can_admin():
 			_show_page()
 			_refresh_all()
 		if page == 2:
@@ -1024,6 +1111,8 @@ func _refresh_live(now: float) -> void:
 			_refresh_objects()
 		if page == 3:
 			_refresh_bans()
+		if page == ADMIN:
+			_refresh_admin()
 		_pill("ghost", is_on("ghost"))
 	elif page == 1 and editing != "":
 		_refresh_objects()
@@ -1152,13 +1241,14 @@ func _build() -> void:
 	status_label = _text(panel, "", 0.0003, 0.13, -0.265, TEXT, "semibold")
 	for i in range(TABS.size()):
 		var pg := Node3D.new()
-		pg.name = ["Mods", "Objects", "Info", "Bans"][i]
+		pg.name = ["Mods", "Objects", "Info", "Bans", "Admin"][i]
 		panel.add_child(pg)
 		pages.append(pg)
 	_build_mods(pages[0])
 	_build_objects(pages[1])
 	_build_info(pages[2])
 	_build_bans(pages[3])
+	_build_admin(pages[ADMIN])
 
 
 ## A fine line all around (the "detailed" look).
@@ -1192,6 +1282,32 @@ func _build_mods(pg: Node3D) -> void:
 		(c["label"] as Label3D).text = ""
 		_text(pg, pair[1], 0.00038, PAGE_X + 0.012, c["y"], TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
 		_text(pg, pair[2], 0.00026, RIGHT_X - 0.012, c["y"], DIM, "regular", HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## (build 116) One box for a number, one green button, and GPU on or off. (The
+## keys are only there while you type.)
+func _build_admin(pg: Node3D) -> void:
+	_text(pg, "Bots to add", 0.00042, PAGE_X, 0.085, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	var c := _control("bots", ADMIN, -0.07, 0.022, 0.19, 0.07, "box")
+	c["border"] = _rect(pg, Vector2(0.196, 0.076), c["x"], c["y"], EDGE, P_BOX)
+	c["fill"] = _rect(pg, Vector2(0.19, 0.07), c["x"], c["y"], Color("#0b0b0b"), P_FILL)
+	bots_text = _text(pg, "0", 0.0008, c["x"], c["y"], TEXT, "bold")
+	var b := _button(pg, ADMIN, "a_add", "ADD BOTS", -0.07, -0.07, 0.19, 0.06, ON.lightened(0.35), 0.0005)
+	(b["fill"].material_override as StandardMaterial3D).albedo_color = ON
+	bots_note = _text(pg, "", 0.0003, PAGE_X, -0.12, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	_rect(pg, Vector2(0.19, 0.0012), -0.07, -0.145, Color("#1e1e1e"), P_LINE)
+	_text(pg, "GPU", 0.00042, PAGE_X, -0.172, TEXT, "semibold", HORIZONTAL_ALIGNMENT_LEFT)
+	_toggle(pg, ADMIN, "gpu", -0.014, -0.172)
+	_text(pg, "no move points, and more of them", 0.00027, PAGE_X, -0.207, DIM, "regular", HORIZONTAL_ALIGNMENT_LEFT)
+	admin_keys = Node3D.new()
+	admin_keys.name = "AdminKeys"
+	pg.add_child(admin_keys)
+	var rows := [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["BACK", "0", "OK"]]
+	for r in range(rows.size()):
+		for k in range(3):
+			var t: String = rows[r][k]
+			_button(admin_keys, ADMIN, "a_k" + t, t, 0.15 + k * 0.094, 0.06 - r * 0.068, 0.084, 0.058, ON if t == "OK" else EDGE, 0.00042, admin_keys)
+	admin_keys.visible = false
 
 
 func _build_objects(pg: Node3D) -> void:

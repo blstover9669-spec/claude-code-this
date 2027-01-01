@@ -1147,7 +1147,8 @@ func _host_gone() -> void:
 
 # ================================================================= messages
 # First byte: 1 pose (you -> host), 2 poses (host -> everyone), 3 event (JSON),
-# 4 bots (host -> everyone), 5 voice (VoiceChat: you -> host -> everyone else).
+# 4 bots (host -> everyone), 5 voice (VoiceChat: you -> host -> everyone else),
+# 9 TV games, 10 where the added GPU bots set off to (host -> everyone, build 116).
 
 func _send_event(peer: int, ev: Dictionary) -> void:
 	if enet == null or enet.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED or test_mute:
@@ -1355,6 +1356,11 @@ func _host_packet(peer: int, pkt: PackedByteArray, now: float) -> void:
 				# a mod's FLING HAMMER hit one of our bots (we run the bots here)
 				if s > 0 and players.has(s) and _may_vent(players[s]) and str(players[s].get("item", "")) == "hammer" and main.vents:
 					main.vents.fling_bot(int(ev.get("b", -1)), ev.get("f", []))
+			"xb":
+				# (build 116) the Admin tab's bots: only for the developer (their
+				# ID was checked when they came in)
+				if s > 0 and players.has(s) and bool(players[s].get("owner", false)) and Roles.is_main_owner_id(str(players[s].get("pid", ""))) and main.crowd:
+					main.crowd.host_event(ev)
 			"ob":
 				# (V2.8.0) the developer (V2.9.0: or a DEVELOPER) changed one of
 				# the map's objects: here too, and on to everyone else (nobody
@@ -1492,6 +1498,10 @@ func _client_packet(pkt: PackedByteArray, now: float) -> void:
 	if pkt[0] == 4:
 		if mode == JOINED and netgame:
 			netgame.on_bots(pkt, now)
+		return
+	if pkt[0] == Crowd.PKT and pkt.size() >= 2:
+		if mode == JOINED and main.crowd:
+			main.crowd.take_moves(pkt, now)
 		return
 	if (pkt[0] == VoiceChat.PKT2 or pkt[0] == VoiceChat.PKT) and pkt.size() > 3:
 		if main.voice:

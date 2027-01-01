@@ -316,7 +316,12 @@ func _update_seen(dt: float) -> void:
 			continue
 		var body: Node3D = null
 		var hands: Array = []
-		if e is Bot:
+		if e is CrowdBot:
+			# (build 116: it has no body of its own, only a place)
+			if not (e as CrowdBot).visible:
+				continue
+			hands = (e as CrowdBot).hand_pos.duplicate()
+		elif e is Bot:
 			if not (e as Bot).visible:
 				continue
 			body = (e as Bot).body
@@ -329,7 +334,7 @@ func _update_seen(dt: float) -> void:
 			body = a.body_mesh
 			for h in a.hands:
 				hands.append((h as Node3D).global_position)
-		if body == null:
+		if body == null and not e is CrowdBot:
 			continue
 		here[e] = true
 		if not seen.has(e):
@@ -358,7 +363,7 @@ func _update_seen(dt: float) -> void:
 		var want_mesh: Mesh = MonsterLook.meshes()["body"] if e.infected else seen_mesh
 		if (sv["body"] as MeshInstance3D).mesh != want_mesh:
 			(sv["body"] as MeshInstance3D).mesh = want_mesh
-		(sv["body"] as Node3D).global_transform = body.global_transform
+		(sv["body"] as Node3D).global_transform = body.global_transform if body else Transform3D(Basis(Vector3.UP, e.facing), e.pos)
 		var m := sv["mat"] as ShaderMaterial
 		m.set_shader_parameter("dim", SEEN_DIM if e.infected else 1.0)
 		m.set_shader_parameter("alpha", show)
@@ -425,11 +430,16 @@ func _hand_taps(e, sv: Dictionary, hands: Array, dt: float) -> void:
 	sv["taps"] = st
 
 
+static var seen_sh: Shader
+
+
 func _make_seen() -> Dictionary:
 	var m := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = SEEN_SHADER
-	m.shader = sh
+	# (one shader for all of them: there can be 200 now)
+	if seen_sh == null:
+		seen_sh = Shader.new()
+		seen_sh.code = SEEN_SHADER
+	m.shader = seen_sh
 	m.set_shader_parameter("color", SEEN)
 	var body := MeshInstance3D.new()
 	body.mesh = seen_mesh

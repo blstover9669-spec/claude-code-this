@@ -20,6 +20,8 @@ const SNAP_EVERY := 0.2
 const SNAP_KEEPALIVE := 1.0
 const BOTS_EVERY := 1.0 / 15.0
 const BOT_BYTES := 22
+## results rows that go to the room (the scoreboard shows ten)
+const MOST_RESULTS := 12
 
 var main
 var net: Net
@@ -37,6 +39,8 @@ var shroom_owner := {}
 var ents_sig := ""
 ## for the self-test: what went out and came in
 var stats := {"snaps": 0, "events": 0, "reports": 0, "bot_packets": 0, "world": 0}
+## (build 116) the added bots (GPU off): a third of them each time
+var third := 0
 var ev_log: Array = []
 
 
@@ -113,6 +117,9 @@ func set_online(on: bool) -> void:
 	ents_sig = ""
 	var g: Glowshrooms = main.glowshrooms
 	var mi: Mining = main.mining
+	# (build 116) the added bots stay where they were added
+	if main.crowd:
+		main.crowd.room_changed(on and is_client())
 	if on and is_client():
 		# the host runs the rounds now: ours stop, our bots copy theirs (and
 		# your own count is 0 now, and still 0 after you leave)
@@ -197,6 +204,8 @@ func _host_update(now: float) -> void:
 		stats["snaps"] += 1
 	if now >= bots_at:
 		bots_at = now + BOTS_EVERY
+		if main.crowd:
+			main.crowd.send_moves(now)
 		var pkt := bot_packet(now)
 		if pkt.size() > 2:
 			net.send_all(pkt, false)
@@ -227,6 +236,10 @@ func _ropes() -> void:
 func snapshot() -> Dictionary:
 	var es := []
 	for e in game.ents:
+		# (build 116: the added bots get one letter each, or this would be long;
+		# the few who show on the scoreboard get a whole row too)
+		if e is CrowdBot and es.size() >= 10:
+			break
 		var f := (1 if e.it else 0) | (2 if e.infected else 0) | (4 if e.alive else 0) | (8 if e.ghost else 0)
 		es.append([key_of(e), f, e.score, snappedf(e.it_time, 0.1), e.tags, snappedf(e.health, 0.1), e.out_how,
 			snappedf(e.out_time, 0.1), snappedf(e.infected_at, 0.1)])
@@ -237,11 +250,14 @@ func snapshot() -> Dictionary:
 				var p: Vector3 = game.orb_pos[i]
 				orbs.append([i, snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)])
 	var res := []
-	for r in game.results:
+	for r in game.results.slice(0, MOST_RESULTS):
 		res.append({"name": r["name"], "color": (r["color"] as Color).to_html(false), "stat": r["stat"], "key": r.get("key", "")})
-	return {"t": "gs", "m": game.mode_idx, "d": game.difficulty, "bn": game.bot_count_idx, "s": game.state,
+	var out := {"t": "gs", "m": game.mode_idx, "d": game.difficulty, "bn": game.bot_count_idx, "s": game.state,
 		"tm": snappedf(game.timer, 0.01), "el": snappedf(game.elapsed, 0.01), "rt": snappedf(game.result_timer, 0.01),
 		"ls": game.lava_start, "e": es, "o": orbs, "r": res, "f": Array(game.feed)}
+	if main.crowd and (main.crowd.want > 0 or main.crowd.gpu):
+		out["xb"] = [main.crowd.want, 1 if main.crowd.gpu else 0, main.crowd.short()]
+	return out
 
 
 static func _look(e, horror := false) -> String:
@@ -267,7 +283,11 @@ func apply_snapshot(s: Dictionary) -> void:
 		g.difficulty = d
 		main.level.set_hard(d == Game.HARD)
 	g.bot_count_idx = int(s.get("bn", g.bot_count_idx))
-	for i in range(bots.size()):
+	# (build 116) the bots the developer added
+	var xb = s.get("xb", [0, 0, ""])
+	if main.crowd and typeof(xb) == TYPE_ARRAY and xb.size() >= 3:
+		main.crowd.follow(int(xb[0]), int(xb[1]) == 1)
+	for i in range(mini(bots.size(), Bot.PROFILES.size())):
 		var on := i < g.bot_count()
 		if bots[i].active != on:
 			bots[i].set_active(on)
@@ -305,6 +325,10 @@ func apply_snapshot(s: Dictionary) -> void:
 			e.set_status_look(after)
 		if g.mode()["id"] == "sword" and (g.state == "play" or g.state == "countdown"):
 			g._show_hp(e)
+	if main.crowd and typeof(xb) == TYPE_ARRAY and xb.size() >= 3:
+		for b in main.crowd.take_short(str(xb[2]), g.mode()["id"] == "horror"):
+			if not list.has(b):
+				list.append(b)
 	g.ents = list
 	if g.has_orbs() and g.state == "play":
 		var on := PackedByteArray()
@@ -359,6 +383,8 @@ func replay(ev: Dictionary) -> void:
 				var e = ent(str(k))
 				if e != null:
 					list.append(e)
+			if bool(ev.get("xb", false)) and main.crowd:
+				list.append_array(main.crowd.list)
 			g.ents = list
 			g.start_countdown()
 		"begin":
@@ -430,8 +456,11 @@ func _on_report(r: Dictionary) -> void:
 ## Hosting: where every bot is (15 times a second, may get lost on the way).
 func bot_packet(now: float) -> PackedByteArray:
 	var list := []
+	third = (third + 1) % 3
 	for i in range(bots.size()):
 		var b: Bot = bots[i]
+		if b is CrowdBot and (b.gpu or i % 3 != third):
+			continue # (build 116: GPU ones go with send_moves)
 		if b.active and b.alive:
 			list.append(i)
 	var pkt := PackedByteArray()

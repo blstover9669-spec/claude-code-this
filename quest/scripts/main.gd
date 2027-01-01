@@ -6,6 +6,8 @@ extends Node3D
 var level: Level
 var player: VRPlayer
 var bots: Array = []
+## (build 116) the bots the developer adds on the Admin tab
+var crowd: Crowd
 var game: Game
 var ui: GameUI
 var sfx: Sfx
@@ -1053,6 +1055,8 @@ func _build() -> void:
 	game = Game.new()
 	add_child(game)
 	game.setup(player, bots, level.nav, level, sfx, fx)
+	crowd = Crowd.new()
+	level.add_child(crowd)
 	ui = GameUI.new()
 	add_child(ui)
 	ui.setup(level.data, game, player, sfx, fonts)
@@ -1127,6 +1131,7 @@ func _build() -> void:
 	# rounds, bots and the shared world online
 	netgame = NetGame.new()
 	netgame.setup(self)
+	crowd.setup(self)
 	net.netgame = netgame
 	roles.setup(self)
 	# the owner menus: the owner, and roles allowed the test menus (not while
@@ -1605,7 +1610,8 @@ func _swimmers(at: Vector3) -> Dictionary:
 			who["h0"] = player.hands[0].pos
 			who["h1"] = player.hands[1].pos
 	for b in bots:
-		if b.active and b.alive and b.visible:
+		# (build 116: GPU bots stay out of the water)
+		if b.active and b.alive and b.visible and not (b is CrowdBot and b.gpu):
 			who[b] = [b.pos, 1.0]
 	for s in net.avatars:
 		var a: RemoteAvatar = net.avatars[s]
@@ -1743,6 +1749,7 @@ func step(dt: float, now: float) -> void:
 	for b in bots:
 		b.update(dt, now)
 	Bot.separate(bots)
+	crowd.update(dt, now)
 	game.update(dt, now)
 	if horror:
 		horror.update(dt, now)
@@ -1974,6 +1981,7 @@ func _fast_forward(seconds: float) -> void:
 		for b in bots:
 			b.update(dt, clock)
 		Bot.separate(bots)
+		crowd.update(dt, clock)
 		game.update(dt, clock)
 
 
@@ -2260,6 +2268,12 @@ func _setup_shot() -> void:
 			var th: Node3D = load("res://tools/thumbnail_scene.gd").new()
 			add_child(th)
 			th.build(self)
+		"groundmap":
+			# (build 116) the ground GPU bots look at, made from the map again
+			# (tools/ground_map.sh; quest/tools isn't in the game)
+			load("res://tools/ground_map.gd").run(self, shot_path)
+			load("res://tools/crowd_model.gd").run(self)
+			get_tree().quit()
 		"emojis":
 			# all the Discord emojis (also only for pictures)
 			mode = "freecam"
@@ -2329,6 +2343,46 @@ func _setup_shot() -> void:
 				_look(it_bot.pos + Vector3(1.0, 0.35, 1.25), it_bot.pos + Vector3(0, 0.05, 0))
 			else:
 				_look(it_bot.pos + Vector3(3.2, 1.1, 3.2), it_bot.pos + Vector3(0, 0.2, 0))
+		"crowd":
+			# (build 116) the developer's added bots: --n=50 --gpu, --round=tag
+			# (a round's going), --secs=8 (after that long), --close, --night
+			mode = "freecam"
+			level.set_night(1.0 if "--night" in OS.get_cmdline_user_args() else 0.0)
+			var cn := 50
+			var csecs := 6.0
+			var cmode := ""
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--n="):
+					cn = int(a.substr(4))
+				elif a.begins_with("--secs="):
+					csecs = float(a.substr(7))
+				elif a.begins_with("--round="):
+					cmode = a.substr(8)
+			if "--gpu" in OS.get_cmdline_user_args():
+				crowd.set_gpu(true)
+			crowd.add(cn)
+			_fast_forward(1.0)
+			if cmode != "":
+				game.mode_idx = Game.mode_index(cmode)
+				game.start_countdown()
+			_fast_forward(csecs)
+			var cb: CrowdBot = crowd.list[0]
+			for b in crowd.list:
+				b.refresh(clock)
+				if b.it or b.infected:
+					cb = b
+			if "--close" in OS.get_cmdline_user_args():
+				var ahead := Vector3(sin(cb.facing + 0.5), 0.1, cos(cb.facing + 0.5))
+				_look(cb.where(clock) + ahead * 2.1 + Vector3(0, 0.5, 0), cb.where(clock) + Vector3(0, 0.15, 0))
+			else:
+				var eye := Vector3(-9.0, 4.2, 9.5)
+				var mid := Vector3(-2.0, 0.0, 0.5)
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--eye="):
+						var q := a.substr(6).split_floats(",")
+						eye = Vector3(q[0], q[1], q[2])
+						mid = Vector3(q[3], q[4], q[5])
+				_look(eye, mid)
 		"lava":
 			mode = "freecam"
 			game.mode_idx = 3
@@ -3167,7 +3221,7 @@ func _setup_shot() -> void:
 				var foot: Vector3 = ob.pivots[bi]
 				var mid: Vector3 = foot + DevObjects.basis_of(st["r"]) * ((b.get_center() - foot) * 3.0)
 				_look(mid + Vector3(2.5, 2.0, 12.0), mid + Vector3(0, -0.5, 0))
-		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke", "devmenu_big", "devmenu_bans":
+		"devmenu", "devmenu_objects", "devmenu_info", "settings_dev", "devmenu_hand", "devmenu_poke", "devmenu_big", "devmenu_bans", "devmenu_admin", "devmenu_admin_typing":
 			# (V2.8.0) the Developer menu open in front of you (its Mods, Objects
 			# or Ingame information tab), the DEV SETTINGS tab, or the Modmenu
 			# on your hand facing you with the hand turned palm-in
@@ -3221,7 +3275,17 @@ func _setup_shot() -> void:
 						net.banned_list = {"AB12CD34EF56GH78JK9L": {"n": "TROLLY", "u": int(t) + 6 * 86400 + 5 * 3600, "at": int(t)},
 							"MN23PQ45RS67TU89VW2X": {"n": "BUGGY", "u": int(t) + 2 * 3600 + 30 * 60, "at": int(t)}}
 						devmenu.press("tab3")
-					if shot_view == "devmenu_info":
+					if shot_view.begins_with("devmenu_admin"):
+						# (build 116) the Admin tab: 50 typed, and added
+						Roles.test_owner_id = identity.id
+						devmenu.press("tab4")
+						devmenu.press("bots")
+						devmenu.press("a_k5")
+						devmenu.press("a_k0")
+						if shot_view == "devmenu_admin":
+							devmenu.press("gpu")
+							devmenu.press("a_add")
+					elif shot_view == "devmenu_info":
 						devmenu.press("tab2")
 					elif shot_view == "devmenu_objects":
 						devmenu.press("tab1")

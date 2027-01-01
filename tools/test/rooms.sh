@@ -8,7 +8,7 @@
 T="${T:-/tmp/shroomrooms}"; t="$(cd "$(dirname "$0")" && pwd)"; G="${GODOT:-/opt/qtools/godot}"
 if [ -z "${GROUP_NR:-}" ]; then
   mkdir -p "$T"; s=$(date +%s)
-  for g in ${1:-2 3 5 6 7 8 9 10 11 12 13 15 16}; do rm -rf "$T/$g"; echo "$g"; done | xargs -P "${J:-4}" -I{} env GROUP_NR={} T="$T" unshare -rn "$0"
+  for g in ${1:-2 3 5 6 7 8 9 10 11 12 13 15 16 17}; do rm -rf "$T/$g"; echo "$g"; done | xargs -P "${J:-4}" -I{} env GROUP_NR={} T="$T" unshare -rn "$0"
   echo "ROOMS: $(( $(date +%s) - s )) s"; exit
 fi
 n=$GROUP_NR; d="$T/$n"; mkdir -p "$d"; cd "$t/../../quest" || exit 1
@@ -24,7 +24,7 @@ one() { # who, key, more options
 }
 case $n in
   9) who="host watch snoop";; 10) who="host dev late";; 11) who="pickles dev other";; 12) who="boss play dev";;
-  13) who="host fin other";; 15) who="boss pickles watch"; rm -rf /tmp/mp15ids;; 16) who="host join friend";; *) who="host join";;
+  13) who="host fin other";; 15) who="boss pickles watch"; rm -rf /tmp/mp15ids;; 16) who="host join friend";; 17) who="host dev late";; *) who="host join";;
 esac
 # everyone's stamp first: they look for each other's at the start
 u="$d/home/godot/app_userdata/Shroom Scramble"; mkdir -p "$u"
