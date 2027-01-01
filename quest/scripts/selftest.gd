@@ -15854,7 +15854,7 @@ func _mp17_run(seconds: float, until := Callable()) -> bool:
 			var t: float = m.clock
 			mp17_at[str(u)] = {"g": cr.gpu, "b": cr.list.map(func(b: CrowdBot) -> Array:
 				var p := b.where(t)
-				return [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), (1 if b.it else 0) | (2 if b.infected else 0) | (4 if b.alive and (b.heard_at >= 0.0 or not b.puppet) else 0)])}
+				return [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), (1 if b.it else 0) | (2 if b.infected else 0) | (4 if b.alive else 0) | (8 if b.heard_at >= 0.0 or not b.puppet else 0)])}
 		return until.is_valid() and until.call())
 
 
@@ -15879,6 +15879,9 @@ func _mp17_compare(who: String) -> Dictionary:
 			continue
 		out["moments"] += 1
 		for i in range(a.size()):
+			# (someone who just came in hasn't heard of all of them yet)
+			if (int(a[i][3]) & 8) == 0 or (int(b[i][3]) & 8) == 0:
+				continue
 			if int(a[i][3]) == int(b[i][3]):
 				out["same_looks"] += 1
 			else:
