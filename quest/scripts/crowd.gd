@@ -33,7 +33,7 @@ const MOVES_A_TIME := 260
 ## new ones come as fast as this many microseconds a frame allow
 const COME_US := 2400
 ## so many pick a new way in a frame, and no longer than this
-const PICKS := 14
+const PICKS := 24
 const PICK_US := 1500
 ## GPU off: how often a second each of the first 30 is worked out
 const RATE := 8.0
@@ -253,6 +253,12 @@ func _more_or_fewer(now: float) -> void:
 		look.put(b, 1)
 		moved[b.slot] = true
 		fresh.append(b)
+		if not puppets:
+			# (off right away, not when it's its turn: that can take a while)
+			if gpu:
+				_quick(b, now)
+			elif b.rails():
+				_pick(b, now)
 	if puppets:
 		ask_at = now + 0.3
 	else:
@@ -700,6 +706,9 @@ func _pick(b: CrowdBot, now: float) -> void:
 		see(b, b.stun_until)
 		return
 	b.refresh(now)
+	if b.gpu and game.state != "play" and lanes[2].size() - heads[2] > 150 and now >= b.t1 and CrowdGround.can(b.pos.x, b.pos.z):
+		_quick(b, now)
+		return
 	b.skill = Game.DIFFICULTY[game.difficulty]["skill"] * (1.0 if game.state == "play" else 0.85)
 	_mind(b, now)
 	if b.intent == "chase" or b.intent == "orb":
@@ -917,6 +926,27 @@ func _up(b: CrowdBot, now: float, run: float) -> void:
 		see(b, b.t1)
 		return
 	_send(b, p.x + bx, p.z + bz, now, Vector2(bx, bz).length() / run, CrowdLook.F_STOPS)
+	see(b, b.t1)
+
+
+## A way to go without looking around much: for the new ones, and for the ones
+## just walking about while very many are waiting for their turn.
+func _quick(b: CrowdBot, now: float) -> void:
+	var p := b.pos
+	var a := randf() * TAU
+	var f := CrowdGround.free_way(p.x, p.z, sin(a), cos(a), 7.0)
+	if f < 1.5:
+		var o := a + PI * randf_range(0.6, 1.4)
+		var g := CrowdGround.free_way(p.x, p.z, sin(o), cos(o), 7.0)
+		if g > f:
+			f = g
+			a = o
+	if f < 0.6:
+		b.stand(now, 0.3)
+		moved[b.slot] = true
+	else:
+		f -= 0.2
+		_send(b, p.x + sin(a) * f, p.z + cos(a) * f, now, f / (RUN * 0.62 * b.personal))
 	see(b, b.t1)
 
 

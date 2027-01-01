@@ -15618,6 +15618,10 @@ func _crowd_check() -> Dictionary:
 			frames += 1
 		var n: int = cr.list.size()
 		res["frames_until_%d_are_there" % n] = frames
+		# (nobody stands around waiting for a turn to think)
+		var idle := cr.list.filter(func(b: CrowdBot) -> bool: return b.from_p.distance_to(b.to_p) < 0.1).size()
+		res["standing_of_%d" % n] = idle
+		res["%d_are_off_right_away" % n] = idle < n / 4
 		_crowd_run(1.0)
 		far.clear()
 		for i in range(0, n, n / 200):
@@ -15782,7 +15786,7 @@ func _crowd_round(mode: String, n: int, gpu: bool) -> Dictionary:
 		while Game.lava_height(g.lava_start, g._lava_rate(), g.elapsed) < -1.2:
 			g.elapsed += 0.5
 			g.timer -= 0.5
-	while secs < (26.0 if mode in ["tag", "infection", "horror"] else (110.0 if lava else 15.0)) and g.state == "play":
+	while secs < (26.0 if mode in ["infection", "horror"] else 45.0 if mode == "tag" else (110.0 if lava else 15.0)) and g.state == "play":
 		# (the lava takes a while to get there: bigger steps)
 		cost = _crowd_run(1.0, Callable(), 1.0 / 30.0) if lava else _crowd_run(1.0)
 		secs += 1.0
