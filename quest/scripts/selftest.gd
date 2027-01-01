@@ -11110,7 +11110,9 @@ func _mp16_host() -> Dictionary:
 	res["i_see_their_light"] = _mp2_run(5.0, func() -> bool: return c.light.lamps.has(s) and c.light.shining >= 2)
 	res["i_see_them_dig"] = _mp2_run(15.0, func() -> bool: return who.has(s) and who[s]["over"] != null and (who[s]["over"] as Node3D).visible \
 		and float(((who[s]["over"] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("broken")) > 0.05)
-	res["i_see_the_friends_leaves"] = _mp2_run(50.0, func() -> bool: return c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES)
+	# (in a room of two there's no such friend: an older build with this one)
+	if _mp2_run(8.0, func() -> bool: return net.players.size() >= 3):
+		res["i_see_the_friends_leaves"] = _mp2_run(50.0, func() -> bool: return c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES)
 	_mp2_run(4.0)
 	res["my_stone_stays"] = c.world.at(up.x, up.y, up.z) == BlockWorld.STONE
 	var far_x: int = cells[4].x + 60
@@ -11261,7 +11263,9 @@ func _mp16_join() -> Dictionary:
 	c.build.fake = {}
 	c.build.test_aim[1] = Vector3.ZERO
 	res["i_dug_something"] = c.build.broken_n >= 2
-	res["i_see_the_friends_leaves"] = _mp2_run(50.0, func() -> bool: return c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES)
+	# (in a room of two there's no such friend: an older build with this one)
+	if _mp2_run(8.0, func() -> bool: return net.players.size() >= 3):
+		res["i_see_the_friends_leaves"] = _mp2_run(50.0, func() -> bool: return c.world.at(cells[5].x, cells[5].y + 1, cells[5].z) == BlockWorld.LEAVES)
 	_mp2_run(1.0)
 	# out and in again: it's all there
 	c.leave()
