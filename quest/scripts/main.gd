@@ -2251,6 +2251,13 @@ func _setup_shot() -> void:
 			var th: Node3D = load("res://tools/thumbnail_scene.gd").new()
 			add_child(th)
 			th.build(self)
+		"emojis":
+			# all the Discord emojis (also only for pictures)
+			mode = "freecam"
+			level.visible = false
+			var em: Node3D = load("res://tools/emoji_scene.gd").new()
+			add_child(em)
+			em.build(self)
 		"hats":
 			# (build 91) every hat on a fuzz's head: --hat=a,b,c picks some,
 			# --turn=degrees turns them, --near=meters how far away
