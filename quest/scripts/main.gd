@@ -2395,6 +2395,10 @@ func _setup_shot() -> void:
 						b.facing = 0.0
 						b.active = b.slot < 6
 						b.appear(Vector3(-13.6 + b.slot * 0.95, Bot.BOT_R + 45.0, 6.0), clock, 0)
+						# (--far=0..2: with that model)
+						for a in OS.get_cmdline_user_args():
+							if a.begins_with("--far="):
+								crowd.look.put(b, int(a.substr(6)))
 					crowd.want = 0
 					var keep := crowd
 					crowd = Crowd.new()
