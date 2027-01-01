@@ -3401,6 +3401,11 @@ Se acabaron las palabrotas en los nombres
 Больше никаких плохих слов в именах
 なまえに わるい ことばは もう つかえない
 
+New Discord button on the RULES board
+Nuevo botón de Discord en el tablero de REGLAS
+Новая кнопка Discord на доске ПРАВИЛА
+ルールの ボードに Discordの ボタン
+
 New game icon and start picture
 Nuevo icono y nueva imagen de inicio
 Новая иконка и новая заставка

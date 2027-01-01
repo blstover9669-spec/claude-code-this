@@ -1271,6 +1271,19 @@ func _newmap_check() -> Dictionary:
 			float_ = maxf(float_, absf(ph.sdf(w.x, w.y, w.z, ph.gather(w.x, w.y, w.z, 1.0))))
 	res["shrooms_off_the_ground_m"] = snappedf(float_, 0.01)
 	res["shrooms_on_the_ground"] = float_ < 0.12
+	# (build 113) ...wherever one grows back: lots of random spots
+	var off := [0.0, 0, 0.0, 0]
+	for k in range(4000):
+		var p := lv.nav.pos(m.glowshrooms._random_ground())
+		var dx := randf_range(-0.6, 0.6)
+		var dz := randf_range(-0.6, 0.6)
+		for q in [[m.glowshrooms._dry(p, dx, dz), 0], [Vector3(p.x + dx, p.y - 0.38, p.z + dz), 2]]:
+			var w: Vector3 = q[0]
+			var far_ := absf(ph.sdf(w.x, w.y, w.z, ph.gather(w.x, w.y, w.z, 1.0)))
+			off[q[1]] = maxf(off[q[1]], far_)
+			off[q[1] + 1] += int(far_ > 0.12)
+	res["shrooms_grow_back_off_by"] = [snappedf(off[0], 0.001), off[1], "before:", snappedf(off[2], 0.01), off[3]]
+	res["shrooms_grow_back_on_the_ground"] = off[0] < 0.05
 	# the pickaxe in front of the house, five ropes, the VENTS button on the wall
 	res["pickaxe"] = Mining.PICK_SPOT.distance_to(lv.place("pick").origin) < 0.01
 	res["ropes"] = Ropes.ROPES.size() == d2["places"]["ropes"].size() and m.ropes.defs.size() == Ropes.ROPES.size() and m.ropes.segs.size() == Ropes.ROPES.size()
@@ -5837,6 +5850,117 @@ func _langs_check() -> Dictionary:
 ## had to be uninstalled): tied to the owner's ID, it's the owner again, with
 ## the same PlayFab account and save, and the three things nobody can get any
 ## more. Nobody else gets anything out of it.
+## (build 113) The Discord button at the bottom of the RULES board.
+func _discord_check() -> Dictionary:
+	var res := {}
+	var b: DiscordButton = m.discord_button
+	var ul: UpdateLog = m.update_log
+	var was := [ul.discord, b.look_at_, P.vel]
+	var opened := []
+	b.opener = func(u: String) -> void: opened.append(u)
+	b.look_at_ = INF # (no internet in here)
+	ul.discord = null
+	var far := Vector3(0, -100, 0)
+	# where it is: on the board, under everything else that's written there
+	var board: Node3D = m.rules_board
+	var at := board.to_local(b.global_position)
+	var lowest := INF
+	var says := []
+	for l: Label3D in board.find_children("*", "Label3D", true, false):
+		if b.is_ancestor_of(l):
+			says.append(l.text)
+		else:
+			lowest = minf(lowest, board.to_local(l.global_position).y)
+	b.update(DT, now)
+	res["at_the_bottom_of_the_rules"] = [snappedf(at.y, 0.01), snappedf(lowest, 0.01)]
+	res["under_all_the_rules"] = board.is_ancestor_of(b) and b.is_visible_in_tree() and at.y + DiscordButton.SIZE.y * 0.5 < lowest - 0.03
+	res["on_the_paper"] = absf(at.x) + DiscordButton.SIZE.x * 0.5 < NewBoards.RULES_W * 0.5 and at.y - DiscordButton.SIZE.y * 0.5 > NewBoards.RULES_Y - NewBoards.RULES_H * 0.5 + 0.02
+	res["says_discord"] = says == ["Discord", "13+"]
+	# a real hand, from standing in front of the board: one press, one page
+	var xf := b.global_transform
+	var stand := board.global_transform * Vector3(0.15, 0.0, 0.7)
+	_reset(stand)
+	now += 10.0
+	var aim := func(z: float) -> void:
+		P.hands[1].local = P.rig_basis.inverse() * (xf * Vector3(0.08, 0.01, z) - P.rig_pos)
+	var go := func(seconds: float, from: float, to: float) -> void:
+		_steps(seconds, func(t: float) -> void:
+			aim.call(lerpf(from, to, t / seconds))
+			b.update(DT, now))
+	go.call(0.4, 0.45, 0.45)
+	var before := b.presses
+	go.call(0.35, 0.45, 0.02)
+	go.call(0.4, 0.02, 0.02)
+	res["it_goes_in"] = b.cap.position.z < -0.015
+	go.call(0.35, 0.02, 0.45)
+	go.call(0.4, 0.45, 0.45)
+	res["a_real_hand_presses_it"] = b.presses == before + 1
+	res["and_it_comes_back_out"] = absf(b.cap.position.z) < 0.001
+	res["opens_your_server"] = opened == ["https://discord.gg/XuNpBX4P6v"]
+	# (the board behind it is solid, and the hand gets to the button before that)
+	var stop := 0.5
+	while stop > -0.1:
+		var p := xf * Vector3(0.08, 0.01, stop)
+		if m.level.phys.sdf(p.x, p.y, p.z, m.level.phys.gather(p.x, p.y, p.z, 1.0)) < VRPlayer.HAND_R:
+			break
+		stop -= 0.005
+	res["hand_stops_at_m"] = snappedf(stop, 0.001)
+	res["solid_behind_it"] = stop > 0.0 and stop < DiscordButton.SIZE.z + VRPlayer.HAND_R
+	# pretend hands from here on
+	P.vel = Vector3.ZERO
+	var poke := func(p: Vector3, hand := 1) -> int:
+		var n := b.presses
+		b.fake_hands = [xf * p, far] if hand == 0 else [far, xf * p]
+		b.update(DT, now)
+		b.update(DT, now + DT)
+		b.fake_hands = [far, far]
+		b.update(DT, now + DT * 2.0)
+		return b.presses - n
+	now += 10.0
+	res["both_hands"] = poke.call(Vector3(0, 0, 0.05), 0) == 1
+	now += 1.0
+	res["not_twice_in_a_row"] = poke.call(Vector3(0, 0, 0.05)) == 0
+	now += DiscordButton.AGAIN
+	res["later_again"] = poke.call(Vector3(-0.2, 0.03, 0.05)) == 1
+	now += 10.0
+	var miss := []
+	for p in [Vector3(0, 0, 0.16), Vector3(0, 0, -0.15), Vector3(0.40, 0, 0.05), Vector3(0, 0.14, 0.05), Vector3(0, -0.14, 0.05)]:
+		miss.append(poke.call(p))
+	res["only_when_you_touch_it"] = miss == [0, 0, 0, 0, 0]
+	P.vel = xf.basis.x * 4.0
+	res["not_when_you_run_past"] = poke.call(Vector3(0, 0, 0.05)) == 0
+	P.vel = xf.basis.x * 0.6
+	res["standing_nearly_still_is_fine"] = poke.call(Vector3(0, 0, 0.05)) == 1
+	P.vel = Vector3.ZERO
+	# the link can change online; anything else than an invite takes it away
+	now += 10.0
+	opened.clear()
+	ul.discord = "https://discord.gg/new-One123"
+	poke.call(Vector3(0, 0, 0.05))
+	res["a_new_link_online"] = opened == ["https://discord.gg/new-One123"]
+	var gone := []
+	for u in ["", "off", "https://evil.example/discord.gg/abc", "https://discord.gg.evil.example/abc", "https://discord.gg/abc/../../x", "https://discord.gg/abc?to=x", "http://discord.gg/abc", "https://discord.gg/"]:
+		now += 10.0
+		ul.discord = u
+		gone.append(poke.call(Vector3(0, 0, 0.05)) == 0 and not b.visible and b.url() == "")
+	res["nothing_else_opens"] = not gone.has(false)
+	ul.discord = null
+	b.update(DT, now)
+	res["and_back"] = b.visible and b.url() == DiscordButton.LINK
+	res["read_from_the_file"] = UpdateLog.parse_meta('{"build": 5, "discord": " https://discord.gg/abc "}')["discord"] == "https://discord.gg/abc" \
+		and UpdateLog.parse_meta('{"build": 5}')["discord"] == null and UpdateLog.parse_meta("nonsense")["discord"] == null
+	var repo := ProjectSettings.globalize_path("res://").path_join("../updates.json")
+	if FileAccess.file_exists(repo):
+		var d = UpdateLog.parse_meta(FileAccess.get_file_as_string(repo))["discord"]
+		res["the_real_file_is_right"] = d == null or DiscordButton.is_invite(d)
+	b.fake_hands = []
+	b.opener = Callable()
+	ul.discord = was[0]
+	b.look_at_ = was[1]
+	P.vel = was[2]
+	return res
+
+
 func _tied_check() -> Dictionary:
 	var res := {}
 	var r: Roles = m.roles
@@ -12934,7 +13058,7 @@ func run(main) -> void:
 				"mp2host": _mp2_host, "mp2join": _mp2_join, "id": _id_check, "roles": _roles_check, "wardrobe": _wardrobe_check,
 				"mp3host": _mp3_host, "mp3join": _mp3_join, "voice": _voice_check, "horror": _horror_check, "reach": _reach_check, "settings": _settings_check, "notalone": _notalone_check,
 				"mp4host": _mp4_host, "mp4join": _mp4_join, "vents": _vents_check, "mp5host": _mp5_host, "mp5join": _mp5_join,
-				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
+				"mod": _mod_check, "playfab": _playfab_check, "onlinesave": _onlinesave_check, "onlinelive": _onlinelive_check, "services": _services_check, "names": _names_check, "langs": _langs_check, "tied": _tied_check, "discord": _discord_check, "gus": _gus_check, "gusway": _gusway_check, "guslive": _guslive_check, "pflive": _playfab_live, "pfpasses": _pf_passes,
 				"leaderboard": _leaderboard_check, "tutorial": _tutorial_check, "nonsaver": _nonsaver_check, "advmenu": _adv_check, "nsvents": _nsvents_check, "hammer": _hammer_check, "pickles": _pickles_check, "spirit": _spirit_check, "fin": _fin_check, "steamvr": _steamvr_check, "real": _real_check, "realrope": _realrope_check, "realsound": _realsound_check, "realeat": _realeat_check, "realfuzz": _realfuzz_check, "fuzz": _fuzz_check, "audio": _audio_check, "moves": _moves_check,
 					"mp6host": _mp6_host, "mp6join": _mp6_join, "signedin": _signedin_check,
 					"mp7host": _mp7_host, "mp7join": _mp7_join, "mp8host": _mp8_host, "mp8join": _mp8_join,

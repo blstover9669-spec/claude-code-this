@@ -333,8 +333,10 @@ static func servers(board: Node3D) -> void:
 const RULES := ["No racism", "No swearing", "No toxicity", "No cheating", "No harassment"]
 const RULES_END := "Break a rule and you can get banned"
 const RULES_W := 1.06
-const RULES_H := 1.2
-const RULES_Y := 1.27
+## (build 113: longer at the bottom, for the Discord button)
+const RULES_H := 1.4
+const RULES_Y := 1.17
+const RULES_BUTTON := Vector3(0, 0.6, -0.013)
 const PAPER := Color("#fff4d8")
 const INK := Color("#4a2a17")
 const RULES_CAP := Color("#4dabf7")
@@ -381,14 +383,14 @@ static func rules(parent: Node3D, fonts: Dictionary) -> void:
 	var step := 0.142
 	for i in range(RULES.size()):
 		GiftLooks.add(st, GiftLooks.can(0.05, 0.012, 20), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-w * 0.5 + 0.13, y0 - i * step, -0.009)), RED)
-	GiftLooks.add(st, _bar(w * 0.8, 0.007), Transform3D(Basis(), Vector3(0, y - h * 0.5 + 0.165, -0.012)), Color("#d9b98a"))
+	GiftLooks.add(st, _bar(w * 0.8, 0.007), Transform3D(Basis(), Vector3(0, y - h * 0.5 + 0.365, -0.012)), Color("#d9b98a"))
 	_put(parent, st, _mat())
 	letters(parent, fonts["bold"], [["RULES", Color("#ff6b4a")]], 0.56, Vector3(0, y + h * 0.5 - 0.155, 0.005))
 	for i in range(RULES.size()):
 		_ink(parent, fonts["bold"], str(i + 1), 0.00095, Vector3(-w * 0.5 + 0.13, y0 - i * step, 0.0), Color.WHITE)
 		var l := _ink(parent, fonts["bold"], RULES[i], 0.00132, Vector3(-w * 0.5 + 0.22, y0 - i * step, -0.008), INK)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_ink(parent, fonts["semibold"], RULES_END, 0.00084, Vector3(0, y - h * 0.5 + 0.095, -0.008), INK.lightened(0.12))
+	_ink(parent, fonts["semibold"], RULES_END, 0.00084, Vector3(0, y - h * 0.5 + 0.295, -0.008), INK.lightened(0.12))
 
 
 static func _bar(w: float, h: float) -> BoxMesh:

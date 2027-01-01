@@ -1720,6 +1720,8 @@ func step(dt: float, now: float) -> void:
 		chatbot.update(dt, now)
 		shroomcraft.update(dt, now)
 		og_stand.update(dt, now)
+		if discord_button:
+			discord_button.update(dt, now)
 		death_dream.update(dt, now)
 		under_construction.update(dt, now)
 		if update_lock:
@@ -1813,6 +1815,8 @@ func _place_mirror() -> void:
 ## (build 91) The RULES board, in the mushroom house, between the scoreboard
 ## and the door.
 var rules_board: Node3D
+## (build 113) ...and at its bottom, the way to the game's Discord server
+var discord_button: DiscordButton
 
 
 func _place_rules() -> void:
@@ -1822,6 +1826,10 @@ func _place_rules() -> void:
 	# (in front of the wooden rail along the wall)
 	rules_board.transform = level.place("rules") * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.17))
 	NewBoards.rules(rules_board, fonts)
+	discord_button = DiscordButton.new()
+	discord_button.position = NewBoards.RULES_BUTTON
+	rules_board.add_child(discord_button)
+	discord_button.setup(self)
 	var cols := NewBoards.rules_solid(level.phys, rules_board.global_transform)
 	level.phys.settle(cols)
 	level.nav.block_colliders(level.phys, cols)
@@ -2504,7 +2512,7 @@ func _setup_shot() -> void:
 			mode = "freecam"
 			if "--near" in args:
 				var rt := level.place("rules")
-				_look(rt * Vector3(0.0, 1.5, 2.0), rt * Vector3(0, 1.38, 0))
+				_look(rt * Vector3(0.0, 1.35, 2.2), rt * Vector3(0, 1.2, 0))
 			else:
 				_look(Vector3(0.3, 1.7, 17.6), Vector3(-1.2, 1.5, 10.5))
 		"servers":

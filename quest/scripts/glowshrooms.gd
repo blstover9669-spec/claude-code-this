@@ -579,11 +579,27 @@ func net_apply(list: Array) -> void:
 			net_eat(k)
 
 
-## (build 94) Round that spot, but never in the water.
+## (build 94) Round that spot, but never in the water. (Build 113) And on the
+## ground there: on a slope that's higher or lower than at the spot itself, so
+## some of them floated.
 func _dry(p: Vector3, x: float, z: float) -> Vector3:
-	if Pool.over(p.x + x, p.z + z, 0.35):
-		return Vector3(p.x, p.y - 0.38, p.z)
-	return Vector3(p.x + x, p.y - 0.38, p.z + z)
+	var g := INF if Pool.over(p.x + x, p.z + z, 0.35) else _ground(p.x + x, p.y, p.z + z)
+	return Vector3(p.x, p.y - 0.38, p.z) if g == INF else Vector3(p.x + x, g, p.z + z)
+
+
+## How high the ground is there, near a spot's height (INF: something's in the
+## way, or there's no ground).
+func _ground(x: float, y: float, z: float) -> float:
+	var lst := phys.gather(x, y, z, 1.2)
+	var h := y + 0.1
+	if phys.sdf(x, h, z, lst) < 0.05:
+		return INF
+	while h > y - 0.8:
+		var d := phys.sdf(x, h, z, lst)
+		if d < 0.008:
+			return h if phys.sdf(x, h - 0.03, z, lst) < 0.0 else INF
+		h -= maxf(d * 0.9, 0.004)
+	return INF
 
 
 func _random_ground() -> int:
