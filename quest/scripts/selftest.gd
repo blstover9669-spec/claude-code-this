@@ -5461,6 +5461,81 @@ func _onlinesave_check() -> Dictionary:
 	be.call(key2, "", 0, [])
 	run.call(100.0)
 	res["nothing_without_a_name"] = srv.ups == ups and on.collect() == ""
+	# --- (build 121) deleted in the DEATH world: the save's gone, and DEATH
+	# with it; the ID, the role and bans stay
+	fresh.call()
+	OnlineSave.test_headset = "1234abcd1234abcd"
+	var key3 := Crypto.new().generate_rsa(1024)
+	be.call(key3, "DEADY", 777, ["cap", "crown"])
+	var id3: String = m.identity.id
+	for q in [["roles", "ban", "B"], ["roles", "pass", "R"], ["tutorial", "done", true], ["gifts", "pad", true], ["shop", "badge", true]]:
+		m.profile.set_value(q[0], q[1], q[2])
+	m.profile.save(m.profile_path)
+	pf.state = "off"
+	await pf.sign_in()
+	run.call(20.0)
+	ups = srv.ups
+	m.profile.set_value("death", "cursed", true)
+	m.profile.save(m.profile_path)
+	on.hurry()
+	run.call(1.0)
+	res["death_goes_up_at_once"] = srv.ups == ups + 1
+	var now_is := func() -> ConfigFile:
+		var c := ConfigFile.new()
+		c.load("user://ost_profile.cfg")
+		return c
+	await start.call()
+	cf = now_is.call()
+	res["only_closed_still_in_there"] = not on.wiped and DeathDream.is_cursed(cf) and int(cf.get_value("shop", "shrooms")) == 777
+	var gone := func() -> bool:
+		var c: ConfigFile = now_is.call()
+		var i := Identity.new()
+		i.setup(false, "user://ost_key.pem")
+		return i.id == id3 and not DeathDream.is_cursed(c) and str(c.get_value("player", "name", "")) == "" and not c.has_section("shop") and not c.has_section("gifts") \
+			and not c.has_section("tutorial") and int(c.get_value("roles", "tos", 0)) == 0 and c.get_value("roles", "ban", "") == "B" and c.get_value("roles", "pass", "") == "R"
+	fresh.call()
+	await start.call()
+	res["save_gone_id_role_ban_stay"] = on.wiped and on.restored == "" and gone.call()
+	await start.call()
+	res["not_at_the_next_start_either"] = not on.wiped and on.restored == "" and gone.call()
+	fresh.call()
+	await start.call()
+	res["nor_deleted_once_more"] = on.restored == "" and gone.call()
+	# a new save goes over the old one, and that one comes back as always
+	be.call(key3, "NEWBIE", 5, ["bow"])
+	pf.state = "off"
+	await pf.sign_in()
+	run.call(70.0)
+	fresh.call()
+	await start.call()
+	cf = now_is.call()
+	res["the_new_one_comes_back"] = not on.wiped and on.restored == "NEWBIE" and int(cf.get_value("shop", "shrooms")) == 5 and Array(cf.get_value("shop", "owned")) == ["bow"]
+	# the first start without internet: what's been earned since stays
+	be.call(key3, "NEWBIE", 5, ["bow"])
+	m.profile.set_value("death", "cursed", true)
+	m.profile.save(m.profile_path)
+	pf.state = "off"
+	await pf.sign_in()
+	run.call(70.0)
+	fresh.call()
+	srv.offline = true
+	await start.call()
+	be.call(Crypto.new().generate_rsa(1024), "SINCE", 9, ["tuft"])
+	srv.offline = false
+	pf.state = "off"
+	pf.retry_at = 0.0
+	await pf.sign_in()
+	m.ui.toast_text = ""
+	run.call(100.0)
+	var quiet: bool = on.hold and not m.ui.toast_text.contains("old save")
+	on.hold = false
+	await start.call()
+	cf = now_is.call()
+	idn = Identity.new()
+	idn.setup(false, "user://ost_key.pem")
+	res["earned_since_stays"] = quiet and on.wiped and idn.id == id3 and str(cf.get_value("player", "name")) == "SINCE" and int(cf.get_value("shop", "shrooms")) == 9 and Array(cf.get_value("shop", "owned")) == ["tuft"] and not DeathDream.is_cursed(cf)
+	res["rules_say_it_too"] = Wardrobe.TOS_GAME.contains("DEATH world")
+	OnlineSave.test_headset = "77778888aaaabbbb"
 	# --- a banned account doesn't come back as someone new
 	fresh.call()
 	srv.banned = OnlineSave.box(OnlineSave.secret())
@@ -5782,6 +5857,34 @@ func _pclogin_check() -> Dictionary:
 	on.both_look = 0.0
 	run.call(70.0)
 	res["an_old_one_put_back"] = P.shrooms == 300
+	# --- (build 121) the Quest's game is deleted in the DEATH world: gone there,
+	# and on the PC when they meet (only what it earned since is left)
+	m.profile.set_value("death", "cursed", true)
+	m.save_shop()
+	run.call(70.0)
+	go_to.call("pc")
+	await start.call()
+	res["same_account_same_death"] = DeathDream.is_cursed(m.profile) and P.shrooms == 300
+	P.shrooms += 4
+	m.save_shop()
+	go_to.call("q")
+	for f in files:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+	await start.call()
+	res["gone_on_the_quest"] = on.wiped and not m.has_saved_name and P.shrooms == 0 and P.owned.is_empty() and m.identity.id == qid and not DeathDream.is_cursed(m.profile)
+	named.call("BOBBYNEW", 0, [])
+	await pf.sign_in()
+	run.call(70.0)
+	go_to.call("pc")
+	await start.call()
+	res["gone_on_the_pc"] = [P.pname, P.shrooms, P.owned, DeathDream.is_cursed(m.profile)]
+	res["gone_there_too"] = res["gone_on_the_pc"] == ["BOBBYNEW", 4, PackedStringArray(), false] and on.guest and int(m.profile.get_value("steamvr", "turn", 0)) == 2
+	run.call(70.0)
+	go_to.call("q")
+	await start.call()
+	res["and_doesnt_come_back_from_it"] = P.pname == "BOBBYNEW" and P.shrooms == 4 and not DeathDream.is_cursed(m.profile)
+	run.call(70.0)
 	# --- a code that's over, and one that's used: the Quest says so
 	await pl.get_code()
 	var c3 := pl.code
@@ -6077,9 +6180,36 @@ func _pclogin_live() -> Dictionary:
 	await start.call()
 	res["went_up_first"] = P.shrooms == had + 18
 	await up.call()
-	for f in files:
-		if FileAccess.file_exists(f):
-			DirAccess.remove_absolute(f)
+	# --- (build 121) caught: in the DEATH world; the Quest's game is deleted
+	# there and installed again
+	m.profile.set_value("death", "cursed", true)
+	m.profile.save(m.profile_path)
+	await up.call()
+	res["death_is_up"] = on.sent != "" and on.problem == ""
+	var clear := func() -> void:
+		dev["q"] = {}
+		for f in files:
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(f)
+	clear.call()
+	await start.call()
+	res["deleted_there_its_gone"] = on.wiped and not m.has_saved_name and P.shrooms == 0 and m.identity.id == id and not DeathDream.is_cursed(m.profile)
+	await start.call()
+	res["still_gone"] = not m.has_saved_name and P.shrooms == 0 and m.identity.id == id and not DeathDream.is_cursed(m.profile)
+	# a new save, which comes back like always
+	P.pname = "CLAUDE"
+	P.shrooms = 3
+	P.owned = PackedStringArray(["bow"])
+	m.save_profile()
+	m.profile.set_value("roles", "tos", Wardrobe.TOS_VERSION)
+	m.save_shop()
+	await pf.sign_in()
+	await up.call()
+	clear.call()
+	await start.call()
+	res["a_new_one_comes_back"] = not on.wiped and P.pname == "CLAUDE" and P.shrooms == 3 and Array(P.owned) == ["bow"] and m.identity.id == id and not DeathDream.is_cursed(m.profile)
+	res["after_all"] = [P.pname, P.shrooms, P.owned]
+	clear.call()
 	OnlineSave.test_headset = ""
 	return res
 

@@ -18,6 +18,10 @@ extends Node
 ## your devices can open it, nobody else. Before something goes up, what the
 ## other one did meanwhile comes in first (merge: nothing gets lost). Volume,
 ## language and the STEAMVR settings stay on each device.
+## (build 121) There's one way to lose it: whoever deletes the game while it's
+## stuck in the DEATH world (DeathDream) is out of there when it's installed
+## again, but the save doesn't come back. Only the ID does, and what's not the
+## player's to get rid of: the role and bans.
 
 const SALT := "shroom scramble online save 1|"
 const NOTES := "user://online.cfg"
@@ -37,6 +41,8 @@ const OWN := ["settings", "steamvr", "dev", "playfab"]
 const PEEK := 300.0
 ## who played on this PC before somebody logged in
 const KEPT := "user://before_login/"
+## (build 121) what stays of a save that was deleted in the DEATH world
+const NOT_THEIRS := ["pass", "beta", "gus", "gus_at", "gus_given", "customs", "ban", "update_ban", "time_offset"]
 
 var main
 var pf: PlayFab
@@ -51,8 +57,10 @@ var sent_at := -INF
 var look_at := 0.0
 ## why it isn't online ("" = it's fine)
 var problem := ""
-## whose save came back in this start ("" = none)
+## whose save came back in this start ("" = none), and (build 121) did one not
+## come back, because it was deleted in the DEATH world?
 var restored := ""
+var wiped := false
 ## the old save's put back at the next start (nothing goes up until then)
 var hold := false
 ## this headset's old account is banned
@@ -257,6 +265,7 @@ func begin() -> void:
 	got_rev = 0
 	why_not = ""
 	restored = ""
+	wiped = false
 	started = Time.get_ticks_msec()
 	there = {}
 	code_left = false
@@ -277,7 +286,7 @@ func begin() -> void:
 	was.load(BOTH)
 	both_sum = was.encode_to_text().md5_text()
 	if FileAccess.file_exists(BACK):
-		_put_back(open_save(FileAccess.get_file_as_string(BACK), secret()), true)
+		_put_back(open_save(FileAccess.get_file_as_string(BACK), secret()), true, true)
 		DirAccess.remove_absolute(BACK)
 	fresh = not FileAccess.file_exists(main.identity.key_path)
 	_fetch()
@@ -317,7 +326,7 @@ func take() -> bool:
 		var d := open_save(got, secret())
 		if not d.is_empty():
 			main.identity.drop()
-			if not _put_back(d):
+			if not _put_back(d, false, fresh):
 				return false
 			rev = got_rev
 			sent = ""
@@ -340,6 +349,11 @@ func _take_both() -> bool:
 		return false
 	both = true
 	both_look = PEEK
+	if wiped:
+		# (build 121: it doesn't come back from the PC either, and when both
+		# meet the next time, it's gone there too)
+		_met(d["save"], int(d["rev"]))
+		return false
 	if int(d["rev"]) <= both_rev:
 		_keep_notes()
 		return false
@@ -383,14 +397,19 @@ func _keep_notes() -> void:
 
 
 ## The save's files, before the game reads them. add: you played here as
-## someone new meanwhile, so those Shrooms and hats are added to it.
-func _put_back(d: Dictionary, add := false) -> bool:
+## someone new meanwhile, so those Shrooms and hats are added to it. again: the
+## game was deleted and installed again.
+func _put_back(d: Dictionary, add := false, again := false) -> bool:
 	if d.is_empty():
 		return false
 	var cf := ConfigFile.new()
 	cf.parse(str(d["profile"]))
 	var here := ConfigFile.new()
-	if add and here.load(main.profile_path) == OK and str(here.get_value("player", "name", "")) != "":
+	var played: bool = add and here.load(main.profile_path) == OK and str(here.get_value("player", "name", "")) != ""
+	wiped = again and DeathDream.is_cursed(cf)
+	if wiped:
+		cf = after_death(cf, here if played else ConfigFile.new())
+	elif played:
 		DirAccess.copy_absolute(main.profile_path, "user://profile_before.cfg")
 		cf.set_value("shop", "shrooms", int(cf.get_value("shop", "shrooms", 0)) + int(here.get_value("shop", "shrooms", 0)))
 		var owned := PackedStringArray(cf.get_value("shop", "owned", PackedStringArray()))
@@ -403,9 +422,20 @@ func _put_back(d: Dictionary, add := false) -> bool:
 		return false
 	f.store_string(str(d["key"]))
 	f.close()
-	restored = str(cf.get_value("player", "name", ""))
-	print("Your save is back: " + restored)
+	restored = "" if wiped else str(cf.get_value("player", "name", ""))
+	print("Deleted in the DEATH world: the save doesn't come back" if wiped else "Your save is back: " + restored)
 	return true
+
+
+## (build 121) Out of the DEATH world, with nothing (or only what's been earned
+## since, if the game started without internet first).
+static func after_death(old: ConfigFile, since: ConfigFile) -> ConfigFile:
+	for k in NOT_THEIRS:
+		if old.has_section_key("roles", k):
+			since.set_value("roles", k, old.get_value("roles", k))
+	# (the news about patch 2's reset isn't about this)
+	since.set_value("p2", Announcement.KEY, true)
+	return since
 
 
 # ========================================================== while you play
@@ -496,7 +526,10 @@ func _ask_again() -> void:
 			f.close()
 			hold = true
 			rev = got_rev
-			main.ui.toast("Found your old save! Close the game and open it again to get it back.", Color("#ffd43b"), true, 8.0)
+			var old := ConfigFile.new()
+			old.parse(str(d["profile"]))
+			if not DeathDream.is_cursed(old):
+				main.ui.toast("Found your old save! Close the game and open it again to get it back.", Color("#ffd43b"), true, 8.0)
 	if there.has("both") and not hold:
 		both = true
 	_know()
@@ -627,15 +660,18 @@ static func merge(old: ConfigFile, here: ConfigFile, other: ConfigFile) -> Confi
 					v = o
 				elif (not first and _same(o, b)) or _same(h, o):
 					v = h
+				elif s == "shop" and k == "shrooms":
+					var n := [h, o, b].map(func(x) -> int: return 0 if x == null else int(x))
+					v = maxi(n[0], n[1]) if first else maxi(0, n[1] + n[0] - n[2])
+				elif h is PackedStringArray or o is PackedStringArray:
+					# (build 121: what one of them doesn't have any more is gone)
+					var a := [h, o, b].map(func(x) -> Array: return Array(x) if x is PackedStringArray else [])
+					v = PackedStringArray()
+					for x in a[1] + a[0]:
+						if not v.has(x) and (first or not a[2].has(x) or (a[0].has(x) and a[1].has(x))):
+							v.append(x)
 				elif h == null or o == null:
 					v = h if o == null else o
-				elif s == "shop" and k == "shrooms":
-					v = maxi(int(h), int(o)) if first else maxi(0, int(o) + int(h) - (0 if b == null else int(b)))
-				elif h is PackedStringArray and o is PackedStringArray:
-					v = PackedStringArray(o)
-					for x in h:
-						if not v.has(x):
-							v.append(x)
 				elif h is bool and o is bool and (s in ["gifts", "og", "death", "p2", "tutorial"] or k == "badge"):
 					v = h or o
 				elif k.ends_with("_progress") or s == "tv" or k in ["tos", "version"]:

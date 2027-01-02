@@ -15,7 +15,9 @@ extends Node3D
 ## If it catches you, you come back into the game with the map broken for good
 ## (the dead gray world, wrecked, the boards broken, no going online) and
 ## "You are in: DEATH" on your screen. That's saved forever: it stays until the
-## game is reinstalled or its data cleared. You can still move around.
+## game is deleted and installed again. (Build 121: that costs the save. Since
+## saves are online, DEATH came back with it, and nobody got out any more. See
+## OnlineSave.) You can still move around.
 ## (While you're in the dream everyone else sees you where you ate it.)
 
 const CHANCE := 0.1
@@ -1143,6 +1145,8 @@ func _curse() -> void:
 	cursed = true
 	main.profile.set_value("death", "cursed", true)
 	main.profile.save(main.profile_path)
+	if main.online:
+		main.online.hurry()
 	print(NOTIF)
 	_teardown_backrooms()
 	_xmas(false)
