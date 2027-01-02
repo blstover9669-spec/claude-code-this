@@ -231,14 +231,12 @@ func _leave(sec: String) -> bool:
 	if good:
 		good = _ok(await pf._call("Client/UpdateUserData", {"Data": {"login": JSON.stringify({"v": 1, "at": now,
 			"d": OnlineSave.lock(me, sec)})}, "Permission": "Private"}, true))
+	if good and pf.pc_slot != "":
+		# the last code is off now (PlayFab keeps every number an account gets
+		# until it's taken off)
+		good = await _unlink()
 	if good:
-		var link := {"DeviceId": slot(sec), "ForceLink": true}
-		var r: Dictionary = await pf._call("Client/LinkIOSDeviceID", link, true)
-		if _error(r) == "AccountAlreadyLinked":
-			# (the last code's number is still there)
-			await _unlink()
-			r = await pf._call("Client/LinkIOSDeviceID", link, true)
-		good = _ok(r)
+		good = _ok(await pf._call("Client/LinkIOSDeviceID", {"DeviceId": slot(sec), "ForceLink": true}, true))
 		if good:
 			pf.pc_slot = slot(sec)
 	pf.busy = false
@@ -341,13 +339,15 @@ func _log_in(sec: String) -> String:
 	var t := str(data.get("SessionTicket", ""))
 	var ud := PlayFab._dict(PlayFab._dict(data.get("InfoResultPayload")).get("UserData"))
 	var info = JSON.parse_string(str(PlayFab._dict(ud.get("login")).get("Value", "")))
-	var d = JSON.parse_string(OnlineSave.unlock(str(info.get("d", "")), sec)) if typeof(info) == TYPE_DICTIONARY else null
+	var inside := OnlineSave.unlock(str(info.get("d", "")), sec) if typeof(info) == TYPE_DICTIONARY else ""
+	var d = JSON.parse_string(inside) if inside != "" else null
+	if typeof(d) != TYPE_DICTIONARY:
+		# (an older code of this account: the newest one still works)
+		return "wrong"
 	# it's used up now: it doesn't open anything a second time
 	if not _ok(await pf._call("Client/UnlinkIOSDeviceID", {"DeviceId": slot(sec)}, true, t)):
 		return "offline"
 	await pf._call("Client/UpdateUserData", {"KeysToRemove": ["login"]}, true, t)
-	if typeof(d) != TYPE_DICTIONARY:
-		return "wrong"
 	if main.identity.time_known and main.identity.now_unix() - float(d.get("at", 0)) > LIFE + 120.0:
 		return "old"
 	var k := CryptoKey.new()
