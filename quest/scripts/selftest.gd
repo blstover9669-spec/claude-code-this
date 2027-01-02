@@ -5878,8 +5878,8 @@ func _pclogin_check() -> Dictionary:
 	run.call(70.0)
 	go_to.call("pc")
 	await start.call()
-	res["gone_on_the_pc"] = [P.pname, P.shrooms, P.owned, DeathDream.is_cursed(m.profile)]
-	res["gone_there_too"] = res["gone_on_the_pc"] == ["BOBBYNEW", 4, PackedStringArray(), false] and on.guest and int(m.profile.get_value("steamvr", "turn", 0)) == 2
+	res["gone_on_the_pc"] = [P.pname, P.shrooms, P.owned, "in DEATH" if DeathDream.is_cursed(m.profile) else "out"]
+	res["gone_there_too"] = res["gone_on_the_pc"] == ["BOBBYNEW", 4, PackedStringArray(), "out"] and on.guest and int(m.profile.get_value("steamvr", "turn", 0)) == 2
 	run.call(70.0)
 	go_to.call("q")
 	await start.call()
